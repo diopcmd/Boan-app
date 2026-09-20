@@ -1,0 +1,310 @@
+﻿# BOAN — Application de Gestion d'Élevage Bovin
+
+Application web mobile de gestion d'élevage bovin pour la **Ferme BOAN** (Thiès, Sénégal).  
+Pilotage à distance multi-rôles : direction, gérant terrain, RGA, commerciale.
+
+**Production** → https://boan-app-9u5e.vercel.app  
+**Stack** : Vanilla JS ES5 · Vercel Serverless · Google Sheets API v4  
+**État** : mis à jour Juillet 2026 (branche `main`) — notifications CNAAS immédiates + cron actif
+
+---
+
+## Philosophie produit
+
+BOAN est conçu pour être un outil simple, robuste et opérationnel sur terrain mobile à connectivité intermittente. La priorité est donnée à la fiabilité des saisies, à la cohérence multi-acteurs et à la traçabilité des protocoles de santé.
+
+- **Fiabilité terrain** : le gérant saisit rapidement, même hors réseau, et les données sont ensuite synchronisées vers Google Sheets.
+- **Rôles clairs** : chaque profil a des onglets et des actions adaptés à sa fonction.
+- **Transparence des cycles** : un cycle est un périmètre de production complet, avec démarrage, suivi et clôture archivés.
+- **Conformité SOP vétérinaire** : les actes santé et pesées SOP sont suivis par étape, étiquetés `sopLabel`, et réinitialisés proprement en cas de reset protocole.
+- **Décisionnel** : le fondateur et le RGA disposent d’une vue livrable axée sur les résultats, alertes et objectifs opérationnels.
+
+## Audit & ajustements récents
+
+Ce commit aligne l’application sur la philosophie produit en corrigeant deux points clés :
+
+1. **Cohérence SOP vétérinaire**
+   - Les saisies SOP santé depuis l’onglet `Saisie` sont propagées avec un `sopLabel` explicite.
+   - La validation d’une étape santé du protocole passe maintenant par la saisie Santé, pas par un mode protocole séparé.
+   - Les entrées SOP sont associées de façon déterministe au bon événement SOP, même en présence de plusieurs étapes voisines.
+
+2. **Reset cycle / fondateur**
+   - `saveCycle()` efface le contexte SOP du cycle précédent et synchronise immédiatement `Config_App`.
+   - Le flag `sopResetAt` est persisté pour que le reset soit visible par tous les acteurs.
+   - Les dates `_last*` sont vidées proprement pour éviter que des marqueurs de cycle précédent polluent la nouvelle phase.
+
+---
+
+## Rôles et accès
+
+| Rôle | Identifiant | Onglets | Description |
+|---|---|---|---|
+| Fondateur / Direction | `fondateur` | Dashboard · Saisie · Livrables · Marché · Rapports · Guide | Lecture/écriture total, configuration, clôture cycle |
+| Gérant terrain | `gerant` | Dashboard · Saisie · Guide | Saisies quotidiennes terrain |
+| RGA | `rga` | Dashboard · Livrables · Rapports · Guide | Analyse, contrôle, recommandations |
+| Commerciale | `commerciale` | Dashboard · Marché · Guide | Veille prix foirail et aliments, **saisie des ventes de bêtes** |
+
+---
+
+## Statut notifications (Juillet 2026)
+
+### Livré
+- Notification immédiate serveur à la vente (`/api/notify-immediate`) avec fallback simulation si SendGrid non configuré.
+- Pipeline CNAAS en UI: tâche post-vente, bannière RGA, actions `Appeler` + `Fait`.
+- Cron sécurisé (`/api/cron`) planifié par Vercel (`vercel.json`) pour relances CNAAS >= 24h.
+- Helpers mutualisés SendGrid (`/api/_notify.js`) avec destinataires consolidés (`SENDGRID_TO_*`, `NOTIFY_TO`).
+
+### Restant (roadmap)
+- Bloc sinistres avancé (décès/vol): timeline complète, relances J+7/J+14, `LIVE.sinistres`, `LIVE.notifLog`.
+- Endpoint générique `/api/notify.js` (le projet utilise aujourd'hui `notify-immediate` + `cron`).
+- Workflow GitHub Actions optionnel (non requis si Vercel Cron conservé).
+- Finalisation opérationnelle des prérequis métier/infra (contrat CNAAS, checklist terrain, variables prod).
+
+---
+
+## Simplification UI par rôle
+
+### Gérant terrain
+- Interface réduite aux tâches essentielles : fiche du jour, santé, pesée, incident, stock, bilan.
+- Pas d'accès direct à l'éditeur de protocole SOP (`SOP Véto`) ni aux objectifs financiers.
+- Alertes claires : fiche manquante, pesée en retard, décès/incident critique.
+- Les champs avancés restent cachés derrière une section "Options avancées".
+- Les actions liées CNAAS/vol sont traitées comme des incidents spécifiques et ne génèrent pas de nouveaux onglets.
+
+### Fondateur / Direction
+- UI centrée sur les décisions de cycle : état du cycle, conformité SOP, cash-flow, risque de mortalité, statut CNAAS.
+- Formulaires dédiés réduits à la configuration et aux validations : cycle, protocole SOP, clôture.
+- Pas de saisies quotidiennes de terrain : le fondateur vérifie, confirme, et déclenche des actions si nécessaire.
+- Alertes pressantes remontent en priorité : décès non confirmé, expert CNAAS absent, vente en retard, fin de contrat CNAAS.
+
+### RGA
+- Interface orientée contrôle qualité : validation des données saisies par le gérant, visualisation des écarts et anomalies.
+- Pas de saisie de marché ni de vente : focus sur SOP, santé, incidents, conformité des pesées.
+- Accès direct à une liste de vérification "actions à revoir" : fiches manquantes, pesées sans date, incidents sans clôture.
+- Consolidation des alertes de terrain en un flux simple à parcourir plutôt qu'une page de KPI exhaustive.
+
+### Commerciale
+- UI limitée aux indicateurs marché et ventes : prix foirail, prix aliments, prévisions de recettes, saisie de vente de bêtes.
+- Aucun formulaire technique de santé ou de SOP : ces sujets restent hors périmètre commercial.
+- Notification claire lorsque la fin de cycle ou la vente est prioritaire.
+- Le bouton principal est une action commerciale : `Nouvelle vente` ou `Suivi prix`.
+
+---
+
+## Fonctionnalités
+
+### Saisies quotidiennes (gérant / fondateur)
+- **Fiche journalière** — nb bêtes, alimentation, eau, état enclos, alertes si nourris=NON ou eau=NON
+- **Checklist SOP** — vérification procédures (nettoyage, désinfection, quarantaine…) + score compliance X/6
+- **Mouvements de stock** — ajout, consommation, inventaire aliments, rapport mensuel partageable
+- **Pesées** — poids individuel par bête, calcul GMQ sur intervalles réels inter-pesées, alerte doublon
+- **Santé / Mortalité** — symptômes, traitement, coût, issue (décès → filtre automatique des bêtes décédées)
+- **Incidents** — signalement avec gravité, action corrective, clôture
+- **Bilan hebdo** — pré-rempli GMQ moyen + nb pesées, envoi vendredi avant 20h
+
+### Tableau de bord (tous rôles)
+- **4 KPI cards** — bêtes actives, GMQ live (intervalles réels, badge vert/orange/rouge), semaines de stock, trésorerie
+- **Score santé troupeau** — GMQ (50pts) + Stock (30pts) + Bêtes (20pts) − malus incidents ouverts
+- **Alertes intelligentes** — fiche manquante, stock critique, pesée en retard, GMQ chute 2 sem., incidents ouverts, bilan retard, fin cycle ≤2 sem., météo ≥38°C
+- **Sparklines** — tendance 7 points par indicateur
+- **Météo Thiès** — température, pluie, vent temps réel (Open-Meteo) + prévisions 7 jours
+- **Guide gérant interactif** — modal "Quoi faire et quand" avec état dynamique des tâches (gérant uniquement)
+- **Rapport WhatsApp** — synthèse journalière partageable
+- **Analyse IA** — Claude Sonnet (fondateur uniquement)
+
+### Livrables (fondateur / RGA)
+- **Trésorerie** — flux réels (frais santé datés, achat veaux, burn rate vs cible, projection fin cycle)
+- **KPI** — barres GMQ / stock / bêtes / poids / projection CA vs objectifs configurables
+- **Bêtes** — courbes de croissance individuelle, IC (indice consommation), GMQ prédictif (régression linéaire), seuil rentabilité/bête
+- **Incidents** — liste avec gravité, statut, clôture
+  - **N° contrat CNAAS** : saisie disponible dès l'initialisation du cycle (modal init step 2) et dans Go/No-Go. Active la validation automatique du critère CNAAS dans le Go/No-Go.
+- **Objectifs configurables** (fondateur + RGA) :
+  - Zootechniques : GMQ cible/alerte, poids cible, poids vente min, taux mortalité max
+  - Financiers : coût revient max, marge min/bête, plancher tréso
+  - **Marché & Ration** *(nouveau)* : prix aliment mid-cycle, prix vente visé, mix son/tourteau lié (total=100%), badge date de modification
+  - **Protocole SOP vétérinaire** *(dans onglet Livrables > SOP Véto)* : éditeur complet ajout/modification/suppression étapes J+N, types santé/pesée, réinitialisation standard. Persisté via `saveObjectifs()` (synchronisation automatique vers Sheets incluse).
+  - **Réinitialisation SOP** : bouton Reset protocole — `_sopResetAt` enregistre la date du reset et filtre automatiquement les validations antérieures (actes effectués avant le reset ne comptent plus). Auto-sync de la feuille SOP_Protocol à l'ouverture du tab.
+- **SOP Véto** — calendrier timeline des actes J+N calculés depuis `CYCLE.dateDebut` :
+  - Statuts : ✅ réalisé / ⚠️ en retard / 🔔 dans 3j / 📅 planifié
+  - Tolérance **±3 jours** (comptent dans la conformité) ; seuil 4–21j = orange "hors délai"
+  - Actes Santé : formulaire inline bête par bête ou "🐄 Toutes les bêtes restantes" en 1 clic
+  - Suivi **par bête** : badge 🔄 X/N traitées (partiel) / ✅ N/N traitées (complet) — une bête traitée ne valide plus TOUTES les bêtes
+  - Champ `sopLabel` sur chaque entrée SOP → isole les étapes proches (ex: Vitamine J+1 vs Déparasitage J+7 ne se valident plus mutuellement)
+  - Pesée SOP → formulaire pesée avec bannière contextuelle J+N
+  - Éditeur du protocole (onglet SOP Véto) : ajout/modif/suppression étapes, persisté dans `Config_App` — **fondateur uniquement**
+- **Cycles archivés** — accordéon (tap pour déplier) dans Livrables > Cycles. Archive automatique **28 colonnes** (A:AB) : bénéfice net, ROI annualisé, taux mortalité, coût aliment, gain poids total, coût/kg gain, prix kg vif, BCS entrée, pathologies, vaccins, région fournisseur, saison. Backup localStorage (`_cycleToArchive`) protège contre perte réseau.
+- **Formulaire de clôture** (`pageClotureCycle`) — 3 blocs avant reset : 💰 Vente (recette + prix moyen/bête), 🐄 Approvisionnement (région, BCS, contexte Tabaski), 🩺 Santé (pathologies, vaccins). Tous optionnels.
+- **Numéro de cycle** — `CYCLE.numCycle` éditable par le fondateur (modal init + onglet Objectifs) ; IDs bêtes préfixés `Cx-NNN` ; affiché sur le dashboard hero card
+
+### Marché (fondateur / RGA / Commerciale)
+- **Prix foirail** — hero card prix max/min + tendance + vs objectif + courbe historique 10 derniers relevés
+- **Prix aliments** — suivi prix par type (son de blé, tourteau, fane…) + historique + rapport mensuel partageable
+- **Simulateur** — seuil de rentabilité, projection bénéfice/bête, badge vs seuil marché
+- **Recommandations** — signal achat/vente basé saisonnalité, cartes par bête triées urgence, projection date atteinte poids cible
+
+### Persistance et mode offline
+- **Double couche** : localStorage (cache immédiat) + Google Sheets (source de vérité)
+- **Seed au démarrage** : `MOCK.betes` et `MOCK.treso` seedés depuis le cache localStorage avant la sync Sheets — zéro flash au chargement
+- **Queue offline** : saisies mises en file si connexion absente, synchronisées à la reconnexion
+- **Historique cycles** : archivage snapshot automatique (nb bêtes, GMQ, marge, poids, dates) avant chaque clôture de cycle
+
+### Guides intégrés *(nouveau)*
+- **Onglet Guide** dans chaque rôle — contenu opérationnel calibré par rôle
+- **4 guides HTML imprimables** dans `/guides/` — exportables en PDF depuis le navigateur :
+  - `guides/fondateur.html` — checklist cycle, pilotage hebdo, décision vente, limites du modèle
+  - `guides/gerant.html` — rythme quotidien, urgences, contacts à remplir (plastifiable)
+  - `guides/rga.html` — contrôle hebdo/mensuel, lexique économique, escalade
+  - `guides/commerciale.html` — cadence relevés, lire un prix foirail, signaux vente
+
+---
+
+## Structure du projet
+
+```
+Boan-app/
+├── index.html              SPA complète (HTML + CSS + JS inline, ~9 600 lignes)
+├── vercel.json             Rewrites SPA (exclut /api/ et /manifest.json)
+├── manifest.json           Web App Manifest (PWA — icône, nom, display:standalone)
+├── sw.js                   Service Worker (cache offline)
+├── README.md               Ce fichier
+│
+├── api/
+│   ├── auth.js             Login multi-rôle + SID multi-sheet par rôle
+│   ├── token.js            Service Account → Google OAuth2 access token
+│   ├── sheets.js           Proxy lecture/écriture Google Sheets
+│   ├── change-password.js  Modification credentials (fondateur)
+│   ├── ai.js               Proxy Anthropic Claude
+│   ├── notify-immediate.js Notification immédiate (vente -> alerte CNAAS)
+│   ├── cron.js             Cron sécurisé (rappels CNAAS)
+│   └── _notify.js          Helpers email SendGrid
+│
+├── guides/
+│   ├── fondateur.html      Guide PDF imprimable — Direction
+│   ├── gerant.html         Guide PDF imprimable — Gérant terrain
+│   ├── rga.html            Guide PDF imprimable — RGA
+│   └── commerciale.html    Guide PDF imprimable — Commerciale
+│
+├── docs/
+│   ├── BOAN_APP_DOCUMENTATION.md   Documentation complete produit/fonctionnelle
+│   ├── DOCUMENTATION_TECHNIQUE.md   Architecture et référence développeur
+│   ├── AI_RESUMPTION_PROMPT.md      Prompt de reprise IA (contexte session)
+│   ├── NOTIFICATIONS_ROADMAP.md     Roadmap notifications CNAAS + vétérinaire
+│   ├── NOTIFICATIONS_RUNBOOK.md     Runbook validation + hardening notifications
+│   └── VERCEL_ENV_CHECK_3MIN.md     Checklist express des variables Vercel
+│
+└── scripts/
+    └── boan_sheets_format.gs        Script Google Apps Script (mise en forme Sheets)
+```
+
+---
+
+## Google Sheets requis
+
+| Onglet | Spreadsheet | Description |
+|---|---|---|
+| `Config_Cycle` A1:S1 | Fondateur | dateDebut, nbBetes, poidsDepart, race, ration, capital, objectifPrix, budgetSante, vétérinaire, foirail, commission, contactUrgence, peseeFreq, betes(JSON), stockLines(JSON), dureeMois, simCharges(JSON), prixAlim, **numCycle** |
+| `Config_App` A:B | Fondateur | Clé-valeur : gmqCible, gmqWarn, poidsCible, poidsVenteMin, tauxMortMax, coutRevientMax, margeParBeteMin, alerteSeuilTreso, mixSon, mixTourteau, prixAlim, objectifPrix, _mktUpdated, sopProtocol(JSON), **sopResetAt**, dureeMois, cycleDebut, **numCnaas**, **numCycle** |
+| `Historique_Cycles` A:AB | Fondateur | Début, Fin, Durée, Race, Foirail, NbBêtesDép/Fin, Décès, PoidsDép/Fin, GMQ, Capital, CoûtAlim, RecetteVente, BénéficeNet, Bénéf/tête, ROI, Coût/kg Gain, PrixKgVif, Saison, FournisseurRégion, BCS, Pathologies, Vaccins, PrixVenteMoyen, **N° cycle** (**28 colonnes**) |
+| `Fiche_Quotidienne` | Gérant + Fondateur | Saisies journalières |
+| `SOP_Check` | Gérant + Fondateur | Checklist SOP quotidienne |
+| `Pesees` | Gérant + Fondateur | Pesées individuelles par bête |
+| `Stock_Nourriture` | Gérant + Fondateur | Mouvements de stock aliments |
+| `Incidents` | Gérant + Fondateur | Signalements incidents |
+| `Sante_Mortalite` | Gérant + Fondateur | Soins + décès (col G = OUI → bête décédée) |
+| `Hebdomadaire` | Gérant + Fondateur | Bilans hebdomadaires |
+| `KPI_Mensuels` | Fondateur | Trésorerie réelle mensuelle (col H) |
+| `Ventes_Betes` A:K | Commerciale + Fondateur | Ventes de bêtes (Date, ID, Race, Poids, Prix/kg, Total, Acheteur, Tel, Mode, Ctx, Notes) — créé automatiquement |
+| `Suivi_Marche` | Commerciale + Fondateur | Prix foirail (Date, Foirail, Bas, Moy, Haut) |
+| `Suivi_Aliments` | Fondateur + RGA + Commerciale | Prix aliments (Date, Type, Prix/kg) |
+
+---
+
+## Configuration Vercel
+
+Variables d'environnement → Settings → Environment Variables :
+
+```
+PWD_FONDATEUR     Mot de passe fondateur
+PWD_GERANT        Mot de passe gérant
+PWD_RGA           Mot de passe RGA
+PWD_FALLOU        Mot de passe commerciale
+
+SID_FONDATEUR     ID Google Spreadsheet fondateur
+SID_GERANT        ID Google Spreadsheet gérant
+SID_RGA           ID Google Spreadsheet RGA
+SID_FALLOU        ID Google Spreadsheet commerciale
+
+SA_PRIVATE_KEY    Clé privée RSA Service Account (\n pour les sauts de ligne)
+SA_CLIENT_EMAIL   Email du Service Account Google
+
+SESSION_SECRET    Secret HMAC session (>= 32 caractères aléatoires)
+ALLOWED_ORIGINS   Optionnel: liste CSV d'origines additionnelles autorisées (ex: https://boan.example.com,https://staging.example.com)
+ANTHROPIC_API_KEY Clé Anthropic (optionnel — IA fondateur)
+
+CRON_SECRET         Secret de protection de /api/cron (>= 32 caractères aléatoires)
+SENDGRID_API_KEY    Clé API SendGrid (optionnel en simulation)
+SENDGRID_FROM_EMAIL Expéditeur vérifié SendGrid (Single Sender ou domaine)
+SENDGRID_TO_FONDATEUR Email destinataire fondateur (ou liste CSV)
+SENDGRID_TO_RGA       Email destinataire RGA (ou liste CSV)
+NOTIFY_TO             Optionnel: liste CSV additionnelle de destinataires
+
+# Optionnel: alias destinataires global
+SENDGRID_TO         Optionnel: liste CSV de destinataires
+```
+
+---
+
+## Déploiement
+
+```powershell
+git clone https://github.com/diopcmd/Boan-app.git
+cd Boan-app
+
+# Après toute modification
+git add index.html
+git commit -m "type: description"
+git push origin main
+# Vercel déploie automatiquement en 30-60 secondes
+```
+
+---
+
+## Historique des commits récents
+
+| Commit | Description |
+|---|---|
+| `e1aa293` | optim: -1 readSheet Sante Vague2, TTL cache 5 min loadPrix/loadAlimPrix, flag _configAppTabOk skip addSheet |
+| `9766040` | fix: saveObjectifs sync SOP sheet automatique + champ CNAAS dans modal init cycle |
+| `ff578e2` | fix: SOP reset — _sopResetAt filtre les validations antérieures au reset |
+| `61fc2c0` | fix: sopLabel sur entrées SOP — Vitamine ADE et Déparasitage ne se valident plus mutuellement |
+| `f95b166` | fix: variables persistantes à l'init cycle — gonogo, simCharges, _mktUpdated, S._sop*, LIVE._histCycles |
+| `c357a07` | fix: numCycle input sans r() (clavier stable) + suppression carte SOP dans Objectifs |
+| `d44e161` | fix: lire Historique_Cycles A:O (colonne numCycle ajoutée) |
+| `6fb1b19` | feat: numCycle manuel — init modal, dashboard, IDs bêtes, archivage, Config_App/Cycle |
+| `32c081e` | feat: SOP per-bête — badge 🔄 X/N, Toutes les bêtes restantes, _sopInlineSave(idx, tous) |
+| `8599ed6` | feat: SOP veto inline form + seuil 21j + compteur double |
+| `2d7eebe` | fix: cohérence GMQ — toutes les formules inline unifiées vers MOCK.gmq (source canonique) |
+| `7acd693` | fix: SOP véto validation — 3 niveaux selon délai (OK / avertissement 8-14j / bloqué >14j) |
+| `85d7e9f` | fix: cohérence dashboard KPI vs sidebar — tréso seuil dynamique, score santé gmqCible, cycle N° |
+| `75f1f1e` | feat: guide retour dashboard, fix C003 deceased cycle, SOP véto valider gérant, formules PDF |
+| `176d369` | docs: mise à jour avril 2026 — commit dd5c3c7, 7436 lignes |
+| `2100d30` | fix: Ventes_Betes lu depuis sidFondateur (fallback SID.commerciale) + wipe cycle efface sold_debut + _depReal corrigé (inclut revenus ventes) |
+| `4b41bad` | feat: vente bêtes — formulaire Dashboard, Ventes_Betes Sheets, LIVE.ventes/sold, sub=ventes Livrables |
+| `dd5c3c7` | fix: MOCK.betes seed depuis localStorage au démarrage + guides MAJ |
+| `14468d4` | feat: onglet Guide par rôle + 4 guides HTML imprimables en PDF |
+| `7db6560` | feat: Objectifs — card Marché & Ration (prixAlim + objectifPrix + mix ration lié + badge date) |
+| `5a0ca03` | feat: Historique_Cycles — snapshot avant reset + vue fondateur/rga |
+| `c737d6c` | audit: 14 recommandations experts — sécurité, SOP, BCS, GMQ adaptatif, alertes prix |
+
+---
+
+## Documentation
+
+| Fichier | Contenu |
+|---|---|
+| [DOCUMENTATION_TECHNIQUE.md](DOCUMENTATION_TECHNIQUE.md) | Architecture détaillée, patterns de code, référence API |
+| [AI_RESUMPTION_PROMPT.md](AI_RESUMPTION_PROMPT.md) | Prompt de reprise pour continuer avec une IA |
+| [guides/fondateur.html](guides/fondateur.html) | Guide opérationnel PDF — Direction |
+| [guides/gerant.html](guides/gerant.html) | Guide opérationnel PDF — Gérant terrain |
+| [guides/rga.html](guides/rga.html) | Guide opérationnel PDF — RGA |
+| [guides/commerciale.html](guides/commerciale.html) | Guide opérationnel PDF — Commerciale |
