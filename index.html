@@ -11831,6 +11831,117 @@ r();
   });
 })();
 setTimeout(initSwipe, 150);
+
+// ════════════════════════════════════════════════════════════
+// PHASE 0A : Governance Optional Layer (Audit Log + Sync UI)
+// ════════════════════════════════════════════════════════════
+// Tous les flags = FALSE par défaut → zero impact sur logique existante
+// Les features governance sont append-only (jamais modifier/delete)
+
+// ── Config governance flags (add to CYCLE ou settings) ──
+var GOVERNANCE = {
+  enabled: false,                    // Master flag : FALSE = all governance features disabled
+  rga_reset_sop_approval: false,     // RGA must approve before reset SOP
+  rga_sales_check: false,             // RGA audits price anomalies before vente commit
+  vet_sop_approval: false,           // Vétérinaire sign-off before cycle init
+  audit_log_enabled: true            // Always append audit log (passive, non-intrusive)
+};
+
+// ── Audit Log : pure append-only function (never blocks save) ──
+function logAudit(action, details) {
+  if (!GOVERNANCE.audit_log_enabled) return Promise.resolve();
+  if (!S.user || !SID.fondateur) return Promise.resolve();
+  
+  var n = _nowDakar();
+  var timestamp = today() + ' ' + (n.hour<10?'0':'') + n.hour + ':' + (n.minute<10?'0':'') + n.minute;
+  var row = [
+    S.user || '',           // col A: user
+    action || '',           // col B: action (e.g., 'SaveFiche', 'SavePesee', 'ResetSOP')
+    details.sheetName || '', // col C: Sheets name affected
+    details.range || '',     // col D: range written
+    JSON.stringify(details.values || []).substring(0, 100), // col E: data summary (truncated)
+    timestamp,             // col F: timestamp
+    CYCLE.numCycle || '',  // col G: cycle number
+    details.status || 'OK', // col H: status (OK/PENDING/FAILED)
+    details.reason || ''   // col I: reason if PENDING/FAILED
+  ];
+  
+  // Non-blocking append (errors logged, not thrown)
+  return appendRow(SID.fondateur, 'Audit_Log!A:I', row).then(function(res){
+    if (!res || !res.ok) {
+      console.warn('[audit]', action, 'append failed:', res && res.err);
+    }
+  }).catch(function(err){
+    console.warn('[audit] error', action, err && err.message);
+  });
+}
+
+// ── Sync Status UI : display-only badge ──
+function _updateSyncStatusUI() {
+  var badge = document.querySelector('[data-sync-status]');
+  if (!badge) return;
+  
+  var status = 'unknown';
+  var color = '#88aa88';
+  var icon = '❓';
+  
+  if (LIVE.source === 'loading') {
+    status = 'syncing';
+    color = '#5ab4ff';
+    icon = '↻';
+  } else if (LIVE.source === 'live') {
+    status = 'synced';
+    color = '#4caf50';
+    icon = '✓';
+  } else if (LIVE.source === 'cache') {
+    status = 'offline';
+    color = '#ff9800';
+    icon = '⚠️';
+  }
+  
+  badge.textContent = icon;
+  badge.style.color = color;
+  badge.title = 'Sync: ' + status;
+}
+
+// ── Hook audit into key save functions (non-invasive) ──
+// Store original functions
+var _origSubmitActual = (typeof _submitActual === 'function') ? _submitActual : null;
+
+// Minimal audit wrapper (fires after sync completes, doesn't block)
+function _auditSubmitType(type) {
+  if (!GOVERNANCE.audit_log_enabled) return;
+  var sheetMap = {
+    'fiche': 'Fiche_Quotidienne',
+    'sop': 'SOP_Check',
+    'stock': 'Stock_Nourriture',
+    'inc': 'Incidents',
+    'pesee': 'Pesees',
+    'sante': 'Sante_Mortalite',
+    'bilan': 'Hebdomadaire',
+    'vente': 'Ventes_Betes'
+  };
+  if (!sheetMap[type]) return;
+  
+  setTimeout(function(){
+    logAudit('Submit:' + type, {
+      sheetName: sheetMap[type],
+      range: sheetMap[type] + '!A:I',
+      values: [],
+      status: 'OK'
+    });
+  }, 500); // Fire async after main save completes
+}
+
+// ── Notify sync status changes ──
+var _lastLiveSource = null;
+setInterval(function(){
+  if (LIVE.source !== _lastLiveSource) {
+    _lastLiveSource = LIVE.source;
+    _updateSyncStatusUI();
+  }
+}, 1000);
+
 // R-13 : Service Worker — consultation hors-ligne
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(function(){});
