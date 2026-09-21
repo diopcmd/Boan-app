@@ -2377,6 +2377,9 @@ function _getSubtabsForTab(tab, user) {
     var _canObj = (user === 'fondateur' || user === 'rga');
     var _l = ['treso','kpi','betes','incidents'];
     if (_canObj) _l = _l.concat(['ventes','objectifs','contacts','sopvet','cycles']);
+    if (user !== 'fondateur') {
+      return _l;
+    }
     _l.push('gonogo');
     return _l;
   }
