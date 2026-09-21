@@ -10253,7 +10253,23 @@ function viewLiv(){
     } else if(LIVE._histCycles==='loading'){
       view+='<div style="color:#7a9a7a;font-size:12px">Chargement…</div>';
     } else if(!LIVE._histCycles.length){
-      view+='<div style="color:#7a9a7a;font-size:12px;padding:12px 0">Aucun cycle archivé pour le moment.<br><br>À chaque clôture de cycle, un snapshot enrichi est enregistré automatiquement ici.</div>';
+      var _curCycleDate = CYCLE.dateDebut ? isoToFr(CYCLE.dateDebut) : 'Non démarré';
+      var _curCycleNb = CYCLE.numCycle || 1;
+      var _curCycleBetes = CYCLE.nbBetes || 0;
+      var _curCycleActives = MOCK.betes || _curCycleBetes;
+      view+='<div style="background:'+(LIGHT_MODE?'#e8f5ea':'#0f2a1a')+';border:1px solid '+(LIGHT_MODE?'#88bb88':'#3a7a3a')+';border-radius:10px;padding:14px;margin-top:8px">'
+        +'<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">'
+        +'<div><div style="font-size:15px;font-weight:800;color:'+(LIGHT_MODE?'#1a2e1a':'#fff')+'">Cycle '+_curCycleNb+'</div>'
+        +'<div style="font-size:10px;color:'+(LIGHT_MODE?'#557755':'#88aa88')+'">Cycle actif · début : '+_curCycleDate+'</div></div>'
+        +'<span style="font-size:10px;background:#2d6a2d;color:#fff;border-radius:4px;padding:3px 7px">EN COURS</span>'
+        +'</div>'
+        +'<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">'
+        +'<div style="background:'+(LIGHT_MODE?'rgba(0,0,0,.06)':'#162a16')+';border-radius:7px;padding:7px;text-align:center"><div style="font-size:15px;font-weight:700;color:#C8A06A">'+_curCycleActives+'/'+_curCycleBetes+'</div><div style="font-size:9px;color:'+(LIGHT_MODE?'#557755':'#88aa88')+'">Bêtes actives</div></div>'
+        +'<div style="background:'+(LIGHT_MODE?'rgba(0,0,0,.06)':'#162a16')+';border-radius:7px;padding:7px;text-align:center"><div style="font-size:15px;font-weight:700;color:#C8A06A">'+(MOCK.stock||0)+' sem.</div><div style="font-size:9px;color:'+(LIGHT_MODE?'#557755':'#88aa88')+'">Stock aliments</div></div>'
+        +'<div style="background:'+(LIGHT_MODE?'rgba(0,0,0,.06)':'#162a16')+';border-radius:7px;padding:7px;text-align:center"><div style="font-size:15px;font-weight:700;color:#C8A06A">'+(MOCK.gmq||0)+'</div><div style="font-size:9px;color:'+(LIGHT_MODE?'#557755':'#88aa88')+'">GMQ kg/j</div></div>'
+        +'</div>'
+        +'<div style="font-size:10px;color:'+(LIGHT_MODE?'#557755':'#7a9a7a')+';margin-top:10px">Les cycles clôturés apparaîtront ici avec leur bilan détaillé.</div>'
+        +'</div>';
     } else {
       var _hRows=[].concat(LIVE._histCycles).reverse();
       if (!S._cycleExpanded) S._cycleExpanded = {}; // état accordéon par index
