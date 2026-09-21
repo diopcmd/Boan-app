@@ -1,5 +1,5 @@
 # BOAN — Documentation Complète de l'Application
-> Version 1.3 — Mise à jour Juillet 2026 (notifications CNAAS immédiates + cron)
+> Version 1.4 — Mise à jour Septembre 2026 (navigation par rôle, stock et historique des cycles)
 > Branche de référence : `main` · App en prod : `https://boan-app-9u5e.vercel.app`
 > Codebase : `index.html` ~9 600 lignes · ES5 strict (`var`, pas `const`/`let`/arrow)
 
@@ -154,8 +154,8 @@ Le correctif actuel renforce la cohérence entre le flux de saisie SOP et le sui
 |---|---|---|---|---|
 | **fondateur** | `fondateur` | France | Tout | `SID.fondateur` |
 | **gerant** | `gerant` | Thiès, Sénégal | Dashboard + Saisie + Guide | `SID.gerant` |
-| **rga** | `rga` | Dakar | Dashboard + Livrables + Marché + Guide | `SID.rga` |
-| **commerciale** | `fallou` | Foirail | Dashboard + Marché + Guide | `SID.fallou` |
+| **rga** | `rga` | Dakar | Dashboard + Livrables | `SID.rga` |
+| **commerciale** | `fallou` | Foirail | Dashboard + Marché | `SID.fallou` |
 
 ### 3.2 Matrice des onglets
 
@@ -165,7 +165,9 @@ Le correctif actuel renforce la cohérence entre le flux de saisie SOP et le sui
 | Saisie | ✅ | ✅ | ❌ | ❌ |
 | Livrables | ✅ | ❌ | ✅ | ❌ |
 | Marché | ✅ | ❌ | ✅ | ✅ |
-| Guide | ✅ | ✅ | ✅ | ✅ |
+| Guide | ❌ | ✅ | ❌ | ❌ |
+
+Le Guide intégré est réservé au Gérant. Dans Livrables, les sous-onglets **Trésorerie** et **Go/No-Go** sont réservés au Fondateur ; la RGA conserve les outils de contrôle, dont **Cycles**.
 
 ### 3.3 Matrice des écritures Sheets
 
@@ -303,7 +305,7 @@ Synchronisé vers les 4 sheets par `_syncCycle()`.
 | `Suivi_Aliments` | A:C | Date, Type, Prix | Prix aliments (FCFA/kg) |
 | `KPI_Mensuels` | A:K | Date, NbBêtes, GMQ, Stock, Tréso, ... | KPI calculés mensuels |
 | `KPI_Hebdo` | A:J | Semaine, ... | KPI calculés hebdo |
-| `Historique_Cycles` | A:O | DateDebut, DateFin, NbBêtes, PoidsDepart, PoidsFin, ... | Archive cycles |
+| `Historique_Cycles` | A:AB | Début, fin, durée, bêtes, mortalité, poids, GMQ, coûts, recettes, bénéfice, ROI et contexte | Archive cycles enrichie |
 | `SOP_Protocol` | A:E | J, Ico, Label, Type, Note | Protocole SOP véto |
 
 ### 4.5 Stratégie d'écriture — `appendRow()` intelligent
@@ -682,14 +684,14 @@ Gérés par `S.sub`, changement via `chSub(s)`.
 
 | Sous-onglet | Contenu |
 |---|---|
-| **Trésorerie** | Solde actuel + flux détaillé (capital → dépenses → solde) + source KPI/sim/capital |
+| **Trésorerie** | Solde actuel + flux détaillé (Fondateur uniquement) |
 | **KPI** | Barres Actuel vs Objectif (GMQ, stock, bêtes, poids) + CA projeté + coût/kg + marge/bête |
 | **Bêtes** | Courbe de croissance SVG par animal + poids/projection + seuil rentabilité + IC + date vente projetée |
 | **Incidents** | Liste incidents ouverts/clôturés + interface de clôture + synthèse statistique |
-| **Go/No-Go** | 8 critères (3 auto + 5 manuels) : véto, CNAAS, incidents, cash, bêtes, contrats, infra, sécurité |
+| **Go/No-Go** | 8 critères (Fondateur uniquement) : véto, CNAAS, incidents, cash, bêtes, contrats, infra, sécurité |
 | **Objectifs** | Éditeur d'objectifs zootechniques + financiers + marché (persistés Config_App) |
 | **SOP Véto** | Éditeur de protocole vétérinaire + calendrier fusionné + historique validations |
-| **Cycles** | Tableau historique des cycles passés (depuis Historique_Cycles) |
+| **Cycles** | Cycle actif et cycles clôturés depuis `Historique_Cycles` |
 
 ### 10.4 Marché (`viewMarche()`)
 

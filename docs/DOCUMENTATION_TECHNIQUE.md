@@ -1,7 +1,7 @@
 ﻿# DOCUMENTATION TECHNIQUE — BOAN App
 
 Référence développeur pour l'application de gestion d'élevage **BOAN**.  
-**Branche de référence** : `main` — ~11k lignes — Juillet 2026
+**Branche de référence** : `main` — ~12k lignes — Septembre 2026
 
 ---
 
@@ -11,10 +11,10 @@ Référence développeur pour l'application de gestion d'élevage **BOAN**.
 
 ```javascript
 var USERS = {
-  fondateur:      {name:'Direction',              tabs:['dashboard','saisie','livrables','marche','rapports','guide']},
+  fondateur:      {name:'Direction',              tabs:['dashboard','saisie','livrables','marche','rapports']},
   gerant:         {name:'Gerant terrain',         tabs:['dashboard','saisie','guide']},
-  rga:            {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables','rapports','guide']},
-  commerciale:    {name:'Commerciale',            tabs:['dashboard','marche','guide']},
+  rga:            {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables']},
+  commerciale:    {name:'Commerciale',            tabs:['dashboard','marche']},
 };
 ```
 
@@ -47,8 +47,10 @@ var USERS = {
 |---|---|---|---|
 | **Fondateur** | Tous onglets | Config, cycle | Direction : vue complète, gestion stratégique |
 | **Gérant** | Dashboard + Saisie | Pesée, Fiche, Stock, Incidents, Santé | Terrain : données quotidiennes |
-| **RGA** | Dashboard + Livrables + Rapports | Contrôle CNAAS, validation | Admin : conformité et pilotage |
+| **RGA** | Dashboard + Livrables | Contrôle CNAAS, validation | Admin : conformité et pilotage |
 | **Commerciale** | Dashboard + Marché | Prix foirail, prix aliments | Commercial : stratégie prix |
+
+Le Guide est affiché uniquement pour le Gérant. Dans Livrables, Trésorerie et Go/No-Go sont réservés au Fondateur ; l’onglet Cycles affiche le cycle actif et les archives disponibles.
 
 ### Notifications (état réel)
 
@@ -103,6 +105,14 @@ var USERS = {
 | `_submitActual()` | Soumissions silencieusement perdues |
 | `calcSemaine()` | Semaine fausse dans PDF, bilan, KPI, alerte vendredi |
 | `calcStockLocal()` | Stock faux sur dashboard + sidebar + alertes |
+
+### Calcul du stock aliments
+
+La formule canonique est :
+
+`semaines = somme(max(0, ajouts - consommations) par aliment) / (ration_par_bete × nombre_de_betes × 7)`
+
+Elle est partagée par l’affichage local, la synchronisation Sheets, la saisie de stock et l’initialisation d’un cycle. Les aliments ajoutés pendant l’initialisation peuvent être supprimés avant validation ; leur type personnalisé est alors retiré des suggestions mémorisées.
 | `appendRow()` / `readSheet()` | Toutes les lectures/écritures Sheets |
 | `saveCycle()` | Reset cycle corrompu — données perdues |
 
@@ -706,7 +716,7 @@ cycleDebut         ISO YYYY-MM-DD — dupliqué pour accès rapide
 numCycle           entier — numéro du cycle courant (utile pour tests — préfixe IDs bêtes)
 ```
 
-### Historique_Cycles — A:O *(créer manuellement dans le sheet Fondateur)*
+### Historique_Cycles — A:AB *(créer manuellement dans le sheet Fondateur)*
 ```
 A  Debut       ISO YYYY-MM-DD
 B  Fin         DD/MM/YYYY

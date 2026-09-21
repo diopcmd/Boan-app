@@ -5,7 +5,7 @@ Pilotage à distance multi-rôles : direction, gérant terrain, RGA, commerciale
 
 **Production** → https://boan-app-9u5e.vercel.app  
 **Stack** : Vanilla JS ES5 · Vercel Serverless · Google Sheets API v4  
-**État** : mis à jour Juillet 2026 (branche `main`) — notifications CNAAS immédiates + cron actif
+**État** : mis à jour Septembre 2026 (branche `main`) — navigation par rôle, stock par aliment et historique des cycles
 
 ---
 
@@ -39,10 +39,10 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 
 | Rôle | Identifiant | Onglets | Description |
 |---|---|---|---|
-| Fondateur / Direction | `fondateur` | Dashboard · Saisie · Livrables · Marché · Rapports · Guide | Lecture/écriture total, configuration, clôture cycle |
+| Fondateur / Direction | `fondateur` | Dashboard · Saisie · Livrables · Marché · Rapports | Lecture/écriture total, configuration, clôture cycle |
 | Gérant terrain | `gerant` | Dashboard · Saisie · Guide | Saisies quotidiennes terrain |
-| RGA | `rga` | Dashboard · Livrables · Rapports · Guide | Analyse, contrôle, recommandations |
-| Commerciale | `commerciale` | Dashboard · Marché · Guide | Veille prix foirail et aliments, **saisie des ventes de bêtes** |
+| RGA | `rga` | Dashboard · Livrables | Analyse, contrôle, recommandations |
+| Commerciale | `commerciale` | Dashboard · Marché | Veille prix foirail et aliments, **saisie des ventes de bêtes** |
 
 ---
 
@@ -97,6 +97,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - **Fiche journalière** — nb bêtes, alimentation, eau, état enclos, alertes si nourris=NON ou eau=NON
 - **Checklist SOP** — vérification procédures (nettoyage, désinfection, quarantaine…) + score compliance X/6
 - **Mouvements de stock** — ajout, consommation, inventaire aliments, rapport mensuel partageable
+- **Calcul du stock** — semaines restantes = stock net positif par aliment / (ration par bête × nombre de bêtes × 7)
 - **Pesées** — poids individuel par bête, calcul GMQ sur intervalles réels inter-pesées, alerte doublon
 - **Santé / Mortalité** — symptômes, traitement, coût, issue (décès → filtre automatique des bêtes décédées)
 - **Incidents** — signalement avec gravité, action corrective, clôture
@@ -113,7 +114,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - **Analyse IA** — Claude Sonnet (fondateur uniquement)
 
 ### Livrables (fondateur / RGA)
-- **Trésorerie** — flux réels (frais santé datés, achat veaux, burn rate vs cible, projection fin cycle)
+- **Trésorerie** *(Fondateur uniquement)* — flux réels (frais santé datés, achat veaux, burn rate vs cible, projection fin cycle)
 - **KPI** — barres GMQ / stock / bêtes / poids / projection CA vs objectifs configurables
 - **Bêtes** — courbes de croissance individuelle, IC (indice consommation), GMQ prédictif (régression linéaire), seuil rentabilité/bête
 - **Incidents** — liste avec gravité, statut, clôture
@@ -132,7 +133,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
   - Champ `sopLabel` sur chaque entrée SOP → isole les étapes proches (ex: Vitamine J+1 vs Déparasitage J+7 ne se valident plus mutuellement)
   - Pesée SOP → formulaire pesée avec bannière contextuelle J+N
   - Éditeur du protocole (onglet SOP Véto) : ajout/modif/suppression étapes, persisté dans `Config_App` — **fondateur uniquement**
-- **Cycles archivés** — accordéon (tap pour déplier) dans Livrables > Cycles. Archive automatique **28 colonnes** (A:AB) : bénéfice net, ROI annualisé, taux mortalité, coût aliment, gain poids total, coût/kg gain, prix kg vif, BCS entrée, pathologies, vaccins, région fournisseur, saison. Backup localStorage (`_cycleToArchive`) protège contre perte réseau.
+- **Cycles** — le cycle actif est toujours visible dans Livrables > Cycles ; les cycles clôturés apparaissent en accordéon (tap pour déplier) depuis `Historique_Cycles`. Archive automatique **28 colonnes** (A:AB) : bénéfice net, ROI annualisé, taux mortalité, coût aliment, gain poids total, coût/kg gain, prix kg vif, BCS entrée, pathologies, vaccins, région fournisseur, saison. Backup localStorage (`_cycleToArchive`) protège contre perte réseau.
 - **Formulaire de clôture** (`pageClotureCycle`) — 3 blocs avant reset : 💰 Vente (recette + prix moyen/bête), 🐄 Approvisionnement (région, BCS, contexte Tabaski), 🩺 Santé (pathologies, vaccins). Tous optionnels.
 - **Numéro de cycle** — `CYCLE.numCycle` éditable par le fondateur (modal init + onglet Objectifs) ; IDs bêtes préfixés `Cx-NNN` ; affiché sur le dashboard hero card
 
@@ -148,8 +149,8 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - **Queue offline** : saisies mises en file si connexion absente, synchronisées à la reconnexion
 - **Historique cycles** : archivage snapshot automatique (nb bêtes, GMQ, marge, poids, dates) avant chaque clôture de cycle
 
-### Guides intégrés *(nouveau)*
-- **Onglet Guide** dans chaque rôle — contenu opérationnel calibré par rôle
+### Guides imprimables
+- **Onglet Guide** conservé uniquement pour le Gérant — contenu opérationnel calibré pour le terrain
 - **4 guides HTML imprimables** dans `/guides/` — exportables en PDF depuis le navigateur :
   - `guides/fondateur.html` — checklist cycle, pilotage hebdo, décision vente, limites du modèle
   - `guides/gerant.html` — rythme quotidien, urgences, contacts à remplir (plastifiable)

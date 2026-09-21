@@ -12,7 +12,7 @@ Tu travailles sur **BOANR**, une application web mobile de gestion d'élevage bo
 - **GitHub** : https://github.com/diopcmd/Boan-app (branche `main`)
 - **Dossier local** : clone local de travail du dépôt
 - **Langue** : Tout en français (code, UI, communications)
-- **État courant** : branche `main` (Juillet 2026) — notifications CNAAS immédiates + cron + workflow Appeler/Fait RGA
+- **État courant** : branche `main` (Septembre 2026) — navigation par rôle, stock par aliment, historique des cycles et notifications CNAAS
 - **Webhook Vercel** : actif → auto-déploiement sur push `main`
 
 ---
@@ -88,10 +88,10 @@ SENDGRID_TO
 
 | Rôle | Identifiant | Onglets | SID reçu au login |
 |---|---|---|---|
-| Fondateur / Direction | `fondateur` | Dashboard, Saisie, Livrables, Marché, Rapports, Guide | `{fondateur, gerant, fallou}` |
+| Fondateur / Direction | `fondateur` | Dashboard, Saisie, Livrables, Marché, Rapports | `{fondateur, gerant, fallou}` |
 | Gérant terrain | `gerant` | Dashboard, Saisie | `{gerant, fondateur}` |
-| RGA | `rga` | Dashboard, Livrables, Rapports, Guide | `{rga, gerant, fondateur}` |
-| Commerciale | `fallou` | Dashboard, Marché, Guide (+ fiche commerciale) | `{fallou, fondateur}` |
+| RGA | `rga` | Dashboard, Livrables | `{rga, gerant, fondateur}` |
+| Commerciale | `fallou` | Dashboard, Marché (+ fiche commerciale) | `{fallou, fondateur}` |
 
 > **Renommage** : le rôle `fallou` s'appelle désormais "commerciale" dans l'UI et les variables internes (`_sigComm`, guard `u==='fallou'` inchangé). Identifiants Vercel/Sheets inchangés.
 
@@ -465,7 +465,8 @@ L6013  viewLiv()          L6776  viewMarche()
 - `fiche`, `SOP`, `stock`, `inc`, `pesée`, `santé`, `bilan` + **`📅 SOP Véto`** (lecture seule — calendrier protocole avec statuts ✅/⚠️/🔔/📅 calculés depuis `CYCLE.dateDebut`, compteur réalisés)
 
 ### Livrables — onglets fondateur/rga
-- Trésorerie, KPI, Bêtes (courbes de croissance + seuil de rentabilité), **Objectifs**, **SOP Véto**, **Calendrier**, Go/No-Go
+- Fondateur : Trésorerie, KPI, Bêtes, Objectifs, SOP Véto, Cycles et Go/No-Go
+- RGA : KPI, Bêtes, Incidents, Ventes, Objectifs, Contacts, SOP Véto et Cycles
 - Onglet Bêtes : `poidsFinal` calculé dans les 2 branches (LIVE + démo)
 - **SOP Véto** : éditeur complet du protocole (ajout/modification/suppression étapes, ↺ réinitialiser, persisté via `saveObjectifs()`)
 - **Calendrier** : vue calendrier full — dates théoriques J+N avec statuts couleur, compteur complétés/total
@@ -610,8 +611,8 @@ if (_pendingArch && _pendingArch.dateDebut && SID.fondateur) {
 - **L'éditeur de protocole est UNIQUEMENT dans Livrables > SOP Véto** (il a été retiré de Livrables > Objectifs car doublon)
 
 ### Guide situationnel (viewGuide)
-- `viewGuide()` — accessible depuis le Dashboard (bouton "Guide")
-- Chaque rôle a sa propre vue situationnelle : gérant, fondateur, rga, commerciale
+- `viewGuide()` — accessible uniquement au Gérant depuis l’onglet Guide
+- Les autres rôles utilisent leurs écrans opérationnels sans onglet Guide
 - **Guide gérant** : liste des actions prioritaires du jour (SOP, fiche, pesée…)
 - **Guide fondateur / rga** : vue analytique synthétique + indicateurs de performance
 - **Guide commerciale** : fiche de vente rapide, signal marché, poids projeté
