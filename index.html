@@ -9297,9 +9297,10 @@ function saveObjectifs(){
 }
 function viewLiv(){
   var _canObj=(S.user==='fondateur'||S.user==='rga');
-  var subs=[['treso','Trésorerie'],['kpi','KPI'],['betes','Bêtes'],['incidents','Incidents']];
+  var subs=[['kpi','KPI'],['betes','Bêtes'],['incidents','Incidents']];
   if(_canObj) subs.push(['ventes','💰 Ventes'],['objectifs','Objectifs'],['contacts','📞 Contacts'],['sopvet','📅 SOP Véto'],['cycles','📜 Cycles']);
-  subs.push(['gonogo','Go/No-Go']);
+  if(S.user==='fondateur') subs.unshift(['treso','Trésorerie']);
+  if(S.user==='fondateur') subs.push(['gonogo','Go/No-Go']);
   var stabs=subs.map(function(s){return'<div class="stab '+(S.sub===s[0]?'on':'')+'" onclick="chSub(\''+s[0]+'\')">'+s[1]+'</div>';}).join('');
   var view='';
   if(S.sub==='treso'){
