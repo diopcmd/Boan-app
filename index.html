@@ -607,10 +607,10 @@ body.light .simu-wrap [style*="color:#eee"]{color:#1a2e1a !important}
 // USERS — credentials gérés par /api/auth (Vercel Environment Variables)
 // Structure conservée côté client pour la navigation (sans les mots de passe)
 var USERS = {
-  fondateur: {name:'Direction',              tabs:['dashboard','saisie','livrables','marche','rapports','guide']},
+  fondateur: {name:'Direction',              tabs:['dashboard','saisie','livrables','marche','rapports']},
   gerant:    {name:'Gerant terrain',         tabs:['dashboard','saisie','guide']},
-  rga:       {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables','guide']},
-  commerciale:    {name:'Commerciale',            tabs:['dashboard','marche','guide']},
+  rga:       {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables']},
+  commerciale:    {name:'Commerciale',            tabs:['dashboard','marche']},
 };
 
 // RAPPORTS — Système centralisé de rapports par acteur
