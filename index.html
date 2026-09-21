@@ -4537,15 +4537,18 @@ function chSub(s){
   }
 }
 function swUser(k){
-  if(S.user!=='fondateur')return;
-  S.user=k; S.dd=false;
+  if(S.user!=='fondateur' || !USERS[k]) return;
   var _nav=_restoreNavState(k);
-  if(_nav){
-    chTab(_nav.tab);
-    if(_nav.sub) chSub(_nav.sub);
-    return;
-  }
-  chTab(USERS[k].tabs[0]);
+  var _tab = (_nav && USERS[k].tabs.indexOf(_nav.tab) !== -1) ? _nav.tab : USERS[k].tabs[0];
+  S.user=k;
+  S.dd=false;
+  S.tab=_tab;
+  S.sub=_normalizeSubForTab(_tab, _nav ? _nav.sub : '', k);
+  S.msg='';
+  _saveNavState();
+  if(_tab==='marche'){ setTimeout(loadPrix, 50); setTimeout(loadAlimPrix, 100); }
+  r();
+  _animateTabContent('tab');
 }
 
 // Floating label field helper
