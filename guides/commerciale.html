@@ -27,26 +27,11 @@
   .cadence-freq{font-size:22px;font-weight:800;color:#2d6a2d}
   .cadence-label{font-size:11px;color:#557755;margin-top:4px}
   .cadence-detail{font-size:11px;color:#334433;margin-top:6px;line-height:1.4}
-  .steps{counter-reset:step}
-  .step{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #f0f5f0}
-  .step:last-child{border-bottom:none}
-  .step-num{min-width:26px;height:26px;background:#2d6a2d;color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex-shrink:0}
   .footer{margin-top:20px;padding-top:10px;border-top:2px solid #d0e8d0;font-size:10px;color:#888;display:flex;justify-content:space-between}
-  .signal-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-  .signal-card{border:1px solid #d0e8d0;border-radius:6px;padding:8px;background:#f9fff9}
-  .signal-ico{font-size:20px;margin-bottom:4px}
-  .signal-label{font-size:11px;font-weight:700;color:#1a3a1a}
-  .signal-desc{font-size:10px;color:#557755;margin-top:2px;line-height:1.3}
-  @media print{
-    body{padding:12px;font-size:12px}
-    h1{font-size:18px}
-    .no-print{display:none}
-    @page{margin:1.5cm;size:A4}
-  }
+  @media print{body{padding:12px;font-size:12px} h1{font-size:18px} .no-print{display:none} @page{margin:1.5cm;size:A4}}
 </style>
 </head>
 <body>
-
 <div class="header">
   <div>
     <h1>💹 BOAN — Guide Commerciale</h1>
@@ -54,7 +39,6 @@
   </div>
   <div class="role-badge">COMMERCIALE</div>
 </div>
-
 <button class="no-print" onclick="window.print()" style="background:#2d6a2d;color:#fff;border:none;border-radius:6px;padding:8px 18px;font-size:12px;cursor:pointer;margin-bottom:16px">🖨️ Imprimer / Enregistrer en PDF</button>
 
 <h2>🎯 Rôle de la commerciale</h2>
@@ -63,31 +47,15 @@
   <div class="row"><div class="ico">📈</div><div><div class="label">Suit les prix du marché</div><div class="desc">Elle relève régulièrement les prix de l'alimentation et des bovins afin d'alimenter les décisions du cycle.</div></div></div>
   <div class="row"><div class="ico">🧾</div><div><div class="label">Enregistre les ventes</div><div class="desc">Elle saisit les ventes dans l'application ou le fichier dédié pour refléter la réalité commerciale.</div></div></div>
   <div class="row"><div class="ico">📚</div><div><div class="label">Gère les informations fournisseurs</div><div class="desc">Elle tient le répertoire des fournisseurs et le transmet à la RGA avant chaque démarrage de cycle.</div></div></div>
-  <div class="row"><div class="ico">🔔</div><div><div class="label">Réalise la veille</div><div class="desc">Elle met à jour l'app sur les prix alimentation du marché tous les 3 semaines et les prix bovins tous les 4 semaines.</div></div></div>
+  <div class="row"><div class="ico">🔔</div><div><div class="label">Réalise la veille</div><div class="desc">Elle met à jour l'application sur les prix alimentation du marché tous les 3 semaines et les prix bovins tous les 4 semaines.</div></div></div>
 </div>
 
 <h2>🧩 Processus clés</h2>
-<div class="two-col">
-  <div class="card">
-    <h3>Achat alimentation</h3>
-    <div class="row"><div class="ico">💬</div><div><div class="label">Négociation</div><div class="desc">Elle négocie directement avec le fournisseur et programme l'appel fournisseur.</div></div></div>
-    <div class="row"><div class="ico">📦</div><div><div class="label">Relation fournisseur</div><div class="desc">Elle suit les offres, les délais et la qualité pour sécuriser l'achat.</div></div></div>
-  </div>
-  <div class="card">
-    <h3>Achat bovins</h3>
-    <div class="row"><div class="ico">🧭</div><div><div class="label">Prospection</div><div class="desc">Elle contacte les fournisseurs fiables et se rend sur le marché plusieurs semaines avant l'achat.</div></div></div>
-    <div class="row"><div class="ico">💸</div><div><div class="label">Négociation</div><div class="desc">Elle négocie le prix avant validation par la RGA et le paiement.</div></div></div>
-  </div>
-  <div class="card">
-    <h3>Vente bovins</h3>
-    <div class="row"><div class="ico">🗣️</div><div><div class="label">Négociation</div><div class="desc">Elle négocie le prix avec l'acheteur, encaisse l'acompte puis le solde et enregistre la vente.</div></div></div>
-    <div class="row"><div class="ico">📋</div><div><div class="label">Suivi de vente</div><div class="desc">Elle assure le bon enregistrement de la vente dans l'application ou le fichier dédié.</div></div></div>
-  </div>
-  <div class="card">
-    <h3>Début de cycle</h3>
-    <div class="row"><div class="ico">🚀</div><div><div class="label">Participation</div><div class="desc">Elle participe à l'état des lieux et à la réunion de début de cycle, et est présente lors de la réception des bovins.</div></div></div>
-    <div class="row"><div class="ico">📅</div><div><div class="label">Avant l'achat</div><div class="desc">Elle prépare les contacts, les fournisseurs, le contexte du marché et les offres à venir.</div></div></div>
-  </div>
+<div class="card">
+  <div class="row"><div class="ico">📦</div><div><div class="label">Achat alimentation</div><div class="desc">Elle négocie directement avec le fournisseur, programme l'appel fournisseur puis prépare la validation de la RGA.</div></div></div>
+  <div class="row"><div class="ico">🐄</div><div><div class="label">Achat bovins</div><div class="desc">Elle contacte les fournisseurs fiables, se rend sur le marché à l'avance et négocie le prix avant validation avec la RGA.</div></div></div>
+  <div class="row"><div class="ico">💸</div><div><div class="label">Vente bovins</div><div class="desc">Elle négocie le prix avec l'acheteur, encaisse l'acompte puis le solde, et enregistre la vente.</div></div></div>
+  <div class="row"><div class="ico">🚀</div><div><div class="label">Début de cycle</div><div class="desc">Elle participe à l'état des lieux, à la réunion de début de cycle et est présente lors de la réception des bovins.</div></div></div>
 </div>
 
 <h2>📅 Réunions indispensables</h2>
@@ -95,8 +63,8 @@
   <div class="row"><div class="ico">📦</div><div><div class="label">Planification achat alimentation</div><div class="desc">Mensuelle, 2 semaines après le début du cycle. Elle fait le point sur les besoins et les fournisseurs.</div></div></div>
   <div class="row"><div class="ico">🐄</div><div><div class="label">Planification achat bovins</div><div class="desc">Mensuelle, après chaque début de cycle. Elle aide à piloter les achats selon les opportunités du marché.</div></div></div>
   <div class="row"><div class="ico">🌾</div><div><div class="label">Réunion ratio alimentation</div><div class="desc">2 semaines avant chaque début de cycle. Elle alimente la décision sur la structure du ratio.</div></div></div>
-  <div class="row"><div class="ico">🚀</div><div><div class="label">Réunion de début de cycle</div><div class="desc">Au démarrage du cycle, elle confirme son rôle et réunit les informations essentielles de marché.</div></div></div>
-  <div class="row"><div class="ico">🚦</div><div><div class="label">Réunion Go/No-Go</div><div class="desc">Avant tout lancement ou relance. Elle apporte les éléments du marché pour la décision finale.</div></div></div>
+  <div class="row"><div class="ico">🚀</div><div><div class="label">Réunion de début de cycle</div><div class="desc">Au démarrage du cycle, elle apporte les éléments du marché et confirme son rôle dans la mise en route du cycle.</div></div></div>
+  <div class="row"><div class="ico">🚦</div><div><div class="label">Réunion Go/No-Go</div><div class="desc">Avant tout lancement ou relance. Elle apporte les éléments du marché pour la décision finale du CEO.</div></div></div>
 </div>
 
 <h2>📊 Rythme de mise à jour</h2>
@@ -118,119 +86,12 @@
   <div class="info-title">Ce qui doit absolument être suivi</div>
   <div class="info-row">• Les prix ne doivent pas être saisis au hasard : ils doivent refléter le marché réel et les opportunités du moment.</div>
   <div class="info-row">• Les ventes doivent être enregistrées rapidement pour tenir la trésorerie et les statistiques à jour.</div>
-  <div class="info-row">• Le commercial doit rester en contact régulier avec la RGA et le CEO pour éviter les mauvaises surprises.</div>
+  <div class="info-row">• La commerciale doit rester en lien régulier avec la RGA et le CEO pour éviter les mauvaises surprises.</div>
 </div>
 
 <div class="footer">
   <span>BOAN — Guide Commerciale</span>
-  <span>Veille marché et métiers du commerce</span>
-</div>
-
-</body>
-</html>
-    <div class="step"><div class="step-num">2</div><div><div class="label">Ajuster le prix de vente visé (sn)</div><div class="desc">Tester 3 valeurs : prix bas du foirail / prix moyen / prix attendu dans 3 semaines.</div></div></div>
-    <div class="step"><div class="step-num">3</div><div><div class="label">Lire la marge brute par tête</div><div class="desc">Est-elle ≥ margeParBeteMin ? (configuré dans Livrables > Objectifs). Si oui : signal favorable.</div></div></div>
-    <div class="step"><div class="step-num">4</div><div><div class="label">Lire le prix seuil de rentabilité</div><div class="desc">C'est le prix minimum sous lequel on perd de l'argent. Ne jamais vendre en dessous.</div></div></div>
-    <div class="step"><div class="step-num">5</div><div><div class="label">Partager le rapport</div><div class="desc">Bouton "Partager" dans le Simulateur. Envoyer à la Direction avec votre recommandation.</div></div></div>
-  </div>
-</div>
-
-<!-- ═══ SIGNAUX DE VENTE ═══ -->
-<h2>🏁 Quand déclencher l'alerte vente — Les 4 signaux</h2>
-<div class="signal-grid">
-  <div class="signal-card">
-    <div class="signal-ico">⚖️</div>
-    <div class="signal-label">Signal poids</div>
-    <div class="signal-desc">Poids moyen ≥ poids cible configuré. Voir Dashboard > Pesées. Bêtes biologiquement prêtes.</div>
-  </div>
-  <div class="signal-card">
-    <div class="signal-ico">📉</div>
-    <div class="signal-label">Signal GMQ plateau</div>
-    <div class="signal-desc">GMQ en plateau ou décroissant depuis 2 pesées. Gain marginal nul. Chaque jour coûte sans gagner.</div>
-  </div>
-  <div class="signal-card">
-    <div class="signal-ico">📅</div>
-    <div class="signal-label">Signal fin de cycle</div>
-    <div class="signal-desc">Fin de cycle ≤ 2–3 semaines. Urgence de positionnement au foirail avant les autres vendeurs.</div>
-  </div>
-  <div class="signal-card">
-    <div class="signal-ico">💹</div>
-    <div class="signal-label">Signal marché</div>
-    <div class="signal-desc">Cours foirail ≥ objectifPrix. Fenêtre favorable. Ne pas attendre si les autres signaux sont aussi présents.</div>
-  </div>
-</div>
-
-<div style="height:12px"></div>
-
-<!-- ═══ RAPPORT MENSUEL ═══ -->
-<h2>📋 Rapport mensuel aliments</h2>
-<div class="card">
-  <div class="row"><div class="ico">📊</div><div><div class="label">Générer le rapport</div><div class="desc">Marché > Prix aliments > bouton "Rapport mensuel" (visible si des prix ont été saisis ce mois).</div></div></div>
-  <div class="row"><div class="ico">📤</div><div><div class="label">Partager</div><div class="desc">Copier/partager le texte généré. L'envoyer au Fondateur et au RGA en début de mois.</div></div></div>
-  <div class="row"><div class="ico">📈</div><div><div class="label">Ce que le rapport contient</div><div class="desc">Prix actuel vs mois précédent par type d'aliment. Variation en % et en FCFA/kg. Signal de tendance.</div></div></div>
-</div>
-
-<div class="footer">
-  <span>BOAN — Guide Commerciale</span>
-  <span>Généré depuis l'application BOAN.</span>
-</div>
-
-</body>
-</html>
-<h2>📐 Comment l'app calcule les chiffres du marché</h2>
-<div style="font-size:11px;color:#556655;margin-bottom:14px;border-left:3px solid #2d6a2d;padding-left:10px">
-  Chaque indication visible dans Marché et Dashboard est tirée de données saisies.
-  Si un chiffre vous semble faux, vérifiez la source indiquée ici.
-</div>
-
-<div class="card">
-  <h3>💹 Prix foirail affiché (Marché > Prix foirail)</h3>
-  <table style="width:100%;border-collapse:collapse;font-size:11px">
-    <tr style="background:#f0f5f0"><td style="padding:5px 8px;font-weight:700;width:30%">Source</td><td style="padding:5px 8px"><strong>Suivi_Marche!A:G</strong> — 10 derniers relevés. Col A = date, C = Bas, D = Moyen, E = Haut</td></tr>
-    <tr><td style="padding:5px 8px;font-weight:700">Prix affiché</td><td style="padding:5px 8px">Moyenne des prix "Moyen" (col D) sur les 10 derniers relevés. Le max affiché = max de la colonne E (Haut).</td></tr>
-    <tr style="background:#f0f5f0"><td style="padding:5px 8px;font-weight:700">Tendance</td><td style="padding:5px 8px">↑ ou ↓ = comparaison dernier relevé vs avant-dernier relevé (col D).</td></tr>
-    <tr><td style="padding:5px 8px;font-weight:700">Vs objectif</td><td style="padding:5px 8px">Badge vert si prix moyen actuel ≥ objectifPrix (Config_App). Badge rouge si inférieur.</td></tr>
-  </table>
-</div>
-
-<div class="card">
-  <h3>🧮 Seuil de rentabilité (Marché > Simulateur)</h3>
-  <table style="width:100%;border-collapse:collapse;font-size:11px">
-    <tr style="background:#f0f5f0"><td style="padding:5px 8px;font-weight:700;width:30%">Formule</td><td style="padding:5px 8px"><strong>Prix_break_even (F/kg vif) = (Capital + Charges alim) ÷ (poids_actuel_moyen × nbBêtes)</strong></td></tr>
-    <tr><td style="padding:5px 8px;font-weight:700">Capital</td><td style="padding:5px 8px">Config_Cycle col F (achat veaux + transport initial)</td></tr>
-    <tr style="background:#f0f5f0"><td style="padding:5px 8px;font-weight:700">Charges alim</td><td style="padding:5px 8px">prixAlim (F/kg) × ration/j × nbBêtes × jours_cycle (depuis dateDebut)</td></tr>
-    <tr><td style="padding:5px 8px;font-weight:700">Exemple</td><td style="padding:5px 8px">Capital 1 450 000 + 750 000 alim = 2 200 000 F. 18 bêtes × 340 kg = 6 120 kg → seuil = <strong>359 F/kg</strong></td></tr>
-  </table>
-</div>
-
-<div class="card">
-  <h3>💰 Marge projetée au cours saisi (Simulateur)</h3>
-  <table style="width:100%;border-collapse:collapse;font-size:11px">
-    <tr style="background:#f0f5f0"><td style="padding:5px 8px;font-weight:700;width:30%">Formule</td><td style="padding:5px 8px"><strong>Marge totale = (prix_saisi × poids_moyen × nbBêtes) − Capital − Charges alim</strong></td></tr>
-    <tr><td style="padding:5px 8px;font-weight:700">Marge / tête</td><td style="padding:5px 8px">Marge totale ÷ nbBêtes actives</td></tr>
-    <tr style="background:#f0f5f0"><td style="padding:5px 8px;font-weight:700">Attention</td><td style="padding:5px 8px">Transport foirail et commission courtier (2–5%) NON déduits. À soustraire manuellement.</td></tr>
-    <tr><td style="padding:5px 8px;font-weight:700">Exemple</td><td style="padding:5px 8px">1 800 F/kg × 340 kg × 18 = 11 016 000 F − 2 200 000 = <strong>8 816 000 F</strong> soit ~490 000 F/tête</td></tr>
-  </table>
-</div>
-
-<div class="card">
-  <h3>📊 Signaux automatiques de vente dans l'app</h3>
-  <table style="width:100%;border-collapse:collapse;font-size:11px">
-    <tr style="background:#f0f5f0"><td style="padding:5px 8px;font-weight:700;width:40%">Signal</td><td style="padding:5px 8px;font-weight:700">Comment c'est calculé</td></tr>
-    <tr><td style="padding:5px 8px">Poids ≥ poids cible</td><td style="padding:5px 8px">poids_actuel_moyen (dernière pesée) ≥ poidsCible (Config_App). Source : Pesees!C</td></tr>
-    <tr style="background:#f0f5f0"><td style="padding:5px 8px">GMQ en plateau</td><td style="padding:5px 8px">Différence GMQ semaine N vs semaine N-1 &lt; 0,05 kg/j sur 2 semaines consécutives.</td></tr>
-    <tr><td style="padding:5px 8px">Prix ≥ objectif</td><td style="padding:5px 8px">Dernier prix moyen (Suivi_Marche col D) ≥ objectifPrix (Config_App).</td></tr>
-    <tr style="background:#f0f5f0"><td style="padding:5px 8px">Fin cycle ≤ 2 sem</td><td style="padding:5px 8px">jours_restants = (dateDebut + dureeMois×30) − aujourd'hui &lt; 14</td></tr>
-  </table>
-</div>
-
-<div class="card">
-  <h3>🌽 Prix aliments affichés (Marché > Prix aliments)</h3>
-  <table style="width:100%;border-collapse:collapse;font-size:11px">
-    <tr style="background:#f0f5f0"><td style="padding:5px 8px;font-weight:700;width:30%">Source</td><td style="padding:5px 8px"><strong>Suivi_Aliments!A:D</strong> — col A = date, B = type, C = prix/kg, D = remarque</td></tr>
-    <tr><td style="padding:5px 8px;font-weight:700">Filtrage</td><td style="padding:5px 8px">Tous les relevés confondus (pas de filtre date de cycle). Historique visible au moins sur les 10 derniers.</td></tr>
-    <tr style="background:#f0f5f0"><td style="padding:5px 8px;font-weight:700">Impact</td><td style="padding:5px 8px">Le prix affiché dans ce tableau N'est PAS celui utilisé par le simulateur. C'est <em>prixAlim</em> (Config_App) qui compte pour le calcul — saisissable dans Livrables > Objectifs > Marché &amp; Ration.</td></tr>
-  </table>
+  <span>Veille marché et commerce bovin</span>
 </div>
 </body>
 </html>

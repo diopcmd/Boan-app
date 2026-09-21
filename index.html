@@ -609,7 +609,7 @@ body.light .simu-wrap [style*="color:#eee"]{color:#1a2e1a !important}
 var USERS = {
   fondateur: {name:'Direction',              tabs:['dashboard','saisie','livrables','marche','rapports','guide']},
   gerant:    {name:'Gerant terrain',         tabs:['dashboard','saisie','guide']},
-  rga:       {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables','rapports','guide']},
+  rga:       {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables','guide']},
   commerciale:    {name:'Commerciale',            tabs:['dashboard','marche','guide']},
 };
 
@@ -2375,11 +2375,10 @@ function _getSubtabsForTab(tab, user) {
   }
   if (tab === 'livrables') {
     var _canObj = (user === 'fondateur' || user === 'rga');
-    var _l = ['treso','kpi','betes','incidents'];
+    var _l = ['kpi','betes','incidents'];
     if (_canObj) _l = _l.concat(['ventes','objectifs','contacts','sopvet','cycles']);
-    if (user !== 'fondateur') {
-      return _l;
-    }
+    if (user === 'rga') return _l;
+    _l.unshift('treso');
     _l.push('gonogo');
     return _l;
   }
@@ -2396,8 +2395,9 @@ function _getSubtabsForTab(tab, user) {
   return [];
 }
 
-function _defaultSubForTab(tab) {
-  return tab==='saisie' ? 'fiche' : tab==='livrables' ? 'treso' : tab==='marche' ? 'prix' : tab==='rapports' ? 'entrants' : tab==='guide' ? 'quick' : '';
+function _defaultSubForTab(tab, user) {
+  user = user || S.user;
+  return tab==='saisie' ? 'fiche' : tab==='livrables' ? (user === 'rga' ? 'kpi' : 'treso') : tab==='marche' ? 'prix' : tab==='rapports' ? 'entrants' : tab==='guide' ? 'quick' : '';
 }
 
 function _normalizeSubForTab(tab, sub, user) {
@@ -2408,7 +2408,7 @@ function _normalizeSubForTab(tab, sub, user) {
   };
   var target = legacyMap[sub] || sub;
   var valid = _getSubtabsForTab(tab, user);
-  if (!target || valid.indexOf(target) === -1) return _defaultSubForTab(tab);
+  if (!target || valid.indexOf(target) === -1) return _defaultSubForTab(tab, user);
   return target;
 }
 

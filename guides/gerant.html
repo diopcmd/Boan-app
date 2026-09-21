@@ -22,76 +22,67 @@
   .danger-title{font-weight:800;color:#cc0000;font-size:14px;margin-bottom:8px;display:flex;align-items:center;gap:6px}
   .danger-row{font-size:12px;color:#880000;padding:4px 0;border-bottom:1px solid #ffdddd;line-height:1.4}
   .danger-row:last-child{border-bottom:none}
-  .checklist{border:2px solid #2d6a2d;border-radius:8px;padding:12px;margin-bottom:12px}
-  .checklist-title{font-weight:800;font-size:14px;color:#2d6a2d;margin-bottom:10px}
-  .check-item{display:flex;align-items:flex-start;gap:8px;padding:5px 0;border-bottom:1px solid #e8f5e8}
-  .check-item:last-child{border-bottom:none}
-  .checkbox{width:16px;height:16px;border:2px solid #2d6a2d;border-radius:3px;flex-shrink:0;margin-top:1px}
-  .check-label{font-size:12px;color:#1a1a1a;line-height:1.4}
   .footer{margin-top:20px;padding-top:10px;border-top:2px solid #d0e8d0;font-size:10px;color:#888;display:flex;justify-content:space-between}
   .two-col{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-  .contacts{border:2px dashed #2d6a2d;border-radius:8px;padding:12px;margin-bottom:12px}
-  .contact-line{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid #e8f5e8}
-  .contact-line:last-child{border-bottom:none}
-  @media print{
-    body{padding:12px;font-size:12px}
-    h1{font-size:18px}
-    .no-print{display:none}
-    @page{margin:1.5cm;size:A4}
-  }
+  @media print{body{padding:12px;font-size:12px} h1{font-size:18px} .no-print{display:none} @page{margin:1.5cm;size:A4}}
 </style>
 </head>
 <body>
-
 <div class="header">
   <div>
     <h1>🧑‍🌾 BOAN — Guide Gérant Terrain</h1>
-    <div style="font-size:11px;color:#557755;margin-top:4px">Exécution quotidienne, contrôle du troupeau, sécurité et suivi de terrain.</div>
+    <div style="font-size:11px;color:#557755;margin-top:4px">Exécution quotidienne, contrôle du troupeau, sécurité et suivi du cycle.</div>
   </div>
   <div class="role-badge">GÉRANT</div>
 </div>
-
 <button class="no-print" onclick="window.print()" style="background:#2d6a2d;color:#fff;border:none;border-radius:6px;padding:8px 18px;font-size:12px;cursor:pointer;margin-bottom:16px">🖨️ Imprimer / Enregistrer en PDF</button>
 
 <h2>🎯 Rôle du gérant</h2>
 <div class="card">
-  <div class="row"><div class="ico">🏠</div><div><div class="label">Présent en permanence sur site</div><div class="desc">Il applique les process au quotidien et alerte la RGA dès qu'un point se dégrade.</div></div></div>
+  <div class="row"><div class="ico">🏠</div><div><div class="label">Présent en permanence sur site</div><div class="desc">Il applique les process au quotidien, contrôle la réalité terrain et remonte rapidement toute anomalie à la RGA.</div></div></div>
   <div class="row"><div class="ico">🐄</div><div><div class="label">Contrôle physique des animaux</div><div class="desc">Il vérifie la santé, le poids, la qualité des bêtes et leur état de quarantaine.</div></div></div>
-  <div class="row"><div class="ico">🌾</div><div><div class="label">Applique le ratio alimentaire</div><div class="desc">Sans écart non justifié et avec contrôle de la consommation réelle au quotidien.</div></div></div>
-  <div class="row"><div class="ico">📦</div><div><div class="label">Contrôle la réception</div><div class="desc">Qualité et quantité de l'alimentation, ainsi que l'état des animaux à l'arrivée.</div></div></div>
-  <div class="row"><div class="ico">🧾</div><div><div class="label">Enregistre les données terrain</div><div class="desc">Il alimente l'application ou les fichiers avec des chiffres réels et fiables.</div></div></div>
-</div>
-
-<h2>📅 Activités quotidiennes</h2>
-<div class="two-col">
-  <div class="checklist">
-    <div class="checklist-title">🌅 Matin</div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Contrôler l'état général du troupeau.</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Distribuer la ration du matin et vérifier la prise alimentaire.</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Vérifier eau, abreuvoirs et qualité des installations.</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Saisir la fiche du jour avec les observations.</div></div>
-  </div>
-  <div class="checklist">
-    <div class="checklist-title">🌙 Soir</div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Contrôler la distribution du soir et le stock disponible.</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Valider la checklist SOP.</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Faire le point sur les incidents, malaises ou anomalies.</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Renseigner le bilan de la journée quand c'est requis.</div></div>
-  </div>
+  <div class="row"><div class="ico">🌾</div><div><div class="label">Applique le ratio alimentaire</div><div class="desc">Il suit le ratio prévu, vérifie la consommation réelle et justifie tout écart.</div></div></div>
+  <div class="row"><div class="ico">📦</div><div><div class="label">Contrôle les réceptionnements</div><div class="desc">Qualité et quantité de l'alimentation, ainsi que l'état des animaux à l'arrivée.</div></div></div>
+  <div class="row"><div class="ico">🧾</div><div><div class="label">Enregistre les données terrain</div><div class="desc">Il alimente l'application avec des chiffres réels et fiables, sans approximation.</div></div></div>
 </div>
 
 <h2>🧩 Processus clés</h2>
+<div class="two-col">
+  <div class="card">
+    <h3>Achat alimentation</h3>
+    <div class="row"><div class="ico">📦</div><div><div class="label">Contrôle réception</div><div class="desc">Le gérant valide la qualité et la quantité. Il confirme la réception une fois le contrôle validé.</div></div></div>
+    <div class="row"><div class="ico">🧮</div><div><div class="label">Suivi stock</div><div class="desc">Il vérifie le stock réel et alerte la RGA si le niveau devient critique ou insuffisant.</div></div></div>
+  </div>
+  <div class="card">
+    <h3>Achat bovins</h3>
+    <div class="row"><div class="ico">🐄</div><div><div class="label">Contrôle physique</div><div class="desc">Avant tout paiement, il vérifie l'état des animaux, leur poids et leur état de santé.</div></div></div>
+    <div class="row"><div class="ico">📸</div><div><div class="label">Réception et quarantaine</div><div class="desc">Il confirme l'arrivée avec photo et met les nouveaux bovins en quarantaine.</div></div></div>
+  </div>
+  <div class="card">
+    <h3>Suivi vétérinaire</h3>
+    <div class="row"><div class="ico">🩺</div><div><div class="label">Observation quotidienne</div><div class="desc">Il observe le troupeau et remonte immédiatement tout signe anormal à la RGA.</div></div></div>
+    <div class="row"><div class="ico">📅</div><div><div class="label">Application du protocole</div><div class="desc">Il suit les recommandations du vétérinaire et les règles de suivi sanitaire du cycle.</div></div></div>
+  </div>
+  <div class="card">
+    <h3>Vente bovins</h3>
+    <div class="row"><div class="ico">⚖️</div><div><div class="label">Pesée officielle</div><div class="desc">Il réalise la pesée officielle, en présence de l'acheteur, pour sécuriser la vente.</div></div></div>
+    <div class="row"><div class="ico">📋</div><div><div class="label">Litige / livraison</div><div class="desc">Il tranche sur place en cas de désaccord sur le poids ou le prix, puis confirme la livraison effective.</div></div></div>
+  </div>
+</div>
+
+<h2>📅 Réunions indispensables</h2>
 <div class="card">
-  <div class="row"><div class="ico">📦</div><div><div class="label">Achat alimentation</div><div class="desc">Le gérant contrôle la qualité et la quantité à la réception. Il confirme la réception une fois le contrôle validé.</div></div></div>
-  <div class="row"><div class="ico">🐄</div><div><div class="label">Achat bovins</div><div class="desc">Il réalise le contrôle physique avant tout paiement, confirme l'arrivée avec photo et met les nouveaux bovins en quarantaine.</div></div></div>
-  <div class="row"><div class="ico">🩺</div><div><div class="label">Suivi vétérinaire</div><div class="desc">Il observe quotidiennement le troupeau et remonte immédiatement tout signe anormal à la RGA.</div></div></div>
-  <div class="row"><div class="ico">📉</div><div><div class="label">Ratio alimentation</div><div class="desc">Il applique le ratio à chaque distribution et peut décider d'un écart exceptionnel seulement s'il le justifie par écrit.</div></div></div>
-  <div class="row"><div class="ico">📊</div><div><div class="label">Vente bovins</div><div class="desc">Il réalise la pesée officielle, aide à trancher en cas de litige sur le poids ou le prix, et confirme la livraison effective.</div></div></div>
+  <div class="row"><div class="ico">🚀</div><div><div class="label">Réunion de début de cycle</div><div class="desc">Au démarrage du cycle. Le gérant participe à l'état des lieux et à la mise en route du cycle.</div></div></div>
+  <div class="row"><div class="ico">🌾</div><div><div class="label">Réunion ratio alimentation</div><div class="desc">Deux semaines avant le début du cycle. Le gérant valide ou ajuste le ratio alimentaire du prochain cycle.</div></div></div>
+  <div class="row"><div class="ico">📦</div><div><div class="label">Planification achat alimentation</div><div class="desc">Mensuelle, en lien avec la RGA et le commercial. Il aide à anticiper les besoins terrain.</div></div></div>
+  <div class="row"><div class="ico">🐄</div><div><div class="label">Planification achat bovins</div><div class="desc">Mensuelle selon les opportunités du marché et les besoins du cycle. Il apporte les éléments terrain.</div></div></div>
+  <div class="row"><div class="ico">🩺</div><div><div class="label">Point sanitaire</div><div class="desc">Selon le protocole établi avec le vétérinaire. Il remonte les observations terrain et suit les recommandations.</div></div></div>
+  <div class="row"><div class="ico">🚦</div><div><div class="label">Réunion Go/No-Go</div><div class="desc">Avant tout lancement. Il fournit les faits terrain qui conditionnent la décision finale du CEO.</div></div></div>
 </div>
 
 <h2>🚨 Situations d'urgence</h2>
 <div class="danger">
-  <div class="danger-title">Appeler la RGA et/ou la Direction selon la gravité</div>
+  <div class="danger-title">Appeler la RGA et/ou le CEO selon la gravité</div>
   <div class="danger-row">💀 Décès d'une bête : signaler dans l'heure.</div>
   <div class="danger-row">🤒 Bête qui ne mange pas 48h : suivi vétérinaire immédiat.</div>
   <div class="danger-row">🏚️ Fuite d'enclos ou bête disparue : urgence majeure.</div>
@@ -99,32 +90,17 @@
   <div class="danger-row">💧 Panne d'eau : action rapide pour éviter le stress et la déshydratation.</div>
 </div>
 
-<h2>📅 Réunions indispensables</h2>
-<div class="card">
-  <div class="row"><div class="ico">🚀</div><div><div class="label">Réunion de début de cycle</div><div class="desc">Au démarrage du cycle. Le gérant participe à l'état des lieux et à la mise en route du cycle.</div></div></div>
-  <div class="row"><div class="ico">🌾</div><div><div class="label">Réunion ratio alimentation</div><div class="desc">2 semaines avant chaque début de cycle. Le gérant valide le ratio du prochain cycle.</div></div></div>
-  <div class="row"><div class="ico">📦</div><div><div class="label">Planification achat alimentation</div><div class="desc">Mensuelle, en lien avec la RGA et le commercial. Il aide à anticiper les besoins terrain.</div></div></div>
-  <div class="row"><div class="ico">🩺</div><div><div class="label">Point sanitaire</div><div class="desc">Selon le protocole avec le vétérinaire. Il remonte les observations de terrain et suit les recommandations.</div></div></div>
-</div>
-
 <h2>✅ Règles d'or</h2>
 <div class="card">
-  <div class="row"><div class="ico">1️⃣</div><div><div class="label">Le terrain prime</div><div class="desc">Le gérant ne doit pas tenir des chiffres sans réalité. Tout écart doit être justifié.</div></div></div>
-  <div class="row"><div class="ico">2️⃣</div><div><div class="label">Les données doivent refléter la réalité</div><div class="desc">Il est essentiel d'alimenter l'app chaque jour avec des chiffres réels et fiables.</div></div></div>
-  <div class="row"><div class="ico">3️⃣</div><div><div class="label">Les alertes ne doivent pas être ignorées</div><div class="desc">Un symptôme, un écoulement, un incident, une fuite ou un stock trop bas doit être remonté sans attendre.</div></div></div>
+  <div class="row"><div class="ico">1️⃣</div><div><div class="label">Le terrain prime</div><div class="desc">Les chiffres doivent refléter la réalité. Tout écart doit être justifié.</div></div></div>
+  <div class="row"><div class="ico">2️⃣</div><div><div class="label">Les données doivent être fiables</div><div class="desc">Il est essentiel d'alimenter l'app chaque jour avec des chiffres réels et vérifiables.</div></div></div>
+  <div class="row"><div class="ico">3️⃣</div><div><div class="label">Les alertes ne doivent pas être ignorées</div><div class="desc">Un symptôme, un incident, un stock bas ou un écart non justifié doit être remonté sans attendre.</div></div></div>
 </div>
 
 <div class="footer">
   <span>BOAN — Guide Gérant Terrain</span>
   <span>Exécution du cycle sur le site</span>
 </div>
-
 </body>
 </html>
 
-<div class="footer">
-  <span>BOAN — Guide Gérant Terrain</span>
-  <span>Imprimer → plastifier → coller dans l'enclos ou la bergerie.</span>
-</div>
-</body>
-</html>
