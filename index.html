@@ -6837,11 +6837,11 @@ function pageLogin(){
 
 function renderRapports(){
   var role=S.user;
-  var entrants=RAPPORTS.entrants[role]||[];
-  var sortants=RAPPORTS.sortants[role]||[];
+  var entrants=(RAPPORTS && RAPPORTS.entrants && RAPPORTS.entrants[role]) || [];
+  var sortants=(RAPPORTS && RAPPORTS.sortants && RAPPORTS.sortants[role]) || [];
   S._rapportIndex = {};
   var _today=today();
-  var _sem=String(calcSemaine());
+  var _sem=String(typeof calcSemaine==='function' ? calcSemaine() : '—');
 
   function _frTs(d){
     if(!d || typeof d!=='string') return 0;
@@ -6880,7 +6880,7 @@ function renderRapports(){
     return best;
   })();
 
-  var _lastPrix=_livePrixMax();
+  var _lastPrix=typeof _livePrixMax==='function' ? _livePrixMax() : null;
   var _marcheInfo=_lastPrix
     ? ('Dernière saisie: '+(_lastPrix.date||'—')+' · '+(_lastPrix.foi||'—')+' · '+fmt(Math.round(_lastPrix.moy||_lastPrix.bas||0))+' FCFA/kg')
     : 'Aucune saisie marché reçue pour le cycle en cours';
@@ -6896,7 +6896,7 @@ function renderRapports(){
   function _reportRuntime(r){
     var id=r.id;
     if(id==='rap_jour' || id==='fiche_insp'){
-      var doneFiche = ficheDejaSoumise();
+      var doneFiche = typeof ficheDejaSoumise==='function' ? ficheDejaSoumise() : !!_lastFiche;
       return {
         statusText: doneFiche?'Fiche quotidienne disponible':'En attente fiche du jour',
         metaText: 'Dernière fiche: '+(_lastFiche||'—'),
@@ -6914,7 +6914,7 @@ function renderRapports(){
       };
     }
     if(id==='rapport_wa'){
-      var readyWa = ficheDejaSoumise();
+      var readyWa = typeof ficheDejaSoumise==='function' ? ficheDejaSoumise() : !!_lastFiche;
       return {
         statusText: readyWa?'Prêt à envoyer sur WhatsApp':'Attente des données du jour',
         metaText: 'Semaine '+_sem+' · canal WhatsApp',
@@ -6923,7 +6923,7 @@ function renderRapports(){
       };
     }
     if(id==='rap_hebdo' || id==='bilan_hebdo'){
-      var doneBil = bilanDejaFaitCetteSemaine();
+      var doneBil = typeof bilanDejaFaitCetteSemaine==='function' ? bilanDejaFaitCetteSemaine() : !!_lastBilan;
       return {
         statusText: doneBil?'Bilan hebdo disponible':'Bilan hebdo en attente (sem. '+_sem+')',
         metaText: 'Dernier bilan: '+(_lastBilan||'—'),
