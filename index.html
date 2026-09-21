@@ -1391,6 +1391,21 @@ function rebuildAlimList() {
 
 
 // ── Calcul stock local depuis STOCK_MVTS (fallback si Sheets pas chargé) ──
+function calcStockSemainesKg(totalKg, rationParBete, nbBetes) {
+  var rationJour = (parseFloat(rationParBete) || 0) * (parseFloat(nbBetes) || 0);
+  return calcStockSemainesDailyKg(totalKg, rationJour);
+}
+function calcStockSemainesDailyKg(totalKg, rationJour) {
+  var stockKg = Math.max(0, parseFloat(totalKg) || 0);
+  if ((parseFloat(rationJour) || 0) <= 0) return 0;
+  return Math.round((stockKg / (rationJour * 7)) * 10) / 10;
+}
+function calcStockSemainesNet(netKg) {
+  var totalNet = Object.keys(netKg || {}).reduce(function(s, type) {
+    return s + Math.max(0, parseFloat(netKg[type]) || 0);
+  }, 0);
+  return calcStockSemainesKg(totalNet, CYCLE.ration, CYCLE.nbBetes);
+}
 function calcStockLocal() {
   // Calcule le stock net par aliment depuis STOCK_MVTS persisté
   var netKg = {};
@@ -1398,18 +1413,16 @@ function calcStockLocal() {
     var kg = parseFloat(m.kg) || 0;
     netKg[m.type] = (netKg[m.type]||0) + (m.mode==='ajouter' ? kg : -kg);
   });
-  // Somme des stocks positifs par aliment (un aliment épuisé ne donne pas de stock négatif)
+  // Un aliment épuisé ne compense pas le stock positif d'un autre aliment.
   var totalNet = Object.keys(netKg).reduce(function(s,t){
     return s + Math.max(0, netKg[t]);
   }, 0);
-  var rationJour = (CYCLE.ration||12) * (CYCLE.nbBetes||4);
-  if(rationJour <= 0) return 0;
   // Fallback sur CYCLE.stockLines si STOCK_MVTS est vide (ex: juste après reset cycle ou avant Vague 1)
   // Garantit que la ration configurée par le fondateur est utilisée dès step1.
   if (totalNet === 0 && (CYCLE.stockLines||[]).length > 0) {
     totalNet = (CYCLE.stockLines||[]).reduce(function(s,x){ return s+(parseFloat(x.kg)||0); }, 0);
   }
-  return Math.round((totalNet / (rationJour * 7)) * 10) / 10;
+  return calcStockSemainesKg(totalNet, CYCLE.ration, CYCLE.nbBetes);
 }
 // Retourne le détail stock net par aliment {type: kgNet}
 function calcStockParAliment() {
@@ -3172,8 +3185,8 @@ function loadLiveData() {
         // Math.max(0, ...) par type : un aliment épuisé ne compense pas un autre
         var totalNet = Object.keys(netKg).reduce(function(s, k){ return s + Math.max(0, netKg[k]); }, 0);
         var rationJour = (CYCLE.ration || 12) * (CYCLE.nbBetes || 4);
+        var semCalc = calcStockSemainesKg(totalNet, CYCLE.ration, CYCLE.nbBetes);
         if (totalNet >= 0 && rationJour > 0) {
-          var semCalc = Math.round((totalNet / (rationJour * 7)) * 10) / 10;
           if (semCalc >= 0 && semCalc <= 52) {
             MOCK.stock = semCalc;
             // Reconstituer STOCK_MVTS depuis Sheets uniquement si Sheets a plus de données que le local
@@ -4806,7 +4819,7 @@ function pageModal(){
     return '<div style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:#1a2e1a;border-radius:8px;margin-bottom:4px">'
       +'<span style="font-size:13px;flex:1">'+s.type+'</span>'
       +'<span style="font-size:14px;font-weight:700;color:#C8A06A;margin-right:12px">'+s.kg+' kg</span>'
-      +'<span onclick="MODAL.data.stockLines.splice('+i+',1);r()" style="color:#f44336;cursor:pointer;font-size:20px;line-height:1;padding:0 4px">&times;</span>'
+      +'<button type="button" onclick="removeModalStock('+i+')" aria-label="Supprimer '+s.type+'" style="color:#f44336;background:none;border:0;cursor:pointer;font-size:20px;line-height:1;padding:0 4px">&times;</button>'
       +'</div>';
   }).join('');
   var total=(MODAL.data.stockLines||[]).reduce(function(s,x){return s+(parseFloat(x.kg)||0);},0);
@@ -6186,6 +6199,19 @@ function addModalStock(){
   setTimeout(function(){ var inp=document.querySelector('.modal-overlay input[oninput*="_msi"]'); if(inp) inp.focus(); }, 30);
 }
 
+function removeModalStock(index){
+  if (!MODAL.data.stockLines || index < 0 || index >= MODAL.data.stockLines.length) return;
+  var removed = MODAL.data.stockLines.splice(index, 1)[0];
+  var stillUsed = MODAL.data.stockLines.some(function(line){ return line.type === removed.type; });
+  if (!stillUsed) {
+    MODAL.data.alimentTypes = (MODAL.data.alimentTypes || []).filter(function(type){ return type !== removed.type; });
+    CYCLE.alimentTypes = (CYCLE.alimentTypes || []).filter(function(type){ return type !== removed.type; });
+    lsSet('cycle', CYCLE);
+    _syncConfigApp();
+  }
+  r();
+}
+
 function addBeteModal(count){
   if (!MODAL.data.betes) MODAL.data.betes = [];
   count = (typeof count === 'number' && count > 0) ? count : 1;
@@ -6406,13 +6432,10 @@ function saveCycle(){
   MOCK.betes = CYCLE.nbBetes || MOCK.betes;
   MOCK.sem = 1; // Nouveau cycle démarre à la semaine 1
   MOCK.stock = 0; // Réinitialiser stock — sera recalculé depuis stockLines ou Sheets
-  // Calculer semaines de stock depuis stockLines (stock initial du cycle)
+  // Calculer les semaines depuis le stock initial net et la ration totale quotidienne.
   var stockTotalKg = (CYCLE.stockLines||[]).reduce(function(s,x){return s+(parseFloat(x.kg)||0);},0);
   if (CYCLE.ration && CYCLE.nbBetes) {
-    var rationJour = CYCLE.ration * CYCLE.nbBetes;
-    if (rationJour > 0 && stockTotalKg > 0) {
-      MOCK.stock = Math.round((stockTotalKg / (rationJour * 7)) * 10) / 10;
-    }
+    MOCK.stock = calcStockSemainesKg(stockTotalKg, CYCLE.ration, CYCLE.nbBetes);
   }
   // Initialiser STOCK_MVTS avec les stocks initiaux comme ajouts de départ
   if ((CYCLE.stockLines||[]).length > 0) {
@@ -6551,7 +6574,7 @@ function saveCycle(){
         var _cycleDebutFr = isoToFr(CYCLE.dateDebut || todayISO());
         var _rationJourInit = Math.round((CYCLE.ration||12) * (CYCLE.nbBetes||4));
         var _totalKgInit = (CYCLE.stockLines||[]).reduce(function(s,x){return s+(parseFloat(x.kg)||0);},0);
-        var _semInit = _rationJourInit > 0 ? (_totalKgInit/(_rationJourInit*7)).toFixed(1) : '0';
+        var _semInit = calcStockSemainesKg(_totalKgInit, CYCLE.ration, CYCLE.nbBetes).toFixed(1);
         var _allStockRows = (CYCLE.stockLines||[]).filter(function(sl){ return parseFloat(sl.kg)>0; }).map(function(sl) {
           var _kg = parseFloat(sl.kg)||0;
           return [_cycleDebutFr, sl.type, _kg, String(_rationJourInit), _semInit, parseFloat(_semInit)<6?'OUI':'NON'];
@@ -8512,7 +8535,8 @@ function viewSaisie(){
     mvts2.forEach(function(m){ allNet2[m.type]=(allNet2[m.type]||0)+(m.mode==='ajouter'?m.kg:-m.kg); });
     var totalKg = Object.keys(allNet2).reduce(function(s,t){ return s+Math.max(0,allNet2[t]); },0);
     var ratJour = parseFloat(f.rat) || Math.round((CYCLE.ration||12)*(CYCLE.nbBetes||4));
-    var sem2 = ratJour>0 && totalKg>0 ? (totalKg/(ratJour*7)).toFixed(1) : null;
+    var sem2Value = totalKg > 0 ? calcStockSemainesDailyKg(totalKg, ratJour) : 0;
+    var sem2 = sem2Value > 0 ? sem2Value.toFixed(1) : null;
     // Pour affichage du bilan local (ce submit uniquement)
     var ajoutTotal2 = mvts2.reduce(function(s,m){return s+(m.mode==='ajouter'?m.kg:0);},0);
     var consoTotal2 = mvts2.reduce(function(s,m){return s+(m.mode==='consommer'?m.kg:0);},0);
