@@ -46,108 +46,81 @@
 <div class="header">
   <div>
     <h1>🧑‍🌾 BOAN — Guide Gérant Terrain</h1>
-    <div style="font-size:11px;color:#557755;margin-top:4px">Opérations quotidiennes d'élevage. Rôle : saisie terrain, surveillance des bêtes, alertes.</div>
+    <div style="font-size:11px;color:#557755;margin-top:4px">Exécution quotidienne, contrôle du troupeau, sécurité et suivi de terrain.</div>
   </div>
   <div class="role-badge">GÉRANT</div>
 </div>
 
 <button class="no-print" onclick="window.print()" style="background:#2d6a2d;color:#fff;border:none;border-radius:6px;padding:8px 18px;font-size:12px;cursor:pointer;margin-bottom:16px">🖨️ Imprimer / Enregistrer en PDF</button>
 
-<!-- ═══ RYTHME QUOTIDIEN ═══ -->
-<h2>☀️ Rythme quotidien — SANS EXCEPTION</h2>
+<h2>🎯 Rôle du gérant</h2>
+<div class="card">
+  <div class="row"><div class="ico">🏠</div><div><div class="label">Présent en permanence sur site</div><div class="desc">Il applique les process au quotidien et alerte la RGA dès qu'un point se dégrade.</div></div></div>
+  <div class="row"><div class="ico">🐄</div><div><div class="label">Contrôle physique des animaux</div><div class="desc">Il vérifie la santé, le poids, la qualité des bêtes et leur état de quarantaine.</div></div></div>
+  <div class="row"><div class="ico">🌾</div><div><div class="label">Applique le ratio alimentaire</div><div class="desc">Sans écart non justifié et avec contrôle de la consommation réelle au quotidien.</div></div></div>
+  <div class="row"><div class="ico">📦</div><div><div class="label">Contrôle la réception</div><div class="desc">Qualité et quantité de l'alimentation, ainsi que l'état des animaux à l'arrivée.</div></div></div>
+  <div class="row"><div class="ico">🧾</div><div><div class="label">Enregistre les données terrain</div><div class="desc">Il alimente l'application ou les fichiers avec des chiffres réels et fiables.</div></div></div>
+</div>
+
+<h2>📅 Activités quotidiennes</h2>
 <div class="two-col">
   <div class="checklist">
-    <div class="checklist-title">🌅 MATIN (6h–8h)</div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Compter les bêtes → Saisie > Fiche du jour</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Eau disponible dans les abreuvoirs ?</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Ration du matin distribuée ?</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Observation : bête isolée, couchée, boiteuse ?</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Enclos en bon état, aucune fuite ?</div></div>
+    <div class="checklist-title">🌅 Matin</div>
+    <div class="check-item"><div class="checkbox"></div><div class="check-label">Contrôler l'état général du troupeau.</div></div>
+    <div class="check-item"><div class="checkbox"></div><div class="check-label">Distribuer la ration du matin et vérifier la prise alimentaire.</div></div>
+    <div class="check-item"><div class="checkbox"></div><div class="check-label">Vérifier eau, abreuvoirs et qualité des installations.</div></div>
+    <div class="check-item"><div class="checkbox"></div><div class="check-label">Saisir la fiche du jour avec les observations.</div></div>
   </div>
   <div class="checklist">
-    <div class="checklist-title">🌙 SOIR (18h–20h)</div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Checklist SOP → Saisie > SOP</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Nettoyage fait ?</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Ration du soir distribuée ?</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">Stock aliment suffisant pour demain matin ?</div></div>
-    <div class="check-item"><div class="checkbox"></div><div class="check-label">État général correct ?</div></div>
+    <div class="checklist-title">🌙 Soir</div>
+    <div class="check-item"><div class="checkbox"></div><div class="check-label">Contrôler la distribution du soir et le stock disponible.</div></div>
+    <div class="check-item"><div class="checkbox"></div><div class="check-label">Valider la checklist SOP.</div></div>
+    <div class="check-item"><div class="checkbox"></div><div class="check-label">Faire le point sur les incidents, malaises ou anomalies.</div></div>
+    <div class="check-item"><div class="checkbox"></div><div class="check-label">Renseigner le bilan de la journée quand c'est requis.</div></div>
   </div>
 </div>
 
-<!-- ═══ SAISIES OBLIGATOIRES ═══ -->
-<h2>📱 Saisies obligatoires — Quand et pourquoi</h2>
+<h2>🧩 Processus clés</h2>
 <div class="card">
-  <div class="row"><div class="ico">🌅</div><div><div class="label">Fiche du jour — chaque matin</div><div class="desc">Saisie > Fiche. Nb bêtes présentes, consommation eau/nourriture, observations. Si pas rempli avant 14h → alerte automatique à la Direction.</div></div></div>
-  <div class="row"><div class="ico">🌙</div><div><div class="label">Checklist SOP — chaque soir</div><div class="desc">Saisie > SOP. 8 points à valider. Si pas fait avant 20h → alerte Direction.</div></div></div>
-  <div class="row"><div class="ico">📊</div><div><div class="label">Bilan hebdomadaire — chaque vendredi avant 20h</div><div class="desc">Saisie > Bilan. Résumé de la semaine : bêtes, nourriture, incidents, message à la Direction. OBLIGATOIRE chaque vendredi.</div></div></div>
-  <div class="row"><div class="ico">📦</div><div><div class="label">Mouvement de stock — à chaque livraison</div><div class="desc">Saisie > Stock. Saisir type d'aliment + poids reçu dès réception. Chaque sac, chaque camion.</div></div></div>
-  <div class="row"><div class="ico">⚖️</div><div><div class="label">Pesée — tous les X jours (fréquence configurée)</div><div class="desc">Saisie > Pesées. Peser CHAQUE bête individuellement. Numéro de bête + race + poids. L'app vous rappelle avec une alerte.</div></div></div>
+  <div class="row"><div class="ico">📦</div><div><div class="label">Achat alimentation</div><div class="desc">Le gérant contrôle la qualité et la quantité à la réception. Il confirme la réception une fois le contrôle validé.</div></div></div>
+  <div class="row"><div class="ico">🐄</div><div><div class="label">Achat bovins</div><div class="desc">Il réalise le contrôle physique avant tout paiement, confirme l'arrivée avec photo et met les nouveaux bovins en quarantaine.</div></div></div>
+  <div class="row"><div class="ico">🩺</div><div><div class="label">Suivi vétérinaire</div><div class="desc">Il observe quotidiennement le troupeau et remonte immédiatement tout signe anormal à la RGA.</div></div></div>
+  <div class="row"><div class="ico">📉</div><div><div class="label">Ratio alimentation</div><div class="desc">Il applique le ratio à chaque distribution et peut décider d'un écart exceptionnel seulement s'il le justifie par écrit.</div></div></div>
+  <div class="row"><div class="ico">📊</div><div><div class="label">Vente bovins</div><div class="desc">Il réalise la pesée officielle, aide à trancher en cas de litige sur le poids ou le prix, et confirme la livraison effective.</div></div></div>
 </div>
 
-<!-- ═══ QUE FAIRE SI ═══ -->
-<h2>🚨 Que faire si… — Situations d'urgence</h2>
-<div class="card">
-  <div class="row"><div class="ico">🤒</div><div>
-    <div class="label">Bête qui ne mange pas depuis 24h</div>
-    <div class="desc">→ Saisie > Santé : noter les symptômes. Observer 24h de plus.</div>
-  </div></div>
-  <div class="row"><div class="ico">🤒</div><div>
-    <div class="label">Bête qui ne mange pas depuis 48h</div>
-    <div class="desc">→ Saisie > Santé + appeler le contact vétérinaire (ci-dessous).</div>
-  </div></div>
-  <div class="row"><div class="ico">🐄</div><div>
-    <div class="label">Bête couchée et ne se lève pas</div>
-    <div class="desc">→ Traiter comme urgence vétérinaire. Appeler le vétérinaire ET la Direction. Saisir dans Santé immédiatement.</div>
-  </div></div>
-  <div class="row"><div class="ico">💀</div><div>
-    <div class="label">Décès d'une bête</div>
-    <div class="desc">→ Saisie > Santé : "Décès = OUI". Prévenir la Direction dans l'heure. Si possible : photo.</div>
-  </div></div>
-  <div class="row"><div class="ico">🌡️</div><div>
-    <div class="label">Bête avec fièvre (température > 39,5°C)</div>
-    <div class="desc">→ Isoler la bête. Saisir dans Santé. Appeler le vétérinaire si aucune amélioration en 12h.</div>
-  </div></div>
-  <div class="row"><div class="ico">🏚️</div><div>
-    <div class="label">Incident enclos (fuite, dégât, intrusion)</div>
-    <div class="desc">→ Saisie > Incidents. Appeler la Direction si bête(s) manquante(s) ou blessée(s).</div>
-  </div></div>
-  <div class="row"><div class="ico">⚡</div><div>
-    <div class="label">Panne téléphone / Internet</div>
-    <div class="desc">→ Noter les saisies sur papier. Les saisir dès retour connexion. Appeler la Direction pour le signaler.</div>
-  </div></div>
-</div>
-
-<!-- ═══ SEUILS ALERTE ═══ -->
-<h2>🔴 Seuils d'alerte — Appeler immédiatement</h2>
+<h2>🚨 Situations d'urgence</h2>
 <div class="danger">
-  <div class="danger-title">🔴 Ces situations = appel immédiat à la Direction</div>
-  <div class="danger-row">💀 <strong>Décès d'une bête</strong> — Dans l'heure suivante.</div>
-  <div class="danger-row">📉 <strong>Perte de poids visible</strong> sur plusieurs bêtes (BCS qui baisse) — Saisir + appeler.</div>
-  <div class="danger-row">📦 <strong>Stock aliments ≤ 4 semaines</strong> restantes — Avant que le stock atteigne ce niveau.</div>
-  <div class="danger-row">🌡️ <strong>2 bêtes ou plus malades en même temps</strong> — Risque épidémique. Appeler vétérinaire + Direction.</div>
-  <div class="danger-row">🏚️ <strong>Fuite d'enclos avec bête(s) disparue(s)</strong> — Urgence immédiate.</div>
-  <div class="danger-row">💧 <strong>Panne d'eau > 6h</strong> — Les bêtes ne peuvent rester sans eau. Appeler.</div>
+  <div class="danger-title">Appeler la RGA et/ou la Direction selon la gravité</div>
+  <div class="danger-row">💀 Décès d'une bête : signaler dans l'heure.</div>
+  <div class="danger-row">🤒 Bête qui ne mange pas 48h : suivi vétérinaire immédiat.</div>
+  <div class="danger-row">🏚️ Fuite d'enclos ou bête disparue : urgence majeure.</div>
+  <div class="danger-row">🌡️ Plusieurs bêtes malades en même temps : risque épidémique.</div>
+  <div class="danger-row">💧 Panne d'eau : action rapide pour éviter le stress et la déshydratation.</div>
 </div>
 
-<!-- ═══ COMPRENDRE LES ALERTES APP ═══ -->
-<h2>📱 Comprendre les alertes bannières de l'app</h2>
+<h2>📅 Réunions indispensables</h2>
 <div class="card">
-  <div class="row"><div class="ico">🟠</div><div><div class="label">« Fiche du jour non remplie »</div><div class="desc">Apparaît si la fiche de ce jour n'est pas saisie après 14h. Tap → Saisie > Fiche.</div></div></div>
-  <div class="row"><div class="ico">🟠</div><div><div class="label">« Checklist SOP non validée »</div><div class="desc">Apparaît après 20h si le SOP du soir n'est pas validé. Tap → Saisie > SOP.</div></div></div>
-  <div class="row"><div class="ico">🟠</div><div><div class="label">« Stock non vérifié depuis X jours »</div><div class="desc">Aucun mouvement de stock depuis 14+ jours. Vérifier le stock et saisir une entrée ou consommation.</div></div></div>
-  <div class="row"><div class="ico">🔴</div><div><div class="label">« PESÉE EN RETARD »</div><div class="desc">Pesée dépassée. Peser toutes les bêtes dès que possible. Saisie > Pesées.</div></div></div>
-  <div class="row"><div class="ico">🔴</div><div><div class="label">« Bilan hebdo à envoyer »</div><div class="desc">C'est vendredi. Envoyer le bilan avant 20h. Saisie > Bilan.</div></div></div>
+  <div class="row"><div class="ico">🚀</div><div><div class="label">Réunion de début de cycle</div><div class="desc">Au démarrage du cycle. Le gérant participe à l'état des lieux et à la mise en route du cycle.</div></div></div>
+  <div class="row"><div class="ico">🌾</div><div><div class="label">Réunion ratio alimentation</div><div class="desc">2 semaines avant chaque début de cycle. Le gérant valide le ratio du prochain cycle.</div></div></div>
+  <div class="row"><div class="ico">📦</div><div><div class="label">Planification achat alimentation</div><div class="desc">Mensuelle, en lien avec la RGA et le commercial. Il aide à anticiper les besoins terrain.</div></div></div>
+  <div class="row"><div class="ico">🩺</div><div><div class="label">Point sanitaire</div><div class="desc">Selon le protocole avec le vétérinaire. Il remonte les observations de terrain et suit les recommandations.</div></div></div>
 </div>
 
-<!-- ═══ CONTACTS ═══ -->
-<h2>📞 Contacts d'urgence</h2>
-<div class="contacts">
-  <div class="contact-line"><div style="min-width:120px;font-weight:700;color:#2d6a2d">Direction :</div><div style="color:#888">______________________________</div></div>
-  <div class="contact-line"><div style="min-width:120px;font-weight:700;color:#2d6a2d">Vétérinaire :</div><div style="color:#888">______________________________</div></div>
-  <div class="contact-line"><div style="min-width:120px;font-weight:700;color:#2d6a2d">RGA :</div><div style="color:#888">______________________________</div></div>
-  <div class="contact-line"><div style="min-width:120px;font-weight:700;color:#2d6a2d">Commerciale :</div><div style="color:#888">______________________________</div></div>
-  <div class="contact-line"><div style="min-width:120px;font-weight:700;color:#2d6a2d">Urgence autre :</div><div style="color:#888">______________________________</div></div>
+<h2>✅ Règles d'or</h2>
+<div class="card">
+  <div class="row"><div class="ico">1️⃣</div><div><div class="label">Le terrain prime</div><div class="desc">Le gérant ne doit pas tenir des chiffres sans réalité. Tout écart doit être justifié.</div></div></div>
+  <div class="row"><div class="ico">2️⃣</div><div><div class="label">Les données doivent refléter la réalité</div><div class="desc">Il est essentiel d'alimenter l'app chaque jour avec des chiffres réels et fiables.</div></div></div>
+  <div class="row"><div class="ico">3️⃣</div><div><div class="label">Les alertes ne doivent pas être ignorées</div><div class="desc">Un symptôme, un écoulement, un incident, une fuite ou un stock trop bas doit être remonté sans attendre.</div></div></div>
 </div>
+
+<div class="footer">
+  <span>BOAN — Guide Gérant Terrain</span>
+  <span>Exécution du cycle sur le site</span>
+</div>
+
+</body>
+</html>
 
 <div class="footer">
   <span>BOAN — Guide Gérant Terrain</span>

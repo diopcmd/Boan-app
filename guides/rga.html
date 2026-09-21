@@ -36,68 +36,77 @@
 
 <div class="header">
   <div>
-    <h1>📋 BOAN — Guide RGA (Responsable Gestion Administrative)</h1>
-    <div style="font-size:11px;color:#557755;margin-top:4px">Contrôle, reporting, analyse. Rôle : vérifier la cohérence des données, préparer les décisions, escalader les alertes.</div>
+    <h1>📋 BOAN — Guide RGA</h1>
+    <div style="font-size:11px;color:#557755;margin-top:4px">Coordination, validation et contrôle de l'exécution opérationnelle.</div>
   </div>
   <div class="role-badge">RGA</div>
 </div>
 
 <button class="no-print" onclick="window.print()" style="background:#2d6a2d;color:#fff;border:none;border-radius:6px;padding:8px 18px;font-size:12px;cursor:pointer;margin-bottom:16px">🖨️ Imprimer / Enregistrer en PDF</button>
 
-<!-- ═══ RÔLE ET ACCÈS ═══ -->
-<h2>🗂️ Votre rôle et vos onglets</h2>
+<h2>🎯 Rôle de la RGA</h2>
 <div class="card">
-  <div class="row"><div class="ico">👁️</div><div><div class="label">Vous voyez — Dashboard, Livrables, Marché</div><div class="desc">Lecture et analyse uniquement. Pas d'accès à la Saisie terrain.</div></div></div>
-  <div class="row"><div class="ico">✅</div><div><div class="label">Vous pouvez modifier</div><div class="desc">Livrables > Objectifs : les seuils GMQ, financiers, protocole SOP, paramètres marché.</div></div></div>
-  <div class="row"><div class="ico">🚫</div><div><div class="label">Vous ne pouvez pas</div><div class="desc">Clôturer un cycle, démarrer un nouveau cycle, modifier les SIDs — réservé au Fondateur.</div></div></div>
+  <div class="row"><div class="ico">✅</div><div><div class="label">Valide les prix et paiements</div><div class="desc">Elle valide le prix final de l'alimentation et des bovins, puis exécute ou confirme les paiements.</div></div></div>
+  <div class="row"><div class="ico">📞</div><div><div class="label">Coordonne les process</div><div class="desc">Elle pilote le suivi vétérinaire, la déclaration CNAAS, les achats et la tenue du journal d'exploitation.</div></div></div>
+  <div class="row"><div class="ico">🧾</div><div><div class="label">Valide l'exécution terrain</div><div class="desc">Elle vérifie la cohérence des données, les alertes et les écarts signalés par le gérant.</div></div></div>
+  <div class="row"><div class="ico">📊</div><div><div class="label">Contrôle le cycle</div><div class="desc">Elle fait le point sur les KPI, la trésorerie, les achats, les ventes et l'avancement du cycle.</div></div></div>
+  <div class="row"><div class="ico">🚨</div><div><div class="label">Escalade les anomalies</div><div class="desc">Elle doit remonter les écarts et les situations critiques au CEO ou à la Direction.</div></div></div>
 </div>
 
-<!-- ═══ CONTRÔLE HEBDO ═══ -->
-<h2>📅 Contrôle hebdomadaire — Chaque vendredi</h2>
-<div class="card">
-  <div class="row"><div class="ico">📊</div><div><div class="label">Bilan gérant reçu ?</div><div class="desc">Dashboard — vérifier que le bilan hebdo de cette semaine a bien été saisi par le gérant.</div></div></div>
-  <div class="row"><div class="ico">📈</div><div><div class="label">KPI cohérents ?</div><div class="desc">Livrables > KPI — GMQ dans la cible ? Mortalité sous le seuil ? Tréso > plancher ? Coût de revient ≤ max ?</div></div></div>
-  <div class="row"><div class="ico">⚖️</div><div><div class="label">Pesée à jour ?</div><div class="desc">Dashboard — alerte pesée. Si en retard de plus d'une semaine, signaler au Fondateur.</div></div></div>
-  <div class="row"><div class="ico">⚠️</div><div><div class="label">Incidents traités ?</div><div class="desc">Livrables > Incidents — tous les incidents saisis ont-ils été lus et décision prise ?</div></div></div>
-  <div class="row"><div class="ico">💹</div><div><div class="label">Relevés foirail à jour ?</div><div class="desc">Marché > Prix foirail — dernier relevé de moins de 7 jours ? Sinon, relancer la Commerciale.</div></div></div>
-  <div class="row"><div class="ico">💰</div><div><div class="label">Synthèse à transmettre</div><div class="desc">Préparer un message court au Fondateur : état KPI semaine, alertes éventuelles, point stock.</div></div></div>
+<h2>🧩 Processus clés</h2>
+<div class="two-col">
+  <div class="card">
+    <h3>Achat alimentation</h3>
+    <div class="row"><div class="ico">💬</div><div><div class="label">Validation commerciale</div><div class="desc">Le commercial négocie le prix; la RGA valide le prix final et le paiement.</div></div></div>
+    <div class="row"><div class="ico">📦</div><div><div class="label">Contrôle réception</div><div class="desc">Elle s'assure que le gérant a bien contrôlé la qualité et la quantité avant confirmation.</div></div></div>
+  </div>
+  <div class="card">
+    <h3>Achat bovins</h3>
+    <div class="row"><div class="ico">🧮</div><div><div class="label">Validation</div><div class="desc">Le commercial négocie; la RGA valide le prix final et organise le paiement selon le mode convenu.</div></div></div>
+    <div class="row"><div class="ico">📸</div><div><div class="label">Réception</div><div class="desc">Après vérification photo et contrôle physique, les bovins sont mis en quarantaine par le gérant.</div></div></div>
+  </div>
+  <div class="card">
+    <h3>Suivi vétérinaire</h3>
+    <div class="row"><div class="ico">🩺</div><div><div class="label">Coordination</div><div class="desc">La RGA planifie les visites de routine avec le vétérinaire régional et tient à jour le dossier sanitaire.</div></div></div>
+    <div class="row"><div class="ico">📅</div><div><div class="label">Routine</div><div class="desc">Le vétérinaire définit le protocole; le gérant applique et remonte les observations de terrain.</div></div></div>
+  </div>
+  <div class="card">
+    <h3>Mortalité cycle</h3>
+    <div class="row"><div class="ico">📞</div><div><div class="label">Déclaration CNAAS</div><div class="desc">Dès le constat du décès, elle appelle la CNAAS et déclare le sinistre sous 48h maximum.</div></div></div>
+    <div class="row"><div class="ico">🧾</div><div><div class="label">Pièces justificatives</div><div class="desc">Elle coordonne la date du vétérinaire et l'expert CNAAS pour le dossier.</div></div></div>
+  </div>
 </div>
 
-<!-- ═══ CONTRÔLE MENSUEL ═══ -->
-<h2>📆 Contrôle mensuel</h2>
+<h2>💸 Ventes et validation</h2>
 <div class="card">
-  <div class="row"><div class="ico">🌽</div><div><div class="label">Rapport mensuel aliments</div><div class="desc">Marché > Prix aliments > bouton "Rapport mensuel". Compare prix ce mois vs mois précédent par type. Partager à la Direction.</div></div></div>
-  <div class="row"><div class="ico">�</div><div><div class="label">Vérifier les ventes enregistrées</div><div class="desc">Livrables > 💰 Ventes — tableau de toutes les bêtes vendues : date, ID, poids, prix/kg, acheteur, mode de paiement. Contrôler la cohérence prix/kg vs foirail relevé à la même date. Signaler toute anomalie à la Direction.</div></div></div>
-  <div class="row"><div class="ico">�📜</div><div><div class="label">Comparer avec cycle précédent</div><div class="desc">Livrables > Cycles — accordéon archivé (tap pour déplier). <strong>28 colonnes enrichies</strong> par cycle : bénéfice net réel, ROI annualisé, taux mortalité, coût aliment estimé, gain poids total, coût/kg gain, prix kg vif, BCS entrée, pathologies observées, vaccins, région fournisseur, saison. Comparer GMQ, bénéfice net/bête, durée, décès entre cycles.</div></div></div>
-  <div class="row"><div class="ico">💰</div><div><div class="label">Coût de revient vs objectif</div><div class="desc">Livrables > KPI. Coût réel / kg gain vs coutRevientMax configuré. Écart > 10% = alerte.</div></div></div>
-  <div class="row"><div class="ico">🎯</div><div><div class="label">Réviser les objectifs si besoin</div><div class="desc">Si le marché ou la race change, adapter GMQ cible, marge min, prix aliment dans Livrables > Objectifs.</div></div></div>
+  <div class="row"><div class="ico">🧾</div><div><div class="label">Validation du prix de vente</div><div class="desc">Le commercial négocie ; la RGA valide le prix final et le bon de sortie avant ou après le paiement.</div></div></div>
+  <div class="row"><div class="ico">📋</div><div><div class="label">Déclaration CNAAS</div><div class="desc">La vente doit être déclarée sous 24h pour clôturer ou transférer la garantie.</div></div></div>
+  <div class="row"><div class="ico">📊</div><div><div class="label">Contrôle qualité des ventes</div><div class="desc">Elle vérifie le prix/kg, le paiement et la cohérence entre la vente enregistrée et les données du marché.</div></div></div>
 </div>
 
-<!-- ═══ PRÉPARER RECOMMANDATION VENTE ═══ -->
-<h2>🏁 Préparer une recommandation de vente</h2>
+<h2>🗓️ Réunions indispensables</h2>
 <div class="card">
-  <div class="row"><div class="ico">1️⃣</div><div><div class="label">Vérifier que les relevés foirail sont récents</div><div class="desc">Marché > Prix foirail. Si le dernier relevé date de plus de 3 jours, demander à la Commerciale avant de simuler.</div></div></div>
-  <div class="row"><div class="ico">2️⃣</div><div><div class="label">Vérifier les poids individuels</div><div class="desc">Livrables > Bêtes. Quelle proportion de bêtes dépasse poidsVenteMin ? Quelle est la moyenne actuelle ?</div></div></div>
-  <div class="row"><div class="ico">3️⃣</div><div><div class="label">Lancer le simulateur</div><div class="desc">Marché > Simulateur. Tester 3 scénarios : prix bas / moyen / haut du foirail. La marge/tête est-elle ≥ margeParBeteMin ?</div></div></div>
-  <div class="row"><div class="ico">4️⃣</div><div><div class="label">Vérifier le Go/No-Go</div><div class="desc">Livrables > Go/No-Go. Tous les feux verts ? Un feu rouge bloquant = identifier la cause et proposer une solution.</div></div></div>
-  <div class="row"><div class="ico">5️⃣</div><div><div class="label">Formuler la recommandation</div><div class="desc">Rédiger : "Recommande vente dans X semaines si prix foirail ≥ Y FCFA/kg. Marge projetée = Z FCFA/tête."</div></div></div>
+  <div class="row"><div class="ico">📦</div><div><div class="label">Planification achat alimentation</div><div class="desc">Mensuelle, 2 semaines après le début de cycle. Participants : RGA, Commercial. Objectif : décider des prochains achats et faire le point fournisseurs.</div></div></div>
+  <div class="row"><div class="ico">🐄</div><div><div class="label">Planification achat bovins</div><div class="desc">Mensuelle, après le démarrage de cycle. Participants : RGA, Commercial, Gérant. Objectif : décider des achats à venir selon le marché.</div></div></div>
+  <div class="row"><div class="ico">🌾</div><div><div class="label">Réunion ratio alimentation</div><div class="desc">2 semaines avant chaque début de cycle. Participants : RGA, Gérant. Objectif : valider le ratio du cycle prochain.</div></div></div>
+  <div class="row"><div class="ico">🚀</div><div><div class="label">Réunion de début de cycle</div><div class="desc">Au démarrage de chaque cycle. Toute l'équipe valide l'état des lieux et décide de la mise en route du cycle.</div></div></div>
+  <div class="row"><div class="ico">🩺</div><div><div class="label">Point sanitaire avec le vétérinaire</div><div class="desc">Selon le protocole établi. Objectif : ajuster le calendrier vaccinal et faire le point sanitaire.</div></div></div>
+  <div class="row"><div class="ico">🚦</div><div><div class="label">Réunion Go/No-Go</div><div class="desc">Avant chaque lancement ou relance. Participants : CEO, RGA, Gérant, Commerciale. Décision finale de lancement.</div></div></div>
 </div>
 
-<!-- ═══ ESCALADE ═══ -->
-<h2>🚨 Situations à escalader vers le Fondateur</h2>
+<h2>⚠️ À escalader au CEO</h2>
 <div class="escalade">
-  <div class="escalade-title">À signaler immédiatement — ne pas attendre</div>
-  <div class="esc-row">🔴 <strong>Trésorerie sous le plancher</strong> — Risque de rupture d'approvisionnement aliment.</div>
-  <div class="esc-row">🔴 <strong>Taux de mortalité > seuil</strong> sur la semaine — Possible épidémie ou problème systémique.</div>
-  <div class="esc-row">🔴 <strong>GMQ négatif 2 semaines consécutives</strong> — Les bêtes perdent du poids. Investiguer alimentation ou santé.</div>
-  <div class="esc-row">🔴 <strong>Bilan gérant absent 2 vendredis consécutifs</strong> — Problème de fiabilité terrain.</div>
-  <div class="esc-row">🟠 <strong>Cours foirail en baisse de plus de 15%</strong> sur 2 semaines — Reconsidérer la date de vente.</div>
-  <div class="esc-row">🟠 <strong>Stock aliment non saisi depuis 3 semaines</strong> — Incohérence possible dans la consommation réelle.</div>
+  <div class="escalade-title">Ne pas attendre : signaler immédiatement</div>
+  <div class="esc-row">🔴 Trésorerie sous le plancher : risque de rupture d'alimentation.</div>
+  <div class="esc-row">🔴 Taux de mortalité au-dessus du seuil : situation sanitaire ou organisationnelle à corriger.</div>
+  <div class="esc-row">🔴 Défaillance du gérant sur la saisie ou la discipline terrain : risque de décrochage opérationnel.</div>
+  <div class="esc-row">🔴 Anomalie sur pricing, achat ou vente non cohérente : éviter pertes ou litiges.</div>
+  <div class="esc-row">🟠 Traitement insuffisant ou retard dans le dossier CNAAS ou vétérinaire.</div>
 </div>
 
 <div class="footer">
   <span>BOAN — Guide RGA</span>
-  <span>Généré depuis l'application BOAN.</span>
+  <span>Coordination et contrôle du cycle</span>
 </div>
 
 </body>
