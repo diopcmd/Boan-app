@@ -4533,6 +4533,8 @@ function _animateTabContent(kind) {
 
 function chTab(t){
   if (!USERS[S.user] || USERS[S.user].tabs.indexOf(t) === -1) return;
+  S._rapportOpen=false;
+  S._rapportData=null;
   S.tab=t; S.msg=''; S.dd=false;
   S.sub=_normalizeSubForTab(t, _defaultSubForTab(t), S.user);
   _saveNavState();
@@ -7245,7 +7247,7 @@ function pageApp(){
   if(S.tab==='dashboard')content=_renderTabSafely('dashboard',viewDash);
   else if(S.tab==='saisie')content=_renderTabSafely('saisie',viewSaisie);
   else if(S.tab==='livrables')content=_renderTabSafely('livrables',viewLiv);
-  else if(S.tab==='rapports'){ setTimeout(loadPrix, 50); content=_renderTabSafely('rapports',renderRapports); }
+  else if(S.tab==='rapports')content=_renderTabSafely('rapports',renderRapports);
   else if(S.tab==='guide')content=_renderTabSafely('guide',viewGuide);
   else content=_renderTabSafely('marche',viewMarche);
 

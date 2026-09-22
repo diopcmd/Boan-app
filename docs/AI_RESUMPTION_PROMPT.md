@@ -15,6 +15,14 @@ Tu travailles sur **BOANR**, une application web mobile de gestion d'élevage bo
 - **État courant** : branche `main` (Septembre 2026) — navigation par rôle, stock par aliment, historique des cycles et notifications CNAAS
 - **Webhook Vercel** : actif → auto-déploiement sur push `main`
 
+## Règles fonctionnelles actuelles
+
+- Guide intégré : Gérant uniquement.
+- Trésorerie et Go/No-Go : Fondateur uniquement.
+- Cycles : cycle actif visible et cycles clôturés archivés.
+- Rapports : aucun chargement Marché dans le rendu ; `chTab()` ferme `_rapportOpen` et `_rapportData`.
+- Cycle : aucune suppression opérationnelle avant confirmation de l’archive précédente.
+
 ---
 
 ## Stack technique
@@ -152,6 +160,21 @@ var joursRestants = Math.max(0, (totalSemCycle - sem) * 7);
 // TOUJOURS : var, obj&&obj.prop, function(){}, obj||default
 // Pas de double virgule ,, dans les objets/arrays — erreur JS fatale silencieuse (page blanche)
 ```
+
+### Procédure obligatoire avant modification
+
+1. Lire le rendu concerné et sa fonction d’écriture distante.
+2. Formuler une hypothèse locale et un contrôle discriminant avant le premier patch.
+3. Valider immédiatement après chaque patch.
+4. Vérifier `git diff --check`, les réponses `{ok:true}` de Sheets et l’onglet touché.
+
+### Interdits de maintenance
+
+- Ne pas modifier les rôles sans vérifier `USERS`, `_getSubtabsForTab`, `pageApp()` et `chTab()` ensemble.
+- Ne pas considérer `localStorage` comme une persistance confirmée.
+- Ne pas vider un cycle avant son archivage confirmé.
+- Ne pas ajouter `r()` dans `oninput` de champs texte ou numériques.
+- Ne pas déclencher le chargement d’un autre onglet depuis Rapports.
 
 ### loadLiveData — 3 vagues
 

@@ -149,6 +149,13 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - **Queue offline** : saisies mises en file si connexion absente, synchronisées à la reconnexion
 - **Historique cycles** : archivage snapshot automatique (nb bêtes, GMQ, marge, poids, dates) avant chaque clôture de cycle
 
+### Règles de maintenance
+
+- `r()` reconstruit la SPA. Les vues sont isolées par `_renderTabSafely()` afin qu’une erreur d’un onglet ne fasse pas tomber toute l’application.
+- Rapports ne doit pas charger Marché pendant son rendu. `chTab()` ferme `_rapportOpen` et réinitialise `_rapportData`.
+- `Historique_Cycles` doit être confirmé avant le nettoyage du cycle précédent.
+- `localStorage` est un cache, pas une confirmation de persistance : toute écriture Sheets doit retourner `ok:true`.
+
 ### Guides imprimables
 - **Onglet Guide** conservé uniquement pour le Gérant — contenu opérationnel calibré pour le terrain
 - **4 guides HTML imprimables** dans `/guides/` — exportables en PDF depuis le navigateur :

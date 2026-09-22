@@ -693,6 +693,8 @@ Gérés par `S.sub`, changement via `chSub(s)`.
 | **SOP Véto** | Éditeur de protocole vétérinaire + calendrier fusionné + historique validations |
 | **Cycles** | Cycle actif et cycles clôturés depuis `Historique_Cycles` |
 
+Les vues sont rendues indépendamment : une erreur dans Rapports ou un autre onglet ne doit pas bloquer la navigation globale. Le changement d’onglet ferme l’aperçu Rapports et Rapports ne déclenche aucun chargement Marché.
+
 ### 10.4 Marché (`viewMarche()`)
 
 5 sous-onglets prix & simulation :

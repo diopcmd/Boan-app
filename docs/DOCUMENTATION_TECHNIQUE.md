@@ -75,6 +75,13 @@ Le Guide est affiché uniquement pour le Gérant. Dans Livrables, Trésorerie et
 // => Modifier un global ANYWHERE = impact immédiat sur TOUTES les vues
 ```
 
+### Robustesse du rendu
+
+- `pageApp()` passe chaque vue par `_renderTabSafely(name, renderer)`.
+- `chTab()` ferme l’état Rapports (`S._rapportOpen`, `S._rapportData`) avant de changer de vue.
+- Rapports ne doit pas lancer `loadPrix()` ni le chargement d’un autre onglet pendant son rendu.
+- Une erreur doit rester limitée à l’onglet fautif et être envoyée à `console.error`.
+
 ### Carte des dépendances — globaux critiques
 
 | Variable | Mutée par | Impact si corrompue |
@@ -113,6 +120,10 @@ La formule canonique est :
 `semaines = somme(max(0, ajouts - consommations) par aliment) / (ration_par_bete × nombre_de_betes × 7)`
 
 Elle est partagée par l’affichage local, la synchronisation Sheets, la saisie de stock et l’initialisation d’un cycle. Les aliments ajoutés pendant l’initialisation peuvent être supprimés avant validation ; leur type personnalisé est alors retiré des suggestions mémorisées.
+
+### Clôture et archivage cycle
+
+Les résultats de clôture sont sauvegardés dans `_cycleClosureDraft`, intégrés à `_cycleToArchive`, puis écrits dans `Historique_Cycles`. `saveCycle()` doit attendre la confirmation de l’archive avant de vider les feuilles opérationnelles. En cas d’échec Sheets, la reprise locale doit être conservée et une erreur explicite affichée.
 | `appendRow()` / `readSheet()` | Toutes les lectures/écritures Sheets |
 | `saveCycle()` | Reset cycle corrompu — données perdues |
 
