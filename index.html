@@ -4694,7 +4694,7 @@ function pageClotureCycle() {
     return '<div class="fg">'
       +'<label style="font-size:12px;color:#88aa88">'+label+'</label>'
       +'<input id="cloture-'+id+'" type="'+(type||'text')+'" inputmode="'+(type==='number'?'decimal':'text')+'" placeholder="'+placeholder+'" value="'+(val||'')+'" '
-      +'oninput="if(!S._clotureData)S._clotureData={};S._clotureData.'+id+'=this.value">'
+      +'oninput="setClotureField(\''+id+'\',this.value)">'
       +'</div>';
   }
 
@@ -4747,7 +4747,7 @@ function pageClotureCycle() {
     +_inputCl('fournisseurRegion','Région fournisseur','text','Ex: Louga, Bakel, Linguère',d.fournisseurRegion,'')
     +'<div class="frow">'
     +'<div class="fg"><label style="font-size:12px;color:#88aa88">BCS entrée (1-5)</label>'
-    +'<select onchange="if(!S._clotureData)S._clotureData={};S._clotureData.bcsEntree=this.value">'
+    +'<select onchange="setClotureField(\'bcsEntree\',this.value)">'
     +'<option value="">-- Non renseigné --</option>'
     +'<option value="1"'+(d.bcsEntree==='1'?' selected':'')+'>1 — Très maigre</option>'
     +'<option value="2"'+(d.bcsEntree==='2'?' selected':'')+'>2 — Maigre</option>'
@@ -4757,7 +4757,7 @@ function pageClotureCycle() {
     +'<option value="4"'+(d.bcsEntree==='4'?' selected':'')+'>4 — Très bon</option>'
     +'</select></div>'
     +'<div class="fg"><label style="font-size:12px;color:#88aa88">Contexte vente</label>'
-    +'<select onchange="if(!S._clotureData)S._clotureData={};S._clotureData.contexte=this.value">'
+    +'<select onchange="setClotureField(\'contexte\',this.value)">'
     +'<option value="">-- Standard --</option>'
     +'<option value="Tabaski J-30"'+(d.contexte==='Tabaski J-30'?' selected':'')+'>🐑 Tabaski (J-30)</option>'
     +'<option value="Tabaski J-60"'+(d.contexte==='Tabaski J-60'?' selected':'')+'>🐑 Tabaski (J-60)</option>'
@@ -4787,6 +4787,14 @@ function pageClotureCycle() {
     +'</div>'
 
     +'</div></div>';
+}
+
+function setClotureField(key, value) {
+  if (!S._clotureData) S._clotureData = {};
+  S._clotureData[key] = value;
+  var draft = lsGet('_cycleClosureDraft') || {dateDebut:CYCLE.dateDebut||'', numCycle:CYCLE.numCycle||1, data:{}};
+  draft.data = S._clotureData;
+  lsSet('_cycleClosureDraft', draft);
 }
 
 // Ouvre la modale init cycle (après clôture ou directement)
@@ -5020,8 +5028,13 @@ function confirmResetWithPwd() {
     S._resetGoCheck = false;
     if (CYCLE.initialized && CYCLE.dateDebut) {
       // Ouvrir la page de clôture avant la modale init
+      var _closureDraft = lsGet('_cycleClosureDraft');
+      if (!_closureDraft || _closureDraft.dateDebut !== CYCLE.dateDebut) {
+        _closureDraft = {dateDebut:CYCLE.dateDebut, numCycle:CYCLE.numCycle||1, data:{}};
+        lsSet('_cycleClosureDraft', _closureDraft);
+      }
       S._clotureOpen = true;
-      S._clotureData = S._clotureData || {};
+      S._clotureData = _closureDraft.data || {};
       r();
     } else {
       // Pas de cycle précédent — ouvrir directement la modale init
@@ -6399,6 +6412,8 @@ function saveCycle(){
     });
   }
   // ── Snapshot du cycle sortant (avant écrasement de CYCLE) ──
+  var _closureDraft = lsGet('_cycleClosureDraft');
+  var _closureData = S._clotureData || (_closureDraft && _closureDraft.data) || {};
   var _prevCycleSnap = CYCLE.initialized ? {
     dateDebut:   CYCLE.dateDebut  || '',
     dateFin:     todayISO(),
@@ -6420,16 +6435,19 @@ function saveCycle(){
     foirail:     CYCLE.foirail    || '',
     numCycle:    CYCLE.numCycle   || 1,
     // Champs manuels — remplis par pageClotureCycle() AVANT saveCycle()
-    recetteVente:      S._clotureData ? (parseInt(S._clotureData.recetteVente)||0) : 0,
-    prixVenteMoyen:    S._clotureData ? (parseInt(S._clotureData.prixVenteMoyen)||0) : 0,
-    fournisseurRegion: S._clotureData ? (S._clotureData.fournisseurRegion||'') : '',
-    bcsEntree:         S._clotureData ? (S._clotureData.bcsEntree||'') : '',
-    pathologies:       S._clotureData ? (S._clotureData.pathologies||'') : '',
-    vaccinsAdmins:     S._clotureData ? (S._clotureData.vaccinsAdmins||'') : '',
-    clotureContext:    S._clotureData ? (S._clotureData.contexte||'') : ''
+    recetteVente:      parseInt(_closureData.recetteVente)||0,
+    prixVenteMoyen:    parseInt(_closureData.prixVenteMoyen)||0,
+    fournisseurRegion: _closureData.fournisseurRegion||'',
+    bcsEntree:         _closureData.bcsEntree||'',
+    pathologies:       _closureData.pathologies||'',
+    vaccinsAdmins:     _closureData.vaccinsAdmins||'',
+    clotureContext:    _closureData.contexte||''
   } : null;
   // ── Backup local IMMÉDIAT — protège contre perte réseau ou crash pendant le reset ──
-  if (_prevCycleSnap && _prevCycleSnap.dateDebut) lsSet('_cycleToArchive', _prevCycleSnap);
+  if (_prevCycleSnap && _prevCycleSnap.dateDebut) {
+    lsSet('_cycleToArchive', _prevCycleSnap);
+    lsSet('_cycleClosureDraft', null);
+  }
   S._clotureData = null; // [fix] données de clôture capturées dans _prevCycleSnap — ne pas polluer le prochain cycle
   CYCLE = Object.assign(CYCLE, MODAL.data, {initialized:true});
   CYCLE.dateDebut = normalizeCycleDate(CYCLE.dateDebut || todayISO()) || todayISO();
