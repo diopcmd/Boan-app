@@ -769,8 +769,8 @@ var CYCLE = lsGet('cycle') || {
   coutRevientMax:  1100,  // coût de production max /kg de gain (FCFA)
   margeParBeteMin: 80000, // marge brute minimale /bête (FCFA)
   alerteSeuilTreso:100000,// plancher trésorerie — alerte si solde < X (FCFA)
-  mixSon:          60,    // % son de blé dans la ration standard
-  mixTourteau:     40,    // % tourteau arachide dans la ration standard
+  mixSon:          60,    // % Maïs pilé dans la répartition standard
+  mixTourteau:     40,    // % Ripas dans la répartition standard
   sopProtocol:     null,  // protocole SOP personnalisé (null = utilise SOP_PROTOCOL_DEFAULT)
   _sopResetAt:     null   // date ISO du dernier reset — filtre les actes SOP antérieurs
 };
@@ -1375,7 +1375,7 @@ function selectBeteId(el) {
 
 function rebuildAlimList() {
   // Sources : liste par défaut + CYCLE.alimentTypes + types déjà dans STOCK_MVTS
-  var defaults = ['Fane arachide','Son de blé','Mélasse','Tourteau coton','Natite','Mélange'];
+  var defaults = ['Maïs pilé','Ripas','Ruminant'];
   var fromCycle = CYCLE.alimentTypes || [];
   var fromMvts  = (STOCK_MVTS||[]).map(function(m){ return m.type; });
   var all = defaults.concat(fromCycle).concat(fromMvts).filter(function(v,i,a){
@@ -4837,7 +4837,7 @@ function pageModal(){
       +'<div class="fg"><label>Race</label><select onchange="MODAL.data.race=this.value"><option'+((!MODAL.data.race||MODAL.data.race==='Djakoré')?' selected':'')+'>Djakoré</option><option'+(MODAL.data.race==='Gobra'?' selected':'')+'>Gobra</option></select></div>'
       +'<div class="fg"><label>Ration/j (kg/bête, aliment brut)</label><input type="number" inputmode="decimal" value="'+(MODAL.data.ration||12)+'" oninput="MODAL.data.ration=isNaN(parseFloat(this.value))?MODAL.data.ration:parseFloat(this.value)"></div>'+(function(){
   if (!MODAL.data.stockLines) MODAL.data.stockLines = [];
-  var alims=['Fane arachide','Son de blé','Mélasse','Tourteau coton','Natite','Mélange'];
+  var alims=['Maïs pilé','Ripas','Ruminant'];
   // Injecter datalist dans body
   setTimeout(function(){
     var dl=document.getElementById('dl-alim-modal');
@@ -5318,7 +5318,7 @@ function buildAIContext() {
     'GMQ moyen actuel: ' + _gmqLiveAI + ' kg/j (cible >= ' + (CYCLE.gmqCible||1) + ' kg/j, warn < ' + (CYCLE.gmqWarn||0.8) + ' kg/j)' + (LIVE.loaded&&LIVE.pesees&&LIVE.pesees.length?' [donnée live]':' [estimation]'),
     'Score santé troupeau: ' + _scoreSante + '/100',
     'Incidents ouverts: ' + _incOuvertsAI.length + (_incOuvertsAI.length ? ' — ' + _incResume : ''),
-    'Ration journalière: ' + (CYCLE.ration||12) + ' kg/bête/jour (mix: ' + (CYCLE.mixSon||60) + '% son, ' + (CYCLE.mixTourteau||40) + '% tourteau arachide)',
+    'Ration journalière: ' + (CYCLE.ration||12) + ' kg/bête/jour (répartition: ' + (CYCLE.mixSon||60) + '% Maïs pilé, ' + (CYCLE.mixTourteau||40) + '% Ripas)',
     'Stock restant: ' + (MOCK.stock > 0 ? MOCK.stock : calcStockLocal()) + ' semaines',
     'Détail stock: ' + stockDetail,
     'Compliance SOP véto: ' + _sopCompliance,
@@ -5823,7 +5823,7 @@ function exportKpiPDF(){
   doc.setTextColor(136,170,136);
   doc.text(normalize('Elevage bovin engraissement — Thies/Thienaba, Senegal'), 14, 22);
   doc.text(normalize('Edite le ')+normalize(today), 14, 28);
-  doc.text(normalize('Semaine ')+sem+normalize(' / 35  (')+pct+normalize('% du cycle)'), 130, 28);
+  doc.text(normalize('Semaine ')+sem+normalize(' / '+totalSemCycle+'  (')+pct+normalize('% du cycle)'), 130, 28);
 
   // ── Bloc infos cycle ──
   doc.setTextColor(30,30,30);
@@ -6832,7 +6832,7 @@ function exportPDF() {
       doc.text('Activité récente', 14, 200);
       doc.line(14, 202, 196, 202);
       doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(40,40,40);
-      HISTORY.slice(0,8).forEach(function(h, i) {
+      HISTORY.filter(function(h){ return h.type !== 'cycle'; }).slice(0,8).forEach(function(h, i) {
         doc.text('• '+h.date+' '+h.time+' — '+h.label, 18, 210+i*8);
       });
     }
@@ -7198,7 +7198,7 @@ function _sendRapportWA(){
   msg+='📅 '+today()+'\n';
   msg+='🐄 Bêtes: '+nb+'\n';
   msg+='📈 GMQ: '+(gmq?gmq+' g/j':'—')+'\n';
-  msg+='🌾 Stock: '+(stock!=null?stock+' jours':'—')+'\n';
+  msg+='🌾 Stock: '+(stock!=null?stock+' semaines':'—')+'\n';
   msg+='⚠️ Incidents: '+inc+'\n';
   var encoded=encodeURIComponent(msg);
   window.open('https://wa.me/?text='+encoded,'_blank');
@@ -7675,8 +7675,9 @@ function buildSidebar(){
         })()
         +'</div>';
     } else {
-      var histHtml = HISTORY.length
-        ? HISTORY.slice(0,5).map(function(h){
+      var _recentOperational = HISTORY.filter(function(h){ return h.type !== 'cycle'; });
+      var histHtml = _recentOperational.length
+        ? _recentOperational.slice(0,5).map(function(h){
             var _lth = document.body.classList.contains('light');
             return '<div class="hist-item"><div class="hist-ico">'+h.icon+'</div>'
               +'<div style="flex:1"><div style="color:'+(_sbLt?'#1a2e1a':'#ccc')+'">'+h.label+'</div>'
@@ -7816,8 +7817,9 @@ function buildSidebar(){
         })()
         +'</div>';
     } else {
-      var histHtml2 = HISTORY.length
-        ? HISTORY.slice(0,5).map(function(h){
+      var _recentOperational2 = HISTORY.filter(function(h){ return h.type !== 'cycle'; });
+      var histHtml2 = _recentOperational2.length
+        ? _recentOperational2.slice(0,5).map(function(h){
             var _lth2 = document.body.classList.contains('light');
             return '<div class="hist-item"><div class="hist-ico">'+h.icon+'</div>'
               +'<div style="flex:1"><div style="color:'+(_sbLt?'#1a2e1a':'#ccc')+'">'+h.label+'</div>'
@@ -8496,7 +8498,7 @@ function viewDash(){
         +'</button>'
         +'</div>'
       : '')
-    +'<div class="sep"></div>'    +'<div class="stitle">Activité récente</div>'    +(HISTORY.length      ? HISTORY.slice(0,4).map(function(h){          return '<div class="act"><div class="dot"></div><div>'            +'<div style="font-size:13px;color:#ccc">'+h.icon+' '+h.label+'</div>'            +'<div style="font-size:11px;color:#555;margin-top:2px">'+h.date+' — '+h.time+'</div>'            +'</div></div>';        }).join('')      : '<div style="color:#7a9a7a;font-size:12px;padding:8px 0">Aucune activité enregistrée</div>')    +'</div>';
+    +'<div class="sep"></div>'    +'<div class="stitle">Activité récente</div>'    +(HISTORY.filter(function(h){return h.type!==\'cycle\';}).length      ? HISTORY.filter(function(h){return h.type!==\'cycle\';}).slice(0,4).map(function(h){          return '<div class="act"><div class="dot"></div><div>'            +'<div style="font-size:13px;color:#ccc">'+h.icon+' '+h.label+'</div>'            +'<div style="font-size:11px;color:#555;margin-top:2px">'+h.date+' — '+h.time+'</div>'            +'</div></div>';        }).join('')      : '<div style="color:#7a9a7a;font-size:12px;padding:8px 0">Aucune activité enregistrée</div>')    +'</div>';
 }
 
 function getSaisieSubtabs(){
@@ -8645,7 +8647,7 @@ function viewSaisie(){
         var totalConso=mvts.reduce(function(s,m){return s+(m.mode==='consommer'?m.kg:0);},0);
         var total=totalAjout-totalConso;
         // Construire la liste des aliments connus
-        var _alimDef=['Fane arachide','Son de blé','Mélasse','Tourteau coton','Natite','Mélange'];
+        var _alimDef=['Maïs pilé','Ripas','Ruminant'];
         var _alimCyc=CYCLE.alimentTypes||[];
         var _alimMvts=(STOCK_MVTS||[]).map(function(m){return m.type;});
         var _alimAll=_alimDef.concat(_alimCyc).concat(_alimMvts).filter(function(v,i,a){return v&&a.indexOf(v)===i;});
@@ -9382,14 +9384,16 @@ function _sopInlineSave(idx, tous){
 function saveObjectifs(){
   if(!SID.fondateur && !SID.rga){ alert('SID non configuré'); return; }
   lsSet('cycle', CYCLE);
-  // PUT atomique Config_App + sync SOP_Protocol sheet en parallèle
-  _syncConfigApp().then(function(d){
-    if (d && d.error) {
-      setStatusMsg('err:Erreur lors de l\'enregistrement (' + (d.error.message||'') + ')', 4000);
+  // Synchroniser aussi Config_Cycle : le numéro de cycle est stocké en colonne S.
+  Promise.all([_syncConfigApp(), _syncCycle(), _syncSopProtocol()]).then(function(results){
+    var failed = (results||[]).filter(function(result){ return result && result.ok === false; });
+    if (failed.length) {
+      setStatusMsg('err:Erreur lors de l\'enregistrement (' + (failed[0].error||'Sheets') + ')', 4000);
     } else {
-      _syncSopProtocol(); // Mettre à jour le tableau SOP Sheets en même temps
       setStatusMsg('ok:\u2705 Enregistré et synchronisé', 3000);
     }
+  }).catch(function(err){
+    setStatusMsg('err:Erreur lors de l\'enregistrement (' + ((err&&err.message)||'Sheets') + ')', 4000);
   });
 }
 function viewLiv(){
@@ -10160,7 +10164,7 @@ function viewLiv(){
         if(_ro){
           return '<div style="'+_rowStyle+'"><div><div style="'+_labelStyle+'">Prix aliment</div><div style="'+_hintStyle+'">Coût matière / kg — impacte le coût réel calculé</div></div><span style="font-size:14px;font-weight:700;color:#C8A06A">'+(_pa||'—')+' F/kg</span></div>'
             +'<div style="'+_rowStyle+'"><div><div style="'+_labelStyle+'">Prix vente visé</div><div style="'+_hintStyle+'">Cours attendu à la vente</div></div><span style="font-size:14px;font-weight:700;color:#C8A06A">'+_op+' F/kg</span></div>'
-            +'<div style="'+_rowStyle+';border-bottom:none"><div><div style="'+_labelStyle+'">Ration standard</div><div style="'+_hintStyle+'">Son de blé '+_ms+'% / Tourteau arachide '+_mt+'%</div></div></div>';
+            +'<div style="'+_rowStyle+';border-bottom:none"><div><div style="'+_labelStyle+'">Répartition standard</div><div style="'+_hintStyle+'">Maïs pilé '+_ms+'% / Ripas '+_mt+'%</div></div></div>';
         }
         return '<div style="'+_rowStyle+'">'
           +'<div style="flex:1;padding-right:8px"><div style="'+_labelStyle+'">Prix aliment</div><div style="'+_hintStyle+'">Coût matière / kg — impacte le coût réel calculé</div></div>'
@@ -10174,17 +10178,17 @@ function viewLiv(){
           +'<span style="'+_unitStyle+'">F/kg</span></span></div>'
           // Mix ration — deux champs liés, somme = 100
           +'<div style="padding:8px 0">'
-          +'<div style="'+_labelStyle+';margin-bottom:4px">Ration standard (son / tourteau)</div>'
+          +'<div style="'+_labelStyle+';margin-bottom:4px">Répartition standard (Maïs pilé / Ripas)</div>'
           +'<div style="'+_hintStyle+';margin-bottom:8px">Les deux % totalisent 100. Modifier l\'un recalcule l\'autre.</div>'
           +'<div style="display:flex;gap:10px;align-items:center">'
           +'<div style="flex:1;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:8px;padding:8px">'
-          +'<div style="font-size:10px;color:#88aa88;margin-bottom:4px">Son de blé</div>'
+          +'<div style="font-size:10px;color:#88aa88;margin-bottom:4px">Maïs pilé</div>'
           +'<div style="display:flex;align-items:center;gap:4px">'
           +'<input type="number" inputmode="decimal" min="0" max="100" step="5" value="'+_ms+'" style="'+_inputStyle+';width:60px" onchange="var v=Math.min(100,Math.max(0,parseFloat(this.value)||0));CYCLE.mixSon=v;CYCLE.mixTourteau=Math.round((100-v)*10)/10;'+_mktTouch+'r()">'
           +'<span style="font-size:11px;color:#66aa66">%</span></div></div>'
           +'<div style="font-size:14px;color:#556655">⇄</div>'
           +'<div style="flex:1;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:8px;padding:8px">'
-          +'<div style="font-size:10px;color:#88aa88;margin-bottom:4px">Tourteau arachide</div>'
+          +'<div style="font-size:10px;color:#88aa88;margin-bottom:4px">Ripas</div>'
           +'<div style="display:flex;align-items:center;gap:4px">'
           +'<input type="number" inputmode="decimal" min="0" max="100" step="5" value="'+_mt+'" style="'+_inputStyle+';width:60px" onchange="var v=Math.min(100,Math.max(0,parseFloat(this.value)||0));CYCLE.mixTourteau=v;CYCLE.mixSon=Math.round((100-v)*10)/10;'+_mktTouch+'r()">'
           +'<span style="font-size:11px;color:#66aa66">%</span></div></div>'
@@ -11352,10 +11356,10 @@ function viewMarche(){
         +'});'
         +'lines.push(\'\');'
         +'lines.push(\'━━━━━━━━━━━━━━━━━━━━━━━━\');'
-        +'var mix=[{t:\'Son de blé\',p:0.6},{t:\'Tourteau arachide\',p:0.4}];'
+        +'var mix=[{t:\'Maïs pilé\',p:0.6},{t:\'Ripas\',p:0.4}];'
         +'var ration=0,ok=true;'
         +'mix.forEach(function(m){var e=cur[m.t]||prec[m.t];if(e)ration+=e.prix*m.p;else ok=false;});'
-        +'if(ok&&ration>0)lines.push(\'Coût ration std (60% son + 40% tourteau) :\');'
+        +'if(ok&&ration>0)lines.push(\'Coût ration std (60% Maïs pilé + 40% Ripas) :\');'
         +'if(ok&&ration>0)lines.push(\'  ≈ \'+Math.round(ration)+\' FCFA/kg\');'
         +'lines.push(\'\');'
         +'lines.push(\'Généré par BOANR · \'+nd.day+\'/\'+nd.month+\'/\'+nd.year);'
@@ -11369,7 +11373,7 @@ function viewMarche(){
       +'<div class="card">'
       +'<div class="frow">'
       +'<div class="fg"><label>Date</label><input type="date" value="'+(fa.date||todayISO())+'" oninput="S.falim.date=this.value"></div>'
-      +'<div class="fg"><label>Type d\'aliment</label><input list="dl-alim-modal" placeholder="Son de blé, foin..." value="'+(fa.type||'')+'" oninput="S.falim.type=this.value" autocomplete="off"></div>'
+      +'<div class="fg"><label>Type d\'aliment</label><input list="dl-alim-modal" placeholder="Maïs pilé, Ripas, Ruminant..." value="'+(fa.type||'')+'" oninput="S.falim.type=this.value" autocomplete="off"></div>'
       +'</div>'
       +'<div class="fg"><label>Prix (FCFA/kg)</label><input type="number" inputmode="decimal" placeholder="ex: 185" value="'+(fa.prix||'')+'" oninput="S.falim.prix=this.value"></div>'
       +(S.msg?'<div class="msg '+(S.msg.startsWith('ok')?'ok':'err')+'">'+S.msg.slice(3)+'</div>':'')

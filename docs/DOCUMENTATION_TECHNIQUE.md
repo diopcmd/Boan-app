@@ -1,5 +1,7 @@
 ﻿# DOCUMENTATION TECHNIQUE — BOAN App
 
+Aliments par défaut : **Maïs pilé**, **Ripas**, **Ruminant**. Ne pas remplacer `Ripas` par une catégorie nutritionnelle sans preuve fournisseur.
+
 Référence développeur pour l'application de gestion d'élevage **BOAN**.  
 **Branche de référence** : `main` — ~12k lignes — Septembre 2026
 

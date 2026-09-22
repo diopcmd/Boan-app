@@ -226,6 +226,10 @@ Le Guide intégré est réservé au Gérant. Dans Livrables, les sous-onglets **
 
 ## 4. Schémas de données Google Sheets
 
+### Aliments du cycle
+
+Les aliments proposés par défaut dans l’application sont **Maïs pilé**, **Ripas** et **Ruminant**. `Ripas` est conservé comme nom commercial : sa composition précise doit être confirmée sur l’étiquette ou auprès du fournisseur avant de lui attribuer une catégorie nutritionnelle.
+
 ### 4.1 `Config_Cycle` (A1:S1 — 1 seule ligne, 19 colonnes)
 
 Synchronisé vers les 4 sheets par `_syncCycle()`.

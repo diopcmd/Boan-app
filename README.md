@@ -139,7 +139,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 
 ### Marché (fondateur / RGA / Commerciale)
 - **Prix foirail** — hero card prix max/min + tendance + vs objectif + courbe historique 10 derniers relevés
-- **Prix aliments** — suivi prix par type (son de blé, tourteau, fane…) + historique + rapport mensuel partageable
+- **Prix aliments** — suivi par type : Maïs pilé, Ripas et Ruminant + historique + rapport mensuel partageable
 - **Simulateur** — seuil de rentabilité, projection bénéfice/bête, badge vs seuil marché
 - **Recommandations** — signal achat/vente basé saisonnalité, cartes par bête triées urgence, projection date atteinte poids cible
 
