@@ -52,52 +52,52 @@ export default async function handler(req, res) {
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
   try {
-    let response, data;
+    let response, responseData;
 
     if (action === 'read') {
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers });
-      data = await response.json();
-      return res.status(200).json({ ok: true, values: data.values || [] });
+      responseData = await response.json();
+      return res.status(200).json({ ok: true, values: responseData.values || [] });
 
     } else if (action === 'append') {
       response = await fetch(`${baseUrl}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
         method: 'POST', headers,
         body: JSON.stringify({ values: [values] }),
       });
-      data = await response.json();
-      return res.status(200).json({ ok: !data.error, error: data.error?.message });
+      responseData = await response.json();
+      return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
 
     } else if (action === 'write') {
       response = await fetch(`${baseUrl}?valueInputOption=USER_ENTERED`, {
         method: 'PUT', headers,
         body: JSON.stringify({ values: [values] }),
       });
-      data = await response.json();
-      return res.status(200).json({ ok: !data.error, error: data.error?.message });
+      responseData = await response.json();
+      return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
 
     } else if (action === 'clear') {
       response = await fetch(`${baseUrl}:clear`, {
         method: 'POST', headers,
         body: '{}',
       });
-      data = await response.json();
-      return res.status(200).json({ ok: !data.error, error: data.error?.message });
+      responseData = await response.json();
+      return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
 
     } else if (action === 'batchUpdateValues') {
       response = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate?valueInputOption=USER_ENTERED`, {
         method: 'POST', headers,
         body: JSON.stringify({ data: data || [] }),
       });
-      data = await response.json();
-      return res.status(200).json({ ok: !data.error, error: data.error?.message });
+      responseData = await response.json();
+      return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
 
     } else if (action === 'batchUpdateSpreadsheet') {
       response = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}:batchUpdate`, {
         method: 'POST', headers,
         body: JSON.stringify({ requests: requests || [] }),
       });
-      data = await response.json();
-      return res.status(200).json({ ok: !data.error, error: data.error?.message });
+      responseData = await response.json();
+      return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
 
     }
   } catch (e) {

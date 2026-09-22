@@ -2768,12 +2768,23 @@ function loadLiveData() {
     }));
   }
 
+  // Rejouer une configuration de cycle non confirmée avant toute lecture distante.
+  var _pendingCycle = lsGet('_cycleConfigPending');
+  var _pendingSync = Promise.resolve();
+  if (_pendingCycle && _pendingCycle.dateDebut && ['fondateur', 'rga'].indexOf(S.user) !== -1) {
+    CYCLE = Object.assign(CYCLE, _pendingCycle);
+    _pendingSync = _syncCycle().then(function(result){
+      if (result && result.ok) lsSet('_cycleConfigPending', null);
+      return result;
+    });
+  }
+
   // ── ÉTAPE 1 — Config_Cycle + Config_App (bloquante) ──
   // Lire depuis n'importe quel SID disponible pour synchroniser CYCLE sur tout appareil
-  var step1 = Promise.all([
+  var step1 = _pendingSync.then(function(){ return Promise.all([
         _readStep1All('Config_Cycle!A1:S1'),
         _readStep1All('Config_App!A:B')
-      ]).then(function(res) {
+      ]); }).then(function(res) {
         var rowsBySid    = res[0] || [];
         var appRowsBySid = res[1] || [];
 
@@ -4054,8 +4065,8 @@ function _syncConfigApp() {
 function _syncCycle() {
   // Protection rôle : seul fondateur + RGA peuvent écrire Config_Cycle
   if (['fondateur', 'rga'].indexOf(S.user) === -1) return Promise.resolve();
-  getTok().then(function(tk) {
-    if (!tk) return;
+  return getTok().then(function(tk) {
+    if (!tk) return {ok:false, error:'Session Google indisponible'};
     var vals = [
       CYCLE.dateDebut, CYCLE.nbBetes, CYCLE.poidsDepart, CYCLE.race, CYCLE.ration,
       CYCLE.capital, CYCLE.objectifPrix, CYCLE.budgetSante, CYCLE.veterinaire,
@@ -4068,8 +4079,13 @@ function _syncCycle() {
       CYCLE.numCycle || 1                       // col S (index 18) — numéro du cycle
     ];
     var allSids = [SID.fondateur, SID.gerant, SID.rga, SID.commerciale].filter(Boolean);
-    allSids.forEach(function(sid) {
-      sheetsProxyWriteMatrix(sid, 'Config_Cycle!A1', [vals]);
+    if (!allSids.length) return {ok:false, error:'Aucun SID Google configuré'};
+    return Promise.all(allSids.map(function(sid) {
+      return sheetsProxyWriteMatrix(sid, 'Config_Cycle!A1', [vals]);
+    })).then(function(results) {
+      var failed = results.filter(function(result){ return !result || result.ok === false; });
+      if (failed.length) return {ok:false, error:failed[0].error || 'Ecriture Config_Cycle échouée'};
+      return {ok:true};
     });
   });
 }
@@ -6431,6 +6447,8 @@ function saveCycle(){
   STOCK_MVTS = [];
   saveMvts();
   lsSet('cycle', CYCLE);
+  // Conserver la configuration jusqu'à confirmation de l'écriture distante.
+  lsSet('_cycleConfigPending', CYCLE);
   _syncConfigApp().catch(function(){});
   MOCK.betes = CYCLE.nbBetes || MOCK.betes;
   MOCK.sem = 1; // Nouveau cycle démarre à la semaine 1
@@ -6502,7 +6520,12 @@ function saveCycle(){
 
   // ── Écriture Sheets + vidage données ancien cycle ──
   getTok().then(function(tk){
-    if (!tk) { LIVE.source = 'cache'; r(); return; }
+    if (!tk) {
+      S.msg = 'err:Cycle enregistré localement, synchronisation Google Sheets en attente';
+      LIVE.source = 'cache';
+      r();
+      return;
+    }
 
     // 0. Archiver le cycle sortant EN PREMIER (avant tout effacement)
     var _snapToArch = lsGet('_cycleToArchive');
@@ -6568,7 +6591,9 @@ function saveCycle(){
     [SID.fondateur, SID.commerciale, SID.rga].filter(Boolean).forEach(function(sid) {
       clearPromises.push(sheetsProxyClear(sid, 'Ventes_Betes!A4:Z500'));
     });
-    Promise.all(clearPromises).then(function() {
+    Promise.all(clearPromises).then(function(clearResults) {
+      var failed = clearResults.filter(function(result){ return !result || result.ok === false; });
+      if (failed.length) throw new Error(failed[0].error || 'Ecriture du nouveau cycle échouée');
       // 3. Écrire les stocks initiaux (stockLines) dans Stock_Nourriture gerant + fondateur
       // IMPORTANT : écriture en batch (1 seul PUT par sheet) pour éviter la race condition
       // des appendRow parallèles (tous lisent row_count=0 et s'écrasent sur la même ligne).
@@ -6598,11 +6623,15 @@ function saveCycle(){
       // (sinon step1 relit les anciennes valeurs _last* et écrase le reset)
       return _syncConfigApp();
     }).then(function() {
+      lsSet('_cycleConfigPending', null);
+      S.msg = 'ok:Nouveau cycle synchronisé dans Google Sheets';
       // 5. Rechargement complet depuis Sheets — Config_App est définitivement à jour
       _clearSheetReadCache(); // [fix] garantit relecture fraîche Config_Cycle + Stock_Nourriture
       _syncSopProtocol(); // [fix] recalcule les dates SOP avec la nouvelle dateDebut
       loadLiveData();
-    }).catch(function() {
+    }).catch(function(err) {
+      S.msg = 'err:Cycle conservé localement, synchronisation en attente — ' + (err && err.message ? err.message : 'erreur Google Sheets');
+      lsSet('_cycleConfigPending', CYCLE);
       _clearSheetReadCache();
       _syncSopProtocol(); // [fix] recalcule même en cas d'erreur Sheets
       loadLiveData();
