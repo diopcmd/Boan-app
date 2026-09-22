@@ -6547,16 +6547,21 @@ function saveCycle(){
 
     // 0. Archiver le cycle sortant EN PREMIER (avant tout effacement)
     var _snapToArch = lsGet('_cycleToArchive');
+    var _archivePromise = Promise.resolve({ok:true});
     if (_snapToArch && _snapToArch.dateDebut) {
       lsSet('_cycleToArchive', null); // vider en amont — empêche double-écriture depuis loadLiveData
-      _archiveCycle(_snapToArch).then(function(res){
-        if (res && res.ok === false) {
-          if (!lsGet('_cycleToArchive')) lsSet('_cycleToArchive', _snapToArch); // restaurer si échec
-        }
-      }).catch(function(){
-        if (!lsGet('_cycleToArchive')) lsSet('_cycleToArchive', _snapToArch); // restaurer si exception
+      _archivePromise = _archiveCycle(_snapToArch).then(function(res){
+        if (res && res.ok === false && !lsGet('_cycleToArchive')) lsSet('_cycleToArchive', _snapToArch);
+        return res || {ok:false, error:'Archivage sans confirmation'};
+      }).catch(function(err){
+        if (!lsGet('_cycleToArchive')) lsSet('_cycleToArchive', _snapToArch);
+        return {ok:false, error:(err && err.message) || 'Erreur archivage cycle'};
       });
     }
+    return _archivePromise.then(function(_archiveResult){
+      if (!_archiveResult || _archiveResult.ok === false) {
+        throw new Error(_archiveResult && _archiveResult.error || 'Archivage du cycle précédent échoué');
+      }
 
     // 1. Écrire Config_Cycle dans TOUS les sheets (gerant, fondateur, rga, commerciale)
     var vals = [
@@ -6653,6 +6658,7 @@ function saveCycle(){
       _clearSheetReadCache();
       _syncSopProtocol(); // [fix] recalcule même en cas d'erreur Sheets
       loadLiveData();
+    });
     });
   });
 }
@@ -7196,6 +7202,20 @@ function _sendRapportWA(){
   window.open('https://wa.me/?text='+encoded,'_blank');
 }
 
+function _renderTabSafely(name, renderer) {
+  try {
+    return renderer();
+  } catch (err) {
+    console.error('[BOAN] Erreur rendu onglet '+name, err);
+    var message = err && err.message ? err.message : String(err || 'Erreur inconnue');
+    return '<div class="card" style="border-color:#8a2020;background:#2e1010;color:#ffb0b0">'
+      +'<div style="font-weight:700;margin-bottom:6px">⚠️ Cet onglet rencontre une erreur</div>'
+      +'<div style="font-size:11px;margin-bottom:10px">Les autres onglets restent disponibles. Rechargez les données ou revenez plus tard.</div>'
+      +'<div style="font-size:10px;word-break:break-word;color:#ff9090">'+_escHtml(message)+'</div>'
+      +'</div>';
+  }
+}
+
 function pageApp(){
   var tnames={dashboard:'Dashboard',saisie:'Saisie',livrables:'Livrables',marche:'Marché',rapports:'Rapports',guide:'❓ Guide'};
   var utabs=USERS[S.user].tabs;
@@ -7222,11 +7242,12 @@ function pageApp(){
   }
 
   var content='';
-  if(S.tab==='dashboard')content=viewDash();
-  else if(S.tab==='saisie')content=viewSaisie();
-  else if(S.tab==='livrables')content=viewLiv();
-  else if(S.tab==='rapports'){ setTimeout(loadPrix, 50); content=renderRapports(); }
-  else content=S.tab==='guide'?viewGuide():viewMarche();
+  if(S.tab==='dashboard')content=_renderTabSafely('dashboard',viewDash);
+  else if(S.tab==='saisie')content=_renderTabSafely('saisie',viewSaisie);
+  else if(S.tab==='livrables')content=_renderTabSafely('livrables',viewLiv);
+  else if(S.tab==='rapports'){ setTimeout(loadPrix, 50); content=_renderTabSafely('rapports',renderRapports); }
+  else if(S.tab==='guide')content=_renderTabSafely('guide',viewGuide);
+  else content=_renderTabSafely('marche',viewMarche);
 
   // Sidebar
   var sbHtml='';
