@@ -7,13 +7,13 @@ Référence développeur pour l'application de gestion d'élevage **BOAN**.
 
 ---
 
-## 0. 🔐 RBAC — Contrôle d'accès par rôle (Septembre 2026)
+## 0. 🔐 RBAC — Contrôle d'accès par rôle (AUDIT JUILLET 2026)
 
 ### Structure des rôles (ligne ~459-463)
 
 ```javascript
 var USERS = {
-  fondateur:      {name:'Direction',              tabs:['dashboard','saisie','livrables','marche']},
+  fondateur:      {name:'Direction',              tabs:['dashboard','saisie','livrables','marche','rapports']},
   gerant:         {name:'Gerant terrain',         tabs:['dashboard','saisie','guide']},
   rga:            {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables']},
   commerciale:    {name:'Commerciale',            tabs:['dashboard','marche']},
