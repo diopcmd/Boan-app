@@ -607,7 +607,7 @@ body.light .simu-wrap [style*="color:#eee"]{color:#1a2e1a !important}
 // USERS — credentials gérés par /api/auth (Vercel Environment Variables)
 // Structure conservée côté client pour la navigation (sans les mots de passe)
 var USERS = {
-  fondateur: {name:'Direction',              tabs:['dashboard','saisie','livrables','marche','rapports']},
+  fondateur: {name:'Direction',              tabs:['dashboard','saisie','livrables','marche']},
   gerant:    {name:'Gerant terrain',         tabs:['dashboard','saisie','guide']},
   rga:       {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables']},
   commerciale:    {name:'Commerciale',            tabs:['dashboard','marche']},
@@ -2178,7 +2178,7 @@ function gc(t,v) {
   var _gc = CYCLE.gmqCible||1, _gw = CYCLE.gmqWarn||0.8;
   if(t==='gmq') return v>=_gc?'#4caf50':v>=_gw?'#ff9800':'#f44336';
   if(t==='stk') return v>=6?'#4caf50':v>=4?'#ff9800':'#f44336';
-  if(t==='tr')  return v>=600000?'#4caf50':v>=400000?'#ff9800':'#f44336';
+  if(t==='tr')  { var _trSeuil=CYCLE.alerteSeuilTreso||100000; return v>=_trSeuil*2?'#4caf50':v>=_trSeuil?'#ff9800':'#f44336'; }
   return '#4caf50';
 }
 
@@ -2400,7 +2400,6 @@ function _getSubtabsForTab(tab, user) {
     if (user === 'fondateur' || user === 'commerciale' || user === 'rga') _m.push('alim');
     if (user === 'commerciale' || user === 'fondateur') _m.push('vente');
     _m = _m.concat(['sim','reco']);
-    if (user === 'commerciale' || user === 'fondateur' || user === 'rga') _m.push('comm');
     return _m;
   }
   if (tab === 'rapports') return ['entrants','sortants'];
@@ -7694,8 +7693,7 @@ function buildSidebar(){
         +'<div class="sb-row"><span class="sb-lbl">Semaine en cours</span><span class="sb-val gold">'+calcSemaine()+'/'+Math.round((CYCLE.dureeMois||8)*4.33)+'</span></div>'
         +(CYCLE.dateDebut?'<div class="sb-row"><span class="sb-lbl">Début cycle</span><span style="font-size:12px;color:'+_sbData+'">'+isoToFr(CYCLE.dateDebut)+'</span></div>':'')
         +'</div>'
-        +'<div class="sb-section-title">Historique récent</div>'
-        +histHtml
+        +'<div class="sb-section-title">Alertes et actions</div>'
     }
 
   // ── FONDATEUR ──
@@ -7842,7 +7840,7 @@ function buildSidebar(){
           var score2=[_okVeto2,_okCnaas2,(LIVE.incidents||[]).filter(function(i){return i.clos!=='OUI';}).length===0,!!gg2.cash,!!gg2.betes,!!gg2.contrats,!!gg2.infra,!!gg2.securite].filter(Boolean).length;
           return '<div class="sb-shortcut" style="margin-top:10px;border-color:#2a3a2a" onclick="verifyAndReset()">'            +'<div class="sb-shortcut-ico" style="background:#2a2a1a">'+(goOk2?'🚀':'⚙️')+'</div>'            +'<div>'            +'<div style="font-size:13px;font-weight:600">Nouveau cycle</div>'            +'<div class="sb-sub">Go/No-Go : '+score2+'/8'+(goOk2?' ✓':'')+'</div>'            +'</div>'            +'</div>'            +'<div class="sb-shortcut" style="margin-top:8px;border-color:#2a2a3a" onclick="closeSB();openPwdManager()">'            +'<div class="sb-shortcut-ico" style="background:#1a1a2e">🔑</div>'            +'<div>'            +'<div style="font-size:13px;font-weight:600">Mots de passe</div>'            +'<div class="sb-sub">Gérer les accès équipe</div>'            +'</div>'            +'</div>';
         })()
-        +histHtml2;
+        ;
     }
 
   // ── RGA ──
@@ -8075,7 +8073,7 @@ function viewDash(){
   var gmqBg = _gmqDisplay > 0 ? (_gmqDisplay>=_gc?'kcard-ok':_gmqDisplay>=_gw?'kcard-warn':'kcard-crit') : 'kcard-warn';
   var stkC=MOCK.stock>=6?'kval-ok':MOCK.stock>=4?'kval-warn':'kval-crit';
   var _trSeuil=CYCLE.alerteSeuilTreso||100000;
-  var _trSeuilHaut=Math.max(600000,_trSeuil*3);
+  var _trSeuilHaut=_trSeuil*3;
   var trC =MOCK.treso>=_trSeuilHaut?'kval-ok':MOCK.treso>_trSeuil?'kval-warn':'kval-crit';
   var stkBg=MOCK.stock>=6?'kcard-ok':MOCK.stock>=4?'kcard-warn':'kcard-crit';
   var trBg =MOCK.treso>=_trSeuilHaut?'kcard-ok':MOCK.treso>_trSeuil?'kcard-warn':'kcard-crit';
@@ -9400,6 +9398,7 @@ function viewLiv(){
   var _canObj=(S.user==='fondateur'||S.user==='rga');
   var subs=[['kpi','KPI'],['betes','Bêtes'],['incidents','Incidents']];
   if(_canObj) subs.push(['ventes','💰 Ventes'],['objectifs','Objectifs'],['contacts','📞 Contacts'],['sopvet','📅 SOP Véto'],['cycles','📜 Cycles']);
+  if(S.user==='fondateur') subs.splice(subs.length-1,0,['configcycle','⚙️ Configuration cycle']);
   if(S.user==='fondateur') subs.unshift(['treso','Trésorerie']);
   if(S.user==='fondateur') subs.push(['gonogo','Go/No-Go']);
   var stabs=subs.map(function(s){return'<div class="stab '+(S.sub===s[0]?'on':'')+'" onclick="chSub(\''+s[0]+'\')">'+s[1]+'</div>';}).join('');
@@ -9444,9 +9443,13 @@ function viewLiv(){
     view='<div class="card" style="text-align:center">'
       +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">Solde actuel</div>'
       +(function(){
-        var t=MOCK.treso; var ok=t>=600000;
-        var col=ok?'#4caf50':t>=400000?'#ff9800':'#f44336';
-        var statut=ok?'✅ Cash Min OK — Min. 600k':t>=400000?'⚠️ Tréso basse — Min. 600k':'🔴 Tréso critique';
+        if (MOCK.tresoSource !== 'kpi') {
+          return '<div style="font-size:34px;font-weight:bold;color:#888">—</div>'
+            +'<div style="font-size:11px;color:#ff9800;margin-top:4px">Trésorerie réelle non confirmée dans KPI_Mensuels</div>';
+        }
+        var t=MOCK.treso; var _trSeuil=CYCLE.alerteSeuilTreso||100000; var ok=t>=_trSeuil*2;
+        var col=ok?'#4caf50':t>=_trSeuil?'#ff9800':'#f44336';
+        var statut=ok?'✅ Cash OK — seuil haut '+fmt(_trSeuil*2):t>=_trSeuil?'⚠️ Tréso au-dessus du plancher':'🔴 Tréso sous le plancher';
         return '<div style="font-size:34px;font-weight:bold;color:'+col+'">'+fmt(t)+' FCFA</div>'
           +'<div style="font-size:11px;color:'+col+';margin-top:4px">'+statut+'</div>';
       })()
@@ -10084,18 +10087,36 @@ function viewLiv(){
         +'</div>':'')
       +'<div class="card">'
       +'<div class="stitle">✋ Manuel'+(canEdit?' — <span style="font-size:10px;color:#C8A06A">tap pour modifier</span>':'')+'</div>'
-      +ggRow('cash',     'Trésorerie suffisante',              !!gg.cash,     false, 'Vérifier le solde disponible pour lancer le cycle')
-      +ggRow('betes',    'Bêtes disponibles à l\'objectif',    !!gg.betes,    false, 'Nb de bêtes achetées confirmé')
-      +ggRow('contrats', 'Contrats vente signés',              !!gg.contrats, false, 'Accord bouchers / acheteurs')
-      +ggRow('infra',    'Infrastructure opérationnelle',      !!gg.infra,    false, 'Enclos, eau, aliments en place')
-      +ggRow('securite', 'Sécurité foncière validée',          !!gg.securite, false, 'Droits d\'usage du terrain')
+      +ggRow('cash',     'Trésorerie suffisante (manuel)',              !!gg.cash,     false, 'Validation manuelle de la Direction')
+      +ggRow('betes',    'Bêtes disponibles à l\'objectif (manuel)',    !!gg.betes,    false, 'Validation manuelle après achat')
+      +ggRow('contrats', 'Contrats vente signés (manuel)',              !!gg.contrats, false, 'Validation manuelle des accords')
+      +ggRow('infra',    'Infrastructure opérationnelle (manuel)',      !!gg.infra,    false, 'Enclos, eau et aliments vérifiés sur site')
+      +ggRow('securite', 'Sécurité foncière validée (manuel)',          !!gg.securite, false, 'Validation manuelle des droits d\'usage')
       +'</div>'
       +'<div style="background:'+vBg+';border:1px solid '+vBc+';color:'+vCol+';border-radius:10px;padding:14px;text-align:center;font-size:16px;font-weight:900">'
       +(allOk?'🟢 GO — Prêt pour le cycle suivant':score>=6?'🟡 PRESQUE — '+(8-score)+' condition(s) restante(s)':'🔴 NO-GO — '+(8-score)+' condition(s) manquante(s)')
       +'</div>'
       +(!canEdit?'<div style="font-size:11px;color:#7a9a7a;text-align:center;margin-top:6px">Modifiable par Fondateur et RGA uniquement</div>':'');
   }
-  if(S.sub==='objectifs'){
+  if(S.sub==='configcycle'){
+    var _cycleFields = [
+      ['Numéro de cycle','numCycle',1,'entier'],
+      ['Nombre de bêtes','nbBetes',1,'têtes'],
+      ['Poids départ moyen','poidsDepart',1,'kg'],
+      ['Durée du cycle','dureeMois',1,'mois'],
+      ['Ration totale journalière','ration',0.1,'kg/jour']
+    ];
+    view='<div class="card"><div class="stitle">⚙️ Configuration du cycle</div>'
+      +'<div style="font-size:11px;color:#88aa88;margin-bottom:10px">Ces paramètres définissent le cycle actif et sont synchronisés dans Config_Cycle.</div>'
+      +_cycleFields.map(function(f){
+        var value=CYCLE[f[1]]!==undefined?CYCLE[f[1]]:f[2];
+        return '<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid #0f1f0f">'
+          +'<label style="font-size:13px;color:#ccc">'+f[0]+'</label>'
+          +'<span style="display:flex;align-items:center;gap:5px"><input type="number" step="'+(f[1]==='ration'?0.1:1)+'" min="0" value="'+value+'" style="width:92px;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#C8A06A;font-size:13px;font-weight:700;padding:5px 7px;text-align:right" onchange="CYCLE.'+f[1]+'=parseFloat(this.value)||'+f[2]+';lsSet(\'cycle\',CYCLE)"><span style="font-size:10px;color:#66aa66">'+f[3]+'</span></span>'
+          +'</div>';
+      }).join('')
+      +'<button class="btn" style="width:100%;margin-top:12px" onclick="saveObjectifs()">💾 Enregistrer la configuration</button></div>';
+  } else if(S.sub==='objectifs'){
     var _ro=S.user!=='fondateur'&&S.user!=='rga';
     function _objField(label,key,defVal,step,unit,hint){
       var v=CYCLE[key]!==undefined?CYCLE[key]:defVal;
@@ -10121,18 +10142,6 @@ function viewLiv(){
     var _tresoSeuil=CYCLE.alerteSeuilTreso||100000;
     var _tresoBadge=MOCK.treso>=_tresoSeuil?'✅ '+Math.round(MOCK.treso/1000)+'k FCFA > plancher':'🔴 '+Math.round(MOCK.treso/1000)+'k FCFA — sous plancher';
     view='<div class="card">'
-      +'<div class="stitle">� Identification du cycle</div>'
-      +(function(){
-        var _nc = CYCLE.numCycle || 1;
-        if(S.user!=='fondateur') return '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0"><div style="font-size:13px;color:#ccc">Numéro de cycle</div><span style="font-size:20px;font-weight:800;color:#C8A06A">Cycle '+_nc+'</span></div>';
-        return '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0">'
-          +'<div style="flex:1;padding-right:8px"><div style="font-size:13px;color:#ccc">Numéro de cycle</div><div style="font-size:10px;color:#7a9a7a;margin-top:2px">Utile pour les tests — modifiez avant d\'enregistrer</div></div>'
-          +'<span style="display:flex;align-items:center;gap:5px">'
-          +'<input type="number" inputmode="decimal" min="1" value="'+_nc+'" style="width:64px;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#C8A06A;font-size:16px;font-weight:800;padding:5px 7px;text-align:right" onchange="CYCLE.numCycle=isNaN(parseInt(this.value))?1:parseInt(this.value)">'
-          +'</span></div>';
-      })()
-      +'</div>'
-      +'<div class="card">'
       +'<div class="stitle">�📈 Objectifs zootechniques</div>'
       +_objField('GMQ cible (seuil vert)',    'gmqCible',    1,    0.05, 'kg/j', _gmqBadge)
       +_objField('GMQ alerte (seuil orange)', 'gmqWarn',     0.8,  0.05, 'kg/j', 'En dessous → alerte automatique')
@@ -10516,7 +10525,6 @@ function viewMarche(){
   if(_u==='fondateur'||_u==='commerciale'||_u==='rga') subs.push(['alim','Prix aliments']);
   if(_u==='commerciale'||_u==='fondateur') subs.push(['vente','💚 Vente']);
   subs.push(['sim','Simulateur'],['reco','Recommandations']);
-  if(_u==='commerciale'||_u==='fondateur'||_u==='rga') subs.push(['comm','Fiche comm.']);
   var stabs=subs.map(function(s){return'<div class="stab '+(S.sub===s[0]?'on':'')+'" onclick="chSub(\''+s[0]+'\')">'+s[1]+'</div>';}).join('');
   var view='';
   if(S.sub==='prix'){

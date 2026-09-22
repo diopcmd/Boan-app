@@ -39,7 +39,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 
 | Rôle | Identifiant | Onglets | Description |
 |---|---|---|---|
-| Fondateur / Direction | `fondateur` | Dashboard · Saisie · Livrables · Marché · Rapports | Lecture/écriture total, configuration, clôture cycle |
+| Fondateur / Direction | `fondateur` | Dashboard · Saisie · Livrables · Marché | Lecture/écriture total, configuration, clôture cycle |
 | Gérant terrain | `gerant` | Dashboard · Saisie · Guide | Saisies quotidiennes terrain |
 | RGA | `rga` | Dashboard · Livrables | Analyse, contrôle, recommandations |
 | Commerciale | `commerciale` | Dashboard · Marché | Veille prix foirail et aliments, **saisie des ventes de bêtes** |
@@ -140,6 +140,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 ### Marché (fondateur / RGA / Commerciale)
 - **Prix foirail** — hero card prix max/min + tendance + vs objectif + courbe historique 10 derniers relevés
 - **Prix aliments** — suivi par type : Maïs pilé, Ripas et Ruminant + historique + rapport mensuel partageable
+- **Configuration cycle** — numéro, durée, bêtes, poids départ et ration, séparée des objectifs de performance
 - **Simulateur** — seuil de rentabilité, projection bénéfice/bête, badge vs seuil marché
 - **Recommandations** — signal achat/vente basé saisonnalité, cartes par bête triées urgence, projection date atteinte poids cible
 

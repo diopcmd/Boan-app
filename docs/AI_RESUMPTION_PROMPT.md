@@ -23,6 +23,7 @@ Tu travailles sur **BOANR**, une application web mobile de gestion d'élevage bo
 - Rapports : aucun chargement Marché dans le rendu ; `chTab()` ferme `_rapportOpen` et `_rapportData`.
 - Cycle : aucune suppression opérationnelle avant confirmation de l’archive précédente.
 - Aliments actifs : Maïs pilé, Ripas et Ruminant. Ne pas renommer Ripas en une catégorie générique sans confirmation fournisseur.
+- Navigation : Rapports et Commission ne sont plus des onglets actifs ; la Configuration cycle est séparée d’Objectifs.
 
 ---
 
