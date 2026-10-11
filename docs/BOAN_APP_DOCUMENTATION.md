@@ -228,7 +228,7 @@ Le Guide intégré est réservé au Gérant. Dans Livrables, les sous-onglets **
 
 ### Aliments du cycle
 
-Les aliments proposés par défaut dans l’application sont **Maïs pilé**, **Ripas** et **Ruminant**. `Ripas` est conservé comme nom commercial : sa composition précise doit être confirmée sur l’étiquette ou auprès du fournisseur avant de lui attribuer une catégorie nutritionnelle.
+Les aliments proposés par défaut sont **Maïs pilé**, **Ripas** et **Koray**. Le plan versionné applique 4 kg Ripas + 2 kg Maïs pilé/tête/jour au mois 1, puis 3 kg de chaque/tête/jour dès le mois 2. Le fourrage grossier reste à disposition l’après-midi, non chiffré et hors stock prévisionnel. `Ripas` reste un nom commercial : sa composition doit être confirmée sur l’étiquette ou auprès du fournisseur.
 
 ### 4.1 `Config_Cycle` (A1:S1 — 1 seule ligne, 19 colonnes)
 
@@ -238,23 +238,23 @@ Synchronisé vers les 4 sheets par `_syncCycle()`.
 |---|---|---|---|---|
 | A | 0 | dateDebut | YYYY-MM-DD | `2026-03-15` |
 | B | 1 | nbBetes | nombre | `50` |
-| C | 2 | betes | JSON | `[{id:"C1-001",race:"Djakoré",raceCustom:"",poidsEntree:270,dateIntro:"2026-03-15"}]` |
-| D | 3 | poidsDepart | nombre | `275` |
-| E | 4 | race | texte | `Djakoré` |
-| F | 5 | ration | texte | `son_tourteau` |
-| G | 6 | capital | nombre | `15000000` |
-| H | 7 | objectifPrix | nombre | `1600` |
+| C | 2 | poidsDepart | kg/tête | `275` |
+| D | 3 | race | texte | `Djakoré` |
+| E | 4 | ration | kg/tête/jour de base (compatibilité M1) | `6` |
+| F | 5 | capital | FCFA | `15000000` |
+| G | 6 | objectifPrix | FCFA/kg | `1600` |
+| H | 7 | budgetSante | FCFA | `200000` |
 | I | 8 | veterinaire | texte | `Dr Diop` |
 | J | 9 | foirail | texte | `Diamaguène` |
-| K | 10 | commission | nombre | `2` (%) |
-| L | 11 | stockLines | JSON | `[{type:"Son de blé",qty:500,unit:"kg"}]` |
-| M | 12 | prixAlim | nombre | `350` |
-| N | 13 | budgetSante | nombre | `200000` |
-| O | 14 | dureeMois | nombre | `4` |
-| P | 15 | peseeFreq | nombre | `14` (jours) |
-| Q | 16 | contactUrgence | texte | `+221 77 xxx` |
-| R | 17 | numCycle | nombre | `1` |
-| S | 18 | simCharges | JSON | `{achat,alim,gardien,vet,securite,eau,mdoeuvre,assurance,imprevus,transport,veaux}` |
+| K | 10 | commission | % | `2` |
+| L | 11 | contactUrgence | texte | `+221 77 xxx` |
+| M | 12 | peseeFreq | jours | `14` |
+| N | 13 | betes | JSON | `[{id:"C1-001",race:"Djakoré",poidsEntree:270,dateIntro:"2026-03-15"}]` |
+| O | 14 | stockLines | JSON | `[{type:"Ripas",kg:500}]` |
+| P | 15 | dureeMois | mois | `8` |
+| Q | 16 | simCharges | JSON | `{salim,svet,ssec,seau,smdo,strans,sassur}` |
+| R | 17 | prixAlim | FCFA/kg (prix générique de repli) | `350` |
+| S | 18 | numCycle | nombre | `1` |
 
 ### 4.2 `Config_App` (A:B — clé/valeur, fondateur uniquement)
 
@@ -268,8 +268,7 @@ Synchronisé vers les 4 sheets par `_syncCycle()`.
 | `coutRevientMax` | nombre | Coût revient max FCFA/kg |
 | `margeParBeteMin` | nombre | Marge min par bête FCFA |
 | `alerteSeuilTreso` | nombre | Seuil alerte trésorerie FCFA |
-| `mixSon` | nombre | % son dans ration |
-| `mixTourteau` | nombre | % tourteau dans ration |
+| `feedPlanVersion` | texte | Identifiant du plan de repas appliqué à tous les rôles |
 | `sopProtocol` | JSON | Protocole SOP véto `[{j,ico,label,type,note}]` |
 | `_sopResetAt` | nombre | Timestamp dernier reset SOP |
 | `numCnaas` | texte | N° police CNAAS |
@@ -300,16 +299,16 @@ Synchronisé vers les 4 sheets par `_syncCycle()`.
 |---|---|---|---|
 | `Fiche_Quotidienne` | A:G | Date, NbBetes, Nourris, Eau, Enclos, Incident, Description | Fiche journalière gérant |
 | `SOP_Check` | A:H | Date, Nettoyage, Désinfection, Ration, Eau, Stock, Santé, Problème | Checklist SOP |
-| `Stock_Nourriture` | A:F | Date, Type, Mode, Kg, CycleDebut, (réservé) | Mouvements stock aliments |
+| `Stock_Nourriture` | A:G | Date, Aliment, Kg signé, Ration troupeau/jour, Semaines par ingrédient, Alerte, Repas | Mouvements stock aliments avec détail Matin/Soir pour le plan |
 | `Incidents` | A:G | Date, **ID_Bête (optionnel)**, Type, Gravité, Description, Action, Clôturé | Incidents terrain ou infrastructure |
 | `Pesees` | A:G | Date, ID, Race, RaceCustom, Poids, PoidsPrécédent, DatePrécédente | Pesées individuelles |
 | `Sante_Mortalite` | A:J | Date, ID, Symptômes, Traitement, Coût, Résultat, Décès, BCS, Muqueuse, SopLabel | Suivi santé |
 | `Hebdomadaire` | A:H | Semaine, NbBêtes, Nourris, Stock, Incidents, PoidsVérifiés, Message, (réservé) | Bilan hebdo |
-| `Suivi_Marche` | A:E | Date, Foirail, Bas, Moy, Haut | Prix foirail (FCFA/kg) |
-| `Suivi_Aliments` | A:C | Date, Type, Prix | Prix aliments (FCFA/kg) |
+| `Suivi_Marche` | A:E | Date, Foirail, Bas, Moy, Haut | Prix saisis par la Commerciale; source Fondateur, lue par tous les rôles marché |
+| `Suivi_Aliments` | A:C | Date, Type, Prix | Prix saisis par Fondateur/Commerciale; source Fondateur, lus par Fondateur/RGA/Commerciale |
 | `KPI_Mensuels` | A:K | Date, NbBêtes, GMQ, Stock, Tréso, ... | KPI calculés mensuels |
 | `KPI_Hebdo` | A:J | Semaine, ... | KPI calculés hebdo |
-| `Historique_Cycles` | A:AB | Début, fin, durée, bêtes, mortalité, poids, GMQ, coûts, recettes, bénéfice, ROI et contexte | Archive cycles enrichie |
+| `Historique_Cycles` | A:AC | A:AB synthèse; AC snapshot JSON complet du cycle et de sa clôture | Archive cycles source Fondateur |
 | `SOP_Protocol` | A:E | J, Ico, Label, Type, Note | Protocole SOP véto |
 
 ### 4.5 Stratégie d'écriture — `appendRow()` intelligent

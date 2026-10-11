@@ -1,6 +1,6 @@
 ﻿# DOCUMENTATION TECHNIQUE — BOAN App
 
-Aliments par défaut : **Maïs pilé**, **Ripas**, **Ruminant**. Ne pas remplacer `Ripas` par une catégorie nutritionnelle sans preuve fournisseur.
+Aliments du plan : **Maïs pilé**, **Ripas** et **Koray**. M1 = 2 kg Ripas + 1 kg Maïs pilé matin et soir; M2+ = 2 kg Ripas + 1 kg Maïs pilé + 2 kg Koray le matin, puis 1 kg Ripas + 2 kg Maïs pilé + 1 kg Koray le soir. Fourrage grossier à volonté l’après-midi, non chiffré. `Ripas` reste un nom commercial; ne pas lui attribuer une catégorie nutritionnelle sans preuve fournisseur.
 
 Référence développeur pour l'application de gestion d'élevage **BOAN**.  
 **Branche de référence** : `main` — ~12k lignes — Septembre 2026
@@ -117,11 +117,9 @@ Le Guide est affiché uniquement pour le Gérant. Dans Livrables, Trésorerie et
 
 ### Calcul du stock aliments
 
-La formule canonique est :
+La recette est sélectionnée par mois de cycle : M1 = 4 kg Ripas + 2 kg Maïs pilé/tête/jour; M2 et suivants = 3 kg de chacun de Ripas, Maïs pilé et Koray. Le fourrage grossier de l’après-midi est à volonté et n’entre pas dans les kilos calculés.
 
-`semaines = somme(max(0, ajouts - consommations) par aliment) / (ration_par_bete × nombre_de_betes × 7)`
-
-Elle est partagée par l’affichage local, la synchronisation Sheets, la saisie de stock et l’initialisation d’un cycle. Les aliments ajoutés pendant l’initialisation peuvent être supprimés avant validation ; leur type personnalisé est alors retiré des suggestions mémorisées.
+La couverture est simulée jour par jour à partir du stock net **de chaque ingrédient** et du nombre de bêtes actives. Elle s’arrête au premier ingrédient requis indisponible; un surplus de maïs ne compense donc jamais un manque de Ripas ou de Koray. La saisie planifiée inscrit une consommation par ingrédient, tandis que les ajouts et consommations manuels restent possibles.
 
 ### Clôture et archivage cycle
 
@@ -180,11 +178,11 @@ var arr = [1, 2,, 3];        // fatal
 doLogin()
   └─► getTok() → POST /api/auth → {ok, role, name, tabs, sid}
         └─► S.user = role, SID = sid
-              └─► loadLiveData()                           ← déclenché une seule fois au login
+              └─► loadLiveData()                           ← sync initiale, reconnexion, Actualiser et auto-refresh 5 min
                     │
                     ├─ ÉTAPE 1 (bloquante ~500ms)
-                    │   readSheet(fondateur, 'Config_Cycle!A1:R1')
-                    │   readSheet(fondateur, 'Config_App!A:B')
+                    │   _readStep1All('Config_Cycle!A1:S1')
+                    │   _readStep1All('Config_App!A:B')
                     │   → synchronise CYCLE.* depuis Sheets
                     │   → MOCK.betes = CYCLE.nbBetes (fix flash "4 bêtes")
                     │   → détection changement de cycle → wipe HISTORY/LIVE/STOCK_MVTS
@@ -193,7 +191,7 @@ doLogin()
                           │
                           ├─ VAGUE 1 (parallèle ~1s) ← Promise.all
                           │   Pesees!A4:G200           → MOCK.gmq, SPARK.gmq
-                          │   Stock_Nourriture!A4:F200 → MOCK.stock, STOCK_MVTS, SPARK.stk
+                          │   Stock_Nourriture!A4:G200 (fusion SIDs) → MOCK.stock, STOCK_MVTS, SPARK.stk
                           │   KPI_Mensuels!A4:K50      → MOCK.treso, SPARK.treso
                           │   Sante_Mortalite!A4:G200  → MOCK.betes, LIVE.deceased, SPARK.betes
                           │   Ventes_Betes!A4:K200      → LIVE.ventes, LIVE.sold (source: sidVentes)
@@ -216,9 +214,7 @@ doLogin()
                     setTimeout(loadAlimPrix, 500)
 ```
 
-> **Source des données par onglet** : `sidDataSource = SID.gerant || SID.fondateur`  
-> Le gérant écrit via `writeAll([SID.gerant, SID.fondateur])` → données toujours dans les deux sheets.  
-> **Exception `Ventes_Betes`** : écrit par la commerciale via `writeAll([SID.commerciale, SID.fondateur])` — lu depuis `sidVentes = SID.fondateur || SID.commerciale` (jamais depuis SID.gerant qui n'a pas cet onglet).
+> **Source des données partagées** : les journaux terrain sont écrits en miroir et fusionnés depuis tous les SIDs accessibles par `_mergeMirroredRows()`, sans compter deux fois les copies. Prix et ventes sont canoniques dans le classeur Fondateur, lisible par chaque rôle.
 
 ### Pièges Google Sheets API — gotchas critiques
 
@@ -234,10 +230,10 @@ doLogin()
 ```js
 // ✅ CORRECT :
 var enc = encodeURIComponent('Stock_Nourriture');  // "Stock_Nourriture"
-var url = '.../values/' + enc + '!A4:F200?...';
+var url = '.../values/' + enc + '!A4:G200?...';
 
 // ❌ FAUX — encodeURIComponent(':') = '%3A' → l'API Sheets rejette la plage
-var url = '.../values/' + encodeURIComponent('Stock_Nourriture!A4:F200');
+var url = '.../values/' + encodeURIComponent('Stock_Nourriture!A4:G200');
 ```
 
 #### 3. Pattern read-then-PUT — JAMAIS `INSERT_ROWS` dans les onglets formatés
@@ -413,7 +409,8 @@ var CYCLE = lsGet('cycle') || {
   nbBetes: 4,
   poidsDepart: 270,
   race: 'Djakore',
-  ration: 12,             // kg/jour/bête
+  ration: 6,              // compatibilité Config_Cycle; le plan versionné calcule le total actif
+  feedPlanVersion: 'boan-meals-v1',
   capital: 1450000,       // FCFA
   objectifPrix: 2000,     // FCFA/kg poids vif — objectif vente
   prixAlim: 0,            // FCFA/kg aliment — prix mid-cycle
@@ -426,8 +423,6 @@ var CYCLE = lsGet('cycle') || {
   coutRevientMax: 900,    // FCFA/kg
   margeParBeteMin: 50000, // FCFA
   alerteSeuilTreso: 200000,
-  mixSon: 60,             // % son de blé dans ration (lié : mixSon + mixTourteau = 100)
-  mixTourteau: 40,        // % tourteau d'arachide
   sopProtocol: [...],     // tableau des étapes SOP vétérinaires J+N
   // ... autres champs
 };
@@ -505,7 +500,7 @@ function readSheet(sid, range) {
 
 ### saveCycle() — persistance Config_Cycle
 Écrit dans `Config_Cycle!A1:S1` (colonnes A–N standard + P=dureeMois + Q=simCharges + R=prixAlim + **S=numCycle**).  
-**Avant la mise à jour** : appelle `_archiveCycle()` si le cycle est terminé.
+Avant de modifier le cycle local, valide les champs requis et attend `ok:true` de `_archiveCycle()` pour le cycle sortant. Si l’archive échoue, le cycle reste actif et le démarrage du suivant est bloqué. Après l’écriture de Config_Cycle, des feuilles nettoyées, du stock initial et de Config_App, le backup `_cycleToArchive` est supprimé.
 
 **Nouveau (commit `8728afb`)** : lit `S._clotureData` (rempli par `pageClotureCycle`) pour enrichir le snapshot avec les données manuelles (recetteVente, prixVenteMoyen, fournisseurRegion, bcsEntree, pathologies, vaccinsAdmins, contexte). Efface `S._clotureData = null` après capture pour éviter contamination du prochain cycle.
 
@@ -564,7 +559,7 @@ function _sopEntryAfterReset(h) {
 ---
 
 ### _archiveCycle(snap) *(mis à jour commit `8728afb`)*
-Archive un snapshot du cycle terminé dans `Historique_Cycles!A:AB` (**28 colonnes**) :
+Archive un snapshot du cycle terminé dans `Historique_Cycles!A:AC` :
 ```
 A=dateDebut(ISO)  B=dateFin(ISO)      C=durée(j)        D=race
 E=foirail          F=nbBêtesDép       G=nbBêtesFin      H=décès
@@ -573,13 +568,16 @@ M=gainPoids(kg)   N=capital(FCFA)    O=coutAlim(FCFA)  P=recetteVente(FCFA)
 Q=bénéficeNet     R=bénéfice/bête    S=roiAnnualisé(%) T=coût/kgGain
 U=prixKgVif       V=saison           W=fournisseurRég  X=bcsEntrée
 Y=pathologies     Z=vaccins          AA=prixVenteMoyen  AB=numCycle
+AC=JSON           configuration CYCLE complète + snapshot de clôture
 ```
 - `coutAlim` : calculé depuis `snap.stockMvts` × `snap.prixAlim`
 - `recetteVente` : `snap.recetteVente` (manuel) ou fallback `snap.tresoFin`
 - `bénéficeNet` : `recetteVente - snap.capital`
 - `roiAnnualisé` : `(bénéfice / capital) × (365 / duréeJours) × 100`
 - `dateFin` : toujours ISO YYYY-MM-DD (converti si besoin)
-- Backup localStorage : `_cycleToArchive` — retry au prochain `loadLiveData()` si réseau ko
+- `AC` contient l’identifiant stable du cycle pour rendre les retries idempotents.
+- La clôture vérifie les champs de configuration et le registre de bêtes avant l’archivage.
+- Backup localStorage : `_cycleToArchive` — retry au prochain `loadLiveData()` si réseau ko; la clôture attend l’archive confirmée avant de remplacer le cycle.
 
 
 ### _sopValider(idx) — déclenchement acte SOP
@@ -647,8 +645,7 @@ Au chargement, le reader Config_App parse les clés/valeurs dont :
 if (key === 'prixAlim'     && val && parseFloat(val) > 0) CYCLE.prixAlim     = parseFloat(val);
 if (key === 'objectifPrix' && val && parseInt(val)   > 0) CYCLE.objectifPrix = parseInt(val);
 if (key === '_mktUpdated'  && val) CYCLE._mktUpdated = val;
-if (key === 'mixSon'       && val) CYCLE.mixSon       = parseInt(val);
-if (key === 'mixTourteau'  && val) CYCLE.mixTourteau  = parseInt(val);
+if (key === 'feedPlanVersion' && val) CYCLE.feedPlanVersion = 'boan-meals-v1';
 if (key === 'numCnaas'     && val) CYCLE.numCnaas     = JSON.parse(val);
 if (key === 'sopResetAt'   && val) CYCLE._sopResetAt  = JSON.parse(val);
 ```
@@ -716,8 +713,7 @@ tauxMortMax        % — ex. 5
 coutRevientMax     FCFA/kg — ex. 900
 margeParBeteMin    FCFA — ex. 50000
 alerteSeuilTreso   FCFA — ex. 200000
-mixSon             % son de blé — ex. 60
-mixTourteau        % tourteau — ex. 40
+feedPlanVersion    identifiant du plan fixe de repas — `boan-meals-v1`
 prixAlim           FCFA/kg — ex. 280
 objectifPrix       FCFA/kg poids vif — ex. 2000
 _mktUpdated        DD/MM/YYYY — date modif paramètres marché
@@ -728,8 +724,9 @@ dureeMois          mois — durée prévue cycle
 cycleDebut         ISO YYYY-MM-DD — dupliqué pour accès rapide
 numCycle           entier — numéro du cycle courant (utile pour tests — préfixe IDs bêtes)
 ```
+La colonne AC de `Historique_Cycles` conserve automatiquement la configuration complète du cycle et le snapshot de clôture en JSON.
 
-### Historique_Cycles — A:AB *(créer manuellement dans le sheet Fondateur)*
+### Historique_Cycles — A:AC *(créer manuellement dans le sheet Fondateur)*
 ```
 A  Debut       ISO YYYY-MM-DD
 B  Fin         DD/MM/YYYY
@@ -957,10 +954,17 @@ renderTab(tab)
 
 ### Synchronisation Sheets
 
+### Cohérence multi-acteurs
+
+- `Config_Cycle` est lu sur tous les SIDs et la version la plus récente (numéro/date de cycle) est retenue; `Config_App` est publié et lu depuis le classeur Fondateur.
+- Les journaux opérationnels écrits en miroir sont lus depuis tous les SIDs accessibles puis fusionnés par contenu et multiplicité maximale. Une ligne copiée dans deux classeurs n’est comptée qu’une fois, tandis que deux saisies identiques dans un même classeur restent distinctes.
+- Les prix (`Suivi_Marche`, `Suivi_Aliments`) et les ventes (`Ventes_Betes`) sont écrits dans le classeur Fondateur, accessible en lecture par les autres rôles.
+- L’auto-refresh actif recharge les données et les prix toutes les cinq minutes; le bouton « Actualiser » et la reconnexion forcent aussi les prix.
+
 | Fonction | Ligne | Notes |
 |---|---|---|
-| `_syncCycle()` | L2097 | Réécrit `Config_Cycle!A1:R1` dans les 4 sheets |
-| `_syncConfigApp()` | L2048 | Réécrit `Config_App!A:B` dans sheet fondateur — 25 clés dont `sopResetAt`, `numCnaas` *(commit ff578e2+9766040)* |
+| `_syncCycle()` | L2097 | Réécrit `Config_Cycle!A1:S1` dans les 4 sheets |
+| `_syncConfigApp()` | L2048 | Réécrit `Config_App!A:B` dans le classeur Fondateur — paramètres étendus, dont `feedPlanVersion` |
 | `_syncSopProtocol()` | L~6320 | Sync SOP_Protocol Sheets — auto-appelée depuis `saveObjectifs()` *(commit 9766040)* |
 | `flushQueue()` | L902 | Dépile `OFFLINE_QUEUE` — auto-déclenché au retour réseau |
 
@@ -976,8 +980,8 @@ renderTab(tab)
 | Fonction | Ligne | Notes |
 |---|---|---|
 | `saveCycle()` | L3798 | Sauvegarde cycle + reset complet + archivage + écriture Sheets |
-| `_archiveCycle(snap)` | L3766 | Écrit snapshot dans `Historique_Cycles!A:O` |
-| `_syncCycle()` | L2097 | Écrit `Config_Cycle!A1` sur les 4 sheets |
+| `_archiveCycle(snap)` | L3766 | Écrit synthèse + snapshot dans `Historique_Cycles!A:AC` |
+| `_syncCycle()` | L2097 | Écrit `Config_Cycle!A1:S1` sur les 4 sheets |
 
 ### Vues (rendu HTML)
 

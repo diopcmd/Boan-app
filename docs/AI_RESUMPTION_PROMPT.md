@@ -104,8 +104,7 @@ SENDGRID_TO
 
 > **Renommage** : le rôle `fallou` s'appelle désormais "commerciale" dans l'UI et les variables internes (`_sigComm`, guard `u==='fallou'` inchangé). Identifiants Vercel/Sheets inchangés.
 
-> **Règle critique** : Le gérant reçoit `SID_FONDATEUR` pour que `writeAll` écrive
-> dans les deux sheets simultanément. `sidHisto = SID.gerant || SID.fondateur`.
+> **Règle de cohérence** : `Config_Cycle` est réconcilié depuis tous les SIDs; les journaux terrain miroir sont fusionnés par `_mergeMirroredRows()` sans compter deux fois les copies. Prix et ventes utilisent le classeur Fondateur comme source canonique. Le gérant conserve `SID_FONDATEUR` pour les écritures opérationnelles.
 
 ---
 
@@ -180,13 +179,13 @@ var joursRestants = Math.max(0, (totalSemCycle - sem) * 7);
 ### loadLiveData — 3 vagues
 
 ```
-Étape 1 (bloquante) → Config_Cycle!A1:O1 depuis SID.fondateur → synchronise CYCLE
+Étape 1 (bloquante) → Config_Cycle!A1:S1 fusionné depuis les SIDs disponibles; Config_App!A:B canonique Fondateur → synchronise CYCLE
 
 Vague 1 (parallèle) → KPI temps réel :
   Pesees, Stock_Nourriture, KPI_Mensuels, Sante_Mortalite → MOCK.gmq/betes/stock/treso, SPARK.*
   + MOCK._tresoFromSante = capital - somme coûts santé (fallback si KPI vide)
 
-Vague 2 (parallèle) → source: sidHisto = SID.gerant || SID.fondateur :
+Vague 2 (parallèle) → fusion des SIDs opérationnels accessibles via `_readFromAny()` :
   7 onglets → buildHistoryFromSheets → HISTORY[]
   Après succès : _lastSyncTS = Date.now()
 ```
@@ -203,7 +202,7 @@ Fusionne 7 onglets Sheets avec HISTORY local. Déduplication par clé `type|date
 |---|---|---|
 | `Fiche_Quotidienne` | Gérant + Fondateur | Date, NbBetes, Nourris, Eau, Enclos, Incident, Description |
 | `SOP_Check` | Gérant + Fondateur | Date, Net, Des, Rat, Eau, Stk, San, Prob |
-| `Stock_Nourriture` | Gérant + Fondateur | Date, TypeAliment, kg(±), Ration, Semaines, Alerte |
+| `Stock_Nourriture` | Gérant + Fondateur | A:F stock et couverture; G repas Matin/Soir pour les consommations planifiées |
 | `Incidents` | Gérant + Fondateur | Date, IdBete, Type, Gravite(1-3), Description, Action, Cloture |
 | `Pesees` | Gérant + Fondateur | Date, IdBete, Race, Poids, PoidsPrec, Gain, Statut |
 | `Sante_Mortalite` | Gérant + Fondateur | Date, IdBete, Symptome, Traitement, Cout(r[4]), Resultat, Deces(r[6]='OUI') |
@@ -364,9 +363,9 @@ var arr = [1, 2,, 3];        // ❌ fatal
 
 ```
 doLogin() → loadLiveData()
-  ÉTAPE 1 (bloquante) : Config_Cycle!A1:R1 + Config_App!A:B
+  ÉTAPE 1 (bloquante) : Config_Cycle!A1:S1 fusionné sur tous les SIDs + Config_App!A:B (Fondateur canonique)
     → CYCLE.* synchronisé, MOCK.betes/treso seedés, wipe si nouveau cycle
-  VAGUE 1 (parallèle) : Pesees + Stock_Nourriture + KPI_Mensuels + Sante_Mortalite
+  VAGUE 1 (parallèle) : Pesees + Stock_Nourriture A:G + KPI_Mensuels + Sante_Mortalite
     → MOCK.gmq, MOCK.stock, MOCK.treso, MOCK.betes, LIVE.deceased
     → r() — 1er rendu avec données réelles
   VAGUE 2 (parallèle) : 7 onglets → buildHistoryFromSheets() → HISTORY[]
@@ -405,7 +404,7 @@ L6013  viewLiv()          L6776  viewMarche()
 //    Sans ça : parseFloat("2 000") = 2 → prix/stocks/poids faux
 
 // 2. encodeURIComponent sur le NOM DE FEUILLE UNIQUEMENT
-//    encodeURIComponent('Stock_Nourriture!A4:F200') → '%3A' rejette la plage
+//    encodeURIComponent('Stock_Nourriture!A4:G200') → '%3A' rejette la plage
 
 // 3. JAMAIS INSERT_ROWS dans les onglets formatés
 //    appendRow() = READ colonne A → compter lignes → PUT ligne vide exacte

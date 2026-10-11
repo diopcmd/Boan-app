@@ -97,7 +97,9 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - **Fiche journalière** — nb bêtes, alimentation, eau, état enclos, alertes si nourris=NON ou eau=NON
 - **Checklist SOP** — vérification procédures (nettoyage, désinfection, quarantaine…) + score compliance X/6
 - **Mouvements de stock** — ajout, consommation, inventaire aliments, rapport mensuel partageable
-- **Calcul du stock** — semaines restantes = stock net positif par aliment / (ration par bête × nombre de bêtes × 7)
+- **Plan alimentaire** — M1 : 4 kg Ripas + 2 kg Maïs pilé/tête/jour; M2 et suivants : 3 kg de chaque (Ripas, Maïs pilé, Koray). Matin et soir sont détaillés; le fourrage de l’après-midi est à volonté, non chiffré et exclu des pesées.
+- **Consommation planifiée** — prépare les quantités du jour selon la phase et les bêtes actives; les ajouts et consommations manuels restent disponibles.
+- **Calcul du stock** — simulation quotidienne de chaque ingrédient; la couverture s’arrête quand un aliment requis manque, sans compenser par les stocks d’autres aliments.
 - **Pesées** — poids individuel par bête, calcul GMQ sur intervalles réels inter-pesées, alerte doublon
 - **Santé / Mortalité** — symptômes, traitement, coût, issue (décès → filtre automatique des bêtes décédées)
 - **Incidents** — signalement avec gravité, action corrective, clôture
@@ -133,13 +135,13 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
   - Champ `sopLabel` sur chaque entrée SOP → isole les étapes proches (ex: Vitamine J+1 vs Déparasitage J+7 ne se valident plus mutuellement)
   - Pesée SOP → formulaire pesée avec bannière contextuelle J+N
   - Éditeur du protocole (onglet SOP Véto) : ajout/modif/suppression étapes, persisté dans `Config_App` — **fondateur uniquement**
-- **Cycles** — le cycle actif est toujours visible dans Livrables > Cycles ; les cycles clôturés apparaissent en accordéon (tap pour déplier) depuis `Historique_Cycles`. Archive automatique **28 colonnes** (A:AB) : bénéfice net, ROI annualisé, taux mortalité, coût aliment, gain poids total, coût/kg gain, prix kg vif, BCS entrée, pathologies, vaccins, région fournisseur, saison. Backup localStorage (`_cycleToArchive`) protège contre perte réseau.
+- **Cycles** — le cycle actif est toujours visible dans Livrables > Cycles ; les cycles clôturés apparaissent en accordéon (tap pour déplier) depuis `Historique_Cycles`. Archive A:AB de 28 indicateurs + AC snapshot JSON complet de la configuration et des données de clôture. Le démarrage du cycle suivant attend la confirmation d’archive; les retries sont idempotents. Backup localStorage (`_cycleToArchive`) protège contre perte réseau.
 - **Formulaire de clôture** (`pageClotureCycle`) — 3 blocs avant reset : 💰 Vente (recette + prix moyen/bête), 🐄 Approvisionnement (région, BCS, contexte Tabaski), 🩺 Santé (pathologies, vaccins). Tous optionnels.
 - **Numéro de cycle** — `CYCLE.numCycle` éditable par le fondateur (modal init + onglet Objectifs) ; IDs bêtes préfixés `Cx-NNN` ; affiché sur le dashboard hero card
 
 ### Marché (fondateur / RGA / Commerciale)
 - **Prix foirail** — hero card prix max/min + tendance + vs objectif + courbe historique 10 derniers relevés
-- **Prix aliments** — suivi par type : Maïs pilé, Ripas et Ruminant + historique + rapport mensuel partageable
+- **Prix aliments** — suivi canonique Fondateur par type : Maïs pilé, Ripas et Koray + historique + rapport pondéré selon le mois du cycle
 - **Simulateur** — seuil de rentabilité, projection bénéfice/bête, badge vs seuil marché
 - **Recommandations** — signal achat/vente basé saisonnalité, cartes par bête triées urgence, projection date atteinte poids cible
 
@@ -155,6 +157,8 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - Rapports ne doit pas charger Marché pendant son rendu. `chTab()` ferme `_rapportOpen` et réinitialise `_rapportData`.
 - `Historique_Cycles` doit être confirmé avant le nettoyage du cycle précédent.
 - `localStorage` est un cache, pas une confirmation de persistance : toute écriture Sheets doit retourner `ok:true`.
+- `Config_Cycle` est réconcilié entre les SIDs par date/numéro; `Config_App`, les prix partagés et les ventes ont le classeur Fondateur pour source canonique.
+- Les journaux terrain en miroir sont fusionnés entre les classeurs accessibles avec déduplication des copies; l’auto-refresh recharge aussi les prix toutes les cinq minutes.
 
 ### Guides imprimables
 - **Onglet Guide** conservé uniquement pour le Gérant — contenu opérationnel calibré pour le terrain
@@ -211,19 +215,19 @@ Boan-app/
 | Onglet | Spreadsheet | Description |
 |---|---|---|
 | `Config_Cycle` A1:S1 | Fondateur | dateDebut, nbBetes, poidsDepart, race, ration, capital, objectifPrix, budgetSante, vétérinaire, foirail, commission, contactUrgence, peseeFreq, betes(JSON), stockLines(JSON), dureeMois, simCharges(JSON), prixAlim, **numCycle** |
-| `Config_App` A:B | Fondateur | Clé-valeur : gmqCible, gmqWarn, poidsCible, poidsVenteMin, tauxMortMax, coutRevientMax, margeParBeteMin, alerteSeuilTreso, mixSon, mixTourteau, prixAlim, objectifPrix, _mktUpdated, sopProtocol(JSON), **sopResetAt**, dureeMois, cycleDebut, **numCnaas**, **numCycle** |
-| `Historique_Cycles` A:AB | Fondateur | Début, Fin, Durée, Race, Foirail, NbBêtesDép/Fin, Décès, PoidsDép/Fin, GMQ, Capital, CoûtAlim, RecetteVente, BénéficeNet, Bénéf/tête, ROI, Coût/kg Gain, PrixKgVif, Saison, FournisseurRégion, BCS, Pathologies, Vaccins, PrixVenteMoyen, **N° cycle** (**28 colonnes**) |
+| `Config_App` A:B | Fondateur | Clé-valeur : objectifs, prix, **feedPlanVersion**, protocole SOP, dates de cycle, **numCnaas**, **numCycle** |
+| `Historique_Cycles` A:AC | Fondateur | A:AB : synthèse de clôture (28 colonnes); AC : snapshot JSON complet de `CYCLE` et des données de clôture |
 | `Fiche_Quotidienne` | Gérant + Fondateur | Saisies journalières |
 | `SOP_Check` | Gérant + Fondateur | Checklist SOP quotidienne |
 | `Pesees` | Gérant + Fondateur | Pesées individuelles par bête |
-| `Stock_Nourriture` | Gérant + Fondateur | Mouvements de stock aliments |
+| `Stock_Nourriture` A:G | Gérant + Fondateur | Date, aliment, kg signé, ration troupeau/jour, semaines par ingrédient, alerte, repas (Matin/Soir) |
 | `Incidents` | Gérant + Fondateur | Signalements incidents |
 | `Sante_Mortalite` | Gérant + Fondateur | Soins + décès (col G = OUI → bête décédée) |
 | `Hebdomadaire` | Gérant + Fondateur | Bilans hebdomadaires |
 | `KPI_Mensuels` | Fondateur | Trésorerie réelle mensuelle (col H) |
-| `Ventes_Betes` A:K | Commerciale + Fondateur | Ventes de bêtes (Date, ID, Race, Poids, Prix/kg, Total, Acheteur, Tel, Mode, Ctx, Notes) — créé automatiquement |
-| `Suivi_Marche` | Commerciale + Fondateur | Prix foirail (Date, Foirail, Bas, Moy, Haut) |
-| `Suivi_Aliments` | Fondateur + RGA + Commerciale | Prix aliments (Date, Type, Prix/kg) |
+| `Ventes_Betes` A:K | Saisie commerciale; source Fondateur | Ventes de bêtes, lues par Fondateur/Commerciale/RGA |
+| `Suivi_Marche` | Saisie commerciale; source Fondateur | Prix foirail (Date, Foirail, Bas, Moy, Haut), lus par Fondateur/Commerciale/RGA |
+| `Suivi_Aliments` A:C | Saisie Fondateur/Commerciale; source Fondateur | Prix par type, lus par Fondateur/Commerciale/RGA |
 
 ---
 
