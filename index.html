@@ -8511,7 +8511,7 @@ function viewDash(){
         +'</button>'
         +'</div>'
       : '')
-    +'<div class="sep"></div>'    +'<div class="stitle">Activité récente</div>'    +(HISTORY.filter(function(h){return h.type!==\'cycle\';}).length      ? HISTORY.filter(function(h){return h.type!==\'cycle\';}).slice(0,4).map(function(h){          return '<div class="act"><div class="dot"></div><div>'            +'<div style="font-size:13px;color:#ccc">'+h.icon+' '+h.label+'</div>'            +'<div style="font-size:11px;color:#555;margin-top:2px">'+h.date+' — '+h.time+'</div>'            +'</div></div>';        }).join('')      : '<div style="color:#7a9a7a;font-size:12px;padding:8px 0">Aucune activité enregistrée</div>')    +'</div>';
+    +'<div class="sep"></div>'    +'<div class="stitle">Activité récente</div>'    +(HISTORY.filter(function(h){return h.type!=='cycle';}).length      ? HISTORY.filter(function(h){return h.type!=='cycle';}).slice(0,4).map(function(h){          return '<div class="act"><div class="dot"></div><div>'            +'<div style="font-size:13px;color:#ccc">'+h.icon+' '+h.label+'</div>'            +'<div style="font-size:11px;color:#555;margin-top:2px">'+h.date+' — '+h.time+'</div>'            +'</div></div>';        }).join('')      : '<div style="color:#7a9a7a;font-size:12px;padding:8px 0">Aucune activité enregistrée</div>')    +'</div>';
 }
 
 function getSaisieSubtabs(){
