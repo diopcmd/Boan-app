@@ -232,7 +232,7 @@ Les aliments proposés par défaut sont **Maïs pilé**, **Ripas** et **Koray**.
 
 ### 4.1 `Config_Cycle` (A1:S1 — 1 seule ligne, 19 colonnes)
 
-Synchronisé vers les 4 sheets par `_syncCycle()`.
+Synchronisé par `_syncCycle()` sur les classeurs autorisés au rôle actif.
 
 | Col | Index | Clé | Type | Exemple |
 |---|---|---|---|---|
@@ -295,21 +295,23 @@ Synchronisé vers les 4 sheets par `_syncCycle()`.
 
 ### 4.4 Onglets de données (13 onglets)
 
-| Onglet | Colonnes | Plage type | Contenu |
+| Onglet | Colonnes | Plage de saisie | Contenu |
 |---|---|---|---|
-| `Fiche_Quotidienne` | A:G | Date, NbBetes, Nourris, Eau, Enclos, Incident, Description | Fiche journalière gérant |
-| `SOP_Check` | A:H | Date, Nettoyage, Désinfection, Ration, Eau, Stock, Santé, Problème | Checklist SOP |
-| `Stock_Nourriture` | A:G | Date, Aliment, Kg signé, Ration troupeau/jour, Semaines par ingrédient, Alerte, Repas | Mouvements stock aliments avec détail Matin/Soir pour le plan |
-| `Incidents` | A:G | Date, **ID_Bête (optionnel)**, Type, Gravité, Description, Action, Clôturé | Incidents terrain ou infrastructure |
-| `Pesees` | A:G | Date, ID, Race, RaceCustom, Poids, PoidsPrécédent, DatePrécédente | Pesées individuelles |
-| `Sante_Mortalite` | A:J | Date, ID, Symptômes, Traitement, Coût, Résultat, Décès, BCS, Muqueuse, SopLabel | Suivi santé |
-| `Hebdomadaire` | A:H | Semaine, NbBêtes, Nourris, Stock, Incidents, PoidsVérifiés, Message, (réservé) | Bilan hebdo |
-| `Suivi_Marche` | A:E | Date, Foirail, Bas, Moy, Haut | Prix saisis par la Commerciale; source Fondateur, lue par tous les rôles marché |
-| `Suivi_Aliments` | A:C | Date, Type, Prix | Prix saisis par Fondateur/Commerciale; source Fondateur, lus par Fondateur/RGA/Commerciale |
-| `KPI_Mensuels` | A:K | Date, NbBêtes, GMQ, Stock, Tréso, ... | KPI calculés mensuels |
-| `KPI_Hebdo` | A:J | Semaine, ... | KPI calculés hebdo |
-| `Historique_Cycles` | A:AC | A:AB synthèse; AC snapshot JSON complet du cycle et de sa clôture | Archive cycles source Fondateur |
+| `Fiche_Quotidienne` | A:G | A4:G500 (en-tête ligne 3) | Date, nombre de bêtes, nourris, eau, enclos, incident, description |
+| `SOP_Check` | A:H | A4:H200 (en-tête ligne 3) | Date, nettoyage, désinfection, ration, eau, stock, sanitaire, problème |
+| `Stock_Nourriture` | A:G | A5:G500 (en-tête ligne 4) | Date, aliment, quantité kg (ajout ou solde réel si inventaire), ration troupeau/jour, semaines, alerte, type de mouvement (`INVENTAIRE` ou vide) |
+| `Incidents` | A:G | A5:G200 (en-tête ligne 4) | Date, ID bête, type, gravité, description, action, clôturé |
+| `Pesees` | A:G | A4:G200 (en-tête ligne 3) | Date, ID, race, poids actuel, poids précédent, gain kg, statut |
+| `Sante_Mortalite` | A:I | A5:I200 (en-tête ligne 4) | Date, ID, symptômes, traitement, coût, résultat, décès, BCS, muqueuse |
+| `Hebdomadaire` | A:H | A4:H200 (en-tête ligne 3) | Semaine, nombre de bêtes, nourris, stock (semaines), incidents, poids, alerte, message |
+| `Suivi_Marche` | A:E | A4:E200 (en-tête ligne 3) | Date, foirail, prix bas, moyen et haut |
+| `Suivi_Aliments` | A:C | A4:C200 (en-tête ligne 3) | Date, type d’aliment, prix/kg |
+| `KPI_Mensuels` | A:K | A4:K50 (en-tête ligne 3) | Journal KPI : A date, B événement, D stock net kg, G poids kg, H trésorerie FCFA, I incidents/décès, K note; E:F:J réservées |
+| `KPI_Hebdo` | A:J | A4:J50 (en-tête ligne 3) | Semaine, effectif, stock (semaines), champs réservés D:E, incidents, champ réservé G, nourris, champ réservé I, alerte |
+| `Historique_Cycles` | A:AC | A:AB synthèse (28 colonnes); AC snapshot JSON; données dès la ligne 2 | Archive cycles source Fondateur |
 | `SOP_Protocol` | A:E | J, Ico, Label, Type, Note | Protocole SOP véto |
+
+Dans `Historique_Cycles`, le bénéfice est une estimation : recette saisie moins capital et coût alimentaire suivi; sans recette saisie, il est calculé depuis la trésorerie finale. Les autres dépenses non enregistrées séparément ne sont pas déduites.
 
 ### 4.5 Stratégie d'écriture — `appendRow()` intelligent
 
@@ -324,19 +326,19 @@ Plages définies dans `TABLE_RANGES` :
 
 | Sheet | Start | End |
 |---|---|---|
-| Fiche_Quotidienne | A4 | A200 |
+| Fiche_Quotidienne | A4 | A500 |
 | SOP_Check | A4 | A200 |
-| Stock_Nourriture | A4 | A500 |
-| Incidents | A4 | A200 |
-| Pesees | A4 | A500 |
-| Sante_Mortalite | A4 | A200 |
-| Hebdomadaire | A4 | A100 |
-| Suivi_Marche | A4 | A500 |
-| Suivi_Aliments | A4 | A500 |
-| KPI_Mensuels | A4 | A100 |
-| KPI_Hebdo | A4 | A200 |
-| Historique_Cycles | A2 | A50 |
-| SOP_Protocol | A2 | A50 |
+| Stock_Nourriture | A5 | A500 |
+| Incidents | A5 | A200 |
+| Pesees | A4 | A200 |
+| Sante_Mortalite | A5 | A200 |
+| Hebdomadaire | A4 | A200 |
+| Suivi_Marche | A4 | A200 |
+| Suivi_Aliments | A4 | A200 |
+| KPI_Mensuels | A4 | A50 |
+| KPI_Hebdo | A4 | A50 |
+| Historique_Cycles | A2 | A200 |
+| SOP_Protocol | A5 | A50 |
 
 ---
 
@@ -898,7 +900,7 @@ function flushQueue() {
 | `loadPrix(force)` | 2418 | Charge prix foirail (cache 5min) |
 | `loadAlimPrix(force)` | 2455 | Charge prix aliments (cache 5min) |
 | `_syncConfigApp()` | 2189 | Écrit Config_App vers sheet fondateur |
-| `_syncCycle()` | 2247 | Écrit Config_Cycle vers les 4 sheets |
+| `_syncCycle()` | 2247 | Écrit Config_Cycle sur les classeurs autorisés au rôle actif |
 | `_syncSopProtocol()` | ~6510 | Réécrit SOP_Protocol (clear + PUT) |
 | `buildHistoryFromSheets(...)` | ~1630 | Reconstruit HISTORY depuis 7 sources Sheets |
 
@@ -1084,7 +1086,7 @@ if (!S.fp.poids || S.fp.poids <= 0) { S.msg = 'err:Poids invalide'; r(); return;
 | `getTok()` expired | Si token expiré et pas re-fetché → erreur 401 Sheets | Fonctionnel |
 | `flushQueue` SID unique | Offline queue écrit seulement sur SID.gerant | Données incomplètes |
 | `CYCLE` non sauvé | Si `lsSet('cycle', CYCLE)` oublié → perte au rechargement | Données |
-| `appendRow` row overflow | Si la table range est pleine → écriture silencieuse échoue | Données |
+| `appendRow` row overflow | Le tableau complet est maintenant signalé explicitement; aucune ligne occupée n'est écrasée | Corrigé |
 | `fl()` corps vide | Si `inputHtml`/`label` omis dans le return → tous les champs `fl()` invisibles (regression `f7a962b`, corrigé `5bad4a0`) | Critique |
 
 ---
@@ -1207,9 +1209,9 @@ GitHub main → Vercel auto-deploy → https://boan-app-ur3x.vercel.app
 | # | Risque | Sévérité | Description |
 |---|---|---|---|
 | D-01 | flushQueue SID unique | ⚠️ Moyen | Données offline non propagées vers fondateur/rga |
-| D-02 | appendRow silencieux | ⚠️ Moyen | Si table range pleine → perte de données sans erreur |
+| D-02 | appendRow sur plages discontinues ou complètes | ✅ Corrigé | Recherche la première ligne vide réelle et renvoie une erreur si la plage est pleine |
 | D-03 | Pas de backup Sheets | ⚠️ Moyen | Google versionne, mais pas de backup externe |
-| D-04 | Sync Config bi-directionnelle | ⚠️ Faible | Config_Cycle synced vers 4 sheets, mais pas de lock — race condition théorique |
+| D-04 | Sync Config multi-acteurs | ⚠️ Faible | Config_Cycle se réconcilie depuis les classeurs accessibles au rôle; pas de verrou inter-classeur |
 
 ### 17.4 UX / Fonctionnel
 

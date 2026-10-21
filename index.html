@@ -16,7 +16,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:#0f1a0f;color:#fff;font-family:'Inter',system-ui,sans-serif}
+html{background:#0f1a0f;overscroll-behavior-y:none}
+body{background:#0f1a0f;color:#fff;font-family:'Inter',system-ui,sans-serif;overscroll-behavior-y:none}
 /* PWA keyboard fix: supprime le délai 300ms iOS + empêche le blocage du clavier */
 input,textarea,select,button,a{touch-action:manipulation}
 #splash{position:fixed;inset:0;background:#0f1a0f;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999}
@@ -228,20 +229,20 @@ body.light .act div div[style*="color:#555"]{color:#778877 !important}
 .step-dot{width:8px;height:8px;border-radius:50%;background:#2a4a2a;transition:background .2s}
 .step-dot.on{background:#C8A06A}
 /* SWIPE TRANSITIONS */
-.tab-wrap{overflow:hidden;position:relative;perspective:900px}
-.tab-content{will-change:transform,opacity,filter;transform-origin:50% 50%}
+.tab-wrap{overflow:hidden;position:relative}
+.tab-content{transform-origin:50% 50%}
 .slide-left{animation:slideLeft .32s cubic-bezier(.22,.75,.2,1) forwards}
 .slide-right{animation:slideRight .32s cubic-bezier(.22,.75,.2,1) forwards}
 .slide-in-left{animation:slideInLeft .34s cubic-bezier(.22,.8,.2,1) both}
 .slide-in-right{animation:slideInRight .34s cubic-bezier(.22,.8,.2,1) both}
 .tab-fade-in{animation:tabFadeIn .26s cubic-bezier(.22,.8,.2,1) both}
 .tab-fade-soft{animation:tabFadeSoft .24s cubic-bezier(.22,.8,.2,1) both}
-@keyframes tabFadeIn{from{opacity:0;transform:translateY(8px) scale(.994);filter:blur(1.2px)}to{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}}
-@keyframes tabFadeSoft{from{opacity:0;transform:translateY(4px) scale(.996);filter:blur(.8px)}to{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}}
-@keyframes slideLeft{to{transform:translateX(-22%) scale(.992);opacity:0;filter:blur(1.5px)}}
-@keyframes slideRight{to{transform:translateX(22%) scale(.992);opacity:0;filter:blur(1.5px)}}
-@keyframes slideInLeft{from{transform:translateX(24%) scale(.994);opacity:0;filter:blur(1.8px)}to{transform:translateX(0) scale(1);opacity:1;filter:blur(0)}}
-@keyframes slideInRight{from{transform:translateX(-24%) scale(.994);opacity:0;filter:blur(1.8px)}to{transform:translateX(0) scale(1);opacity:1;filter:blur(0)}}
+@keyframes tabFadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes tabFadeSoft{from{opacity:0}to{opacity:1}}
+@keyframes slideLeft{to{transform:translateX(-22%);opacity:0}}
+@keyframes slideRight{to{transform:translateX(22%);opacity:0}}
+@keyframes slideInLeft{from{transform:translateX(24%);opacity:0}to{transform:none;opacity:1}}
+@keyframes slideInRight{from{transform:translateX(-24%);opacity:0}to{transform:none;opacity:1}}
 /* PROGRESS BAR SAISIE */
 .form-progress{height:3px;background:#1a3a1a;border-radius:2px;margin-bottom:14px;overflow:hidden}
 .form-progress-fill{height:3px;background:linear-gradient(90deg,#2d6a2d,#C8A06A);border-radius:2px;transition:width .3s ease}
@@ -968,6 +969,21 @@ function _feedPlanHtml(dateISO, heads, startISO) {
     +'<div style="font-weight:700;margin-top:6px">Total pesé : '+plan.totalPerHead+' kg/tête/jour'+(count?' · '+(plan.totalPerHead*count)+' kg/jour pour '+count+' bête(s)':'')+'</div>'
     +'</div>';
 }
+function _feedTodayHtml(dateISO, heads) {
+  var plan=_feedPlanForDate(dateISO);
+  var count=Math.max(0,parseFloat(heads)||0);
+  var icons={'Matin':'🌅','Après-midi':'☀️','Soir':'🌙'};
+  var rows=plan.meals.map(function(meal){
+    var detail=meal.roughage
+      ? 'Foin / paille à volonté'
+      : meal.items.map(function(item){return '<strong style="color:#C8A06A">'+(count?item.kg*count:item.kg)+' kg</strong> '+item.type;}).join(' + ');
+    return '<div style="padding:6px 0;border-bottom:1px solid #1a2e1a">'+(icons[meal.name]||'')+' <strong>'+meal.name+'</strong> : '+detail+'</div>';
+  }).join('');
+  return '<div style="background:#0f1f0f;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:13px;color:#ccc">'
+    +'<div style="font-size:12px;font-weight:700;color:#88aa88;margin-bottom:2px">À donner aujourd\'hui'+(count?' ('+count+' bête'+(count>1?'s':'')+')':'')+'</div>'
+    +rows
+    +'</div>';
+}
 function calcFeedTypeStockWeeks(netKg, type, startISO, heads) {
   var balance=_feedNormalizeStock(netKg);
   var key=_feedCanonicalType(type);
@@ -985,27 +1001,80 @@ function calcFeedTypeStockWeeks(netKg, type, startISO, heads) {
   }
   return 52.1;
 }
-function addPlannedFeedConsumption() {
-  var form=S.fst||{};
-  var date=normalizeCycleDate(form.date||todayISO())||todayISO();
-  var heads=_feedActiveHeads();
-  var plan=_feedPlanForDate(date);
-  if(!heads){S.msg='err:Aucune bête active à alimenter';r();return;}
-  if((form.mvts||[]).some(function(m){return m.source==='plan';})){
-    S.msg='err:La consommation planifiée est déjà ajoutée à cette saisie';r();return;
-  }
-  var movements=[];
-  plan.meals.forEach(function(meal){
-    meal.items.forEach(function(item){
-      movements.push({type:item.type,mode:'consommer',kg:item.kg*heads,source:'plan',meal:meal.name});
-    });
+function _feedIso(date) {
+  return date.getFullYear()+'-'+('0'+(date.getMonth()+1)).slice(-2)+'-'+('0'+date.getDate()).slice(-2);
+}
+// Stock estimé = arrivages (ou dernier inventaire) − ration du plan × bêtes actives, jour par jour.
+function _feedStockStatus(mvts, heads, asOfISO) {
+  var today=normalizeCycleDate(asOfISO||todayISO())||todayISO();
+  var start=normalizeCycleDate(CYCLE.dateDebut)||today;
+  if(start>today) start=today;
+  var count=Math.max(0,parseFloat(heads)||0);
+  var events={}, received={}, types=[];
+  FEED_PLAN_MONTH_1.concat(FEED_PLAN_MONTH_2).forEach(function(meal){
+    meal.items.forEach(function(item){ if(types.indexOf(item.type)===-1) types.push(item.type); });
   });
-  var validation=validateStockMovements(movements);
-  if(!validation.ok){S.msg='err:'+validation.err;r();return;}
-  S.fst.mvts=(form.mvts||[]).concat(movements);
-  S.fst.rat=String(plan.totalPerHead*heads);
-  S.msg='';
-  r();
+  (mvts||[]).forEach(function(m){
+    if(m.mode!=='ajouter'&&m.mode!=='corriger') return;
+    var t=_feedCanonicalType(m.type); if(!t) return;
+    var d=normalizeCycleDate(m.date)||today;
+    if(d>today) return;
+    if(d<start) d=start;
+    if(types.indexOf(t)===-1) types.push(t);
+    (events[d]=events[d]||[]).push({type:t,mode:m.mode,kg:Math.max(0,parseFloat(m.kg)||0)});
+    if(m.mode==='ajouter') received[t]=(received[t]||0)+(Math.max(0,parseFloat(m.kg)||0));
+  });
+  var bal={};
+  function applyEvents(iso){
+    (events[iso]||[]).forEach(function(e){ bal[e.type]=e.mode==='corriger'?e.kg:(bal[e.type]||0)+e.kg; });
+  }
+  var date=parseISO(start);
+  for(var guard=0; date && _feedIso(date)<today && guard<1000; guard++){
+    var iso=_feedIso(date);
+    applyEvents(iso);
+    var perHead=_feedPlanForDate(iso).perHead;
+    Object.keys(perHead).forEach(function(t){ bal[t]=Math.max(0,(bal[t]||0)-perHead[t]*count); });
+    date.setDate(date.getDate()+1);
+  }
+  applyEvents(today);
+  var items=types.map(function(t){
+    var b=bal[t]||0, days=0, inPlan=false, runout=null;
+    var d=parseISO(today);
+    for(var day=0; day<365; day++){
+      var need=(_feedPlanForDate(_feedIso(d)).perHead[t]||0)*count;
+      if(need>0){ inPlan=true; if(b+0.0001<need){ runout=_feedIso(d); break; } b-=need; }
+      days++; d.setDate(d.getDate()+1);
+    }
+    return {type:t,kg:Math.round((bal[t]||0)*10)/10,received:received[t]||0,days:inPlan?days:null,runout:runout,inPlan:inPlan};
+  });
+  var planItems=items.filter(function(it){return it.inPlan;});
+  var limit=planItems.slice().sort(function(a,b){return a.days-b.days;})[0]||null;
+  return {items:items,limit:limit,heads:count,weeks:limit&&count?Math.round(limit.days/7*10)/10:0};
+}
+function _feedStockLine(item) {
+  if(!item.inPlan) return item.type+' : ~'+item.kg+' kg (hors ration)';
+  if(item.days>=365) return item.type+' : ~'+item.kg+' kg · plus d\'un an';
+  if(item.kg<=0) return item.type+' : 0 kg — à acheter avant le '+isoToFr(item.runout);
+  return item.type+' : ~'+item.kg+' kg · '+item.days+' jour'+(item.days>1?'s':'')+(item.runout?' (jusqu\'au '+isoToFr(item.runout)+')':'');
+}
+function _feedNextPurchaseText(status) {
+  var st=status||_feedStockStatus(STOCK_MVTS,_feedActiveHeads());
+  if(!st.heads) return 'Aucune bête active';
+  if(!st.limit||!st.limit.runout) return 'Stock suffisant pour plus d\'un an';
+  return 'Prochain achat : '+st.limit.type+' avant le '+isoToFr(st.limit.runout);
+}
+function _feedStockStatusHtml(status) {
+  var st=status||_feedStockStatus(STOCK_MVTS,_feedActiveHeads());
+  var rows=st.items.filter(function(it){return it.inPlan||it.kg>0;}).map(function(it){
+    var color=!it.inPlan?'#88aa88':it.days>=42?'#4caf50':it.days>=28?'#ff9800':'#f44336';
+    return '<div style="padding:6px 0;border-bottom:1px solid #1a2e1a;color:'+color+'">'+_feedStockLine(it)+'</div>';
+  }).join('');
+  var cls=!st.limit||!st.heads?'al-o':st.limit.days>=42?'al-g':st.limit.days>=28?'al-o':'al-r';
+  return '<div style="background:#0f1f0f;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:13px">'
+    +'<div style="font-size:12px;font-weight:700;color:#88aa88;margin-bottom:2px">Stock restant estimé</div>'
+    +rows
+    +'<div class="al '+cls+'" style="margin:8px 0 0">'+_feedNextPurchaseText(st)+'</div>'
+    +'</div>';
 }
 // Seed MOCK depuis le cache localStorage — évite le flash "4 bêtes" avant la sync Sheets
 if (CYCLE.nbBetes  && CYCLE.nbBetes  > 0) MOCK.betes = CYCLE.nbBetes;
@@ -1628,36 +1697,16 @@ function calcStockSemainesNet(netKg) {
   return calcFeedStockWeeks(netKg,todayISO(),_feedActiveHeads());
 }
 function calcStockLocal() {
-  // Calcule le stock net par aliment depuis STOCK_MVTS persisté
-  var netKg = {};
-  (STOCK_MVTS||[]).forEach(function(m) {
-    var kg = parseFloat(m.kg) || 0;
-    netKg[m.type] = (netKg[m.type]||0) + (m.mode==='ajouter' ? kg : -kg);
-  });
-  // Fallback sur CYCLE.stockLines si STOCK_MVTS est vide (ex: juste après reset cycle ou avant Vague 1)
-  // Les stocks des ingrédients ne se compensent pas : la couverture suit le plan par type.
-  if (Object.keys(netKg).length === 0 && (CYCLE.stockLines||[]).length > 0) {
-    (CYCLE.stockLines||[]).forEach(function(x){
-      var type=_feedCanonicalType(x.type);
-      netKg[type]=(netKg[type]||0)+(parseFloat(x.kg)||0);
-    });
-  }
-  return calcFeedStockWeeks(netKg,todayISO(),_feedActiveHeads());
+  return _feedStockStatus(_feedStockSource(),_feedActiveHeads()).weeks;
+}
+function _feedStockSource() {
+  if ((STOCK_MVTS||[]).length) return STOCK_MVTS;
+  return (CYCLE.stockLines||[]).map(function(x){return {date:CYCLE.dateDebut,type:x.type,mode:'ajouter',kg:x.kg};});
 }
 // Retourne le détail stock net par aliment {type: kgNet}
 function calcStockParAliment() {
   var netKg = {};
-  (STOCK_MVTS||[]).forEach(function(m) {
-    var kg = parseFloat(m.kg) || 0;
-    var type=_feedCanonicalType(m.type);
-    netKg[type] = (netKg[type]||0) + (m.mode==='ajouter' ? kg : -kg);
-  });
-  if (Object.keys(netKg).length===0 && (CYCLE.stockLines||[]).length) {
-    (CYCLE.stockLines||[]).forEach(function(line){
-      var type=_feedCanonicalType(line.type);
-      netKg[type]=(netKg[type]||0)+(parseFloat(line.kg)||0);
-    });
-  }
+  _feedStockStatus(_feedStockSource(),_feedActiveHeads()).items.forEach(function(it){ netKg[it.type]=it.kg; });
   return netKg;
 }
 // ── Validation: empêcher stock négatif (consommation > disponible) ──
@@ -1684,21 +1733,37 @@ function validateStockMovements(mvts) {
   }
   return {ok: true};
 }
+function _feedMovementSummary(movements) {
+  var ajouts={}, consos={}, inventaires={};
+  (movements||[]).forEach(function(m){
+    var type=_feedCanonicalType(m.type);
+    if(!type) return;
+    var kg=Math.max(0,parseFloat(m.kg)||0);
+    if(m.mode==='consommer') consos[type]=(consos[type]||0)+kg;
+    else if(m.mode==='corriger') {
+      var date=normalizeCycleDate(m.date)||'';
+      if(!inventaires[type]||date>=inventaires[type].date) inventaires[type]={kg:kg,date:date};
+    } else if(m.mode==='ajouter') ajouts[type]=(ajouts[type]||0)+kg;
+  });
+  return {
+    ajouts:ajouts,
+    consos:consos,
+    inventaires:inventaires,
+    types:Object.keys(Object.assign({},ajouts,consos,inventaires)).sort()
+  };
+}
 // ── Résumé synthèse stock (pour dashboard/sidebar/PDF) ──
 function stockSyntheseHtml(compact) {
-  var ajouts = {}, consos = {};
-  (STOCK_MVTS||[]).forEach(function(m) {
-    var kg = parseFloat(m.kg)||0;
-    if(m.mode==='consommer') consos[m.type]=(consos[m.type]||0)+kg;
-    else ajouts[m.type]=(ajouts[m.type]||0)+kg;
-  });
-  var types = Object.keys(Object.assign({}, ajouts, consos)).sort();
+  var summary=_feedMovementSummary(STOCK_MVTS);
+  var ajouts=summary.ajouts, consos=summary.consos, inventaires=summary.inventaires;
+  var types=summary.types;
   if(!types.length) return '<div style="color:#88aa88;font-size:12px;padding:8px 0;text-align:center">Aucun mouvement enregistré ce cycle</div>';
   if(compact) {
-    // Mode compact sidebar : aliment + stock courant
+    var currentStock=calcStockParAliment();
+    var currentTypes=Object.keys(currentStock).filter(function(type){return currentStock[type]>0||types.indexOf(type)!==-1;}).sort();
     var _cLt = document.body.classList.contains('light');
-    return types.map(function(t){
-      var a=ajouts[t]||0, c=consos[t]||0, net=Math.max(0,a-c);
+    return currentTypes.map(function(t){
+      var net=currentStock[t]||0;
       return '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:3px 0;border-bottom:1px solid '+(_cLt?'#c5d8c5':'#1a2e1a')+'">'
         +'<span style="color:'+(_cLt?'#334433':'#ccc')+';flex:1">'+t+'</span>'
         +'<span style="color:'+(net>0?'#4caf50':'#f44336')+';font-weight:700;margin-left:8px">'+net+' kg</span>'
@@ -1708,30 +1773,32 @@ function stockSyntheseHtml(compact) {
   // Mode complet : ajout / conso / net
   var totalA=0, totalC=0;
   var rows = types.map(function(t){
-    var a=ajouts[t]||0, c=consos[t]||0, net=a-c;
+    var a=ajouts[t]||0, c=consos[t]||0, net=a-c, inventory=inventaires[t];
     totalA+=a; totalC+=c;
     return '<tr style="border-bottom:1px solid #1a2e1a">'
       +'<td style="padding:6px 8px;font-size:13px;color:#ccc">'+t+'</td>'
       +'<td style="padding:6px 8px;text-align:right;color:#4caf50;font-weight:600">+'+(a||0)+' kg</td>'
       +'<td style="padding:6px 8px;text-align:right;color:#f44336;font-weight:600">-'+(c||0)+' kg</td>'
+      +'<td style="padding:6px 8px;text-align:right;color:#88aaee;font-weight:600">'+(inventory?inventory.kg+' kg':'—')+'</td>'
       +'<td style="padding:6px 8px;text-align:right;color:'+(net>=0?'#C8A06A':'#f44336')+';font-weight:700">'+(net>=0?'+':'')+net+' kg</td>'
       +'</tr>';
   }).join('');
   var totalNet = totalA-totalC;
-  var totalRow = '<tr style="background:#0a150a">'
-    +'<td style="padding:6px 8px;font-size:12px;font-weight:700;color:#C8A06A">TOTAL</td>'
-    +'<td style="padding:6px 8px;text-align:right;color:#4caf50;font-weight:700">+'+totalA+' kg</td>'
-    +'<td style="padding:6px 8px;text-align:right;color:#f44336;font-weight:700">-'+totalC+' kg</td>'
-    +'<td style="padding:6px 8px;text-align:right;color:'+(totalNet>=0?'#C8A06A':'#f44336')+';font-weight:700">'+(totalNet>=0?'+':'')+totalNet+' kg</td>'
-    +'</tr>';
   return '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">'
     +'<thead><tr style="background:#0f200f">'
     +'<th style="padding:6px 8px;text-align:left;font-size:11px;color:#88aa88;font-weight:600">Aliment</th>'
     +'<th style="padding:6px 8px;text-align:right;font-size:11px;color:#4caf50;font-weight:600">Ajouté</th>'
     +'<th style="padding:6px 8px;text-align:right;font-size:11px;color:#f44336;font-weight:600">Consommé</th>'
-    +'<th style="padding:6px 8px;text-align:right;font-size:11px;color:#C8A06A;font-weight:600">Net</th>'
+    +'<th style="padding:6px 8px;text-align:right;font-size:11px;color:#88aaee;font-weight:600">Inventaire</th>'
+    +'<th style="padding:6px 8px;text-align:right;font-size:11px;color:#C8A06A;font-weight:600">Net saisi</th>'
     +'</tr></thead>'
-    +'<tbody>'+rows+totalRow+'</tbody></table></div>';
+    +'<tbody>'+rows
+    +'<tr style="background:#0a150a"><td style="padding:6px 8px;font-size:12px;font-weight:700;color:#C8A06A">TOTAL</td>'
+    +'<td style="padding:6px 8px;text-align:right;color:#4caf50;font-weight:700">+'+totalA+' kg</td>'
+    +'<td style="padding:6px 8px;text-align:right;color:#f44336;font-weight:700">-'+totalC+' kg</td>'
+    +'<td style="padding:6px 8px;text-align:right;color:#88aaee;font-weight:700">—</td>'
+    +'<td style="padding:6px 8px;text-align:right;color:'+(totalNet>=0?'#C8A06A':'#f44336')+';font-weight:700">'+(totalNet>=0?'+':'')+totalNet+' kg</td></tr>'
+    +'</tbody></table></div>';
 }
 
 function addHistory(type, label, meta) {
@@ -2843,6 +2910,21 @@ var TABLE_RANGES = {
   'Contacts_Refs':      { start: 4, end: 500 }   // référentiel des contacts opérationnels
 };
 
+function _firstEmptyTableRow(rows, tableRange) {
+  var capacity = tableRange.end - tableRange.start + 1;
+  for (var i = 0; i < capacity; i++) {
+    var row = rows && rows[i];
+    if (!row || !row.length || row[0] === '' || row[0] === null || row[0] === undefined) {
+      return tableRange.start + i;
+    }
+  }
+  return null;
+}
+
+function _cycleSetupPending() {
+  return !!lsGet('_cycleConfigPending');
+}
+
 function appendRow(sid, range, vals) {
   if (!sid) return Promise.resolve({ok:false, err:'SID spreadsheet non configuré — vérifier les variables SID_* dans Vercel'});
   return getTok().then(function(tk) {
@@ -2858,15 +2940,13 @@ function appendRow(sid, range, vals) {
           return {ok:true};
         });
     }
-    // 1. Lire colonne A pour compter les lignes déjà saisies dans le tableau
-    var enc = encodeURIComponent(sheetName);
+    // 1. Lire la première colonne et trouver une véritable ligne vide sans écraser de données
     var readRange = sheetName+'!A'+tr.start+':A'+tr.end;
     return sheetsProxy('read', sid, readRange)
       .then(function(d){
         if (!d.ok) return {ok:false, err:d.error||'Erreur lecture'};
-        var rows = (d.values || []).filter(function(r){ return r && r.length > 0 && r[0] !== ''; });
-        // 2. Première ligne vide dans le tableau (sans dépasser la fin)
-        var targetLine = Math.min(tr.start + rows.length, tr.end);
+        var targetLine = _firstEmptyTableRow(d.values || [], tr);
+        if (targetLine === null) return {ok:false, err:'Tableau "'+sheetName+'" complet (ligne '+tr.end+')'};
         // 3. Écrire exactement à cette ligne (PUT — aucune insertion de ligne)
         var writeRange = sheetName+'!A'+targetLine;
         return sheetsProxy('write', sid, writeRange, vals).then(function(w){
@@ -2885,8 +2965,8 @@ function appendRow(sid, range, vals) {
               return sheetsProxy('read', sid, _rr2)
               .then(function(d2){
                 if (!d2.ok) return {ok:false, err:d2.error||'Erreur lecture'};
-                var _rows2=(d2.values||[]).filter(function(r2){return r2&&r2.length>0&&r2[0]!=='';});
-                var _tl2=Math.min(tr.start+_rows2.length,tr.end);
+                var _tl2=_firstEmptyTableRow(d2.values||[],tr);
+                if(_tl2===null) return {ok:false,err:'Tableau "'+sheetName+'" complet (ligne '+tr.end+')'};
                 var _wr2 = sheetName+'!A'+_tl2;
                 return sheetsProxy('write', sid, _wr2, vals);
               }).then(function(d3){
@@ -3022,10 +3102,10 @@ function loadLiveData() {
     (arr || []).forEach(function(s){ if (s && out.indexOf(s) === -1) out.push(s); });
     return out;
   }
+  var _step1Sids=_uniqSidsLocal([sidFondateur,sidGerant,sidRga,sidCommerciale]);
   function _readStep1All(range) {
-    var list = _uniqSidsLocal([sidFondateur, sidGerant, sidRga, sidCommerciale]);
-    if (!list.length) return Promise.resolve([]);
-    return Promise.all(list.map(function(sid){
+    if (!_step1Sids.length) return Promise.resolve([]);
+    return Promise.all(_step1Sids.map(function(sid){
       return readSheet(sid, range).catch(function(){ return null; });
     }));
   }
@@ -3033,11 +3113,19 @@ function loadLiveData() {
   // Rejouer une configuration de cycle non confirmée avant toute lecture distante.
   var _pendingCycle = lsGet('_cycleConfigPending');
   var _pendingSync = Promise.resolve();
-  if (_pendingCycle && _pendingCycle.dateDebut && ['fondateur', 'rga'].indexOf(S.user) !== -1) {
-    CYCLE = Object.assign(CYCLE, _pendingCycle);
-    _pendingSync = _syncCycle().then(function(result){
-      if (result && result.ok) lsSet('_cycleConfigPending', null);
-      return result;
+  if (_pendingCycle && (_pendingCycle.dateDebut || (_pendingCycle.cycle && _pendingCycle.cycle.dateDebut)) && S.user === 'fondateur') {
+    CYCLE = Object.assign(CYCLE, _pendingCycle.cycle || _pendingCycle);
+    S._cycleSaveInProgress = true;
+    _pendingSync = _syncPendingCycleSetup().then(function(){
+      lsSet('_cycleConfigPending', null);
+      lsSet('_cycleToArchive', null);
+      _clearSheetReadCache();
+      S._cycleSaveInProgress = false;
+      return {ok:true};
+    }).catch(function(err){
+      S._cycleSaveInProgress = false;
+      S.msg = 'err:Synchronisation du cycle en attente — '+(err&&err.message||'vérifiez la connexion');
+      throw err;
     });
   }
 
@@ -3138,6 +3226,27 @@ function loadLiveData() {
             lsSet('cycle', CYCLE); // re-save avec les champs vidés
             // [fix] Injecter l'entrée "Cycle démarré" dans l'historique local après la réinitialisation
             addHistory('cycle', 'Cycle '+(CYCLE.numCycle||1)+' démarré — '+(CYCLE.nbBetes||0)+' bête(s)', {numCycle: CYCLE.numCycle||1});
+          }
+        }
+
+        // Le fondateur ne peut pas écrire dans le classeur RGA; le rôle RGA réconcilie sa copie au chargement.
+        if(S.user==='rga'&&sidRga) {
+          var _rgaIdx=_step1Sids.indexOf(sidRga);
+          var _rgaRows=_rgaIdx>=0?rowsBySid[_rgaIdx]:null;
+          var _rgaRow=_rgaRows&&_rgaRows[0];
+          var _rgaDate=normalizeCycleDate(_rgaRow&&_rgaRow[0])||'';
+          var _rgaNum=parseInt(_rgaRow&&_rgaRow[18])||1;
+          var _currentCycleDate=normalizeCycleDate(CYCLE.dateDebut)||'';
+          var _currentCycleNum=parseInt(CYCLE.numCycle)||1;
+          if(_currentCycleDate&&(_rgaDate!==_currentCycleDate||_rgaNum!==_currentCycleNum)) {
+            _syncCycle().then(function(result){
+              if(!result||result.ok===false) {
+                var syncError=result&&(result.error||result.err)||'réconciliation du classeur RGA échouée';
+                S.msg='err:'+syncError;
+                console.warn('[cycle-sync]',syncError);
+                r();
+              }
+            });
           }
         }
 
@@ -3248,7 +3357,7 @@ function loadLiveData() {
             // Auto-heal non bloquant: republier la config canonique si rôle autorisé
             if (['fondateur', 'rga'].indexOf(S.user) !== -1) {
               _syncCycle();
-              _syncConfigApp();
+              if(S.user==='fondateur') _syncConfigApp();
             }
           }
         })();
@@ -3288,15 +3397,15 @@ function loadLiveData() {
     return Promise.all([
       // ── Wave 1 : données critiques pour le dashboard ──
       _readFromAny('Pesees!A4:G200', _sidPesees, false),
-      _readFromAny('Stock_Nourriture!A4:G200', _sidStock, false),
+      _readFromAny('Stock_Nourriture!A5:G500', _sidStock, false),
       sidFondateur   ? readSheet(sidFondateur,   'KPI_Mensuels!A4:K50')      : Promise.resolve(null),
-      _readFromAny('Sante_Mortalite!A4:G200', _sidSante, false),
+      _readFromAny('Sante_Mortalite!A5:I200', _sidSante, false),
       _readFromAny('Ventes_Betes!A4:K200', _sidVentes, false),
       sidFondateur   ? readSheet(sidFondateur,   'Ventes_CNAAS!A4:I500')     : Promise.resolve(null),
       sidFondateur   ? readSheet(sidFondateur,   'Contacts_Refs!A4:N500')    : Promise.resolve(null),
       // ── Wave 2 : historique pour la sidebar (lancé en parallèle) ──
       _readFromAny('Fiche_Quotidienne!A4:G500', _sidFiches, false),
-      _readFromAny('Incidents!A4:G200', _sidIncidents, false),
+      _readFromAny('Incidents!A5:G200', _sidIncidents, false),
       _readFromAny('Hebdomadaire!A4:H200', _sidHebdo, true),
       _readFromAny('SOP_Check!A4:H200', _sidSop, false),
     ]).then(function(results) {
@@ -3405,25 +3514,28 @@ function loadLiveData() {
 
       // Pesées → MOCK.gmq + SPARK.gmq + LIVE.pesees (mis à jour à chaque refresh)
       if (rowsPesees && rowsPesees.length) {
-        var peseesCycle = rowsPesees.filter(function(r){ return r[0] && apresDebut(r[0]); });
-        var gains = peseesCycle.map(function(r){ return safeNum(r[5]); }).filter(function(v){ return v !== null && v > 0; });
-        if (gains.length > 0) {
-          var moy = gains.reduce(function(a,b){return a+b;},0) / gains.length;
-          var _peseeFreqV1 = CYCLE.peseeFreq || 30; // fix: diviseur réel au lieu de 7 fixe
-          var gmq = Math.round((moy/_peseeFreqV1)*100)/100;
-          if (gmq > 0 && gmq < 5) {
-            MOCK.gmq = gmq;
-            SPARK.gmq = gains.slice(-7).map(function(g){ return Math.round((g/_peseeFreqV1)*100)/100; });
-          }
-        }
         // Construire LIVE.pesees avec GMQ réel par bête (disponible dès Vague 1)
-        var _rawPv1 = rowsPesees.filter(function(r){ return r[0]&&r[1]; })
+        var _rawPv1 = rowsPesees.filter(function(r){ return r[0]&&r[1]&&parseFloat(r[3])>0; })
           .map(function(r){
             return {date:r[0]||'', id:r[1]||'', race:r[2]||'',
               poids:parseFloat(r[3])||0, prev:parseFloat(r[4])||0,
               gain:parseFloat(r[5])||0, gmq:0};
           });
         _applyGmqToPesees(_rawPv1);
+        var _cycleStartPv1 = _peseeDateValue(CYCLE.dateDebut);
+        var _peseesCycleV1 = _rawPv1.filter(function(p){
+          var date = _peseeDateValue(p.date);
+          return date && (!_cycleStartPv1 || date >= _cycleStartPv1);
+        }).sort(function(a,b){return _peseeDateValue(a.date)-_peseeDateValue(b.date);});
+        var _gmqValuesV1 = _peseesCycleV1.map(function(p){return p.gmq;})
+          .filter(function(value){return isFinite(value);});
+        if (_gmqValuesV1.length) {
+          var _gmqV1 = Math.round(_gmqValuesV1.reduce(function(sum,value){return sum+value;},0)/_gmqValuesV1.length*100)/100;
+          if (Math.abs(_gmqV1)<5) {
+            MOCK.gmq = _gmqV1;
+            SPARK.gmq = _peseesCycleV1.slice(-7).map(function(p){return p.gmq;});
+          }
+        }
         LIVE.pesees = _rawPv1;
         // Reconstruire LIVE.beteIds depuis les pesées + CYCLE.betes
         var _idsV1 = {};
@@ -3442,50 +3554,26 @@ function loadLiveData() {
 
       // Stock_Nourriture → MOCK.stock + SPARK.stk (filtré par début de cycle)
       if (rowsStock && rowsStock.length) {
-        var netKg = {};
-        rowsStock.forEach(function(row) {
-          if (!row[0] || !apresDebut(row[0])) return; // ignorer données hors cycle courant
-          var type = _feedCanonicalType(row[1] || 'Inconnu');
-          var kg   = safeNum(row[2]);
-          if (kg !== null) netKg[type] = (netKg[type] || 0) + kg;
-        });
         var feedHeads = _feedActiveHeads();
-        var semCalc = calcFeedStockWeeks(netKg,todayISO(),feedHeads);
-        if (semCalc >= 0 && semCalc <= 52.1) {
-            MOCK.stock = semCalc;
-            // Reconstituer STOCK_MVTS depuis Sheets uniquement si Sheets a plus de données que le local
-            // (evite d'écraser le local qui vient d'être écrit ou les stockLines initiales du cycle)
-            if (!STOCK_MVTS || STOCK_MVTS.length === 0 || rowsStock.length >= STOCK_MVTS.length) {
-              var cycleDebut = normalizeCycleDate(CYCLE.dateDebut || todayISO()) || todayISO();
-              STOCK_MVTS = [];
-              rowsStock.forEach(function(row) {
-                if (!row[0] || !row[1]) return;
-                var kgRow = safeNum(row[2]);
-                if (kgRow === null || kgRow === 0) return;
-                STOCK_MVTS.push({
-                  date: row[0],
-                  type: _feedCanonicalType(row[1]),
-                  mode: kgRow >= 0 ? 'ajouter' : 'consommer',
-                  kg: Math.abs(kgRow),
-                  meal: row[6] || '',
-                  cycleDebut: cycleDebut
-                });
-              });
-              saveMvts();
-            }
-            var trendNet={};
-            var trendValues=[];
-            rowsStock.forEach(function(row,index){
-              if(!row[0]||!row[1]||!apresDebut(row[0])) return;
-              var trendType=_feedCanonicalType(row[1]);
-              trendNet[trendType]=(trendNet[trendType]||0)+(safeNum(row[2])||0);
-              if(index>=rowsStock.length-7) trendValues.push(calcFeedStockWeeks(trendNet,normalizeCycleDate(row[0])||todayISO(),feedHeads));
-            });
-            SPARK.stk=trendValues;
-        } else {
-          // Sheets vide (pas encore de mouvement ce cycle) → calculer depuis STOCK_MVTS local
-          MOCK.stock = calcStockLocal();
+        var cycleDebut = normalizeCycleDate(CYCLE.dateDebut || todayISO()) || todayISO();
+        var sheetMvts = [];
+        rowsStock.forEach(function(row) {
+          if (!row[0] || !row[1] || !apresDebut(row[0])) return;
+          var kgRow = safeNum(row[2]);
+          var isInv = String(row[6]||'').toUpperCase()==='INVENTAIRE';
+          // Les anciennes lignes négatives (consommation manuelle) sont remplacées par la ration du plan.
+          if (kgRow === null || kgRow < 0 || (kgRow === 0 && !isInv)) return;
+          sheetMvts.push({ date: row[0], type: _feedCanonicalType(row[1]), mode: isInv ? 'corriger' : 'ajouter', kg: kgRow, cycleDebut: cycleDebut });
+        });
+        if (sheetMvts.length && (!STOCK_MVTS || sheetMvts.length >= STOCK_MVTS.filter(function(m){return m.mode!=='consommer';}).length)) {
+          STOCK_MVTS = sheetMvts;
+          saveMvts();
         }
+        MOCK.stock = calcStockLocal();
+        SPARK.stk = [6,5,4,3,2,1,0].map(function(back){
+          var d=parseISO(todayISO()); d.setDate(d.getDate()-back);
+          return _feedStockStatus(_feedStockSource(),feedHeads,_feedIso(d)).weeks;
+        });
       }
 
       // KPI_Mensuels → MOCK.treso + SPARK.treso
@@ -3523,21 +3611,6 @@ function loadLiveData() {
 
       // ── Traitement de l'historique directement (déjà chargé en parallèle) ──
       var stocks = (rowsStock || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
-      if (stocks.length > 0 && (!STOCK_MVTS || STOCK_MVTS.length === 0 || stocks.length >= STOCK_MVTS.length)) {
-        var cycleDebut2 = CYCLE.dateDebut || todayISO();
-        STOCK_MVTS = [];
-        stocks.forEach(function(row) {
-          if (!row[0] || !row[1]) return;
-          var kgRow2 = parseFloat(row[2]);
-          if (isNaN(kgRow2)) return;
-          STOCK_MVTS.push({
-            date: row[0], type: row[1],
-            mode: kgRow2 >= 0 ? 'ajouter' : 'consommer',
-            kg: Math.abs(kgRow2), cycleDebut: cycleDebut2
-          });
-        });
-        saveMvts();
-      }
       buildHistoryFromSheets(fiches, incidents, rowsSante, bilans, rowsPesees, sops, stocks);
       _lastSyncTS = Date.now(); // ✓ marquer le moment de la synchro réussie
       _LIVE_LOADING = false;
@@ -3793,18 +3866,7 @@ function doSubmit(type) {
     var _stockDate=normalizeCycleDate(S.fst.date||todayISO())||todayISO();
     var _stockPlan=_feedPlanForDate(_stockDate);
     S.fst.rat=String(_stockPlan.totalPerHead*_feedActiveHeads());
-    // Guard final : vérifie que la consommation ne dépasse pas le stock disponible
-    var _stockGuard = calcStockParAliment();
-    var _stockErr = null;
-    (S.fst.mvts||[]).forEach(function(m){
-      var _kg = parseFloat(m.kg)||0;
-      var _type=_feedCanonicalType(m.type);
-      _stockGuard[_type] = (_stockGuard[_type]||0) + (m.mode==='ajouter' ? _kg : -_kg);
-      if (m.mode === 'consommer' && _stockGuard[_type] < -0.01 && !_stockErr) {
-        _stockErr = _type + ' : insuffisant (déficit ' + Math.round(Math.abs(_stockGuard[_type])) + ' kg)';
-      }
-    });
-    if (_stockErr) { S.msg = 'err:Stock insuffisant — ' + _stockErr; r(); return; }
+    if (_stockDate > todayISO()) { S.msg='err:La date ne peut pas être dans le futur'; r(); return; }
   }
   if (type==='inc' && !S.fin.type) {
     S.msg='err:Le type incident est obligatoire'; r(); return;
@@ -3977,6 +4039,13 @@ function _updateVenteTotal() {
 }
 
 function _submitActual(type) {
+  if (_cycleSetupPending()) {
+    var pendingError='Synchronisation du nouveau cycle en attente — relancez-la avant toute saisie';
+    S.sending=false;
+    S.msg='err:'+pendingError;
+    r();
+    return Promise.resolve({ok:false,err:pendingError});
+  }
   S.sending=true;
   // Compter combien de sheets sont impliqués pour le message
   S.msg='load';
@@ -4051,33 +4120,20 @@ function _submitActual(type) {
     var feedHeads = _feedActiveHeads();
     var rat = _feedPlanForDate(feedDate).totalPerHead * feedHeads;
     f.rat = String(rat);
-    // ⚠️ VALIDATION: Empêcher consommation > stock disponible
-    var stockValidation = validateStockMovements(mvts);
-    if (!stockValidation.ok) {
-      p = Promise.resolve({ok: false, err: stockValidation.err});
-    } else {
-      // Calculer total net et semaines restantes depuis STOCK_MVTS complet (pas juste ce submit)
-      var allMvts = STOCK_MVTS.concat(mvts.map(function(m){ return {type:_feedCanonicalType(m.type),mode:m.mode,kg:m.kg}; }));
-      var netParType = {};
-      allMvts.forEach(function(m){ var type=_feedCanonicalType(m.type); netParType[type]=(netParType[type]||0)+(m.mode==='ajouter'?m.kg:-m.kg); });
-      var totalNet = mvts.reduce(function(s,m){ return s + (m.mode==='ajouter' ? m.kg : -m.kg); }, 0);
-      var sem = calcFeedStockWeeks(netParType,feedDate,feedHeads).toFixed(1);
+    {
+      var totalNet = mvts.reduce(function(s,m){ return s + (m.mode==='ajouter' ? m.kg : 0); }, 0);
       // Enregistrer chaque mouvement dans STOCK_MVTS (1 entrée = 1 action)
       mvts.forEach(function(m){
         STOCK_MVTS.push({ date:td, type:_feedCanonicalType(m.type), mode:m.mode, kg:m.kg, meal:m.meal||'', cycleDebut:cycleDebut });
       });
       saveMvts();
-      [SID.gerant,SID.fondateur].filter(Boolean).forEach(function(sid){
-        sheetsProxyWriteMatrix(sid,'Stock_Nourriture!G4',[['Repas']]).then(function(result){
-          if(!result||result.ok===false) console.warn('[stock] en-tête repas non écrit',result&&result.error);
-        });
-      });
+      var stockAfter = _feedStockStatus(STOCK_MVTS,feedHeads);
       // Écrire dans Sheets : une ligne par mouvement
       var sheetsPromises = mvts.map(function(m){
-        var kgSheet = m.mode === 'consommer' ? -m.kg : m.kg;
         var feedType=_feedCanonicalType(m.type);
-        var semType = calcFeedTypeStockWeeks(netParType,feedType,feedDate,feedHeads).toFixed(1);
-        return writeAll([SID.gerant,SID.fondateur],'Stock_Nourriture!A:G',[td,feedType,kgSheet,rat,semType,parseFloat(semType)<6?'OUI':'NON',m.meal||'']);
+        var item = stockAfter.items.filter(function(it){return it.type===feedType;})[0];
+        var semType = item && item.days!==null ? (item.days/7).toFixed(1) : '';
+        return writeAll([SID.gerant,SID.fondateur],'Stock_Nourriture!A:G',[td,feedType,m.kg,rat,semType,semType!==''&&parseFloat(semType)<6?'OUI':'NON',m.mode==='corriger'?'INVENTAIRE':'']);
       });
       if(sheetsPromises.length === 0) sheetsPromises = [Promise.resolve({ok:true})];
       p = Promise.all(sheetsPromises)
@@ -4090,7 +4146,8 @@ function _submitActual(type) {
     .then(function(res){if(res.ok&&parseInt(f.grav)>=2)return kpiAppend([td,'','','','','','','',1,'','Incident G'+f.grav]);return res;});
   } else if(type==='pesee'){
     var f=S.fp; var td=isoToFr(f.date);
-    var gain=f.poids&&f.prev?(parseFloat(f.poids)-parseFloat(f.prev)).toFixed(1):'';
+    var poidsActuel=parseFloat(f.poids), poidsPrecedent=parseFloat(f.prev);
+    var gain=isFinite(poidsActuel)&&isFinite(poidsPrecedent)?(poidsActuel-poidsPrecedent).toFixed(1):'';
     p=writeAll([SID.gerant,SID.fondateur],'Pesees!A:G',[td,f.id,(f.race==='Autre'&&f.raceCustom?f.raceCustom:f.race),f.poids,f.prev,gain,gain&&parseFloat(gain)<0?'ALERTE':'OK'])
     .then(function(res){if(res.ok)return kpiAppend([td,'','','','','',f.poids,'','','','']);return res;});
   } else if(type==='sante'){
@@ -4272,7 +4329,8 @@ function _submitActual(type) {
 // ── SYNC CONFIG_APP → SHEETS (fondateur uniquement — source de vérité) ──
 // Écrit les variables étendues dans l'onglet Config_App (format clé-valeur)
 // L'onglet est créé automatiquement s'il n'existe pas encore
-function _syncConfigApp() {
+var _configAppSyncQueue = Promise.resolve();
+function _syncConfigAppOnce() {
   if (!SID.fondateur) return Promise.resolve({ok:false, error:'Aucun SID fondateur configuré'});
   return getTok().then(function(tk) {
     if (!tk) return {ok:false, error:'Session Google indisponible'};
@@ -4330,9 +4388,17 @@ function _syncConfigApp() {
   }).catch(function(err){ return {ok:false, error:err && err.message || 'Synchronisation Config_App échouée'}; });
 }
 
+function _syncConfigApp() {
+  _configAppSyncQueue = _configAppSyncQueue.then(function(){
+    return _syncConfigAppOnce();
+  }, function(){
+    return _syncConfigAppOnce();
+  });
+  return _configAppSyncQueue;
+}
+
 // ── SYNC CONFIG_CYCLE → SHEETS (fondateur/rga uniquement) ──
-// Écrit toute la ligne Config_Cycle!A1:S1 — seul le fondateur et RGA peuvent modifier
-// (gérant et commerciale lisent uniquement)
+// Écrit Config_Cycle!A1:S1 sur les classeurs autorisés au rôle actif.
 function _syncCycle() {
   // Protection rôle : seul fondateur + RGA peuvent écrire Config_Cycle
   if (['fondateur', 'rga'].indexOf(S.user) === -1) return Promise.resolve();
@@ -4349,7 +4415,10 @@ function _syncCycle() {
       CYCLE.prixAlim || 0,                      // col R (index 17) — prix aliment FCFA/kg
       CYCLE.numCycle || 1                       // col S (index 18) — numéro du cycle
     ];
-    var allSids = [SID.fondateur, SID.gerant, SID.rga, SID.commerciale].filter(Boolean);
+    var writableSids = S.user==='fondateur'
+      ? [SID.fondateur, SID.gerant, SID.commerciale]
+      : [SID.fondateur, SID.gerant, SID.rga];
+    var allSids = writableSids.filter(Boolean);
     if (!allSids.length) return {ok:false, error:'Aucun SID Google configuré'};
     return Promise.all(allSids.map(function(sid) {
       return sheetsProxyWriteMatrix(sid, 'Config_Cycle!A1', [vals]);
@@ -4361,11 +4430,27 @@ function _syncCycle() {
   });
 }
 function updateDureeMois(v) {
+  if (S.user !== 'fondateur') {
+    S.msg='err:Seul le fondateur peut modifier la durée du cycle';
+    r();
+    return;
+  }
   v = parseInt(v);
   if (isNaN(v) || v < 1 || v > 60) return;
   CYCLE.dureeMois = v; lsSet('cycle', CYCLE); r();
-  _syncCycle();      // écrit Config_Cycle col P sur tous les SIDs
-  _syncConfigApp();  // écrit Config_App.dureeMois sur SID.fondateur (source prioritaire à la lecture)
+  Promise.all([_syncCycle(),_syncConfigApp()]).then(function(results){
+    var failed=(results||[]).filter(function(result){return !result||result.ok===false;});
+    if(failed.length) {
+      var error=failed[0]&&(failed[0].error||failed[0].err);
+      S.msg='err:Durée modifiée localement, mais synchronisation incomplète'+(error?' — '+error:'');
+    } else {
+      S.msg='ok:Durée du cycle synchronisée';
+    }
+    r();
+  }).catch(function(error){
+    S.msg='err:Durée modifiée localement, mais synchronisation échouée — '+(error&&error.message||'erreur Google Sheets');
+    r();
+  });
 }
 function updatePeseeFreq(v) {
   v = parseInt(v);
@@ -4524,37 +4609,36 @@ var LIVE = {
 })();
 
 // Calcule le GMQ réel par bête (modifie raw[] en place).
-// Fallback : si col F (gain) est vide dans Sheets, déduit le gain depuis les poids mesurés.
+function _peseeDateValue(value) {
+  var iso = normalizeCycleDate(value);
+  return iso ? parseISO(iso) : null;
+}
+
 function _applyGmqToPesees(raw) {
-  function _parseFR(str) {
-    if (!str) return null;
-    var p = String(str).split('/');
-    return p.length === 3 ? new Date(p[2], p[1]-1, p[0]) : null;
-  }
   var _byB = {};
   raw.forEach(function(p){ if(!_byB[p.id]) _byB[p.id]=[]; _byB[p.id].push(p); });
   Object.keys(_byB).forEach(function(id){
     var pesees = _byB[id];
     pesees.sort(function(a,b){
-      var da=_parseFR(a.date), db=_parseFR(b.date);
+      var da=_peseeDateValue(a.date), db=_peseeDateValue(b.date);
       return (da&&db) ? da-db : 0;
     });
+    var beteCycle = (CYCLE.betes||[]).filter(function(b){return b.id===id;})[0] || {};
+    var poidsInitial = parseFloat(beteCycle.poidsEntree) || parseFloat(CYCLE.poidsDepart) || 270;
+    var dateInitiale = _peseeDateValue(beteCycle.dateIntro || CYCLE.dateDebut);
     pesees.forEach(function(p, i){
-      var dCurr = _parseFR(p.date);
-      if (i === 0) {
-        // Premiere pesee : gain depuis poidsDepart si col F vide
-        var g0 = p.gain || Math.max(0, p.poids - (CYCLE.poidsDepart || 270));
-        var dRef = parseISO(CYCLE.dateDebut);
-        var j0 = (dCurr && dRef) ? Math.round((dCurr - dRef) / 86400000) : 30;
-        p.gmq = (g0 > 0 && j0 > 0) ? Math.round((g0 / j0) * 100) / 100 : 0;
-      } else {
-        var prev = pesees[i-1];
-        // Gain entre deux pesées : priorité col F, fallback poids-poids
-        var g1 = p.gain || Math.max(0, p.poids - prev.poids);
-        var dPrev = _parseFR(prev.date);
-        var j1 = (dCurr && dPrev) ? Math.round((dCurr - dPrev) / 86400000) : 30;
-        p.gmq = (g1 > 0 && j1 > 0) ? Math.round((g1 / j1) * 100) / 100 : 0;
-      }
+      var previous = i ? pesees[i-1] : null;
+      var previousWeight = previous ? parseFloat(previous.poids) : poidsInitial;
+      var previousDate = previous ? _peseeDateValue(previous.date) : dateInitiale;
+      var currentDate = _peseeDateValue(p.date);
+      var currentWeight = parseFloat(p.poids);
+      var gain = isFinite(currentWeight) && isFinite(previousWeight) ? currentWeight-previousWeight : 0;
+      var days = currentDate && previousDate
+        ? Math.round((currentDate-previousDate)/86400000)
+        : 0;
+      p.prev = isFinite(previousWeight) ? previousWeight : 0;
+      p.gain = Math.round(gain*10)/10;
+      p.gmq = days>0 ? Math.round((gain/days)*100)/100 : 0;
     });
   });
 }
@@ -4577,7 +4661,7 @@ function loadPesees() {
       return new Date(p[2], p[1]-1, p[0]);
     }
 
-    var raw = rows.filter(function(r){ return r[0] && r[1]; })
+    var raw = rows.filter(function(r){ return r[0] && r[1] && parseFloat(r[3])>0; })
       .map(function(r){
         return {
           date:  r[0]||'',
@@ -4599,17 +4683,16 @@ function loadPesees() {
     // (filtrer par dateDebut pour exclure les cycles précédents)
     var _lpcDebut = CYCLE.dateDebut ? parseISO(CYCLE.dateDebut) : null;
     var rawCycle = _lpcDebut ? raw.filter(function(p){
-      var _dp = String(p.date).split('/');
-      if (_dp.length !== 3) return false;
-      var _dv = new Date(_dp[2], _dp[1]-1, _dp[0]);
-      return _dv >= _lpcDebut;
+      var _dv = _peseeDateValue(p.date);
+      return _dv && _dv >= _lpcDebut;
     }) : raw;
-    var _allGmq = rawCycle.map(function(p){ return p.gmq||0; }).filter(function(g){ return g > 0; });
+    rawCycle.sort(function(a,b){return _peseeDateValue(a.date)-_peseeDateValue(b.date);});
+    var _allGmq = rawCycle.map(function(p){ return p.gmq; }).filter(function(g){ return isFinite(g); });
     if (_allGmq.length) {
       var _gmqReel = Math.round(_allGmq.reduce(function(s,g){ return s+g; }, 0) / _allGmq.length * 100) / 100;
-      if (_gmqReel > 0 && _gmqReel < 5) {
+      if (Math.abs(_gmqReel) < 5) {
         MOCK.gmq = _gmqReel;
-        SPARK.gmq = rawCycle.slice(-7).map(function(p){ return p.gmq||0; });
+        SPARK.gmq = rawCycle.slice(-7).map(function(p){ return p.gmq; });
       }
     }
 
@@ -4809,6 +4892,10 @@ function _animateTabContent(kind) {
     } else {
       wrap.classList.add('tab-fade-in');
     }
+    // Une classe d'animation laissée en place garde le contenu dans un calque composité.
+    wrap.addEventListener('animationend', function(){
+      wrap.classList.remove('tab-fade-soft','tab-fade-in','slide-in-left','slide-in-right');
+    }, {once:true});
     initSwipe();
   }, 10);
 }
@@ -5022,7 +5109,7 @@ function pageClotureCycle() {
     +_inputCl('recetteVente','Recette totale (FCFA)','number','Ex: 18750000',d.recetteVente,'')
     +_inputCl('prixVenteMoyen','Prix moyen / bête (FCFA)','number','Ex: 375000',d.prixVenteMoyen,'')
     +'</div>'
-    +'<div class="al al-g" style="font-size:11px;margin-top:4px">Ces 2 champs permettent de calculer le <strong>bénéfice net réel</strong> archivé</div>'
+    +'<div class="al al-g" style="font-size:11px;margin-top:4px">Le bénéfice archivé est estimé : recette moins capital et coût alimentaire suivi; les autres dépenses non saisies ne sont pas déduites.</div>'
     +'</div>'
 
     // ── Bloc 2 : APPROVISIONNEMENT ──
@@ -5081,8 +5168,142 @@ function setClotureField(key, value) {
   lsSet('_cycleClosureDraft', draft);
 }
 
+function _syncPendingCycleSetup() {
+  if(S.user!=='fondateur') {
+    return Promise.reject(new Error('Seul le fondateur peut reprendre la synchronisation du cycle'));
+  }
+  var pendingState=lsGet('_cycleConfigPending');
+  var pendingCycle=pendingState&&pendingState.cycle?pendingState.cycle:pendingState;
+  var setupStage=pendingState&&pendingState.stage||'config';
+  if(pendingCycle) CYCLE=Object.assign(CYCLE,pendingCycle);
+  if(setupStage==='configApp') {
+    return _syncConfigApp().then(function(configResult){
+      if(!configResult||configResult.ok!==true) {
+        throw new Error(configResult&&configResult.error||'Configuration étendue du cycle non confirmée');
+      }
+    });
+  }
+  if(['config','clear','stock'].indexOf(setupStage)===-1) {
+    return Promise.reject(new Error('Étape de reprise du cycle inconnue: '+setupStage));
+  }
+  return getTok().then(function(token){
+    if(!token) throw new Error('Session Google indisponible');
+    if(!SID.fondateur) throw new Error('Classeur Fondateur non configuré');
+    var uniqueSids=[];
+    [SID.fondateur,SID.gerant,SID.commerciale].forEach(function(sid){
+      if(sid&&uniqueSids.indexOf(sid)===-1) uniqueSids.push(sid);
+    });
+    var cycleValues=[[
+      CYCLE.dateDebut,CYCLE.nbBetes,CYCLE.poidsDepart,CYCLE.race,CYCLE.ration,
+      CYCLE.capital,CYCLE.objectifPrix,CYCLE.budgetSante,CYCLE.veterinaire,
+      CYCLE.foirail,CYCLE.commission,CYCLE.contactUrgence,CYCLE.peseeFreq,
+      JSON.stringify(CYCLE.betes||[]),JSON.stringify(CYCLE.stockLines||[]),
+      CYCLE.dureeMois,JSON.stringify(CYCLE.simCharges||{}),CYCLE.prixAlim||0,CYCLE.numCycle||1
+    ]];
+    var configWrite=setupStage==='config'?Promise.all(uniqueSids.map(function(sid){
+      return sheetsProxyWriteMatrix(sid,'Config_Cycle!A1',cycleValues);
+    })).then(function(results){
+      var failed=results.filter(function(result){return !result||result.ok===false;});
+      if(failed.length) throw new Error(failed[0].error||failed[0].err||'Ecriture Config_Cycle échouée');
+      lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'clear'});
+    }):Promise.resolve();
+
+    return configWrite.then(function(){
+      _clearSheetReadCache();
+      if(setupStage==='stock') return;
+      var dataRanges=[
+        'Fiche_Quotidienne!A4:Z500',
+        'SOP_Check!A4:Z200',
+        'Stock_Nourriture!A5:Z500',
+        'Incidents!A5:Z200',
+        'Pesees!A4:Z200',
+        'Sante_Mortalite!A5:Z200',
+        'Hebdomadaire!A4:Z200'
+      ];
+      var clearPromises=[];
+      [SID.gerant,SID.fondateur].filter(function(sid,index,all){
+        return sid&&all.indexOf(sid)===index;
+      }).forEach(function(sid){
+        dataRanges.forEach(function(range){clearPromises.push(sheetsProxyClear(sid,range));});
+        clearPromises.push(sheetsProxyWriteMatrix(sid,'Stock_Nourriture!G4',[['Type mouvement']]));
+      });
+      var kpiRanges=['KPI_Mensuels!A4:Z50','KPI_Hebdo!A4:Z50'];
+      kpiRanges.forEach(function(range){
+        if(SID.fondateur) clearPromises.push(sheetsProxyClear(SID.fondateur,range));
+      });
+      [SID.fondateur,SID.commerciale].filter(function(sid,index,all){
+        return sid&&all.indexOf(sid)===index;
+      }).forEach(function(sid){clearPromises.push(sheetsProxyClear(sid,'Ventes_Betes!A4:Z500'));});
+
+      return Promise.all(clearPromises).then(function(clearResults){
+        var clearFailed=clearResults.filter(function(result){return !result||result.ok===false;});
+        if(clearFailed.length) throw new Error(clearFailed[0].error||clearFailed[0].err||'Nettoyage des données du cycle précédent échoué');
+        lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'stock'});
+      });
+    }).then(function(){
+      _clearSheetReadCache();
+      var stockByType={};
+      (CYCLE.stockLines||[]).forEach(function(line){
+        var type=_feedCanonicalType(line.type);
+        if(type) stockByType[type]=(stockByType[type]||0)+(parseFloat(line.kg)||0);
+      });
+      var initialStockRows=Object.keys(stockByType).filter(function(type){return stockByType[type]>0;}).map(function(type){
+        var kg=stockByType[type];
+        var weeks=calcFeedTypeStockWeeks(stockByType,type,CYCLE.dateDebut,CYCLE.nbBetes);
+        return [isoToFr(CYCLE.dateDebut),type,kg,
+          String(_feedPlanForDate(CYCLE.dateDebut,CYCLE.dateDebut).totalPerHead*(CYCLE.nbBetes||4)),
+          weeks.toFixed(1),weeks<6?'OUI':'NON',''];
+      });
+      var stockWrites=initialStockRows.length?Promise.all(
+        [SID.gerant,SID.fondateur].filter(function(sid,index,all){
+          return sid&&all.indexOf(sid)===index;
+        }).map(function(sid){
+          return sheetsProxyWriteMatrix(sid,'Stock_Nourriture!A5',initialStockRows);
+        })
+      ):Promise.resolve([]);
+      return stockWrites.then(function(stockResults){
+        var stockFailed=stockResults.filter(function(result){return !result||result.ok===false;});
+        if(stockFailed.length) throw new Error(stockFailed[0].error||stockFailed[0].err||'Ecriture du stock initial échouée');
+        lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'configApp'});
+        return _syncConfigApp().then(function(configResult){
+          if(!configResult||configResult.ok!==true) {
+            throw new Error(configResult&&configResult.error||'Configuration étendue du cycle non confirmée');
+          }
+        });
+      });
+    });
+  });
+}
+
 // Ouvre la modale init cycle (après clôture ou directement)
 function _ouvrirModalInit() {
+  if(S.user!=='fondateur') {
+    S.msg='err:Seul le fondateur peut démarrer ou réinitialiser un cycle';
+    r();
+    return;
+  }
+  var pendingCycle=lsGet('_cycleConfigPending');
+  if(pendingCycle&&(pendingCycle.dateDebut||(pendingCycle.cycle&&pendingCycle.cycle.dateDebut))){
+    if(S._cycleSaveInProgress) return;
+    CYCLE=Object.assign(CYCLE,pendingCycle.cycle||pendingCycle);
+    S._cycleSaveInProgress=true;
+    S.msg='sync:Reprise de la synchronisation du cycle '+(CYCLE.numCycle||'')+'…';
+    r();
+    _syncPendingCycleSetup().then(function(){
+      lsSet('_cycleConfigPending',null);
+      lsSet('_cycleToArchive',null);
+      _clearSheetReadCache();
+      _syncSopProtocol();
+      S._cycleSaveInProgress=false;
+      S.msg='ok:Nouveau cycle synchronisé dans Google Sheets';
+      loadLiveData();
+    }).catch(function(err){
+      S._cycleSaveInProgress=false;
+      S.msg='err:Synchronisation du cycle toujours en attente — '+(err&&err.message||'vérifiez la connexion puis réessayez');
+      r();
+    });
+    return;
+  }
   S._clotureOpen = false;
   MODAL.open = true;
   MODAL.step = 1;
@@ -5274,6 +5495,11 @@ function cancelReset() {
 }
 
 function verifyAndReset() {
+  if(S.user!=='fondateur') {
+    S.msg='err:Seul le fondateur peut démarrer ou réinitialiser un cycle';
+    r();
+    return;
+  }
   // Ouvrir la popup de confirmation (mot de passe + cases Go/No-Go)
   S._resetPwd = '';
   S._resetPwdError = '';
@@ -5433,22 +5659,10 @@ function addStockLigne(mode){
   var k = parseFloat(kEl ? kEl.value : S.fst.stockKg) || 0;
 
   if (!t) { S.msg = 'err:Saisir un type d\'aliment'; r(); return; }
-  if (k <= 0) { S.msg = 'err:Quantité doit être > 0'; r(); return; }
+  if (k < 0 || (k === 0 && mode !== 'corriger')) { S.msg = 'err:Quantité doit être > 0'; r(); return; }
 
   if (!S.fst.mvts) S.fst.mvts = [];
-  if (mode === 'consommer') {
-    var stockParT = calcStockParAliment();
-    var pendingNet = S.fst.mvts.reduce(function(s, mv) {
-      return _feedCanonicalType(mv.type) === t ? s + (mv.mode === 'ajouter' ? mv.kg : -mv.kg) : s;
-    }, 0);
-    var dispo = Math.max(0, (stockParT[t] || 0) + pendingNet);
-    if (k > dispo) {
-      var _syncMsg = (!LIVE.loaded && STOCK_MVTS.length === 0)
-        ? ' — synchronisez d\'abord les données (bouton ↻)' : '';
-      S.msg = 'err:Stock insuffisant pour '+t+' (dispo\u00a0: '+dispo+'\u00a0kg)'+_syncMsg;
-      r(); return;
-    }
-  }
+  if (mode !== 'corriger') mode = 'ajouter';
 
   // Sauvegarder le type dans CYCLE.alimentTypes pour suggestions futures
   if (!CYCLE.alimentTypes) CYCLE.alimentTypes = [];
@@ -5491,12 +5705,9 @@ function buildAIContext() {
     : 'Aucun';
 
   // Synthèse stock
-  var netKg = {};
-  (STOCK_MVTS||[]).forEach(function(m){
-    netKg[m.type] = (netKg[m.type]||0) + (m.mode==='ajouter' ? m.kg : -m.kg);
-  });
+  var netKg = calcStockParAliment();
   var stockDetail = Object.keys(netKg).map(function(t){
-    return t + ': ' + Math.max(0, Math.round(netKg[t])) + ' kg';
+    return t + ': ' + Math.round(netKg[t]) + ' kg';
   }).join(', ') || 'Aucun mouvement enregistré';
 
   // Pesées récentes — les 6 plus récentes (LIVE.pesees = trié asc, plus récente = dernière)
@@ -6181,13 +6392,9 @@ function exportKpiPDF(){
   doc.text(normalize('Synthese Stock du Cycle'), 16, y+5.5);
   y += 12;
 
-  var ajouts={}, consos={};
-  (STOCK_MVTS||[]).forEach(function(m){
-    var kg = parseFloat(m.kg)||0;
-    if(m.mode==='consommer') consos[m.type]=(consos[m.type]||0)+kg;
-    else ajouts[m.type]=(ajouts[m.type]||0)+kg;
-  });
-  var allT = Object.keys(Object.assign({},ajouts,consos)).sort();
+  var stockSummary=_feedMovementSummary(STOCK_MVTS);
+  var ajouts=stockSummary.ajouts, consos=stockSummary.consos, inventaires=stockSummary.inventaires;
+  var allT=stockSummary.types;
 
   if(allT.length===0){
     doc.setTextColor(130,130,130);
@@ -6203,25 +6410,28 @@ function exportKpiPDF(){
     doc.setFontSize(9);
     doc.setFont(undefined,'bold');
     doc.text(normalize('Aliment'),   16, y);
-    doc.text(normalize('Ajoute'),   105, y, {align:'right'});
-    doc.text(normalize('Consomme'), 145, y, {align:'right'});
-    doc.text(normalize('Stock net'), 193, y, {align:'right'});
+    doc.text(normalize('Ajoute'),    90, y, {align:'right'});
+    doc.text(normalize('Consomme'), 125, y, {align:'right'});
+    doc.text(normalize('Inventaire'),165, y, {align:'right'});
+    doc.text(normalize('Net saisi'), 193, y, {align:'right'});
     doc.setFont(undefined,'normal');
     y += 9;
     var totalA=0, totalC=0;
     allT.forEach(function(t,i){
       // Nouvelle page si nécessaire
       if(y > 270) { doc.addPage(); y = 20; }
-      var a=ajouts[t]||0, c=consos[t]||0, net=a-c;
+      var a=ajouts[t]||0, c=consos[t]||0, inventory=inventaires[t], net=a-c;
       totalA+=a; totalC+=c;
       if(i%2===0){ doc.setFillColor(248,252,248); doc.rect(14,y-4,182,8,'F'); }
       doc.setTextColor(30,30,30);
       doc.setFontSize(10);
       doc.text(t, 16, y);
       doc.setTextColor(34,120,34);
-      doc.text('+'+(a||0)+' kg', 105, y, {align:'right'});
+      doc.text('+'+(a||0)+' kg', 90, y, {align:'right'});
       doc.setTextColor(180,50,50);
-      doc.text((c>0?'-':'')+c+' kg', 145, y, {align:'right'});
+      doc.text((c>0?'-':'')+c+' kg', 125, y, {align:'right'});
+      doc.setTextColor(90,110,170);
+      doc.text(inventory?inventory.kg+' kg':'—', 165, y, {align:'right'});
       doc.setTextColor(net>=0?20:180, net>=0?100:50, net>=0?20:50);
       doc.setFont(undefined,'bold');
       doc.text((net>=0?'+':'')+net+' kg', 193, y, {align:'right'});
@@ -6236,8 +6446,9 @@ function exportKpiPDF(){
     doc.setTextColor(200,160,106);
     doc.setFont(undefined,'bold');
     doc.text('TOTAL', 16, y);
-    doc.text('+'+totalA+' kg', 105, y, {align:'right'});
-    doc.text('-'+totalC+' kg', 145, y, {align:'right'});
+    doc.text('+'+totalA+' kg', 90, y, {align:'right'});
+    doc.text('-'+totalC+' kg', 125, y, {align:'right'});
+    doc.text('—', 165, y, {align:'right'});
     doc.setTextColor(totalNet>=0?200:220, totalNet>=0?160:80, totalNet>=0?106:80);
     doc.text((totalNet>=0?'+':'')+totalNet+' kg', 193, y, {align:'right'});
     y += 12;
@@ -6351,17 +6562,15 @@ function partagerKpiWhatsApp(){
   }
 
   // Ajouter synthèse stock
-  var ajouts={}, consos={};
-  (STOCK_MVTS||[]).forEach(function(m){
-    if(m.mode==='consommer') consos[m.type]=(consos[m.type]||0)+(parseFloat(m.kg)||0);
-    else ajouts[m.type]=(ajouts[m.type]||0)+(parseFloat(m.kg)||0);
-  });
-  var allT = Object.keys(Object.assign({},ajouts,consos)).sort();
+  var stockSummary=_feedMovementSummary(STOCK_MVTS);
+  var ajouts=stockSummary.ajouts, consos=stockSummary.consos, inventaires=stockSummary.inventaires;
+  var allT=stockSummary.types;
   if(allT.length>0){
     lines.push('*📦 Mouvements Stock :*');
     allT.forEach(function(t){
       var a=ajouts[t]||0, c=consos[t]||0, net=a-c;
       lines.push('• '+t+' : +'+(a||0)+'kg / -'+(c||0)+'kg → Net '+(net>=0?'+':'')+net+'kg');
+      if(inventaires[t]) lines.push('  Inventaire relevé : '+inventaires[t].kg+' kg');
     });
     lines.push('─────────────────────');
   }
@@ -6401,12 +6610,9 @@ function exportSynthesePDF(){
   doc.text('Ration/j : '+_feedPlanForDate(todayISO()).totalPerHead+' kg/bête — '+_feedPlanSummary(todayISO()), 14, 54);
 
   // Agréger mouvements
-  var ajouts = {}, consos = {};
-  STOCK_MVTS.forEach(function(m){
-    if(m.mode === 'consommer') consos[m.type] = (consos[m.type]||0) + (parseFloat(m.kg)||0);
-    else ajouts[m.type] = (ajouts[m.type]||0) + (parseFloat(m.kg)||0);
-  });
-  var allTypes = Object.keys(Object.assign({}, ajouts, consos)).sort();
+  var stockSummary=_feedMovementSummary(STOCK_MVTS);
+  var ajouts=stockSummary.ajouts, consos=stockSummary.consos, inventaires=stockSummary.inventaires;
+  var allTypes=stockSummary.types;
 
   // Tableau synthèse
   var startY = 64;
@@ -6416,21 +6622,24 @@ function exportSynthesePDF(){
   doc.setFontSize(9);
   doc.setFont(undefined,'bold');
   doc.text('Aliment', 16, startY+5.5);
-  doc.text('Ajouté (kg)', 105, startY+5.5);
-  doc.text('Consommé (kg)', 135, startY+5.5);
-  doc.text('Net (kg)', 175, startY+5.5);
+  doc.text('Ajouté', 90, startY+5.5);
+  doc.text('Consommé', 125, startY+5.5);
+  doc.text('Inventaire', 165, startY+5.5);
+  doc.text('Net saisi', 193, startY+5.5);
 
   var y = startY + 12;
   doc.setFont(undefined,'normal');
   allTypes.forEach(function(t, i){
-    var a = ajouts[t]||0, c = consos[t]||0, net = a-c;
+    var a=ajouts[t]||0, c=consos[t]||0, inventory=inventaires[t], net=a-c;
     if(i%2===0){ doc.setFillColor(240,245,240); doc.rect(14,y-5,182,8,'F'); }
     doc.setTextColor(30,30,30);
     doc.text(t, 16, y);
     doc.setTextColor(a>0?34:120, a>0?120:120, a>0?34:120);
-    doc.text(a>0?'+'+a:'-', 115, y, {align:'right'});
+    doc.text(a>0?'+'+a:'-', 90, y, {align:'right'});
     doc.setTextColor(c>0?200:120,c>0?50:120,c>0?50:120);
-    doc.text(c>0?'-'+c:'-', 155, y, {align:'right'});
+    doc.text(c>0?'-'+c:'-', 125, y, {align:'right'});
+    doc.setTextColor(90,110,170);
+    doc.text(inventory?inventory.kg:'-', 165, y, {align:'right'});
     doc.setTextColor(net>=0?30:200, net>=0?100:50, net>=0?30:50);
     doc.text((net>=0?'+':'')+net, 193, y, {align:'right'});
     y += 9;
@@ -6444,8 +6653,9 @@ function exportSynthesePDF(){
   doc.setTextColor(200,160,106);
   doc.setFont(undefined,'bold');
   doc.text('TOTAL', 16, y+5.5);
-  doc.text('+'+totalA, 115, y+5.5, {align:'right'});
-  doc.text('-'+totalC, 155, y+5.5, {align:'right'});
+  doc.text('+'+totalA, 90, y+5.5, {align:'right'});
+  doc.text('-'+totalC, 125, y+5.5, {align:'right'});
+  doc.text('—', 165, y+5.5, {align:'right'});
   var totalNet = totalA - totalC;
   doc.text((totalNet>=0?'+':'')+totalNet, 193, y+5.5, {align:'right'});
 
@@ -6463,12 +6673,9 @@ function exportSynthesePDF(){
 
 // ── Partage WhatsApp de la synthèse ──
 function partagerSyntheseWhatsApp(){
-  var ajouts = {}, consos = {};
-  STOCK_MVTS.forEach(function(m){
-    if(m.mode === 'consommer') consos[m.type] = (consos[m.type]||0) + (parseFloat(m.kg)||0);
-    else ajouts[m.type] = (ajouts[m.type]||0) + (parseFloat(m.kg)||0);
-  });
-  var allTypes = Object.keys(Object.assign({}, ajouts, consos)).sort();
+  var stockSummary=_feedMovementSummary(STOCK_MVTS);
+  var ajouts=stockSummary.ajouts, consos=stockSummary.consos, inventaires=stockSummary.inventaires;
+  var allTypes=stockSummary.types;
   var today = (function(){var n=_nowDakar();var mFR=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];return (n.day<10?'0':'')+n.day+' '+mFR[n.month-1]+' '+n.year;})();
   var debut = CYCLE.dateDebut ? isoToFr(CYCLE.dateDebut) : '—';
 
@@ -6476,12 +6683,13 @@ function partagerSyntheseWhatsApp(){
   lines.push('📅 Cycle depuis le : '+debut);
   lines.push('📆 Édité le : '+today);
   lines.push('─────────────────────');
-  lines.push('*Aliment | Ajouté | Consommé | Net*');
+  lines.push('*Aliment | Ajouté | Consommé | Inventaire | Net saisi*');
 
   allTypes.forEach(function(t){
     var a = ajouts[t]||0, c = consos[t]||0, net = a-c;
     var netStr = (net>=0?'+':'')+net+' kg';
     lines.push('• '+t+' : +'+(a||0)+' kg / -'+(c||0)+' kg / Net: '+netStr);
+    if(inventaires[t]) lines.push('  Dernier inventaire : '+inventaires[t].kg+' kg');
   });
 
   var totalA = Object.keys(ajouts).reduce(function(s,k){return s+ajouts[k];},0);
@@ -6600,10 +6808,10 @@ function _archiveCycle(snap) {
   var _prixAlimRef = snap.prixAlim || CYCLE.prixAlim || 0;
   var coutAlim = Math.round(_feedCostFromMovements(snap.stockMvts || STOCK_MVTS || [], snap.alimPrix || LIVE.alimPrix, _prixAlimRef));
 
-  // ── Bénéfice net = recette vente - capital investi - coûts opérationnels ──
-  // Si recette saisie manuellement, utiliser snap.recetteVente sinon tresoFin
-  var recetteVente = snap.recetteVente || snap.tresoFin || 0;
-  var beneficeNet  = Math.round(recetteVente - snap.capital);
+  // La trésorerie finale inclut déjà les dépenses; une recette saisie nécessite de déduire le coût aliment suivi.
+  var hasManualRecette = parseFloat(snap.recetteVente) > 0;
+  var recetteVente = hasManualRecette ? parseFloat(snap.recetteVente) : (snap.tresoFin || 0);
+  var beneficeNet  = Math.round(recetteVente - snap.capital - (hasManualRecette ? coutAlim : 0));
   var beneficeNetParBete = snap.nbBetesFin > 0 ? Math.round(beneficeNet / snap.nbBetesFin) : 0;
 
   // ── ROI annualisé ──
@@ -6675,8 +6883,8 @@ function _archiveCycle(snap) {
     snap.capital,                // N — Capital investi (FCFA)
     coutAlim,                    // O — Coût aliment estimé (FCFA) [NOUVEAU]
     recetteVente,                // P — Recette vente (FCFA) [NOUVEAU — ex tréso finale]
-    beneficeNet,                 // Q — Bénéfice net (FCFA) [NOUVEAU — remplace marge brute]
-    beneficeNetParBete,          // R — Bénéfice net / bête (FCFA) [NOUVEAU]
+    beneficeNet,                 // Q — Bénéfice estimé (FCFA)
+    beneficeNetParBete,          // R — Bénéfice estimé / bête (FCFA)
     roiAnnualise,                // S — ROI annualisé (%) [NOUVEAU]
     coutParKgGain,               // T — Coût / kg de gain (FCFA) [NOUVEAU]
     prixKgVif,                   // U — Prix kg vif (FCFA/kg) [NOUVEAU]
@@ -6743,6 +6951,11 @@ function _cycleSaveValidationError(data) {
 }
 
 function saveCycle(archiveConfirmed){
+  if(S.user!=='fondateur') {
+    S.msg='err:Seul le fondateur peut démarrer ou réinitialiser un cycle';
+    r();
+    return;
+  }
   if (S._cycleSaveInProgress && archiveConfirmed !== true) return;
   var validationError = _cycleSaveValidationError(MODAL.data);
   if (validationError) { S.msg = 'err:'+validationError; r(); return; }
@@ -6757,18 +6970,42 @@ function saveCycle(archiveConfirmed){
   // ── Snapshot du cycle sortant (avant écrasement de CYCLE) ──
   var _closureDraft = lsGet('_cycleClosureDraft');
   var _closureData = S._clotureData || (_closureDraft && _closureDraft.data) || {};
+  var _cycleStartDate = CYCLE.dateDebut ? parseISO(CYCLE.dateDebut) : null;
+  var _cycleAnimalIds = LIVE.loaded
+    ? (LIVE.beteIds || []).slice()
+    : (CYCLE.betes || []).map(function(b){return b.id;}).filter(function(id){
+        return id && (LIVE.deceased||[]).indexOf(id)===-1 && (LIVE.sold||[]).indexOf(id)===-1;
+      });
+  var _hasCycleAnimalRegistry = LIVE.loaded || (CYCLE.betes || []).length > 0;
+  var _latestCycleWeights = {};
+  (LIVE.pesees || []).forEach(function(p){
+    var date = _peseeDateValue(p.date);
+    var weight = parseFloat(p.poids);
+    if(!p.id || !date || !_cycleStartDate || date < _cycleStartDate || !isFinite(weight) || weight <= 0) return;
+    if(_hasCycleAnimalRegistry && _cycleAnimalIds.indexOf(p.id)===-1) return;
+    if(!_latestCycleWeights[p.id] || date > _latestCycleWeights[p.id].date) {
+      _latestCycleWeights[p.id] = {date:date,weight:weight};
+    }
+  });
+  var _finalCycleWeights = Object.keys(_latestCycleWeights).map(function(id){
+    return _latestCycleWeights[id].weight;
+  });
+  var _nbBetesFin = LIVE.loaded
+    ? (LIVE.beteIds || []).length
+    : Math.max(0,(parseInt(CYCLE.nbBetes,10)||0)-(LIVE.deceased||[]).length-(LIVE.sold||[]).length);
+  var _poidsFinMoyen = _finalCycleWeights.length
+    ? Math.round(_finalCycleWeights.reduce(function(sum,weight){return sum+weight;},0)/_finalCycleWeights.length)
+    : 0;
   var _prevCycleSnap = CYCLE.initialized ? {
     cycleConfig: JSON.parse(JSON.stringify(CYCLE)), // paramètres complets avant Config_Cycle d'un nouveau cycle
     dateDebut:   CYCLE.dateDebut  || '',
     dateFin:     todayISO(),
     nbBetes:     CYCLE.nbBetes    || 4,
-    nbBetesFin:  MOCK.betes       || CYCLE.nbBetes || 4,
+    nbBetesFin:  _nbBetesFin,
     deces:       (LIVE.deceased||[]).length,  // décès réels uniquement (pas les vendues)
     ventes:      (LIVE.sold||[]).length,       // bêtes vendues ce cycle
     poidsDepart: CYCLE.poidsDepart|| 0,
-    poidsFin:    (LIVE.pesees && LIVE.pesees.length)
-                   ? Math.round(LIVE.pesees.reduce(function(s,p){return s+(p.poids||0);},0)/LIVE.pesees.length)
-                   : 0,
+    poidsFin:    _poidsFinMoyen,
     gmq:         MOCK.gmq         || 0,
     capital:     CYCLE.capital    || 0,
     tresoFin:    MOCK.treso       || 0,
@@ -6849,8 +7086,7 @@ function saveCycle(archiveConfirmed){
   saveMvts();
   lsSet('cycle', CYCLE);
   // Conserver la configuration jusqu'à confirmation de l'écriture distante.
-  lsSet('_cycleConfigPending', CYCLE);
-  _syncConfigApp().catch(function(){});
+  lsSet('_cycleConfigPending', {cycle:CYCLE,stage:'config'});
   MOCK.betes = CYCLE.nbBetes || MOCK.betes;
   MOCK.sem = 1; // Nouveau cycle démarre à la semaine 1
   MOCK.stock = 0; // Réinitialiser stock — sera recalculé depuis stockLines ou Sheets
@@ -6948,97 +7184,7 @@ function saveCycle(archiveConfirmed){
       if (!_archiveResult || _archiveResult.ok === false) {
         throw new Error(_archiveResult && _archiveResult.error || 'Archivage du cycle précédent échoué');
       }
-
-    // 1. Écrire Config_Cycle dans TOUS les sheets (gerant, fondateur, rga, commerciale)
-    var vals = [
-      CYCLE.dateDebut, CYCLE.nbBetes, CYCLE.poidsDepart, CYCLE.race, CYCLE.ration,
-      CYCLE.capital, CYCLE.objectifPrix, CYCLE.budgetSante, CYCLE.veterinaire,
-      CYCLE.foirail, CYCLE.commission, CYCLE.contactUrgence, CYCLE.peseeFreq,
-      JSON.stringify(CYCLE.betes||[]),
-      JSON.stringify(CYCLE.stockLines||[]),
-      CYCLE.dureeMois,                       // col P (index 15)
-      JSON.stringify(CYCLE.simCharges||{}),  // col Q (index 16) — fix: aligné avec _syncCycle
-      CYCLE.prixAlim || 0,                   // col R (index 17) — fix: aligné avec _syncCycle
-      CYCLE.numCycle || 1                    // col S (index 18) — numéro de cycle
-    ];
-    var allSids = [SID.fondateur, SID.gerant, SID.rga, SID.commerciale].filter(Boolean);
-    // [fix] Inclure l'écriture Config_Cycle dans la chaîne de promesses pour garantir
-    // que loadLiveData lise la nouvelle dateDebut (et non l'ancienne via cache ou race condition).
-    var clearPromises = allSids.map(function(sid){
-      return sheetsProxyWriteMatrix(sid, 'Config_Cycle!A1', [vals]);
-    });
-    _clearSheetReadCache(); // [fix] invalider immédiatement le cache — evite relecture périmée
-
-    // 2. Vider les onglets de saisie dans les sheets gérant ET fondateur (lignes 4+)
-    //    Les 3 premières lignes (en-têtes/légendes/formatage) sont préservées
-    var dataOnglets = [
-      'Fiche_Quotidienne!A4:Z500',
-      'SOP_Check!A4:Z200',
-      'Stock_Nourriture!A5:Z500',
-      'Incidents!A5:Z200',
-      'Pesees!A4:Z200',
-      'Sante_Mortalite!A5:Z200',
-      'Hebdomadaire!A4:Z200',
-    ];
-    var kpiOnglets = [
-      'KPI_Mensuels!A4:Z50',
-      'KPI_Hebdo!A4:Z50',
-    ];
-    // Vider données dans sheet gérant + fondateur
-    [SID.gerant, SID.fondateur].filter(Boolean).forEach(function(sid) {
-      dataOnglets.forEach(function(range) {
-        clearPromises.push(sheetsProxyClear(sid, range));
-      });
-      clearPromises.push(sheetsProxyWriteMatrix(sid,'Stock_Nourriture!G4',[['Repas']]));
-    });
-    // Vider KPI uniquement dans sheet fondateur
-    if (SID.fondateur) {
-      kpiOnglets.forEach(function(range) {
-        clearPromises.push(sheetsProxyClear(SID.fondateur, range));
-      });
-    }
-    // [fix] Vider Ventes_Betes dans fondateur + commerciale + rga (ventes cycle précédent)
-    [SID.fondateur, SID.commerciale, SID.rga].filter(Boolean).forEach(function(sid) {
-      clearPromises.push(sheetsProxyClear(sid, 'Ventes_Betes!A4:Z500'));
-    });
-    Promise.all(clearPromises).then(function(clearResults) {
-      var failed = clearResults.filter(function(result){ return !result || result.ok === false; });
-      if (failed.length) throw new Error(failed[0].error || 'Ecriture du nouveau cycle échouée');
-      // 3. Écrire les stocks initiaux (stockLines) dans Stock_Nourriture gerant + fondateur
-      // IMPORTANT : écriture en batch (1 seul PUT par sheet) pour éviter la race condition
-      // des appendRow parallèles (tous lisent row_count=0 et s'écrasent sur la même ligne).
-      var stockInitPromises = [];
-      if ((CYCLE.stockLines||[]).length > 0) {
-        var _cycleDebutFr = isoToFr(CYCLE.dateDebut || todayISO());
-        var _rationJourInit = _feedPlanForDate(CYCLE.dateDebut,CYCLE.dateDebut).totalPerHead * (CYCLE.nbBetes||4);
-        var _stockInitByType={};
-        (CYCLE.stockLines||[]).forEach(function(line){var type=_feedCanonicalType(line.type);_stockInitByType[type]=(_stockInitByType[type]||0)+(parseFloat(line.kg)||0);});
-        var _allStockRows = (CYCLE.stockLines||[]).filter(function(sl){ return parseFloat(sl.kg)>0; }).map(function(sl) {
-          var _kg = parseFloat(sl.kg)||0;
-          var _type=_feedCanonicalType(sl.type);
-          var _semType=calcFeedTypeStockWeeks(_stockInitByType,_type,CYCLE.dateDebut,CYCLE.nbBetes).toFixed(1);
-          return [_cycleDebutFr, _type, _kg, String(_rationJourInit), _semType, parseFloat(_semType)<6?'OUI':'NON'];
-        });
-        if (_allStockRows.length > 0) {
-          var _stEnc = encodeURIComponent('Stock_Nourriture');
-          var _stStart = 5; // TABLE_RANGES['Stock_Nourriture'].start
-          [SID.gerant, SID.fondateur].filter(Boolean).forEach(function(sid) {
-            stockInitPromises.push(
-              sheetsProxyWriteMatrix(sid, 'Stock_Nourriture!A'+_stStart, _allStockRows.map(function(row){return row.concat(['']);}))
-            );
-          });
-        }
-      }
-      return Promise.all(stockInitPromises).then(function(stockResults){
-        var stockFailed = stockResults.filter(function(result){ return !result || result.ok === false; });
-        if (stockFailed.length) throw new Error(stockFailed[0].error || stockFailed[0].err || 'Ecriture du stock initial échouée');
-        return _syncConfigApp().then(function(configResult){
-          if (!configResult || configResult.ok !== true) {
-            throw new Error(configResult && configResult.error || 'Configuration étendue du cycle non confirmée');
-          }
-          return configResult;
-        });
-      });
+      return _syncPendingCycleSetup();
     }).then(function() {
       // Config_Cycle, les onglets nettoyés, le stock initial et Config_App sont confirmés.
       lsSet('_cycleConfigPending', null);
@@ -7052,11 +7198,11 @@ function saveCycle(archiveConfirmed){
     }).catch(function(err) {
       S._cycleSaveInProgress = false;
       S.msg = 'err:Cycle conservé localement, synchronisation en attente — ' + (err && err.message ? err.message : 'erreur Google Sheets');
-      lsSet('_cycleConfigPending', CYCLE);
+      var pendingState=lsGet('_cycleConfigPending');
+      if(!pendingState||!pendingState.stage) lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'config'});
       _clearSheetReadCache();
       _syncSopProtocol(); // [fix] recalcule même en cas d'erreur Sheets
-      loadLiveData();
-    });
+      r();
     });
   });
 }
@@ -7107,6 +7253,11 @@ function _resolveIncidentRowIdx(rows, inc, startRow) {
 
 // Écrit la clôture dans Google Sheets (gérant + fondateur + rga) en trouvant la ligne exacte
 function submitCloseInc() {
+  if (_cycleSetupPending()) {
+    S.msg='err:Synchronisation du nouveau cycle en attente — relancez-la avant toute saisie';
+    r();
+    return;
+  }
   var ci = S._closeInc;
   if (!ci) return;
   var inc = LIVE.incidents[ci.idx];
@@ -7117,8 +7268,8 @@ function submitCloseInc() {
   S.sending = true; r();
   getTok().then(function(tk) {
     if (!tk) { S.sending = false; S.msg = '❌ Token invalide'; r(); return; }
-    readSheet(sidHisto, 'Incidents!A4:G500').then(function(rows) {
-      var rowIdx = _resolveIncidentRowIdx(rows, inc, 4);
+    readSheet(sidHisto, 'Incidents!A5:G500').then(function(rows) {
+      var rowIdx = _resolveIncidentRowIdx(rows, inc, 5);
       if (rowIdx < 0) { S.sending = false; S.msg = '❌ Ligne introuvable dans Sheets'; r(); return; }
       var newRow = [inc.date, inc.id, inc.type, inc.grav, inc.desc, actNote, 'OUI'];
       var sids = [SID.gerant, SID.fondateur, SID.rga].filter(Boolean);
@@ -7753,7 +7904,7 @@ function pageApp(){
   if (_alertBilan)
     bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'bilan\')">📊 Bilan hebdo à envoyer ce vendredi — Tap pour saisir</div>';
   if (_alertStock)
-    bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'stock\')">' + '🌾 Stock non vérifié depuis '+_dernStock+' j — Saisir un mouvement de stock (onglet Stock)</div>';
+    bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'stock\')">' + '🌾 Stock non vérifié depuis '+_dernStock+' j — Tap pour saisir (onglet Aliments)</div>';
   if (_alertPesee)
     bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'pesee\')">' + '⚖️ Aucune pesée depuis '+_dernPesee+' jours (rappel : '+(CYCLE.peseeFreq||30)+'j) — Tap pour enregistrer</div>';
 
@@ -8304,7 +8455,7 @@ function buildSidebar(){
     +'<div class="sb-tabs">'+tabsHtml+'</div>'
     +'<div class="sb-body'+(_sbAnimClass()?' '+_sbAnimClass():'')+'">'+body
     +'<div style="margin-top:14px;padding-top:12px;border-top:1px solid #1a3a1a">'
-    +((u==='fondateur'||u==='commerciale'||u==='rga')
+    +(u==='fondateur'
       ? '<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 0 8px">'
         +'<span style="font-size:11px;color:#88aa88">\u23f1 Dur\u00e9e cycle</span>'
         +'<div style="display:flex;align-items:center">'
@@ -8434,11 +8585,10 @@ function _calcDepSim() {
   var tj = Math.round(cm * 30.4);
   var je = _joursDepuisDebut();
   // Alimentation réelle si prixAlim configuré (kg consommés × prix/kg)
-  var consumedMovements=(STOCK_MVTS||[]).filter(function(m){return m.mode==='consommer'&&(parseFloat(m.kg)||0)>0;});
-  var useRealAlim = consumedMovements.length>0 && _feedMovementPricesComplete(consumedMovements,LIVE.alimPrix,CYCLE.prixAlim);
+  var useRealAlim = je>0 && _feedPlanPricesComplete(CYCLE.dateDebut,je,LIVE.alimPrix,CYCLE.prixAlim);
   var cAlimPeriode;
   if (useRealAlim) {
-    cAlimPeriode = Math.round(_feedCostFromMovements(consumedMovements,LIVE.alimPrix,CYCLE.prixAlim));
+    cAlimPeriode = _feedPlanCost(CYCLE.dateDebut,je,_feedActiveHeads(),LIVE.alimPrix,CYCLE.prixAlim);
   } else {
     cAlimPeriode = tj > 0 ? Math.round(simA * cm * je / tj) : 0;
   }
@@ -8878,9 +9028,7 @@ function viewDash(){
       if(!types.length) return '';
       return '<div class="stitle">Synthèse Stock du Cycle</div>'
         +'<div style="background:#0a150a;border-radius:10px;padding:10px;margin-bottom:8px">'
-        +'<div style="display:grid;grid-template-columns:1fr 60px 60px 60px;font-size:11px;color:#88aa88;font-weight:600;padding:3px 6px;border-bottom:1px solid #1a3a1a;margin-bottom:4px">'
-        +'<span>Aliment</span><span style="text-align:right">Ajouté</span><span style="text-align:right">Conso</span><span style="text-align:right">Net</span>'
-        +'</div>'
+        +'<div style="font-size:10px;color:#7a9a7a;margin:0 6px 6px">Le stock estimé tient compte du dernier inventaire relevé.</div>'
         +stockSyntheseHtml(false)
         +'</div>';
     })()
@@ -8900,9 +9048,9 @@ function viewDash(){
 
 function getSaisieSubtabs(){
   if (S.user==='fondateur') {
-    return [['fiche','Fiche du jour'],['sop','SOP'],['stock','Stock'],['inc','Incident'],['pesee','Pesée'],['sante','Santé'],['bilan','Bilan'],['protocole','📅 SOP Véto']];
+    return [['fiche','Fiche du jour'],['sop','SOP'],['stock','Aliments'],['inc','Incident'],['pesee','Pesée'],['sante','Santé'],['bilan','Bilan'],['protocole','📅 SOP Véto']];
   }
-  return [['fiche','Fiche du jour'],['sop','SOP'],['stock','Stock'],['inc','Incident'],['pesee','Pesée'],['sante','Santé'],['bilan','Bilan']];
+  return [['fiche','Fiche du jour'],['stock','Aliments'],['pesee','Pesée'],['sante','Santé'],['inc','Incident'],['sop','SOP'],['bilan','Bilan']];
 }
 
 function viewSaisie(){
@@ -8996,17 +9144,7 @@ function viewSaisie(){
     var _rationCycle=String(_feedPlan.totalPerHead*_feedHeads);
     S.fst.rat=_rationCycle; f.rat=_rationCycle;
     if (!f.mvts) { f.mvts = []; S.fst.mvts = []; }
-    // Calcul sem2 depuis stock total
-    var mvts2 = f.mvts||[];
-    // Calculer sem2 depuis STOCK_MVTS (historique) + mvts en cours
-    var allNet2 = {};
-    (STOCK_MVTS||[]).forEach(function(m){ var t=_feedCanonicalType(m.type); allNet2[t]=(allNet2[t]||0)+(m.mode==='ajouter'?m.kg:-m.kg); });
-    mvts2.forEach(function(m){ var t=_feedCanonicalType(m.type); allNet2[t]=(allNet2[t]||0)+(m.mode==='ajouter'?m.kg:-m.kg); });
-    var sem2Value = calcFeedStockWeeks(allNet2,_feedDate,_feedHeads);
-    var sem2 = sem2Value > 0 ? sem2Value.toFixed(1) : null;
-    // Pour affichage du bilan local (ce submit uniquement)
-    var ajoutTotal2 = mvts2.reduce(function(s,m){return s+(m.mode==='ajouter'?m.kg:0);},0);
-    var consoTotal2 = mvts2.reduce(function(s,m){return s+(m.mode==='consommer'?m.kg:0);},0);
+    var _stkMode = f.stkMode==='corriger' ? 'corriger' : 'ajouter';
     var prog=formProgress(countFilled([f.date, (f.mvts&&f.mvts.length?'ok':'')]),2);
     form='<div class="card">'+prog
       +(function(){
@@ -9018,27 +9156,21 @@ function viewSaisie(){
           +'<button type="button" onclick="resetStock()" style="font-size:11px;padding:3px 10px;border-radius:6px;background:#0a1a0a;color:#888;border:1px solid #1a2a1a;cursor:pointer">Nouveau</button>'
           +'</div>';
       })()
-      +fl('Date','<input type="date" value="'+f.date+'" onchange="S.fst.date=this.value;S.fst.rat=String(_feedPlanForDate(this.value).totalPerHead*_feedActiveHeads());r()">',f.date)
-      +_feedPlanHtml(_feedDate,_feedHeads)
+      +_feedTodayHtml(todayISO(),_feedHeads)
+      +_feedStockStatusHtml(_feedStockStatus(_feedStockSource().concat(f.mvts.map(function(m){return {date:f.date,type:m.type,mode:m.mode,kg:m.kg};})),_feedHeads))
+      +fl('Date','<input type="date" value="'+f.date+'" max="'+todayISO()+'" onchange="S.fst.date=this.value;r()">',f.date)
       // ── Saisie stock par type d'aliment ──
       +(function(){
         var mvts=f.mvts||[];
         var lignes=mvts.length?mvts.map(function(m,i){
-          var isConso = m.mode === 'consommer';
-          var bgColor = isConso ? '#2e1a0a' : '#1a2e1a';
-          var badge = isConso
-            ? '<span style="font-size:10px;background:#7a3a10;color:#fff;border-radius:4px;padding:1px 5px;margin-right:6px">🔻 CONSO</span>'
-            : '<span style="font-size:10px;background:#1a5c1a;color:#fff;border-radius:4px;padding:1px 5px;margin-right:6px">📦 AJOUT</span>';
-          var kgColor = isConso ? '#f44336' : '#C8A06A';
-          var prefix = isConso ? '-' : '+';
-          return '<div style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:'+bgColor+';border-radius:8px;margin-bottom:4px">'
-            +'<span style="font-size:13px;flex:1">'+badge+m.type+(m.meal?' <span style="font-size:10px;color:#88aa88">'+m.meal+'</span>':'')+'</span>'
-            +'<span style="font-size:14px;font-weight:700;color:'+kgColor+';margin-right:12px">'+prefix+m.kg+' kg</span>'
+          var isFix = m.mode === 'corriger';
+          var badge = isFix ? '📋 Il reste' : '📦 Arrivé';
+          return '<div style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:#1a2e1a;border-radius:8px;margin-bottom:4px">'
+            +'<span style="font-size:13px;flex:1">'+badge+' · '+m.type+'</span>'
+            +'<span style="font-size:14px;font-weight:700;color:#C8A06A;margin-right:12px">'+(isFix?'':'+')+m.kg+' kg</span>'
             +'<span onclick="S.fst.mvts.splice('+i+',1);r()" style="color:#f44336;cursor:pointer;font-size:20px;line-height:1;padding:0 4px">&times;</span>'
             +'</div>';
-        }).join(''):'';        var totalAjout=mvts.reduce(function(s,m){return s+(m.mode==='ajouter'?m.kg:0);},0);
-        var totalConso=mvts.reduce(function(s,m){return s+(m.mode==='consommer'?m.kg:0);},0);
-        var total=totalAjout-totalConso;
+        }).join(''):'';
         // Construire la liste des aliments connus
         var _alimDef=['Maïs pilé','Ripas','Koray','Ruminant'];
         var _alimCyc=CYCLE.alimentTypes||[];
@@ -9049,57 +9181,36 @@ function viewSaisie(){
         var _alimOpts='<option value="">— Choisir un aliment —</option>'
           +_alimAll.map(function(a){return '<option value="'+a+'"'+(_stkSelVal===a?' selected':'')+'>'+a+'</option>';}).join('')
           +'<option value="__autre__"'+(_stkAutre?' selected':'')+'>✏️ Saisir un autre...</option>';
+        var _modeBtn=function(mode,label){
+          var on=_stkMode===mode;
+          return '<button type="button" onclick="S.fst.stkMode=\''+mode+'\';r()" style="flex:1;padding:10px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;border:1px solid '+(on?'#4caf50':'#2a4a2a')+';background:'+(on?'#2d6a2d':'#0a1a0a')+';color:'+(on?'#fff':'#88aa88')+'">'+label+'</button>';
+        };
         return '<div style="margin-bottom:12px">'
-          +'<div style="font-size:11px;color:#88aa88;margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em">🌾 Stock par aliment — choisir type + quantité puis +</div>'
+          +'<div style="display:flex;gap:8px;margin-bottom:8px">'+_modeBtn('ajouter','📦 Aliment arrivé')+_modeBtn('corriger','📋 Corriger le stock')+'</div>'
+          +(_stkMode==='corriger'?'<div style="font-size:12px;color:#88aa88;margin-bottom:8px">Pesez ce qui reste dans le magasin et saisissez la quantité réelle.</div>':'')
           +'<div style="margin-top:8px">'
-          +'<div class="fg"><label>Type d\'aliment ('+_alimAll.length+' disponibles)</label>'
+          +'<div class="fg"><label>Aliment</label>'
           +'<select onchange="S.fst._stkAutre=(this.value===\'__autre__\');S.fst.stockInput=(this.value===\'__autre__\'?\'\':this.value);r()">'+_alimOpts+'</select></div>'
           +(_stkAutre?'<div class="fg"><label>Préciser le type</label><input id="stk-type-custom" placeholder=" " autocomplete="off" value="'+(f.stockInput||'')+'" oninput="S.fst.stockInput=this.value"></div>':'')
-          +fl('Quantité (kg)','<input id="stk-kg-inp" type="number" inputmode="decimal" placeholder=" " value="'+(f.stockKg||'')+'" oninput="S.fst.stockKg=this.value" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addStockLigne();}">',f.stockKg)
-          +'<div style="display:flex;gap:8px;margin-bottom:8px">'+'<button type="button" onclick="addStockLigne(\'ajouter\')" style="flex:1;padding:12px;border-radius:8px;background:#2d6a2d;color:#fff;font-size:14px;font-weight:700;border:none;cursor:pointer">📦 Ajouter</button>'+'<button type="button" onclick="addStockLigne(\'consommer\')" style="flex:1;padding:12px;border-radius:8px;background:#7a3a10;color:#fff;font-size:14px;font-weight:700;border:none;cursor:pointer">🔻 Consommer</button>'+'</div>'
-          +'<button type="button" onclick="addPlannedFeedConsumption()" style="width:100%;padding:10px;border-radius:8px;background:#244c35;color:#fff;font-size:13px;font-weight:700;border:1px solid #3c704b;cursor:pointer;margin-bottom:8px">✓ Ajouter la consommation prévue du jour</button>'
-          +(mvts.length>0?'<div style="padding:8px 12px;background:#0f1f0f;border-radius:8px;font-size:13px">📦 +'+totalAjout+' kg ajouté &nbsp;|&nbsp; 🔻 -'+totalConso+' kg consommé &nbsp;|&nbsp; Net : <strong style="color:'+(total<0?'#f44336':'#C8A06A')+';font-size:14px">'+(total>=0?'+':'')+total+' kg</strong></div>':'')
+          +fl(_stkMode==='corriger'?'Quantité qui reste (kg)':'Quantité arrivée (kg)','<input id="stk-kg-inp" type="number" inputmode="decimal" placeholder=" " value="'+(f.stockKg||'')+'" oninput="S.fst.stockKg=this.value" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addStockLigne(\''+_stkMode+'\');}">',f.stockKg)
+          +'<button type="button" onclick="addStockLigne(\''+_stkMode+'\')" style="width:100%;padding:12px;border-radius:8px;background:#2d6a2d;color:#fff;font-size:14px;font-weight:700;border:none;cursor:pointer;margin-bottom:8px">+ Ajouter à la liste</button>'
+          +lignes
           +'</div>'
       })()
-      +'<div style="font-size:12px;color:#88aa88;margin:8px 0">Total journalier planifié : <strong style="color:#C8A06A">'+_feedPlan.totalPerHead+' kg/tête · '+_rationCycle+' kg pour le troupeau</strong></div>'
-      +(sem2?
-        (function(){
-          var s=parseFloat(sem2);
-          var joursRestants=Math.round(s*7);
-          var _ndr=_nowDakar(); var dateRupture=new Date(_ndr.year,_ndr.month-1,_ndr.day); dateRupture.setDate(dateRupture.getDate()+joursRestants);
-          var drStr=dateRupture.toLocaleDateString('fr-FR',{day:'2-digit',month:'long',year:'numeric'});
-          var cls=s>=6?'al-g':s>=4?'al-o':'al-r';
-          var statut=s>=6?'✅ Suffisant':s>=4?'⚠️ Attention':'🔴 CRITIQUE — Commander maintenant';
-          return '<div class="al '+cls+'">'
-            +'<div style="display:flex;justify-content:space-between;align-items:center">'
-            +'<span>Semaines restantes</span>'
-            +'<strong style="font-size:15px">'+sem2+' sem.</strong>'
-            +'</div>'
-            +'<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.15)">'
-            +'<span>Date de rupture estimée</span>'
-            +'<strong style="font-size:13px">📅 '+drStr+'</strong>'
-            +'</div>'
-            +'<div style="font-size:11px;margin-top:4px;opacity:.8">'+statut+'</div>'
-            +'</div>';
-        })()
-        :'')
-      +(function(){
-        // ── Synthèse des mouvements du cycle — toujours visible ──
-        var ajouts = {}, consos = {};
-        (STOCK_MVTS||[]).forEach(function(m){
-          if(m.mode === 'consommer') consos[m.type] = (consos[m.type]||0) + (parseFloat(m.kg)||0);
-          else ajouts[m.type] = (ajouts[m.type]||0) + (parseFloat(m.kg)||0);
-        });
-        var allTypes = Object.keys(Object.assign({}, ajouts, consos)).sort();
+      +(S.user==='gerant'?'':(function(){
+        var summary=_feedMovementSummary(STOCK_MVTS);
+        var ajouts=summary.ajouts, consos=summary.consos, inventaires=summary.inventaires;
+        var allTypes=summary.types;
         var debutLabel = CYCLE.dateDebut ? ' depuis le '+isoToFr(CYCLE.dateDebut) : '';
         var tableBody = allTypes.length === 0
-          ? '<tr><td colspan="4" style="padding:14px 8px;text-align:center;color:#88aa88;font-size:12px">Aucun mouvement enregistré pour ce cycle.<br>Utilisez les boutons Ajouter / Consommer puis Enregistrer.</td></tr>'
+          ? '<tr><td colspan="5" style="padding:14px 8px;text-align:center;color:#88aa88;font-size:12px">Aucun mouvement enregistré pour ce cycle.<br>Utilisez les boutons d’arrivage ou de correction puis Enregistrer.</td></tr>'
           : allTypes.map(function(t){
-              var a = ajouts[t]||0, c = consos[t]||0, net = Math.max(0, a - c);
+              var a=ajouts[t]||0, c=consos[t]||0, inventory=inventaires[t], net=a-c;
               return '<tr style="border-bottom:1px solid #1a2e1a">'
                 +'<td style="padding:7px 8px;font-size:13px">'+t+'</td>'
                 +'<td style="padding:7px 8px;text-align:right;color:#4caf50;font-weight:700">'+(a>0?'+'+a+' kg':'—')+'</td>'
                 +'<td style="padding:7px 8px;text-align:right;color:#f44336;font-weight:700">'+(c>0?'-'+c+' kg':'—')+'</td>'
+                +'<td style="padding:7px 8px;text-align:right;color:#88aaee;font-weight:700">'+(inventory?inventory.kg+' kg':'—')+'</td>'
                 +'<td style="padding:7px 8px;text-align:right;color:'+(net>=0?'#C8A06A':'#f44336')+';font-weight:700">'+(net>=0?'+':'')+net+' kg</td>'
                 +'</tr>';
             }).join('');
@@ -9111,6 +9222,7 @@ function viewSaisie(){
             +'<td style="padding:7px 8px;font-size:12px;font-weight:700;color:#C8A06A">TOTAL</td>'
             +'<td style="padding:7px 8px;text-align:right;color:#4caf50;font-weight:700">+'+totalA+' kg</td>'
             +'<td style="padding:7px 8px;text-align:right;color:#f44336;font-weight:700">-'+totalC+' kg</td>'
+            +'<td style="padding:7px 8px;text-align:right;color:#88aaee;font-weight:700">—</td>'
             +'<td style="padding:7px 8px;text-align:right;color:'+(totalNet>=0?'#C8A06A':'#f44336')+';font-weight:700">'+(totalNet>=0?'+':'')+totalNet+' kg</td>'
             +'</tr>'
           : '';
@@ -9122,7 +9234,8 @@ function viewSaisie(){
           +'<th style="padding:7px 8px;text-align:left;font-size:11px;color:#88aa88;font-weight:600">Aliment</th>'
           +'<th style="padding:7px 8px;text-align:right;font-size:11px;color:#4caf50;font-weight:600">Ajouté</th>'
           +'<th style="padding:7px 8px;text-align:right;font-size:11px;color:#f44336;font-weight:600">Consommé</th>'
-          +'<th style="padding:7px 8px;text-align:right;font-size:11px;color:#C8A06A;font-weight:600">Net</th>'
+          +'<th style="padding:7px 8px;text-align:right;font-size:11px;color:#88aaee;font-weight:600">Inventaire</th>'
+          +'<th style="padding:7px 8px;text-align:right;font-size:11px;color:#C8A06A;font-weight:600">Net saisi</th>'
           +'</tr></thead>'
           +'<tbody>'+tableBody+totalRow+'</tbody>'
           +'</table>'
@@ -9131,8 +9244,8 @@ function viewSaisie(){
           +'<button type="button" onclick="exportSynthesePDF()" '+(allTypes.length===0?'disabled style="opacity:.45;cursor:not-allowed;':' style="')+'flex:1;padding:10px;border-radius:8px;background:#1a3a6a;color:#fff;font-size:13px;font-weight:700;border:none;cursor:pointer">📄 PDF</button>'
           +'<button type="button" onclick="partagerSyntheseWhatsApp()" '+(allTypes.length===0?'disabled style="opacity:.45;cursor:not-allowed;':' style="')+'flex:1;padding:10px;border-radius:8px;background:#25D366;color:#fff;font-size:13px;font-weight:700;border:none">💬 WhatsApp</button>'
           +'</div>'
-          +'</div>';
-      })()
+            +'</div>';
+          })())
       +'<button '+(S.sending?'disabled':'')+' onclick="doSubmit(\'stock\')">Enregistrer</button>'+msgHtml()+'</div>';
   } else if(S.sub==='inc'){
     var f=S.fin; if(!f.date)f.date=td;
@@ -9202,24 +9315,38 @@ function viewSaisie(){
       f.prev = ''; S.fp.prev = '';
       f.datePrev = ''; S.fp.datePrev = '';
       f.race = ''; S.fp.race = '';
+      f._autoFilledBaseline = false; S.fp._autoFilledBaseline = false;
       f._autoFilled = false; S.fp._autoFilled = false;
       f._autoFilledId = f.id; S.fp._autoFilledId = f.id;
     }
     // Auto-remplissage depuis LIVE quand l'ID est saisi (après le reset)
     if (f.id && LIVE.loaded && !f._autoFilled) {
-      var poseesId = LIVE.pesees.filter(function(p){ return p.id === f.id; });
+      f._autoFilledBaseline = false; S.fp._autoFilledBaseline = false;
+      var _datePeseeCourante = _peseeDateValue(f.date);
+      var poseesId = LIVE.pesees.filter(function(p){
+        var date = _peseeDateValue(p.date);
+        return p.id===f.id && date && (!_datePeseeCourante || date<_datePeseeCourante);
+      });
       if (poseesId.length > 0) {
+        f._autoFilledBaseline = false; S.fp._autoFilledBaseline = false;
         poseesId.sort(function(a,b){
-          var da=a.date.split('/'), db=b.date.split('/');
-          if(da.length===3&&db.length===3){
-            return new Date(db[2],db[1]-1,db[0]) - new Date(da[2],da[1]-1,da[0]);
-          }
-          return 0;
+          return _peseeDateValue(b.date)-_peseeDateValue(a.date);
         });
         var derniere = poseesId[0];
         if (derniere.poids) { f.prev = String(derniere.poids); S.fp.prev = f.prev; }
-        if (derniere.date) { f.datePrev = derniere.date.split('/').reverse().join('-'); S.fp.datePrev = f.datePrev; }
+        if (derniere.date) { f.datePrev = normalizeCycleDate(derniere.date); S.fp.datePrev = f.datePrev; }
         if (derniere.race) { f.race = derniere.race; S.fp.race = f.race; }
+      } else {
+        var _betePesee = (CYCLE.betes||[]).filter(function(b){return b.id===f.id;})[0];
+        var _datePoidsInitial = normalizeCycleDate(_betePesee&&_betePesee.dateIntro||CYCLE.dateDebut);
+        var _datePoidsInitialObj = _peseeDateValue(_datePoidsInitial);
+        if (_datePoidsInitial && _datePoidsInitialObj && _datePeseeCourante && _datePoidsInitialObj<_datePeseeCourante) {
+          f.prev = String(parseFloat(_betePesee&&_betePesee.poidsEntree)||parseFloat(CYCLE.poidsDepart)||270);
+          f.datePrev = _datePoidsInitial;
+          S.fp.prev = f.prev;
+          S.fp.datePrev = f.datePrev;
+          f._autoFilledBaseline = true; S.fp._autoFilledBaseline = true;
+        }
       }
       f._autoFilled = true; S.fp._autoFilled = true;
     }
@@ -9236,14 +9363,14 @@ function viewSaisie(){
     form='<div class="card">'+prog
       +(S._sopCtx?'<div style="background:#0a1e0a;border:1px solid #2d6a2d;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:11px;color:#88ee88">\uD83D\uDCCB Pes\u00e9e SOP J+'+S._sopCtx.j+' \u2014 '+S._sopCtx.label+'</div>':'')
       +'<div class="frow">'
-      +fl('Date pesée','<input type="date" value="'+f.date+'" oninput="S.fp.date=this.value">',f.date)
+      +fl('Date pesée','<input type="date" value="'+f.date+'" onchange="S.fp.date=this.value;S.fp.prev=\'\';S.fp.datePrev=\'\';S.fp._autoFilled=false;r()">',f.date)
       +beteDropdown(f.id, 'S.fp.id', 'S.fp._autoFilled=false', S._donePesee)
       +'</div>'
       +(f.id && peseeDejaFaite(f.id) ? '<div class="al al-o" style="margin-bottom:6px">⚠️ '+f.id+' a déjà été pesée aujourd\'hui — continuer quand même ?</div>' : '')
       +'<div class="fg"><label>Race</label><select onchange="S.fp.race=this.value;r()"><option'+((!f.race||f.race==='Djakoré')?' selected':'')+'>Djakoré</option><option'+(f.race==='Gobra'?' selected':'')+'>Gobra</option><option'+(f.race==='Autre'||(f.race&&f.race!=='Djakoré'&&f.race!=='Gobra')?' selected':'')+'>Autre</option></select></div>'  +((f.race==='Autre'||(f.race&&f.race!=='Djakoré'&&f.race!=='Gobra'))?fl('Préciser la race','<input placeholder=" " value="'+(f.raceCustom||'')+'" oninput="S.fp.raceCustom=this.value">',f.raceCustom):'')
       +'<div class="frow">'
       +fl('Poids actuel (kg)','<input type="number" inputmode="decimal" placeholder=" " value="'+f.poids+'" oninput="S.fp.poids=this.value">',f.poids)
-      +(f._autoFilled&&f.prev?'<div style="font-size:10px;color:#4caf50;margin-bottom:4px">✓ Pré-rempli depuis dernière pesée — modifiable</div>':'')+fl('Poids précédent (kg)','<input type="number" inputmode="decimal" placeholder=" " value="'+f.prev+'" oninput="S.fp.prev=this.value">',f.prev)
+      +(f._autoFilled&&f.prev?'<div style="font-size:10px;color:#4caf50;margin-bottom:4px">✓ '+(f._autoFilledBaseline?'Pré-rempli depuis le poids d’entrée du cycle':'Pré-rempli depuis la dernière pesée')+' — modifiable</div>':'')+fl('Poids précédent (kg)','<input type="number" inputmode="decimal" placeholder=" " value="'+f.prev+'" oninput="S.fp.prev=this.value">',f.prev)
       +'</div>'
       +fl('Date pesée précédente','<input type="date" value="'+(f.datePrev||'')+'" oninput="S.fp.datePrev=this.value">',f.datePrev)
       +(gain2 !== null ? '<div class="al '+(gain2>=0?'al-g':'al-r')+'" style="margin-bottom:8px">'
@@ -9693,6 +9820,11 @@ function _sopValider(idx){
   r();
 }
 function _sopInlineSave(idx, tous){
+  if (_cycleSetupPending()) {
+    S.msg='err:Synchronisation du nouveau cycle en attente — relancez-la avant toute saisie';
+    r();
+    return;
+  }
   var _proto = _getSopProtocol();
   var evt = _proto[idx];
   if(!evt) return;
@@ -10693,7 +10825,7 @@ function viewLiv(){
       view+='<div style="color:#ff9800;font-size:12px">SID fondateur introuvable.</div>';
     } else if(!LIVE._histCycles){
       LIVE._histCycles='loading';
-      readSheet(SID.fondateur,'Historique_Cycles!A:AB').then(function(rows){
+      readSheet(SID.fondateur,'Historique_Cycles!A:AC').then(function(rows){
         LIVE._histCycles = (rows || []).filter(function(r){ return r && r[0] && r[0]!=='Début'; });
         r();
       }).catch(function(){
@@ -10764,9 +10896,10 @@ function viewLiv(){
         var _coutAlim= _v1 ? 0  : parseInt(row[14]||0);
         var _recette = parseInt((_v1 ? row[12] : row[15])||0); // v1:tresoFin v2:recetteVente
         var _benefBete = parseInt((_v1 ? row[13] : row[17])||0); // v1:margeParBete v2:beneficeNetParBete
+        var _storedBenefit = parseInt(row[16],10);
         var _benef   = _v1
           ? (_recette - _capital)                                              // v1 : tresoFin - capital
-          : (parseInt(row[16]||0) || (_recette ? _recette - _capital : 0));   // v2 : beneficeNet
+          : (!isNaN(_storedBenefit) ? _storedBenefit : (_recette ? _recette - _capital : 0)); // v2 : benefice estime
         var _roi     = _v1 ? '' : (row[18]||'');
         var _coutKg  = _v1 ? '' : (row[19]||'');
         var _prixKgVif = _v1 ? '' : (row[20]||'');
@@ -10807,7 +10940,7 @@ function viewLiv(){
         view += '<div style="display:flex;align-items:center;gap:10px;flex-shrink:0">';
         view += '<div style="text-align:right">';
         view += '<div style="font-size:14px;font-weight:800;color:'+_bCol+'">'+(_benef>=0?'+':'')+fmt(_benef)+'</div>';
-        view += '<div style="font-size:9px;color:'+_subCol+'">FCFA net</div>';
+        view += '<div style="font-size:9px;color:'+_subCol+'">FCFA estimé</div>';
         view += '</div>';
         view += '<div style="font-size:14px;color:'+_chevCol+';transition:transform .2s;'
           +(_open?'transform:rotate(90deg)':'')+'">▸</div>';

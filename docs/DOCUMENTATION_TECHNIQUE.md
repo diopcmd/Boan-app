@@ -136,7 +136,7 @@ Les résultats de clôture sont sauvegardés dans `_cycleClosureDraft`, intégr�
 ```js
 // Toute écriture dans CYCLE doit être suivie de :
 lsSet('cycle', CYCLE);   // localStorage
-_syncCycle();            // Config_Cycle!A1 → 4 sheets
+_syncCycle();            // Config_Cycle!A1:S1 → classeurs autorisés au rôle actif
 // OU pour champs Config_App uniquement :
 _syncConfigApp();        // Config_App!A:B → sheet fondateur
 ```
@@ -191,9 +191,9 @@ doLogin()
                           │
                           ├─ VAGUE 1 (parallèle ~1s) ← Promise.all
                           │   Pesees!A4:G200           → MOCK.gmq, SPARK.gmq
-                          │   Stock_Nourriture!A4:G200 (fusion SIDs) → MOCK.stock, STOCK_MVTS, SPARK.stk
+                          │   Stock_Nourriture!A5:G500 (fusion SIDs) → MOCK.stock, STOCK_MVTS, SPARK.stk
                           │   KPI_Mensuels!A4:K50      → MOCK.treso, SPARK.treso
-                          │   Sante_Mortalite!A4:G200  → MOCK.betes, LIVE.deceased, SPARK.betes
+                          │   Sante_Mortalite!A5:I200  → MOCK.betes, LIVE.deceased, SPARK.betes
                           │   Ventes_Betes!A4:K200      → LIVE.ventes, LIVE.sold (source: sidVentes)
                           │   → LIVE.source = 'live'
                           │   → r()  ← 1er rendu avec données réelles
@@ -230,23 +230,24 @@ doLogin()
 ```js
 // ✅ CORRECT :
 var enc = encodeURIComponent('Stock_Nourriture');  // "Stock_Nourriture"
-var url = '.../values/' + enc + '!A4:G200?...';
+var url = '.../values/' + enc + '!A5:G500?...';
 
 // ❌ FAUX — encodeURIComponent(':') = '%3A' → l'API Sheets rejette la plage
-var url = '.../values/' + encodeURIComponent('Stock_Nourriture!A4:G200');
+var url = '.../values/' + encodeURIComponent('Stock_Nourriture!A5:G500');
 ```
 
 #### 3. Pattern read-then-PUT — JAMAIS `INSERT_ROWS` dans les onglets formatés
 ```js
 // Les onglets ont des en-têtes et un formatage conditionnel.
 // INSERT_ROWS décale les lignes et casse le formatage.
-// appendRow() fait : READ colonne A → compter lignes non vides → PUT à la 1ère ligne vide
+// appendRow() fait : READ colonne A → chercher la 1ère ligne vide → PUT sans écraser une ligne occupée
 //
-// TABLE_RANGES (L1148) définit start/end par onglet :
-//   Fiche_Quotidienne : start=4, end=500   ← données à partir de la ligne 4
-//   Stock_Nourriture  : start=5, end=500   ← ligne 4 protégée (sous-titres)
-//   Incidents         : start=5, end=200   ← idem
-//   Historique_Cycles : start=2, end=200   ← ligne 1 = en-têtes seulement
+// TABLE_RANGES définit la première ligne de saisie et la dernière ligne réservée :
+//   Fiche_Quotidienne : start=4, end=500   ← en-tête ligne 3
+//   Stock_Nourriture  : start=5, end=500   ← en-tête ligne 4
+//   Incidents         : start=5, end=200   ← en-tête ligne 4
+//   Pesees            : start=4, end=200   ← en-tête ligne 3
+//   Historique_Cycles : start=2, end=200   ← en-tête ligne 1
 ```
 
 #### 4. Création automatique d'onglet
@@ -527,7 +528,7 @@ Stocké dans `S._clotureData` via `oninput`. Boutons : Annuler (`S._clotureData=
 `S._clotureOpen = false; MODAL.open = true; MODAL.step = 1; MODAL.data = Object.assign({}, CYCLE); closeSB(); r();`
 
 ### viewLiv — sub=cycles — accordéon *(commit `cadc03a`)*
-- Lit `Historique_Cycles!A:AB` (28 colonnes)
+- Lit `Historique_Cycles!A:AC` (28 colonnes de synthèse + snapshot JSON en AC)
 - Inverse les lignes (`_hRows = [...LIVE._histCycles].reverse()`)
 - Chaque carte : en-tête toujours visible (badge N°, race, dates, bénéfice net, chevron ▸)
 - `S._cycleExpanded[idx]` toggle via onclick → réaffichage complet
@@ -611,7 +612,7 @@ if(h.sopLabel !== undefined && h.sopLabel !== null && h.sopLabel !== evt.label) 
 ```
 
 - Pousse dans `HISTORY` + `lsSet('history', HISTORY)`
-- Écrit dans `Sante_Mortalite!A:I` via `appendRow` pour **tous les SIDs disponibles**
+- Écrit dans `Sante_Mortalite!A:I` via `appendRow` pour les SIDs disponibles et autorisés au rôle
 - Met à jour `CYCLE._lastSanteDate`
 - Ne redirige pas — reste sur l'onglet Protocole
 
@@ -680,7 +681,7 @@ Evite l'appel `addSheet` à chaque `saveObjectifs()`. Remis à `false` uniquemen
 
 ## 6. Google Sheets — schémas détaillés
 
-### Config_Cycle — A1:R1 (une seule ligne)
+### Config_Cycle — A1:S1 (une seule ligne, 19 colonnes)
 ```
 A  dateDebut       ISO YYYY-MM-DD
 B  nbBetes         entier
@@ -729,20 +730,34 @@ La colonne AC de `Historique_Cycles` conserve automatiquement la configuration c
 ### Historique_Cycles — A:AC *(créer manuellement dans le sheet Fondateur)*
 ```
 A  Debut       ISO YYYY-MM-DD
-B  Fin         DD/MM/YYYY
+B  Fin         ISO YYYY-MM-DD
 C  Duree       jours
 D  Race        texte
 E  Foirail     lieu de vente
 F  NbBetesDep  entier — bêtes au départ
 G  NbBetesFin  entier — bêtes en vie à la clôture
 H  Deces       entier — total décès sur le cycle
-I  PoidsDep    kg — poids moyen départ
-J  PoidsFin    kg — poids moyen fin
-K  GMQ         kg/j — GMQ réalisé
-L  Capital     FCFA — capital investi
-M  TresoFin    FCFA — trésorerie à la clôture
-N  MargeParTete FCFA — marge nette par bête vendue
-O  NumCycle    entier — numéro du cycle
+I  TauxMort    % — mortalité sur le cycle
+J  PoidsDep    kg — poids moyen départ
+K  PoidsFin    kg — poids moyen fin
+L  GMQ         kg/j — GMQ réalisé
+M  GainPoids   kg — gain total du lot
+N  Capital     FCFA — capital investi
+O  CoutAlim    FCFA — coût aliment estimé
+P  Recette     FCFA — recette saisie ou trésorerie finale utilisée en repli
+Q  BeneficeEstime FCFA — recette saisie moins capital et coût aliment suivi; si la recette n'est pas saisie, trésorerie finale moins capital (les autres dépenses non saisies ne sont pas déduites)
+R  BeneficeParBete FCFA
+S  ROI         % — annualisé
+T  CoutParKgGain FCFA/kg
+U  PrixKgVif   FCFA/kg
+V  Saison      texte
+W  Region      texte — fournisseur
+X  BCS         texte — entrée
+Y  Pathologies texte
+Z  Vaccins     texte
+AA PrixVenteMoyen FCFA/bête
+AB NumCycle    entier
+AC Snapshot    JSON complet de CYCLE et des données de clôture
 ```
 
 ---
@@ -817,10 +832,10 @@ ANTHROPIC_API_KEY
 
 ### Lire un onglet Sheets et boucler dessus
 ```javascript
-readSheet(SID, 'Pesees!A:H').then(function(data) {
-  var rows = (data.values || []).slice(1); // skip header
+readSheet(SID, 'Pesees!A4:G200').then(function(data) {
+  var rows = data.values || []; // la plage commence déjà à la ligne de saisie
   rows.forEach(function(row) {
-    var date = row[0], beteId = row[1], poids = parseFloat(row[2]) || 0;
+    var date = row[0], beteId = row[1], race = row[2], poids = parseFloat(row[3]) || 0;
     // ...
   });
 });
@@ -828,8 +843,8 @@ readSheet(SID, 'Pesees!A:H').then(function(data) {
 
 ### Ajouter une ligne avec appendRow
 ```javascript
-appendRow(SID, 'Fiche_Quotidienne!A:K', [
-  todayISO(), MOCK.betes, nourris, eau, etat, 'Pastef Thiès', notes, '', '', '', ''
+appendRow(SID, 'Fiche_Quotidienne!A:G', [
+  todayISO(), MOCK.betes, nourris, eau, etat, 'OUI/NON', notes
 ]).then(function() {
   alert('Fiche sauvegardée');
 }).catch(function(e) {
@@ -956,14 +971,15 @@ renderTab(tab)
 
 ### Cohérence multi-acteurs
 
-- `Config_Cycle` est lu sur tous les SIDs et la version la plus récente (numéro/date de cycle) est retenue; `Config_App` est publié et lu depuis le classeur Fondateur.
+- `Config_Cycle` est lu sur les SIDs accessibles au rôle et la version la plus récente (numéro/date de cycle) est retenue; `Config_App` est publié et lu depuis le classeur Fondateur.
+- Le fondateur ne peut pas écrire dans le classeur RGA; à la connexion, le rôle RGA compare sa copie `Config_Cycle` à la configuration retenue et la réécrit si elle est absente ou plus ancienne.
 - Les journaux opérationnels écrits en miroir sont lus depuis tous les SIDs accessibles puis fusionnés par contenu et multiplicité maximale. Une ligne copiée dans deux classeurs n’est comptée qu’une fois, tandis que deux saisies identiques dans un même classeur restent distinctes.
 - Les prix (`Suivi_Marche`, `Suivi_Aliments`) et les ventes (`Ventes_Betes`) sont écrits dans le classeur Fondateur, accessible en lecture par les autres rôles.
 - L’auto-refresh actif recharge les données et les prix toutes les cinq minutes; le bouton « Actualiser » et la reconnexion forcent aussi les prix.
 
 | Fonction | Ligne | Notes |
 |---|---|---|
-| `_syncCycle()` | L2097 | Réécrit `Config_Cycle!A1:S1` dans les 4 sheets |
+| `_syncCycle()` | L2097 | Réécrit `Config_Cycle!A1:S1` sur les classeurs autorisés au rôle (fondateur : Fondateur/Gérant/Commerciale; RGA : Fondateur/Gérant/RGA) |
 | `_syncConfigApp()` | L2048 | Réécrit `Config_App!A:B` dans le classeur Fondateur — paramètres étendus, dont `feedPlanVersion` |
 | `_syncSopProtocol()` | L~6320 | Sync SOP_Protocol Sheets — auto-appelée depuis `saveObjectifs()` *(commit 9766040)* |
 | `flushQueue()` | L902 | Dépile `OFFLINE_QUEUE` — auto-déclenché au retour réseau |
@@ -980,8 +996,9 @@ renderTab(tab)
 | Fonction | Ligne | Notes |
 |---|---|---|
 | `saveCycle()` | L3798 | Sauvegarde cycle + reset complet + archivage + écriture Sheets |
+| `_syncPendingCycleSetup()` | L~5120 | Reprend les étapes persistées `config` → `clear` → `stock` → `configApp`; les saisies opérationnelles restent bloquées tant que le setup n'est pas confirmé |
 | `_archiveCycle(snap)` | L3766 | Écrit synthèse + snapshot dans `Historique_Cycles!A:AC` |
-| `_syncCycle()` | L2097 | Écrit `Config_Cycle!A1:S1` sur les 4 sheets |
+| `_syncCycle()` | L2097 | Écrit `Config_Cycle!A1:S1` sur les classeurs autorisés au rôle actif |
 
 ### Vues (rendu HTML)
 

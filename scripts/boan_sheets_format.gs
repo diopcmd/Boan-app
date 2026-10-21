@@ -104,6 +104,19 @@ function _stripes(sheet, firstRow, numRows, numCols) {
   }
 }
 
+function _formatDataTable(sheet, dataStart, numCols, widths, headerHeight) {
+  var headerRow = dataStart - 1;
+  var lastRow = Math.max(sheet.getLastRow(), headerRow);
+  var dataRows = Math.max(lastRow - dataStart + 1, 0);
+  _header(sheet.getRange(headerRow, 1, 1, numCols));
+  sheet.setRowHeight(headerRow, headerHeight || 40);
+  sheet.setFrozenRows(headerRow);
+  _widths(sheet, widths);
+  if (dataRows > 0) _stripes(sheet, dataStart, dataRows, numCols);
+  _border(sheet.getRange(headerRow, 1, lastRow - headerRow + 1, numCols));
+  return {dataStart:dataStart, dataRows:dataRows, lastRow:lastRow};
+}
+
 function _widths(sheet, widths) {
   for (var i = 0; i < widths.length; i++) {
     sheet.setColumnWidth(i + 1, widths[i]);
@@ -136,7 +149,7 @@ function _addCondRule(sheet, range, condition, bgColor, textColor) {
 // ⚠ SPÉCIAL : la ligne 1 contient les DONNÉES (pas d'en-tête).
 //   Ce bloc ne touche JAMAIS aux valeurs — mise en forme visuelle uniquement.
 function _fmtConfigCycle(sheet) {
-  var NCOLS = 18;
+  var NCOLS = 19;
   var r1 = sheet.getRange(1, 1, 1, NCOLS);
 
   _header(r1);
@@ -162,14 +175,15 @@ function _fmtConfigCycle(sheet) {
     'O — Stock initial (JSON)',
     'P — Durée prévue du cycle (mois)',
     'Q — Charges simulées (JSON : loyer, salaire, transport, autres)',
-    'R — Prix aliment mid-cycle (FCFA/kg)'
+    'R — Prix aliment mid-cycle (FCFA/kg)',
+    'S — Numéro du cycle'
   ];
   for (var i = 0; i < notes.length; i++) {
     sheet.getRange(1, i + 1).setNote(notes[i]);
   }
 
   _widths(sheet, [120, 80, 130, 100, 110, 130, 150, 130, 130,
-                  120, 110, 150, 120, 200, 200, 100, 200, 130]);
+                  120, 110, 150, 120, 200, 200, 100, 200, 130, 90]);
 }
 
 // ─── CONFIG_APP ──────────────────────────────────────────────────────────────
@@ -198,7 +212,7 @@ function _fmtConfigApp(sheet) {
 
 // ─── HISTORIQUE_CYCLES ───────────────────────────────────────────────────────
 function _fmtHistoCycles(sheet) {
-  var NCOLS = 14;
+  var NCOLS = 29;
   var lastRow = Math.max(sheet.getLastRow(), 1);
   var dataRows = Math.max(lastRow - 1, 0);
 
@@ -206,18 +220,23 @@ function _fmtHistoCycles(sheet) {
   sheet.setRowHeight(1, 45);
   sheet.setFrozenRows(1);
 
-  _widths(sheet, [110, 90, 110, 100, 160, 90, 85, 65, 120, 110, 110, 130, 140, 140]);
+  _widths(sheet, [110, 110, 90, 100, 150, 90, 90, 70, 110, 110, 110, 110, 120,
+                  130, 130, 130, 130, 130, 100, 130, 130, 120, 140, 90, 180,
+                  180, 130, 90, 250]);
 
   if (dataRows > 0) {
     _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 1,  dataRows, 1).setNumberFormat('dd/mm/yyyy');
-    sheet.getRange(2, 3,  dataRows, 1).setNumberFormat('0 "jours"');
-    sheet.getRange(2, 9,  dataRows, 2).setNumberFormat('0.0 "kg"');
-    sheet.getRange(2, 11, dataRows, 1).setNumberFormat('0.000 "kg/j"');
-    sheet.getRange(2, 12, dataRows, 3).setNumberFormat('#,##0 "F"');
+    sheet.getRange(2, 1, dataRows, 2).setNumberFormat('yyyy-mm-dd');
+    sheet.getRange(2, 3, dataRows, 1).setNumberFormat('0 "jours"');
+    sheet.getRange(2, 9, dataRows, 1).setNumberFormat('0.0"%"');
+    sheet.getRange(2, 10, dataRows, 2).setNumberFormat('0.0 "kg"');
+    sheet.getRange(2, 12, dataRows, 1).setNumberFormat('0.000 "kg/j"');
+    sheet.getRange(2, 13, dataRows, 1).setNumberFormat('#,##0 "kg"');
+    sheet.getRange(2, 14, dataRows, 5).setNumberFormat('#,##0 "F"');
+    sheet.getRange(2, 19, dataRows, 1).setNumberFormat('0.0"%"');
+    sheet.getRange(2, 20, dataRows, 2).setNumberFormat('#,##0 "F/kg"');
 
-    // Marge/tête : vert si > 0, rouge si ≤ 0
-    var margeRange = sheet.getRange(2, 14, dataRows, 1);
+    var margeRange = sheet.getRange(2, 17, dataRows, 1);
     _addCondRule(sheet, margeRange, '>0',  COLOR.greenPos, COLOR.greenText);
     _addCondRule(sheet, margeRange, '<=0', COLOR.redNeg,   COLOR.redText);
   }
@@ -227,239 +246,97 @@ function _fmtHistoCycles(sheet) {
 
 // ─── FICHE_QUOTIDIENNE ───────────────────────────────────────────────────────
 function _fmtFicheQuot(sheet) {
-  var NCOLS = 11;
-  var lastRow = Math.max(sheet.getLastRow(), 1);
-  var dataRows = Math.max(lastRow - 1, 0);
-
-  _header(sheet.getRange(1, 1, 1, NCOLS));
-  sheet.setRowHeight(1, 40);
-  sheet.setFrozenRows(1);
-
-  _widths(sheet, [100, 80, 80, 80, 110, 130, 230, 130, 80, 60, 80]);
-
-  if (dataRows > 0) {
-    _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 1, dataRows, 1).setNumberFormat('dd/mm/yyyy');
-  }
-
-  _border(sheet.getRange(1, 1, lastRow, NCOLS));
+  var table = _formatDataTable(sheet, 4, 7, [100, 80, 80, 80, 110, 130, 230], 40);
+  if (table.dataRows > 0) sheet.getRange(table.dataStart, 1, table.dataRows, 1).setNumberFormat('dd/mm/yyyy');
 }
 
 // ─── SOP_CHECK ───────────────────────────────────────────────────────────────
 function _fmtSOP(sheet) {
-  var NCOLS = 10;
-  var lastRow = Math.max(sheet.getLastRow(), 1);
-  var dataRows = Math.max(lastRow - 1, 0);
-
-  _header(sheet.getRange(1, 1, 1, NCOLS));
-  sheet.setRowHeight(1, 40);
-  sheet.setFrozenRows(1);
-
-  _widths(sheet, [100, 100, 110, 110, 100, 100, 160, 70, 230, 130]);
-
-  if (dataRows > 0) {
-    _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 1, dataRows, 1).setNumberFormat('dd/mm/yyyy');
-  }
-
-  _border(sheet.getRange(1, 1, lastRow, NCOLS));
+  var table = _formatDataTable(sheet, 4, 8, [100, 100, 110, 110, 100, 100, 160, 230], 40);
+  if (table.dataRows > 0) sheet.getRange(table.dataStart, 1, table.dataRows, 1).setNumberFormat('dd/mm/yyyy');
 }
 
 // ─── PESEES ──────────────────────────────────────────────────────────────────
 function _fmtPesees(sheet) {
-  var NCOLS = 8;
-  var lastRow = Math.max(sheet.getLastRow(), 1);
-  var dataRows = Math.max(lastRow - 1, 0);
-
-  _header(sheet.getRange(1, 1, 1, NCOLS));
-  sheet.setRowHeight(1, 40);
-  sheet.setFrozenRows(1);
-
-  _widths(sheet, [100, 90, 110, 120, 130, 230, 80, 60]);
-
-  if (dataRows > 0) {
-    _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 1, dataRows, 1).setNumberFormat('dd/mm/yyyy');
-    sheet.getRange(2, 3, dataRows, 1).setNumberFormat('0.0 "kg"');
-    sheet.getRange(2, 4, dataRows, 1).setNumberFormat('0.000 "kg/j"');
+  var table = _formatDataTable(sheet, 4, 7, [110, 110, 150, 120, 130, 120, 90], 40);
+  if (table.dataRows > 0) {
+    sheet.getRange(table.dataStart, 1, table.dataRows, 1).setNumberFormat('dd/mm/yyyy');
+    sheet.getRange(table.dataStart, 4, table.dataRows, 3).setNumberFormat('0.0 "kg"');
   }
-
-  _border(sheet.getRange(1, 1, lastRow, NCOLS));
 }
 
 // ─── STOCK_NOURRITURE ────────────────────────────────────────────────────────
 function _fmtStock(sheet) {
-  var NCOLS = 9;
-  var lastRow = Math.max(sheet.getLastRow(), 1);
-  var dataRows = Math.max(lastRow - 1, 0);
-
-  _header(sheet.getRange(1, 1, 1, NCOLS));
-  sheet.setRowHeight(1, 40);
-  sheet.setFrozenRows(1);
-
-  _widths(sheet, [100, 150, 100, 130, 140, 140, 160, 210, 130]);
-
-  if (dataRows > 0) {
-    _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 1, dataRows, 1).setNumberFormat('dd/mm/yyyy');
-    sheet.getRange(2, 4, dataRows, 2).setNumberFormat('#,##0 "kg"');
-    sheet.getRange(2, 6, dataRows, 1).setNumberFormat('#,##0 "F"');
+  var table = _formatDataTable(sheet, 5, 7, [110, 150, 120, 150, 130, 90, 150], 40);
+  if (table.dataRows > 0) {
+    sheet.getRange(table.dataStart, 1, table.dataRows, 1).setNumberFormat('dd/mm/yyyy');
+    sheet.getRange(table.dataStart, 3, table.dataRows, 1).setNumberFormat('#,##0.0 "kg"');
+    sheet.getRange(table.dataStart, 4, table.dataRows, 1).setNumberFormat('#,##0.0 "kg/j"');
+    sheet.getRange(table.dataStart, 5, table.dataRows, 1).setNumberFormat('0.0 "sem"');
   }
-
-  _border(sheet.getRange(1, 1, lastRow, NCOLS));
 }
 
 // ─── INCIDENTS ───────────────────────────────────────────────────────────────
 function _fmtIncidents(sheet) {
-  var NCOLS = 9;
-  var lastRow = Math.max(sheet.getLastRow(), 1);
-  var dataRows = Math.max(lastRow - 1, 0);
-
-  _header(sheet.getRange(1, 1, 1, NCOLS));
-  sheet.setRowHeight(1, 40);
-  sheet.setFrozenRows(1);
-
-  _widths(sheet, [100, 90, 110, 270, 170, 270, 90, 110, 140]);
-
-  if (dataRows > 0) {
-    _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 1, dataRows, 1).setNumberFormat('dd/mm/yyyy');
-    sheet.getRange(2, 8, dataRows, 1).setNumberFormat('dd/mm/yyyy');
-  }
-
-  _border(sheet.getRange(1, 1, lastRow, NCOLS));
+  var table = _formatDataTable(sheet, 5, 7, [110, 110, 150, 100, 300, 260, 100], 40);
+  if (table.dataRows > 0) sheet.getRange(table.dataStart, 1, table.dataRows, 1).setNumberFormat('dd/mm/yyyy');
 }
 
 // ─── SANTE_MORTALITE ─────────────────────────────────────────────────────────
 function _fmtSante(sheet) {
-  var NCOLS = 9;
-  var lastRow = Math.max(sheet.getLastRow(), 1);
-  var dataRows = Math.max(lastRow - 1, 0);
-
-  _header(sheet.getRange(1, 1, 1, NCOLS));
-  sheet.setRowHeight(1, 40);
-  sheet.setFrozenRows(1);
-
-  _widths(sheet, [100, 90, 230, 230, 140, 110, 110, 130, 230]);
-
-  if (dataRows > 0) {
-    _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 1, dataRows, 1).setNumberFormat('dd/mm/yyyy');
-    sheet.getRange(2, 6, dataRows, 1).setNumberFormat('#,##0 "F"');
-
-    // Colonne H (Décès OUI/NON) : fond rouge si OUI
-    var decesRange = sheet.getRange(2, 8, dataRows, 1);
+  var table = _formatDataTable(sheet, 5, 9, [110, 110, 230, 230, 130, 110, 100, 100, 180], 40);
+  if (table.dataRows > 0) {
+    sheet.getRange(table.dataStart, 1, table.dataRows, 1).setNumberFormat('dd/mm/yyyy');
+    sheet.getRange(table.dataStart, 5, table.dataRows, 1).setNumberFormat('#,##0 "F"');
+    var decesRange = sheet.getRange(table.dataStart, 7, table.dataRows, 1);
     _addCondRule(sheet, decesRange, 'OUI', COLOR.decesAlert, COLOR.decesText);
   }
-
-  _border(sheet.getRange(1, 1, lastRow, NCOLS));
 }
 
 // ─── HEBDOMADAIRE ────────────────────────────────────────────────────────────
 function _fmtHebdo(sheet) {
-  var NCOLS = 11;
-  var lastRow = Math.max(sheet.getLastRow(), 1);
-  var dataRows = Math.max(lastRow - 1, 0);
-
-  _header(sheet.getRange(1, 1, 1, NCOLS));
-  sheet.setRowHeight(1, 40);
-  sheet.setFrozenRows(1);
-
-  _widths(sheet, [80, 100, 100, 80, 130, 90, 130, 130, 80, 270, 130]);
-
-  if (dataRows > 0) {
-    _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 2, dataRows, 2).setNumberFormat('dd/mm/yyyy');
-    sheet.getRange(2, 5, dataRows, 1).setNumberFormat('0.000 "kg/j"');
-    sheet.getRange(2, 8, dataRows, 1).setNumberFormat('#,##0 "F"');
+  var table = _formatDataTable(sheet, 4, 8, [120, 100, 100, 120, 110, 100, 160, 250], 40);
+  if (table.dataRows > 0) {
+    sheet.getRange(table.dataStart, 4, table.dataRows, 1).setNumberFormat('0.0 "sem"');
   }
-
-  _border(sheet.getRange(1, 1, lastRow, NCOLS));
 }
 
 // ─── KPI_MENSUELS ────────────────────────────────────────────────────────────
 function _fmtKPIMensuels(sheet) {
-  var NCOLS = 10;
-  var lastRow = Math.max(sheet.getLastRow(), 1);
-  var dataRows = Math.max(lastRow - 1, 0);
-
-  _header(sheet.getRange(1, 1, 1, NCOLS));
-  sheet.setRowHeight(1, 40);
-  sheet.setFrozenRows(1);
-
-  _widths(sheet, [80, 100, 80, 130, 120, 150, 140, 160, 140, 230]);
-
-  if (dataRows > 0) {
-    _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 2, dataRows, 1).setNumberFormat('dd/mm/yyyy');
-    sheet.getRange(2, 4, dataRows, 1).setNumberFormat('0.000 "kg/j"');
-    sheet.getRange(2, 6, dataRows, 3).setNumberFormat('#,##0 "F"');
-    sheet.getRange(2, 9, dataRows, 1).setNumberFormat('#,##0 "F"');
+  var table = _formatDataTable(sheet, 4, 11, [100, 100, 100, 120, 120, 130, 130, 140, 120, 120, 230], 40);
+  if (table.dataRows > 0) {
+    sheet.getRange(table.dataStart, 1, table.dataRows, 1).setNumberFormat('dd/mm/yyyy');
+    sheet.getRange(table.dataStart, 4, table.dataRows, 1).setNumberFormat('#,##0.0 "kg"');
+    sheet.getRange(table.dataStart, 7, table.dataRows, 1).setNumberFormat('0.0 "kg"');
+    sheet.getRange(table.dataStart, 8, table.dataRows, 1).setNumberFormat('#,##0 "F"');
+    sheet.getRange(table.dataStart, 9, table.dataRows, 1).setNumberFormat('0');
   }
-
-  _border(sheet.getRange(1, 1, lastRow, NCOLS));
 }
 
 // ─── KPI_HEBDO ───────────────────────────────────────────────────────────────
 function _fmtKPIHebdo(sheet) {
-  var NCOLS = 8;
-  var lastRow = Math.max(sheet.getLastRow(), 1);
-  var dataRows = Math.max(lastRow - 1, 0);
-
-  _header(sheet.getRange(1, 1, 1, NCOLS));
-  sheet.setRowHeight(1, 40);
-  sheet.setFrozenRows(1);
-
-  _widths(sheet, [80, 100, 110, 110, 80, 140, 110, 230]);
-
-  if (dataRows > 0) {
-    _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 2, dataRows, 1).setNumberFormat('dd/mm/yyyy');
-    sheet.getRange(2, 3, dataRows, 1).setNumberFormat('0.000 "kg/j"');
-    sheet.getRange(2, 6, dataRows, 1).setNumberFormat('#,##0 "F"');
+  var table = _formatDataTable(sheet, 4, 10, [110, 100, 120, 90, 90, 120, 90, 100, 90, 200], 40);
+  if (table.dataRows > 0) {
+    sheet.getRange(table.dataStart, 2, table.dataRows, 1).setNumberFormat('0');
+    sheet.getRange(table.dataStart, 3, table.dataRows, 1).setNumberFormat('0.0 "sem"');
+    sheet.getRange(table.dataStart, 8, table.dataRows, 1).setNumberFormat('0');
   }
-
-  _border(sheet.getRange(1, 1, lastRow, NCOLS));
 }
 
 // ─── SUIVI_MARCHE ────────────────────────────────────────────────────────────
 function _fmtSuiviMarche(sheet) {
-  var NCOLS = 7;
-  var lastRow = Math.max(sheet.getLastRow(), 1);
-  var dataRows = Math.max(lastRow - 1, 0);
-
-  _header(sheet.getRange(1, 1, 1, NCOLS));
-  sheet.setRowHeight(1, 40);
-  sheet.setFrozenRows(1);
-
-  _widths(sheet, [100, 160, 150, 160, 150, 130, 230]);
-
-  if (dataRows > 0) {
-    _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 1, dataRows, 1).setNumberFormat('dd/mm/yyyy');
-    sheet.getRange(2, 3, dataRows, 3).setNumberFormat('#,##0 "F/kg"');
+  var table = _formatDataTable(sheet, 4, 5, [110, 160, 150, 160, 150], 40);
+  if (table.dataRows > 0) {
+    sheet.getRange(table.dataStart, 1, table.dataRows, 1).setNumberFormat('dd/mm/yyyy');
+    sheet.getRange(table.dataStart, 3, table.dataRows, 3).setNumberFormat('#,##0 "F/kg"');
   }
-
-  _border(sheet.getRange(1, 1, lastRow, NCOLS));
 }
 
 // ─── SUIVI_ALIMENTS ──────────────────────────────────────────────────────────
 function _fmtSuiviAliments(sheet) {
-  var NCOLS = 6;
-  var lastRow = Math.max(sheet.getLastRow(), 1);
-  var dataRows = Math.max(lastRow - 1, 0);
-
-  _header(sheet.getRange(1, 1, 1, NCOLS));
-  sheet.setRowHeight(1, 40);
-  sheet.setFrozenRows(1);
-
-  _widths(sheet, [100, 160, 140, 160, 160, 230]);
-
-  if (dataRows > 0) {
-    _stripes(sheet, 2, dataRows, NCOLS);
-    sheet.getRange(2, 1, dataRows, 1).setNumberFormat('dd/mm/yyyy');
-    sheet.getRange(2, 3, dataRows, 1).setNumberFormat('#,##0 "F/kg"');
+  var table = _formatDataTable(sheet, 4, 3, [110, 160, 140], 40);
+  if (table.dataRows > 0) {
+    sheet.getRange(table.dataStart, 1, table.dataRows, 1).setNumberFormat('dd/mm/yyyy');
+    sheet.getRange(table.dataStart, 3, table.dataRows, 1).setNumberFormat('#,##0 "F/kg"');
   }
-
-  _border(sheet.getRange(1, 1, lastRow, NCOLS));
 }

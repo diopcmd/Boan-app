@@ -29,9 +29,17 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
    - Les entrées SOP sont associées de façon déterministe au bon événement SOP, même en présence de plusieurs étapes voisines.
 
 2. **Reset cycle / fondateur**
-   - `saveCycle()` efface le contexte SOP du cycle précédent et synchronise immédiatement `Config_App`.
+   - `saveCycle()` est réservé au fondateur; il archive le cycle sortant, écrit `Config_Cycle` sur ses classeurs autorisés, vide les saisies de l'ancien cycle, initialise le stock et synchronise `Config_App` dans un ordre attendu.
+   - La configuration locale reste conservée jusqu'à confirmation distante; la reprise mémorise les étapes `config` → `clear` → `stock` → `configApp` et ne répète pas les étapes déjà confirmées.
+   - Les saisies opérationnelles sont bloquées tant que la synchronisation du nouveau cycle reste en attente, pour éviter qu'une reprise de nettoyage n'efface de nouvelles entrées.
+   - Les classeurs visés respectent les permissions du rôle; le rôle RGA réconcilie sa copie de `Config_Cycle` au chargement si le fondateur vient de démarrer un nouveau cycle.
    - Le flag `sopResetAt` est persisté pour que le reset soit visible par tous les acteurs.
    - Les dates `_last*` sont vidées proprement pour éviter que des marqueurs de cycle précédent polluent la nouvelle phase.
+
+3. **Cohérence Google Sheets**
+   - Les plages et colonnes de `Pesees`, `Stock_Nourriture` et `Historique_Cycles` correspondent aux valeurs réellement écrites; le script de formatage respecte les lignes d'en-tête et de données.
+   - `Config_App` sérialise ses remplacements pour éviter qu'un effacement ancien arrive après une écriture plus récente.
+   - `appendRow()` recherche la première ligne vide réelle et signale une table pleine au lieu d'écraser sa dernière ligne.
 
 ---
 
@@ -96,11 +104,11 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 ### Saisies quotidiennes (gérant / fondateur)
 - **Fiche journalière** — nb bêtes, alimentation, eau, état enclos, alertes si nourris=NON ou eau=NON
 - **Checklist SOP** — vérification procédures (nettoyage, désinfection, quarantaine…) + score compliance X/6
-- **Mouvements de stock** — ajout, consommation, inventaire aliments, rapport mensuel partageable
+- **Mouvements de stock** — arrivages et correction d’inventaire à la quantité réellement pesée; la correction remplace le solde estimé de l’aliment, sans être comptée comme un nouvel arrivage
 - **Plan alimentaire** — M1 : 4 kg Ripas + 2 kg Maïs pilé/tête/jour; M2 et suivants : 3 kg de chaque (Ripas, Maïs pilé, Koray). Matin et soir sont détaillés; le fourrage de l’après-midi est à volonté, non chiffré et exclu des pesées.
 - **Consommation planifiée** — prépare les quantités du jour selon la phase et les bêtes actives; les ajouts et consommations manuels restent disponibles.
 - **Calcul du stock** — simulation quotidienne de chaque ingrédient; la couverture s’arrête quand un aliment requis manque, sans compenser par les stocks d’autres aliments.
-- **Pesées** — poids individuel par bête, calcul GMQ sur intervalles réels inter-pesées, alerte doublon
+- **Pesées** — poids individuel par bête, gains recalculés entre les poids datés (avec poids d’entrée individuel pour la première pesée), GMQ sur la durée réelle et alerte doublon
 - **Santé / Mortalité** — symptômes, traitement, coût, issue (décès → filtre automatique des bêtes décédées)
 - **Incidents** — signalement avec gravité, action corrective, clôture
 - **Bilan hebdo** — pré-rempli GMQ moyen + nb pesées, envoi vendredi avant 20h
@@ -217,16 +225,17 @@ Boan-app/
 | `Config_Cycle` A1:S1 | Fondateur | dateDebut, nbBetes, poidsDepart, race, ration, capital, objectifPrix, budgetSante, vétérinaire, foirail, commission, contactUrgence, peseeFreq, betes(JSON), stockLines(JSON), dureeMois, simCharges(JSON), prixAlim, **numCycle** |
 | `Config_App` A:B | Fondateur | Clé-valeur : objectifs, prix, **feedPlanVersion**, protocole SOP, dates de cycle, **numCnaas**, **numCycle** |
 | `Historique_Cycles` A:AC | Fondateur | A:AB : synthèse de clôture (28 colonnes); AC : snapshot JSON complet de `CYCLE` et des données de clôture |
-| `Fiche_Quotidienne` | Gérant + Fondateur | Saisies journalières |
-| `SOP_Check` | Gérant + Fondateur | Checklist SOP quotidienne |
-| `Pesees` | Gérant + Fondateur | Pesées individuelles par bête |
-| `Stock_Nourriture` A:G | Gérant + Fondateur | Date, aliment, kg signé, ration troupeau/jour, semaines par ingrédient, alerte, repas (Matin/Soir) |
+| `Fiche_Quotidienne` A:G | Gérant + Fondateur | Date, nombre de bêtes, nourris, eau, enclos, incident, description |
+| `SOP_Check` A:H | Gérant + Fondateur | Checklist SOP quotidienne |
+| `Pesees` A:G | Gérant + Fondateur | Date, ID, race, poids actuel, poids précédent, gain (kg), statut |
+| `Stock_Nourriture` A:G | Gérant + Fondateur | Date, aliment, quantité (kg), ration troupeau/jour, semaines, alerte, type de mouvement (`INVENTAIRE` pour une correction) |
 | `Incidents` | Gérant + Fondateur | Signalements incidents |
 | `Sante_Mortalite` | Gérant + Fondateur | Soins + décès (col G = OUI → bête décédée) |
-| `Hebdomadaire` | Gérant + Fondateur | Bilans hebdomadaires |
-| `KPI_Mensuels` | Fondateur | Trésorerie réelle mensuelle (col H) |
+| `Hebdomadaire` A:H | Gérant + Fondateur | Bilans hebdomadaires |
+| `KPI_Mensuels` A:K | Fondateur | Journal KPI; stock (D), poids (G), trésorerie réelle (H), alertes (I) |
+| `KPI_Hebdo` A:J | Fondateur | Semaine, effectif, stock (semaines), incidents, nourris et alerte |
 | `Ventes_Betes` A:K | Saisie commerciale; source Fondateur | Ventes de bêtes, lues par Fondateur/Commerciale/RGA |
-| `Suivi_Marche` | Saisie commerciale; source Fondateur | Prix foirail (Date, Foirail, Bas, Moy, Haut), lus par Fondateur/Commerciale/RGA |
+| `Suivi_Marche` A:E | Saisie commerciale; source Fondateur | Prix foirail (Date, Foirail, Bas, Moy, Haut), lus par Fondateur/Commerciale/RGA |
 | `Suivi_Aliments` A:C | Saisie Fondateur/Commerciale; source Fondateur | Prix par type, lus par Fondateur/Commerciale/RGA |
 
 ---

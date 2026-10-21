@@ -104,7 +104,7 @@ SENDGRID_TO
 
 > **Renommage** : le rôle `fallou` s'appelle désormais "commerciale" dans l'UI et les variables internes (`_sigComm`, guard `u==='fallou'` inchangé). Identifiants Vercel/Sheets inchangés.
 
-> **Règle de cohérence** : `Config_Cycle` est réconcilié depuis tous les SIDs; les journaux terrain miroir sont fusionnés par `_mergeMirroredRows()` sans compter deux fois les copies. Prix et ventes utilisent le classeur Fondateur comme source canonique. Le gérant conserve `SID_FONDATEUR` pour les écritures opérationnelles.
+> **Règle de cohérence** : `Config_Cycle` est réconcilié depuis les SIDs accessibles au rôle; les journaux terrain miroir sont fusionnés par `_mergeMirroredRows()` sans compter deux fois les copies. Prix et ventes utilisent le classeur Fondateur comme source canonique. Le gérant conserve `SID_FONDATEUR` pour les écritures opérationnelles.
 
 ---
 
@@ -200,19 +200,21 @@ Fusionne 7 onglets Sheets avec HISTORY local. Déduplication par clé `type|date
 
 | Onglet exact | Spreadsheets | Colonnes |
 |---|---|---|
-| `Fiche_Quotidienne` | Gérant + Fondateur | Date, NbBetes, Nourris, Eau, Enclos, Incident, Description |
-| `SOP_Check` | Gérant + Fondateur | Date, Net, Des, Rat, Eau, Stk, San, Prob |
-| `Stock_Nourriture` | Gérant + Fondateur | A:F stock et couverture; G repas Matin/Soir pour les consommations planifiées |
-| `Incidents` | Gérant + Fondateur | Date, IdBete, Type, Gravite(1-3), Description, Action, Cloture |
-| `Pesees` | Gérant + Fondateur | Date, IdBete, Race, Poids, PoidsPrec, Gain, Statut |
-| `Sante_Mortalite` | Gérant + Fondateur | Date, IdBete, Symptome, Traitement, Cout(r[4]), Resultat, Deces(r[6]='OUI') |
-| `Hebdomadaire` | Gérant + Fondateur | Semaine, NbBetes, Nourriture, Stock, Incidents, Poids, Alerte, Msg |
-| `KPI_Mensuels` | Fondateur | col H = trésorerie réelle |
+| `Fiche_Quotidienne` | Gérant + Fondateur | **A:G**, ligne 4+ : Date, NbBetes, Nourris, Eau, Enclos, Incident, Description |
+| `SOP_Check` | Gérant + Fondateur | **A:H**, ligne 4+ : Date, Net, Des, Rat, Eau, Stk, San, Prob |
+| `Stock_Nourriture` | Gérant + Fondateur | **A:G**, ligne 5+ : Date, aliment, quantité kg, ration/jour, semaines, alerte, mouvement (`INVENTAIRE` pour correction; vide pour mouvement normal) |
+| `Incidents` | Gérant + Fondateur | **A:G**, ligne 5+ : Date, IdBete, Type, Gravite(1-3), Description, Action, Cloture |
+| `Pesees` | Gérant + Fondateur | **A:G**, ligne 4+ : Date, IdBete, Race, Poids, PoidsPrec, Gain, Statut |
+| `Sante_Mortalite` | Gérant + Fondateur | **A:I**, ligne 5+ : Date, IdBete, Symptome, Traitement, Cout, Resultat, Deces (`OUI`), BCS, muqueuse |
+| `Hebdomadaire` | Gérant + Fondateur | **A:H**, ligne 4+ : Semaine, NbBetes, Nourris, Stock (semaines), Incidents, Poids, Alerte, Msg |
+| `KPI_Mensuels` | Fondateur | **A:K**, ligne 4+ : A=date, B=événement, D=stock net kg, G=poids kg, H=trésorerie FCFA, I=incidents/décès, K=note; E:F:J réservées |
+| `KPI_Hebdo` | Fondateur | **A:J**, ligne 4+ : Semaine, NbBetes, Stock (semaines), D:E réservées, incidents, G réservée, nourris, I réservée, alerte |
 | `Config_Passwords` | Fondateur | role, pwd_base64, updated_at, login_override |
 | `Config_Cycle` | Fondateur | **A1:S1** — A=dateDebut, B=nbBetes, C=poidsDepart, D=race, E=ration, F=capital, G=objectifPrix, H=budgetSante, I=vétérinaire, J=foirail, K=commission, L=contactUrgence, M=peseeFreq, N=betes(JSON), O=stockLines(JSON), P=dureeMois, **Q=simCharges(JSON)**, **R=prixAlim**, **S=numCycle** |
 | `Config_App` | Fondateur | A=clé, B=valeur — extensible (gmqCible, gmqWarn, poidsCible, poidsVenteMin, tauxMortMax, coutRevientMax, margeParBeteMin, alerteSeuilTreso, sopProtocol, dureeMois, lastFicheDate…) |
-| `Suivi_Marche` | Commerciale + Fondateur | Date, Foirail, Bas, Moy, Haut, Vol, Note |
-| `Suivi_Aliments` | Fondateur + RGA + Commerciale | Date, Type, Prix/kg — **à créer manuellement** (données ligne 4+) |
+| `Historique_Cycles` | Fondateur | **A:AC**, ligne 2+ : A:AB synthèse de clôture; AC snapshot JSON |
+| `Suivi_Marche` | Commerciale + Fondateur | **A:E**, ligne 4+ : Date, Foirail, Bas, Moy, Haut |
+| `Suivi_Aliments` | Fondateur + RGA + Commerciale | **A:C**, ligne 4+ : Date, Type, Prix/kg — onglet à créer manuellement |
 
 ---
 
@@ -221,19 +223,19 @@ Fusionne 7 onglets Sheets avec HISTORY local. Déduplication par clé `type|date
 ### _syncCycle / updateDureeMois / updatePeseeFreq
 
 ```js
-// _syncCycle() = helper partagé : réécrit Config_Cycle!A1:O1 dans les 4 sheets
+// _syncCycle() = helper partagé : réécrit Config_Cycle!A1:S1 dans les classeurs autorisés au rôle
 // Champs CYCLE synchronisés automatiquement : dateDebut, nbBetes, poidsDepart,
 //   race, ration, capital, objectifPrix, budgetSante, veterinaire, foirail,
-//   commission, contactUrgence, peseeFreq, betes[], stockLines[]
-// dureeMois est inclus implicitement via CYCLE.dureeMois au moment de l'appel
+//   commission, contactUrgence, peseeFreq, betes[], stockLines[], dureeMois,
+//   simCharges{}, prixAlim, numCycle
 // Règle : ne JAMAIS faire `CYCLE.peseeFreq=v;lsSet('cycle',CYCLE)` sans appeler _syncCycle()
 ```
 
 ### updateDureeMois — synchro durée cycle
 
 ```js
-// Modifie CYCLE.dureeMois localement ET réécrit Config_Cycle!A1:O1 dans les 4 sheets
-// Disponible fondateur / rga / commerciale depuis la sidebar
+// Modifie CYCLE.dureeMois localement ET réécrit Config_Cycle!A1:S1 sur les classeurs autorisés
+// Disponible fondateur uniquement depuis la sidebar
 // Même effet que saveCycle() sur ce seul paramètre
 function updateDureeMois(v) { /* v = 1–60 */ }
 ```
@@ -345,7 +347,7 @@ CYCLE.ration = 15; // NE PAS FAIRE sans lsSet('cycle', CYCLE) + _syncCycle()
 Toute écriture dans `CYCLE` doit être suivie de :
 ```js
 lsSet('cycle', CYCLE);      // persiste localStorage
-_syncCycle();               // écrit Config_Cycle!A1 dans les 4 sheets
+_syncCycle();               // écrit Config_Cycle!A1:S1 sur les classeurs autorisés au rôle
 // OU pour les champs Config_App seulement :
 _syncConfigApp();           // écrit Config_App!A:B dans sheet fondateur
 ```
@@ -363,7 +365,7 @@ var arr = [1, 2,, 3];        // ❌ fatal
 
 ```
 doLogin() → loadLiveData()
-  ÉTAPE 1 (bloquante) : Config_Cycle!A1:S1 fusionné sur tous les SIDs + Config_App!A:B (Fondateur canonique)
+  ÉTAPE 1 (bloquante) : Config_Cycle!A1:S1 fusionné depuis les SIDs accessibles au rôle + Config_App!A:B (Fondateur canonique)
     → CYCLE.* synchronisé, MOCK.betes/treso seedés, wipe si nouveau cycle
   VAGUE 1 (parallèle) : Pesees + Stock_Nourriture A:G + KPI_Mensuels + Sante_Mortalite
     → MOCK.gmq, MOCK.stock, MOCK.treso, MOCK.betes, LIVE.deceased
@@ -404,7 +406,7 @@ L6013  viewLiv()          L6776  viewMarche()
 //    Sans ça : parseFloat("2 000") = 2 → prix/stocks/poids faux
 
 // 2. encodeURIComponent sur le NOM DE FEUILLE UNIQUEMENT
-//    encodeURIComponent('Stock_Nourriture!A4:G200') → '%3A' rejette la plage
+//    encodeURIComponent('Stock_Nourriture!A5:G500') → '%3A' rejette la plage
 
 // 3. JAMAIS INSERT_ROWS dans les onglets formatés
 //    appendRow() = READ colonne A → compter lignes → PUT ligne vide exacte
@@ -529,9 +531,10 @@ Gérant tab today :
   Sélecteur fréquence pesée réservé fondateur uniquement
 ```
 
-### Sidebar — structure globale (sans input — évite reset au re-render) — fondateur/rga/commerciale — plage 1–60 mois — `updateDureeMois(v)` → `_syncCycle()`
+### Sidebar — structure globale (sans input — évite reset au re-render) — fondateur — plage 1–60 mois — `updateDureeMois(v)` → `_syncCycle()` + `_syncConfigApp()`
 - **Rappel pesée** : boutons compacts 7/14/21/30j — **fondateur uniquement** — `updatePeseeFreq(v)` → `_syncCycle()`
-- Les deux contrôles synchronisent `Config_Cycle!A1:O1` dans les 4 sheets — tous les acteurs verront la nouvelle valeur au prochain `loadLiveData`
+- Le contrôle de durée synchronise Config_Cycle et Config_App depuis le rôle fondateur; le rappel de pesée est également réservé au fondateur.
+- Les écritures Config_Cycle ciblent uniquement les classeurs autorisés au rôle (fondateur : Fondateur/Gérant/Commerciale; RGA : Fondateur/Gérant/RGA).
 - Durée cycle et Rappel pesée sont dans le `sb-body` scrollable (pas dans le footer fixe)
 
 ### PWA — Clavier mobile
@@ -723,4 +726,3 @@ if (_pendingArch && _pendingArch.dateDebut && SID.fondateur) {
 | `8512048` | **fix** : sidebar gérant — supprime boutons Fiche/SOP/Pesée inutiles + fréquence pesée réservée fondateur |
 | `337c697` | **fix** : sb-foot gérant invisible — div orphelin qui fermait sb-body prématurément |
 | `c0f3b1e` | **fix** : CNAAS oninput→onblur (évite saut clavier) + docs mis à jour |
-
