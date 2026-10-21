@@ -27,12 +27,12 @@ export default async function handler(req, res) {
 
   const { action, sid, range, values, data, requests, updates } = req.body || {};
   if (!action || !sid || !range) {
-    if (['batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives'].indexOf(action) === -1) {
+    if (['batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid'].indexOf(action) === -1) {
       return res.status(400).json({ error: 'Paramètres manquants' });
     }
   }
 
-  if (['read', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives'].indexOf(action) === -1) {
+  if (['read', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
 
@@ -54,7 +54,11 @@ export default async function handler(req, res) {
   try {
     let response, responseData;
 
-    if (action === 'updateObjectives') {
+    if (action === 'ensureHistoryGrid') {
+      const result = await ensureHistoryGridCapacity(sid, [{ range, values: [] }], headers);
+      return res.status(result.ok ? 200 : 502).json(result);
+
+    } else if (action === 'updateObjectives') {
       const configUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Config_App!A1:B200?valueRenderOption=UNFORMATTED_VALUE`;
       response = await fetch(configUrl, { headers });
       responseData = await response.json();
@@ -141,7 +145,24 @@ export default async function handler(req, res) {
         body: JSON.stringify({ values: [values] }),
       });
       responseData = await response.json();
-      return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
+      if ((!response.ok || (responseData && responseData.error)) && isHistoryGridLimitError(responseData)) {
+        const repair = await ensureHistoryGridCapacity(sid, [{ range, values: [values] }], headers);
+        if (repair.ok) {
+          response = await fetch(`${baseUrl}?valueInputOption=USER_ENTERED`, {
+            method: 'PUT', headers,
+            body: JSON.stringify({ values: [values] }),
+          });
+          responseData = await response.json();
+        } else {
+          responseData = responseData || {};
+          responseData.error = responseData.error || {};
+          responseData.error = { message: `${responseData.error?.message || 'Écriture Historique_Cycles échouée'}; ${repair.error}` };
+        }
+      }
+      return res.status(200).json({
+        ok: response.ok && !(responseData && responseData.error),
+        error: responseData && responseData.error && responseData.error.message,
+      });
 
     } else if (action === 'clear') {
       response = await fetch(`${baseUrl}:clear`, {
@@ -159,8 +180,12 @@ export default async function handler(req, res) {
         body: batchBody,
       });
       responseData = await response.json();
-      if (!response.ok && isMissingConfigCycleRange(responseData)) {
-        const repair = await ensureConfigCycleSheet(sid, headers);
+      if ((!response.ok || (responseData && responseData.error)) && isGridLimitError(responseData)) {
+        const repair = isMissingConfigCycleRange(responseData)
+          ? await ensureConfigCycleSheet(sid, headers)
+          : isHistoryGridLimitError(responseData)
+            ? await ensureHistoryGridCapacity(sid, data || [], headers)
+            : { ok: false, error: 'Aucune réparation automatique disponible pour cette plage' };
         if (!repair.ok) {
           return res.status(200).json({
             ok: false,
@@ -173,7 +198,10 @@ export default async function handler(req, res) {
         });
         responseData = await response.json();
       }
-      return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
+      return res.status(200).json({
+        ok: response.ok && !(responseData && responseData.error),
+        error: responseData && responseData.error && responseData.error.message,
+      });
 
     } else if (action === 'batchUpdateSpreadsheet') {
       response = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}:batchUpdate`, {
@@ -193,6 +221,75 @@ function isMissingConfigCycleRange(responseData) {
   const message = responseData && responseData.error && responseData.error.message;
   return typeof message === 'string'
     && /Unable to parse range:\s*'?Config_Cycle!/i.test(message);
+}
+
+function isGridLimitError(responseData) {
+  const message = responseData && responseData.error && responseData.error.message;
+  return typeof message === 'string' && /exceeds grid limits/i.test(message);
+}
+
+function isHistoryGridLimitError(responseData) {
+  const message = responseData && responseData.error && responseData.error.message;
+  return isGridLimitError(responseData)
+    && typeof message === 'string'
+    && /Historique_Cycles!/i.test(message);
+}
+
+function columnNumber(letters) {
+  return letters.split('').reduce((number, letter) => number * 26 + letter.charCodeAt(0) - 64, 0);
+}
+
+function ensureHistoryGridCapacity(sid, updates, headers) {
+  const requirements = (updates || []).reduce((required, update) => {
+    const match = String(update && update.range || '').match(/^'?Historique_Cycles'?!([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/i);
+    if (!match) return required;
+    const startColumn = columnNumber(match[1].toUpperCase());
+    const startRow = Number(match[2]);
+    const endColumn = match[3] ? columnNumber(match[3].toUpperCase()) : startColumn;
+    const endRow = match[4] ? Number(match[4]) : startRow;
+    const values = update.values || [];
+    return {
+      columns: Math.max(required.columns, endColumn, startColumn + values.reduce((max, row) => Math.max(max, (row || []).length), 0) - 1),
+      rows: Math.max(required.rows, endRow, startRow + values.length - 1),
+    };
+  }, { columns: 0, rows: 0 });
+  if (!requirements.columns || !requirements.rows) {
+    return Promise.resolve({ ok: false, error: 'Plage Historique_Cycles impossible à analyser' });
+  }
+
+  const spreadsheetUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}?fields=sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))`;
+  return fetch(spreadsheetUrl, { headers }).then((metadataResponse) => metadataResponse.json().then((metadata) => {
+    if (!metadataResponse.ok || metadata.error) {
+      return { ok: false, error: `Vérification de la grille Historique_Cycles impossible: ${metadata.error?.message || 'erreur Google Sheets'}` };
+    }
+    const sheet = (metadata.sheets || []).find((entry) => entry.properties && entry.properties.title === 'Historique_Cycles');
+    if (!sheet) return { ok: false, error: 'Onglet Historique_Cycles introuvable dans le classeur Fondateur' };
+    const properties = sheet.properties;
+    const grid = properties.gridProperties || {};
+    const nextGrid = {};
+    if ((grid.columnCount || 0) < requirements.columns) nextGrid.columnCount = requirements.columns;
+    if ((grid.rowCount || 0) < requirements.rows) nextGrid.rowCount = requirements.rows;
+    if (!Object.keys(nextGrid).length) {
+      return { ok: true, changed: false };
+    }
+    return fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}:batchUpdate`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        requests: [{
+          updateSheetProperties: {
+            properties: { sheetId: properties.sheetId, gridProperties: nextGrid },
+            fields: Object.keys(nextGrid).map((key) => `gridProperties.${key}`).join(','),
+          },
+        }],
+      }),
+    }).then((resizeResponse) => resizeResponse.json().then((result) => {
+      if (!resizeResponse.ok || result.error) {
+        return { ok: false, error: `Extension de la grille Historique_Cycles impossible: ${result.error?.message || 'erreur Google Sheets'}` };
+      }
+      return { ok: true };
+    }));
+  })).catch((error) => ({ ok: false, error: error.message || 'Erreur lors de la réparation de la grille Historique_Cycles' }));
 }
 
 async function ensureConfigCycleSheet(sid, headers) {
@@ -360,6 +457,15 @@ function authorizeSheetsAccess(payload, sid, range, action, extra) {
     }
     if (JSON.stringify(objectiveUpdates).length > 45000) {
       return { ok:false, err:'Configuration des objectifs trop volumineuse' };
+    }
+    return { ok:true };
+  }
+
+  if (action === 'ensureHistoryGrid') {
+    if (role !== 'fondateur'
+      || String(sid) !== String(process.env.SID_FONDATEUR)
+      || range !== 'Historique_Cycles!A1:AC2') {
+      return { ok:false, err:'Extension de la grille Historique_Cycles non autorisée' };
     }
     return { ok:true };
   }

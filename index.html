@@ -6975,24 +6975,29 @@ function _archiveCycle(snap) {
     snap.numCycle || '',          // AB — Numéro de cycle
     fullSnapshot                  // AC — Configuration complète + snapshot de clôture
   ];
-  return sheetsProxy('read', SID.fondateur, 'Historique_Cycles!AC1:AC200').then(function(existing){
-    if (!existing || existing.ok === false) {
-      return {ok:false, err:existing && existing.error || 'Lecture de l’archive cycle impossible'};
+  return sheetsProxy('ensureHistoryGrid', SID.fondateur, 'Historique_Cycles!A1:AC2').then(function(gridResult){
+    if (!gridResult || gridResult.ok === false) {
+      return {ok:false, err:gridResult && (gridResult.error || gridResult.err) || 'Préparation de la grille Historique_Cycles impossible'};
     }
-    var archiveRows = existing.values || [];
-    var headerWrite = archiveRows[0] && archiveRows[0][0]
-      ? Promise.resolve({ok:true})
-      : sheetsProxyWriteMatrix(SID.fondateur, 'Historique_Cycles!AC1', [['Snapshot cycle JSON']]);
-    return headerWrite.then(function(headerResult){
-      if (!headerResult || headerResult.ok === false) {
-        return {ok:false, err:headerResult && (headerResult.error || headerResult.err) || 'En-tête snapshot impossible à écrire'};
+    return sheetsProxy('read', SID.fondateur, 'Historique_Cycles!AC1:AC200').then(function(existing){
+      if (!existing || existing.ok === false) {
+        return {ok:false, err:existing && existing.error || 'Lecture de l’archive cycle impossible'};
       }
-      var alreadyArchived = archiveRows.slice(1).some(function(entry){
-        if (!entry || !entry[0]) return false;
-        try { return JSON.parse(entry[0]).id === archiveId; } catch(e) { return false; }
+      var archiveRows = existing.values || [];
+      var headerWrite = archiveRows[0] && archiveRows[0][0]
+        ? Promise.resolve({ok:true})
+        : sheetsProxyWriteMatrix(SID.fondateur, 'Historique_Cycles!AC1', [['Snapshot cycle JSON']]);
+      return headerWrite.then(function(headerResult){
+        if (!headerResult || headerResult.ok === false) {
+          return {ok:false, err:headerResult && (headerResult.error || headerResult.err) || 'En-tête snapshot impossible à écrire'};
+        }
+        var alreadyArchived = archiveRows.slice(1).some(function(entry){
+          if (!entry || !entry[0]) return false;
+          try { return JSON.parse(entry[0]).id === archiveId; } catch(e) { return false; }
+        });
+        if (alreadyArchived) return {ok:true, alreadyArchived:true};
+        return appendRow(SID.fondateur, 'Historique_Cycles!A:AC', row);
       });
-      if (alreadyArchived) return {ok:true, alreadyArchived:true};
-      return appendRow(SID.fondateur, 'Historique_Cycles!A:AC', row);
     });
   }).catch(function(err){ return {ok:false, err:err && err.message || 'Erreur lecture archive cycle'}; });
 }
