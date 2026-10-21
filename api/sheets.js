@@ -152,11 +152,27 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
 
     } else if (action === 'batchUpdateValues') {
-      response = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate?valueInputOption=USER_ENTERED`, {
+      const batchUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate?valueInputOption=USER_ENTERED`;
+      const batchBody = JSON.stringify({ data: data || [] });
+      response = await fetch(batchUrl, {
         method: 'POST', headers,
-        body: JSON.stringify({ data: data || [] }),
+        body: batchBody,
       });
       responseData = await response.json();
+      if (!response.ok && isMissingConfigCycleRange(responseData)) {
+        const repair = await ensureConfigCycleSheet(sid, headers);
+        if (!repair.ok) {
+          return res.status(200).json({
+            ok: false,
+            error: `${responseData.error?.message || 'Écriture Config_Cycle échouée'}; ${repair.error}`,
+          });
+        }
+        response = await fetch(batchUrl, {
+          method: 'POST', headers,
+          body: batchBody,
+        });
+        responseData = await response.json();
+      }
       return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
 
     } else if (action === 'batchUpdateSpreadsheet') {
@@ -171,6 +187,50 @@ export default async function handler(req, res) {
   } catch (e) {
     return res.status(500).json({ error: e.message });
   }
+}
+
+function isMissingConfigCycleRange(responseData) {
+  const message = responseData && responseData.error && responseData.error.message;
+  return typeof message === 'string'
+    && /Unable to parse range:\s*'?Config_Cycle!/i.test(message);
+}
+
+async function ensureConfigCycleSheet(sid, headers) {
+  const spreadsheetUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}?fields=sheets.properties(sheetId,title)`;
+  const metadataResponse = await fetch(spreadsheetUrl, { headers });
+  const metadata = await metadataResponse.json();
+  if (!metadataResponse.ok || metadata.error) {
+    return {
+      ok: false,
+      error: `Vérification du classeur impossible: ${metadata.error?.message || 'erreur Google Sheets'}`,
+    };
+  }
+  const hasConfigCycle = (metadata.sheets || []).some(
+    (sheet) => sheet.properties && sheet.properties.title === 'Config_Cycle',
+  );
+  if (hasConfigCycle) {
+    return { ok: false, error: 'L’onglet Config_Cycle existe; la plage A1 reste invalide.' };
+  }
+
+  const addResponse = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}:batchUpdate`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ requests: [{ addSheet: { properties: { title: 'Config_Cycle' } } }] }),
+  });
+  const addResult = await addResponse.json();
+  if (addResponse.ok && !addResult.error) return { ok: true };
+
+  const verifyResponse = await fetch(spreadsheetUrl, { headers });
+  const verifyResult = await verifyResponse.json();
+  if (verifyResponse.ok && !verifyResult.error && (verifyResult.sheets || []).some(
+    (sheet) => sheet.properties && sheet.properties.title === 'Config_Cycle',
+  )) {
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    error: `Création de l’onglet Config_Cycle impossible: ${addResult.error?.message || 'erreur Google Sheets'}`,
+  };
 }
 
 // ── Google Token ──

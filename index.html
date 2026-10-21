@@ -4427,8 +4427,13 @@ function _syncCycle() {
     return Promise.all(allSids.map(function(sid) {
       return sheetsProxyWriteMatrix(sid, 'Config_Cycle!A1', [vals]);
     })).then(function(results) {
-      var failed = results.filter(function(result){ return !result || result.ok === false; });
-      if (failed.length) return {ok:false, error:failed[0].error || 'Ecriture Config_Cycle échouée'};
+      var failedIndex = results.findIndex(function(result){ return !result || result.ok === false; });
+      if (failedIndex >= 0) {
+        var failedSid = allSids[failedIndex];
+        var workbook = failedSid === SID.fondateur ? 'Fondateur' : failedSid === SID.gerant ? 'Gérant' : 'RGA';
+        var failedResult = results[failedIndex] || {};
+        return {ok:false, error:'Classeur '+workbook+' — '+(failedResult.error || 'Ecriture Config_Cycle échouée')};
+      }
       return {ok:true};
     });
   });
@@ -5212,8 +5217,13 @@ function _syncPendingCycleSetup() {
     var configWrite=setupStage==='config'?Promise.all(uniqueSids.map(function(sid){
       return sheetsProxyWriteMatrix(sid,'Config_Cycle!A1',cycleValues);
     })).then(function(results){
-      var failed=results.filter(function(result){return !result||result.ok===false;});
-      if(failed.length) throw new Error(failed[0].error||failed[0].err||'Ecriture Config_Cycle échouée');
+      var failedIndex=results.findIndex(function(result){return !result||result.ok===false;});
+      if(failedIndex>=0) {
+        var failedSid=uniqueSids[failedIndex];
+        var workbook=failedSid===SID.fondateur?'Fondateur':failedSid===SID.gerant?'Gérant':'autre';
+        var failedResult=results[failedIndex]||{};
+        throw new Error('Classeur '+workbook+' — '+(failedResult.error||failedResult.err||'Ecriture Config_Cycle échouée'));
+      }
       lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'clear'});
     }):Promise.resolve();
 
