@@ -2924,6 +2924,8 @@ function _firstEmptyTableRow(rows, tableRange) {
 function _cycleSetupPending() {
   return !!lsGet('_cycleConfigPending');
 }
+var _pendingCycleSetupPromise = null;
+var _cycleContinueAfterPendingSync = false;
 
 function appendRow(sid, range, vals) {
   if (!sid) return Promise.resolve({ok:false, err:'SID spreadsheet non configuré — vérifier les variables SID_* dans Vercel'});
@@ -3116,10 +3118,7 @@ function loadLiveData() {
   if (_pendingCycle && (_pendingCycle.dateDebut || (_pendingCycle.cycle && _pendingCycle.cycle.dateDebut)) && S.user === 'fondateur') {
     CYCLE = Object.assign(CYCLE, _pendingCycle.cycle || _pendingCycle);
     S._cycleSaveInProgress = true;
-    _pendingSync = _syncPendingCycleSetup().then(function(){
-      lsSet('_cycleConfigPending', null);
-      lsSet('_cycleToArchive', null);
-      _clearSheetReadCache();
+    _pendingSync = _resumePendingCycleSetup().then(function(){
       S._cycleSaveInProgress = false;
       return {ok:true};
     }).catch(function(err){
@@ -5275,7 +5274,42 @@ function _syncPendingCycleSetup() {
   });
 }
 
+function _resumePendingCycleSetup() {
+  if (_pendingCycleSetupPromise) return _pendingCycleSetupPromise;
+  _pendingCycleSetupPromise = _syncPendingCycleSetup().then(function(){
+    lsSet('_cycleConfigPending',null);
+    lsSet('_cycleToArchive',null);
+    _clearSheetReadCache();
+    _pendingCycleSetupPromise = null;
+    if (_cycleContinueAfterPendingSync) {
+      _cycleContinueAfterPendingSync = false;
+      S._cycleSaveInProgress = false;
+      S.msg = 'ok:Nouveau cycle synchronisé dans Google Sheets';
+      _openCycleInitModal();
+    }
+    return {ok:true};
+  },function(error){
+    _pendingCycleSetupPromise = null;
+    throw error;
+  });
+  return _pendingCycleSetupPromise;
+}
+
 // Ouvre la modale init cycle (après clôture ou directement)
+function _openCycleInitModal() {
+  S._clotureOpen = false;
+  MODAL.open = true;
+  MODAL.step = 1;
+  MODAL.data = Object.assign({}, CYCLE);
+  MODAL.data.dateDebut = todayISO();
+  MODAL.data.ration = 6;
+  MODAL.data.feedPlanVersion = FEED_PLAN_VERSION;
+  MODAL.data.numCycle = (CYCLE.numCycle || 1) + (CYCLE.initialized ? 1 : 0);
+  MODAL.data.betes = [];
+  closeSB();
+  r();
+}
+
 function _ouvrirModalInit() {
   if(S.user!=='fondateur') {
     S.msg='err:Seul le fondateur peut démarrer ou réinitialiser un cycle';
@@ -5284,15 +5318,17 @@ function _ouvrirModalInit() {
   }
   var pendingCycle=lsGet('_cycleConfigPending');
   if(pendingCycle&&(pendingCycle.dateDebut||(pendingCycle.cycle&&pendingCycle.cycle.dateDebut))){
-    if(S._cycleSaveInProgress) return;
+    _cycleContinueAfterPendingSync=true;
     CYCLE=Object.assign(CYCLE,pendingCycle.cycle||pendingCycle);
+    if(S._cycleSaveInProgress) {
+      S.msg='sync:Synchronisation du cycle en cours — le formulaire s’ouvrira dès sa confirmation';
+      r();
+      return;
+    }
     S._cycleSaveInProgress=true;
     S.msg='sync:Reprise de la synchronisation du cycle '+(CYCLE.numCycle||'')+'…';
     r();
-    _syncPendingCycleSetup().then(function(){
-      lsSet('_cycleConfigPending',null);
-      lsSet('_cycleToArchive',null);
-      _clearSheetReadCache();
+    _resumePendingCycleSetup().then(function(){
       _syncSopProtocol();
       S._cycleSaveInProgress=false;
       S.msg='ok:Nouveau cycle synchronisé dans Google Sheets';
@@ -5304,20 +5340,7 @@ function _ouvrirModalInit() {
     });
     return;
   }
-  S._clotureOpen = false;
-  MODAL.open = true;
-  MODAL.step = 1;
-  MODAL.data = Object.assign({}, CYCLE);
-  // Toujours remettre la date à aujourd'hui pour le nouveau cycle
-  MODAL.data.dateDebut = todayISO();
-  MODAL.data.ration = 6;
-  MODAL.data.feedPlanVersion = FEED_PLAN_VERSION;
-  // Auto-incrémenter le numéro de cycle
-  MODAL.data.numCycle = (CYCLE.numCycle || 1) + (CYCLE.initialized ? 1 : 0);
-  // Réinitialiser la liste des bêtes pour qu'elle soit régénérée selon le nouveau nb
-  MODAL.data.betes = [];
-  closeSB();
-  r();
+  _openCycleInitModal();
 }
 
 function pageModal(){
