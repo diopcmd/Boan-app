@@ -30,6 +30,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 
 2. **Reset cycle / fondateur**
    - `saveCycle()` est réservé au fondateur; il archive le cycle sortant, écrit `Config_Cycle` sur ses classeurs autorisés, vide les saisies de l'ancien cycle, initialise le stock et synchronise `Config_App` dans un ordre attendu.
+   - La configuration `Config_Cycle` est synchronisée sur les classeurs Fondateur et Gérant; les autres rôles peuvent la lire depuis le classeur Fondateur, sans dépendre d'un onglet du classeur Commercial.
    - La configuration locale reste conservée jusqu'à confirmation distante; la reprise mémorise les étapes `config` → `clear` → `stock` → `configApp` et ne répète pas les étapes déjà confirmées.
    - Le formulaire de démarrage reste visible pendant la synchronisation; en cas d'échec, le message Sheets et un bouton de reprise apparaissent sans relancer l'archivage ni le nettoyage.
    - Les saisies opérationnelles sont bloquées tant que la synchronisation du nouveau cycle reste en attente, pour éviter qu'une reprise de nettoyage n'efface de nouvelles entrées.

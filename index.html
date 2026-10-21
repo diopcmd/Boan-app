@@ -4420,7 +4420,7 @@ function _syncCycle() {
       CYCLE.numCycle || 1                       // col S (index 18) — numéro du cycle
     ];
     var writableSids = S.user==='fondateur'
-      ? [SID.fondateur, SID.gerant, SID.commerciale]
+      ? [SID.fondateur, SID.gerant]
       : [SID.fondateur, SID.gerant, SID.rga];
     var allSids = writableSids.filter(Boolean);
     if (!allSids.length) return {ok:false, error:'Aucun SID Google configuré'};
@@ -5199,7 +5199,7 @@ function _syncPendingCycleSetup() {
     if(!token) throw new Error('Session Google indisponible');
     if(!SID.fondateur) throw new Error('Classeur Fondateur non configuré');
     var uniqueSids=[];
-    [SID.fondateur,SID.gerant,SID.commerciale].forEach(function(sid){
+    [SID.fondateur,SID.gerant].forEach(function(sid){
       if(sid&&uniqueSids.indexOf(sid)===-1) uniqueSids.push(sid);
     });
     var cycleValues=[[
