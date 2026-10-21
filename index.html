@@ -4039,8 +4039,13 @@ function _updateVenteTotal() {
 
 function _submitActual(type) {
   if (_cycleSetupPending()) {
-    var pendingError='Synchronisation du nouveau cycle en attente — relancez-la avant toute saisie';
     S.sending=false;
+    if (S.user === 'fondateur') {
+      S.msg='sync:Synchronisation du cycle requise — reprise automatique avant la saisie';
+      r();
+      return _retryPendingCycleSave(function(){ _submitActual(type); });
+    }
+    var pendingError='Synchronisation du nouveau cycle en attente — demandez au Fondateur de la relancer';
     S.msg='err:'+pendingError;
     r();
     return Promise.resolve({ok:false,err:pendingError});
@@ -4971,7 +4976,12 @@ function msgHtml(){
   if(!S.msg)return'';
   if(S.msg==='load')return'<div class="msg-load">'+(S._sendSheet?'📤 Envoi vers '+S._sendCount+' sheet(s) ('+S._sendSheet+')...':'📤 Envoi en cours...')+'</div>';
   if(S.msg.indexOf('ok:')===0)return'<div class="msg-ok">'+_escHtml(S.msg.replace('ok:',''))+'</div>';
-  return'<div class="msg-err">Erreur : '+_escHtml(S.msg.replace('err:',''))+'</div>';
+  var message=S.msg.replace(/^(err|sync):/,'');
+  return'<div class="msg-err">Erreur : '+_escHtml(message)
+    +(_cycleSetupPending()&&S.user==='fondateur'
+      ?'<button type="button" onclick="_retryPendingCycleSave()" style="display:block;width:100%;margin-top:8px">↻ Reprendre la synchronisation du cycle</button>'
+      :'')
+    +'</div>';
 }
 
 function pageResetPwd(){
@@ -5295,6 +5305,37 @@ function _resumePendingCycleSetup() {
   return _pendingCycleSetupPromise;
 }
 
+function _retryPendingCycleSave(onComplete) {
+  if (S._cycleSaveInProgress) return _pendingCycleSetupPromise || Promise.resolve({ok:false});
+  if (!_cycleSetupPending()) {
+    S._cycleSaveError = 'Aucune synchronisation de cycle en attente';
+    r();
+    return Promise.resolve({ok:false,error:S._cycleSaveError});
+  }
+  _cycleContinueAfterPendingSync = false;
+  S._cycleSaveInProgress = true;
+  S._cycleSaveError = '';
+  S.msg = 'sync:Reprise de la synchronisation du nouveau cycle…';
+  r();
+  return _resumePendingCycleSetup().then(function(){
+    MODAL.open = false;
+    S._cycleSaveInProgress = false;
+    S._cycleSaveError = '';
+    S.msg = 'ok:Nouveau cycle synchronisé dans Google Sheets';
+    _syncSopProtocol();
+    loadLiveData();
+    r();
+    if (typeof onComplete === 'function') onComplete();
+    return {ok:true};
+  }).catch(function(error){
+    S._cycleSaveInProgress = false;
+    S._cycleSaveError = error&&error.message||'Erreur Google Sheets';
+    S.msg = 'err:Synchronisation du nouveau cycle toujours en attente — '+S._cycleSaveError;
+    r();
+    return {ok:false,error:S._cycleSaveError};
+  });
+}
+
 // Ouvre la modale init cycle (après clôture ou directement)
 function _openCycleInitModal() {
   S._clotureOpen = false;
@@ -5498,12 +5539,16 @@ function pageModal(){
     +'</div>'
     +'<div style="display:flex;gap:6px;align-items:center">'+dotsHtml+'</div>'
     +'</div>'
-    +'<div class="modal-body">'+body+'</div>'
+    +'<div class="modal-body"'+(S._cycleSaveInProgress?' style="pointer-events:none;opacity:.8"':'')+'>'+body
+    +(S.msg&&/^(err|sync):/.test(S.msg)
+      ?'<div class="msg '+(S.msg.indexOf('sync:')===0?'load':'err')+'" role="status" style="margin-top:10px">'+_escHtml(S.msg.slice(3))+'</div>'
+      :'')
+    +'</div>'
     +'<div class="modal-foot">'
-    +(MODAL.step>1?'<button class="btn-sec" onclick="MODAL.step--;r()">← Retour</button>':'')
+    +(MODAL.step>1?'<button class="btn-sec" '+(S._cycleSaveInProgress?'disabled':'')+' onclick="MODAL.step--;r()">← Retour</button>':'')
     +(MODAL.step<4
-      ?'<button onclick="MODAL.step++;r()">Suivant →</button>'
-      :'<button '+(S._cycleSaveInProgress?'disabled':'')+' onclick="saveCycle()" style="background:#C8A06A;color:#0f1a0f;font-weight:700">'+(S._cycleSaveInProgress?'Archivage du cycle…':'Démarrer le cycle ✓')+'</button>')
+      ?'<button '+(S._cycleSaveInProgress?'disabled':'')+' onclick="MODAL.step++;r()">Suivant →</button>'
+      :'<button '+(S._cycleSaveInProgress?'disabled':'')+' onclick="'+(_cycleSetupPending()?'_retryPendingCycleSave()':'saveCycle()')+'" style="background:#C8A06A;color:#0f1a0f;font-weight:700">'+(S._cycleSaveInProgress?'Synchronisation en cours…':_cycleSetupPending()?'Reprendre la synchronisation ✓':'Démarrer le cycle ✓')+'</button>')
     +'</div>'
     +'</div></div>';
 }
@@ -6979,7 +7024,11 @@ function saveCycle(archiveConfirmed){
     r();
     return;
   }
-  if (S._cycleSaveInProgress && archiveConfirmed !== true) return;
+  if (S._cycleSaveInProgress && archiveConfirmed !== true) {
+    S.msg='sync:Enregistrement du cycle en cours…';
+    r();
+    return;
+  }
   var validationError = _cycleSaveValidationError(MODAL.data);
   if (validationError) { S.msg = 'err:'+validationError; r(); return; }
   // Résoudre les races custom avant sauvegarde
@@ -7080,10 +7129,14 @@ function saveCycle(archiveConfirmed){
     confirmArchiveAt(0).catch(function(err){
       S._cycleSaveInProgress = false;
       S.msg = 'err:Cycle non clôturé — archive non confirmée. '+(err && err.message || 'Réessayez après vérification de la connexion.');
+      S._cycleSaveError = err&&err.message||'Archive non confirmée';
       r();
     });
     return;
   }
+  S._cycleSaveInProgress = true;
+  S._cycleSaveError = '';
+  S.msg = 'sync:Enregistrement du nouveau cycle…';
   // ── Backup local IMMÉDIAT — protège contre perte réseau ou crash pendant le reset ──
   if (_prevCycleSnap && _prevCycleSnap.dateDebut) {
     lsSet('_cycleToArchive', _prevCycleSnap);
@@ -7135,7 +7188,7 @@ function saveCycle(archiveConfirmed){
   // Réinitialiser l'onglet actif pour éviter un état incohérent après reset cycle
   S.tab = USERS[S.user] && USERS[S.user].tabs ? USERS[S.user].tabs[0] : 'dashboard';
   S.sub = '';
-  MODAL.open = false;
+  MODAL.open = true;
   // Passer à l'app après validation
   S.page = 'app';
 
@@ -7183,7 +7236,8 @@ function saveCycle(archiveConfirmed){
   // ── Écriture Sheets + vidage données ancien cycle ──
   getTok().then(function(tk){
     if (!tk) {
-      S.msg = 'err:Cycle enregistré localement, synchronisation Google Sheets en attente';
+      S._cycleSaveError = 'Session Google indisponible';
+      S.msg = 'err:Cycle conservé localement, synchronisation en attente — '+S._cycleSaveError;
       LIVE.source = 'cache';
       S._cycleSaveInProgress = false;
       r();
@@ -7213,6 +7267,8 @@ function saveCycle(archiveConfirmed){
       lsSet('_cycleConfigPending', null);
       lsSet('_cycleToArchive', null);
       S._cycleSaveInProgress = false;
+      MODAL.open = false;
+      S._cycleSaveError = '';
       S.msg = 'ok:Nouveau cycle synchronisé dans Google Sheets';
       // 5. Rechargement complet depuis Sheets — Config_App est définitivement à jour
       _clearSheetReadCache(); // [fix] garantit relecture fraîche Config_Cycle + Stock_Nourriture
@@ -7221,12 +7277,20 @@ function saveCycle(archiveConfirmed){
     }).catch(function(err) {
       S._cycleSaveInProgress = false;
       S.msg = 'err:Cycle conservé localement, synchronisation en attente — ' + (err && err.message ? err.message : 'erreur Google Sheets');
+      S._cycleSaveError = err && err.message || 'Erreur Google Sheets';
       var pendingState=lsGet('_cycleConfigPending');
       if(!pendingState||!pendingState.stage) lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'config'});
       _clearSheetReadCache();
       _syncSopProtocol(); // [fix] recalcule même en cas d'erreur Sheets
       r();
     });
+  }).catch(function(err){
+    S._cycleSaveInProgress = false;
+    LIVE.source = 'cache';
+    S.msg = 'err:Cycle conservé localement, synchronisation en attente — '+(err&&err.message||'erreur Google Sheets');
+    S._cycleSaveError = err&&err.message||'Erreur Google Sheets';
+    if(!_cycleSetupPending()) lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'config'});
+    r();
   });
 }
 
@@ -7277,7 +7341,12 @@ function _resolveIncidentRowIdx(rows, inc, startRow) {
 // Écrit la clôture dans Google Sheets (gérant + fondateur + rga) en trouvant la ligne exacte
 function submitCloseInc() {
   if (_cycleSetupPending()) {
-    S.msg='err:Synchronisation du nouveau cycle en attente — relancez-la avant toute saisie';
+    if (S.user === 'fondateur') {
+      S.msg='sync:Synchronisation du cycle requise — reprise automatique avant la saisie';
+      r();
+      return _retryPendingCycleSave(submitCloseInc);
+    }
+    S.msg='err:Synchronisation du nouveau cycle en attente — demandez au Fondateur de la relancer';
     r();
     return;
   }
@@ -9851,7 +9920,12 @@ function _sopValider(idx){
 }
 function _sopInlineSave(idx, tous){
   if (_cycleSetupPending()) {
-    S.msg='err:Synchronisation du nouveau cycle en attente — relancez-la avant toute saisie';
+    if (S.user === 'fondateur') {
+      S.msg='sync:Synchronisation du cycle requise — reprise automatique avant la saisie';
+      r();
+      return _retryPendingCycleSave(function(){ _sopInlineSave(idx,tous); });
+    }
+    S.msg='err:Synchronisation du nouveau cycle en attente — demandez au Fondateur de la relancer';
     r();
     return;
   }
