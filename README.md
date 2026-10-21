@@ -132,7 +132,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - **Objectifs configurables** (fondateur + RGA) :
   - Zootechniques : GMQ cible/alerte, poids cible, poids vente min, taux mortalité max
   - Financiers : coût revient max, marge min/bête, plancher tréso
-  - **Marché & Ration** *(nouveau)* : prix aliment mid-cycle, prix vente visé, mix son/tourteau lié (total=100%), badge date de modification
+  - **Marché & Ration** : prix aliment mid-cycle, prix vente visé et badge de date de modification; le plan d'alimentation reste défini par le cycle
   - **Protocole SOP vétérinaire** *(dans onglet Livrables > SOP Véto)* : éditeur complet ajout/modification/suppression étapes J+N, types santé/pesée, réinitialisation standard. Persisté via `saveObjectifs()` (synchronisation automatique vers Sheets incluse).
   - **Réinitialisation SOP** : bouton Reset protocole — `_sopResetAt` enregistre la date du reset et filtre automatiquement les validations antérieures (actes effectués avant le reset ne comptent plus). Auto-sync de la feuille SOP_Protocol à l'ouverture du tab.
 - **SOP Véto** — calendrier timeline des actes J+N calculés depuis `CYCLE.dateDebut` :
@@ -142,7 +142,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
   - Suivi **par bête** : badge 🔄 X/N traitées (partiel) / ✅ N/N traitées (complet) — une bête traitée ne valide plus TOUTES les bêtes
   - Champ `sopLabel` sur chaque entrée SOP → isole les étapes proches (ex: Vitamine J+1 vs Déparasitage J+7 ne se valident plus mutuellement)
   - Pesée SOP → formulaire pesée avec bannière contextuelle J+N
-  - Éditeur du protocole (onglet SOP Véto) : ajout/modif/suppression étapes, persisté dans `Config_App` — **fondateur uniquement**
+  - Éditeur du protocole (onglet SOP Véto) : ajout/modif/suppression étapes, persisté dans `Config_App` — Fondateur (écriture complète) et RGA (mise à jour des seules clés d'objectifs autorisées)
 - **Cycles** — le cycle actif est toujours visible dans Livrables > Cycles ; les cycles clôturés apparaissent en accordéon (tap pour déplier) depuis `Historique_Cycles`. Archive A:AB de 28 indicateurs + AC snapshot JSON complet de la configuration et des données de clôture. Le démarrage du cycle suivant attend la confirmation d’archive; les retries sont idempotents. Backup localStorage (`_cycleToArchive`) protège contre perte réseau.
 - **Formulaire de clôture** (`pageClotureCycle`) — 3 blocs avant reset : 💰 Vente (recette + prix moyen/bête), 🐄 Approvisionnement (région, BCS, contexte Tabaski), 🩺 Santé (pathologies, vaccins). Tous optionnels.
 - **Numéro de cycle** — `CYCLE.numCycle` éditable par le fondateur (modal init + onglet Objectifs) ; IDs bêtes préfixés `Cx-NNN` ; affiché sur le dashboard hero card

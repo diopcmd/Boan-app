@@ -25,18 +25,18 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Session invalide' });
   }
 
-  const { action, sid, range, values, data, requests } = req.body || {};
+  const { action, sid, range, values, data, requests, updates } = req.body || {};
   if (!action || !sid || !range) {
-    if (['batchUpdateSpreadsheet', 'batchUpdateValues'].indexOf(action) === -1) {
+    if (['batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives'].indexOf(action) === -1) {
       return res.status(400).json({ error: 'Paramètres manquants' });
     }
   }
 
-  if (['read', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues'].indexOf(action) === -1) {
+  if (['read', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
 
-  var auth = authorizeSheetsAccess(sessionPayload, sid, range, action, { data: data, requests: requests });
+  var auth = authorizeSheetsAccess(sessionPayload, sid, range, action, { data: data, requests: requests, updates: updates });
   if (!auth.ok) {
     return res.status(403).json({ error: auth.err || 'Accès refusé' });
   }
@@ -54,7 +54,75 @@ export default async function handler(req, res) {
   try {
     let response, responseData;
 
-    if (action === 'read') {
+    if (action === 'updateObjectives') {
+      const configUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Config_App!A1:B200?valueRenderOption=UNFORMATTED_VALUE`;
+      response = await fetch(configUrl, { headers });
+      responseData = await response.json();
+      if (!response.ok || responseData.error) {
+        return res.status(502).json({ ok:false, error:responseData.error?.message || 'Lecture Config_App impossible' });
+      }
+
+      const rows = responseData.values || [];
+      const updatesByKey = updates || {};
+      const updateRows = [];
+      const usedRows = {};
+      const serializedUpdates = {};
+      const existingKeys = {};
+      Object.keys(updatesByKey).forEach((key) => {
+        const serialized = JSON.stringify(updatesByKey[key]);
+        serializedUpdates[key] = serialized;
+      });
+      const invalidKeys = Object.keys(serializedUpdates).filter((key) => typeof serializedUpdates[key] !== 'string');
+      if (invalidKeys.length) {
+        return res.status(400).json({ ok:false, error:`Valeur d'objectif invalide: ${invalidKeys.join(', ')}` });
+      }
+      Object.keys(updatesByKey).forEach((key) => {
+        rows.forEach((row, index) => {
+          if (row && row[0] === key) {
+            const rowNumber = index + 1;
+            usedRows[rowNumber] = true;
+            existingKeys[key] = true;
+            updateRows.push({ range:`Config_App!A${rowNumber}:B${rowNumber}`, values:[[key, serializedUpdates[key]]] });
+          }
+        });
+      });
+
+      let nextBlankRow = 1;
+      const missingKeys = [];
+      Object.keys(updatesByKey).forEach((key) => {
+        if (existingKeys[key]) return;
+        while (nextBlankRow <= 200 && (
+          usedRows[nextBlankRow]
+          || (rows[nextBlankRow - 1] || []).slice(0, 2).some((cell) => cell !== null && cell !== undefined && cell !== '')
+        )) {
+          nextBlankRow++;
+        }
+        if (nextBlankRow > 200) {
+          missingKeys.push(key);
+          return;
+        }
+        usedRows[nextBlankRow] = true;
+        updateRows.push({ range:`Config_App!A${nextBlankRow}:B${nextBlankRow}`, values:[[key, serializedUpdates[key]]] });
+        nextBlankRow++;
+      });
+      if (missingKeys.length) {
+        return res.status(400).json({ ok:false, error:`Config_App est pleine; clés manquantes: ${missingKeys.join(', ')}` });
+      }
+      if (!updateRows.length) {
+        return res.status(400).json({ ok:false, error:'Aucun objectif à synchroniser' });
+      }
+
+      response = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate?valueInputOption=RAW`, {
+        method:'POST', headers,
+        body:JSON.stringify({ data:updateRows }),
+      });
+      responseData = await response.json();
+      return res.status(response.ok && !responseData.error ? 200 : 502).json({
+        ok:response.ok && !responseData.error,
+        error:responseData.error?.message,
+      });
+
+    } else if (action === 'read') {
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers });
       responseData = await response.json();
       return res.status(200).json({ ok: true, values: responseData.values || [] });
@@ -213,13 +281,42 @@ function authorizeSheetsAccess(payload, sid, range, action, extra) {
     return { ok: false, err: 'SID non autorisé pour ce rôle' };
   }
 
+  if (action === 'updateObjectives') {
+    if (['fondateur', 'rga'].indexOf(role) === -1 || String(sid) !== String(process.env.SID_FONDATEUR)) {
+      return { ok:false, err:'Mise à jour des objectifs non autorisée pour ce rôle ou ce classeur' };
+    }
+    var objectiveKeys = [
+      'gmqCible', 'gmqWarn', 'poidsCible', 'poidsVenteMin', 'tauxMortMax',
+      'coutRevientMax', 'margeParBeteMin', 'alerteSeuilTreso', 'prixAlim',
+      'objectifPrix',       '_mktUpdated', 'sopProtocol', 'sopResetAt'
+    ];
+    var objectiveUpdates = extra.updates;
+    if (!objectiveUpdates || typeof objectiveUpdates !== 'object' || Array.isArray(objectiveUpdates)) {
+      return { ok:false, err:'Objectifs à synchroniser invalides' };
+    }
+    var requestedKeys = Object.keys(objectiveUpdates);
+    if (!requestedKeys.length || requestedKeys.some(function(key) { return objectiveKeys.indexOf(key) === -1; })) {
+      return { ok:false, err:'Clé de configuration non autorisée' };
+    }
+    if (JSON.stringify(objectiveUpdates).length > 45000) {
+      return { ok:false, err:'Configuration des objectifs trop volumineuse' };
+    }
+    return { ok:true };
+  }
+
   if (action === 'batchUpdateSpreadsheet') {
     var addTitles = parseAddSheetRequests(extra.requests);
     if (!addTitles.length) return { ok: false, err: 'batchUpdate non autorisé' };
     for (var i = 0; i < addTitles.length; i++) {
       var t = addTitles[i];
       if (KNOWN_SHEETS.indexOf(t) === -1) return { ok: false, err: 'Feuille non autorisée' };
-      if (!canWriteSheet(role, t)) return { ok: false, err: 'Écriture non autorisée pour ce rôle' };
+      var rgaProtocolCreation = role === 'rga'
+        && String(sid) === String(process.env.SID_FONDATEUR)
+        && addTitles.length === 1
+        && Array.isArray(extra.requests)
+        && extra.requests.length === 1
+        && t === 'SOP_Protocol';
+      if (!canWriteSheet(role, t) && !rgaProtocolCreation) return { ok: false, err: 'Écriture non autorisée pour ce rôle' };
     }
     return { ok: true };
   }
@@ -231,7 +328,11 @@ function authorizeSheetsAccess(payload, sid, range, action, extra) {
       var rg = arr[j] && arr[j].range;
       var sh = extractSheetName(rg);
       if (!sh || KNOWN_SHEETS.indexOf(sh) === -1) return { ok: false, err: 'Feuille non autorisée' };
-      if (!canWriteSheet(role, sh)) return { ok: false, err: 'Écriture non autorisée pour ce rôle' };
+      var rgaProtocolRange = role === 'rga'
+        && String(sid) === String(process.env.SID_FONDATEUR)
+        && sh === 'SOP_Protocol'
+        && ['SOP_Protocol!A1', 'SOP_Protocol!A3', 'SOP_Protocol!A5'].indexOf(rg) >= 0;
+      if (!canWriteSheet(role, sh) && !rgaProtocolRange) return { ok: false, err: 'Écriture non autorisée pour ce rôle' };
     }
     return { ok: true };
   }
@@ -242,7 +343,11 @@ function authorizeSheetsAccess(payload, sid, range, action, extra) {
   }
 
   if (action === 'append' || action === 'write' || action === 'clear') {
-    if (!canWriteSheet(role, sheet)) return { ok: false, err: 'Écriture non autorisée pour ce rôle' };
+    var rgaProtocolClear = action === 'clear'
+      && role === 'rga'
+      && String(sid) === String(process.env.SID_FONDATEUR)
+      && range === 'SOP_Protocol!A5:G55';
+    if (!canWriteSheet(role, sheet) && !rgaProtocolClear) return { ok: false, err: 'Écriture non autorisée pour ce rôle' };
   }
 
   return { ok: true };

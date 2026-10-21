@@ -25,7 +25,7 @@ var USERS = {
 | Feuille | Fondateur | Gérant | RGA | Commerciale | Notes |
 |---|---|---|---|---|---|
 | **Config_Cycle** | ✅ R/W | ✅ R | ✅ R | ✅ R | Source fondateur, écrit par fondateur+RGA seulement |
-| **Config_App** | ✅ W | ❌ - | ❌ - | ❌ - | SID.fondateur uniquement |
+| **Config_App** | ✅ R/W | ❌ - | ✅ R / objectifs ciblés | ❌ - | Écriture complète Fondateur; endpoint limité aux clés d'objectifs pour le RGA |
 | **Pesees** | ✅ R | ✅ R/W | ✅ R | ❌ - | SID.gerant — validation rôle en ligne 2844 |
 | **Stock_Nourriture** | ✅ R | ✅ R/W | ✅ R | ❌ - | SID.gerant |
 | **Fiche_Quotidienne** | ✅ R | ✅ R/W | ✅ R | ❌ - | SID.gerant |
@@ -489,13 +489,13 @@ function readSheet(sid, range) {
 ### saveObjectifs() — persistance Config_App
 Écrit dans `Config_App!A:B` du sheet fondateur :
 - gmqCible, gmqWarn, poidsCible, poidsVenteMin, tauxMortMax, coutRevientMax
-- margeParBeteMin, alerteSeuilTreso, mixSon, mixTourteau
+- margeParBeteMin, alerteSeuilTreso
 - **prixAlim, objectifPrix, _mktUpdated** *(ajout commit 7db6560)*
 - dureeMois, sopProtocol (JSON)
 - **numCnaas** — N° contrat assurance CNAAS *(ajout commit 9766040)*
-- **sopResetAt** — date ISO du dernier reset SOP *(ajout commit ff578e2)*
+- **sopResetAt** — date ISO du dernier reset SOP (`CYCLE._sopResetAt` côté application; ajout commit ff578e2)
 
-**Auto-sync SOP** *(commit 9766040)* : après écriture Config_App réussie, appelle `_syncSopProtocol()` — le tableau `SOP_Protocol` dans Sheets est systématiquement synchronisé sans action séparée.
+**Auto-sync SOP** *(commit 9766040)* : `saveObjectifs()` attend la synchronisation de `SOP_Protocol` en plus de `Config_App` et `Config_Cycle`; la source canonique reste le classeur Fondateur.
 
 **N° CNAAS dans modal init** *(commit 9766040)* : le champ `numCnaas` est maintenant éditable dès le step 2 du modal d'initialisation de cycle (plus besoin de passer par Go/No-Go pour le renseigner).
 
@@ -704,7 +704,8 @@ R  prixAlim        FCFA/kg aliment
 S  numCycle        numéro du cycle en cours (entier, éditable par le fondateur)
 ```
 
-### Config_App — A:B (clé-valeur)
+### Config_App — A:B (clé-valeur; Fondateur source canonique)
+Le Fondateur peut réécrire la configuration complète. Le RGA peut lire la configuration et mettre à jour uniquement les clés d'objectifs explicitement autorisées par l'API; il ne dispose pas d'un droit général d'écriture sur cet onglet.
 ```
 gmqCible           kg/j — ex. 1.1
 gmqWarn            kg/j — seuil alerte orange — ex. 0.9
@@ -718,8 +719,8 @@ feedPlanVersion    identifiant du plan fixe de repas — `boan-meals-v1`
 prixAlim           FCFA/kg — ex. 280
 objectifPrix       FCFA/kg poids vif — ex. 2000
 _mktUpdated        DD/MM/YYYY — date modif paramètres marché
-sopProtocol        JSON — tableau étapes vétérinaires (fondateur uniquement)
-sopResetAt         JSON ISO YYYY-MM-DD — date du dernier reset SOP (null si jamais réinitialisé)
+sopProtocol        JSON — tableau étapes vétérinaires (édition Fondateur/RGA)
+sopResetAt         JSON ISO YYYY-MM-DD — date du dernier reset SOP (null si jamais réinitialisé; stocké depuis CYCLE._sopResetAt)
 numCnaas           JSON texte — N° contrat assurance CNAAS (ex: "CNAAS-2025-00123")
 dureeMois          mois — durée prévue cycle
 cycleDebut         ISO YYYY-MM-DD — dupliqué pour accès rapide

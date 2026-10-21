@@ -256,7 +256,9 @@ Synchronisé par `_syncCycle()` sur les classeurs autorisés au rôle actif.
 | R | 17 | prixAlim | FCFA/kg (prix générique de repli) | `350` |
 | S | 18 | numCycle | nombre | `1` |
 
-### 4.2 `Config_App` (A:B — clé/valeur, fondateur uniquement)
+### 4.2 `Config_App` (A:B — clé/valeur, Fondateur source canonique)
+
+Le Fondateur peut remplacer toute la configuration. Le RGA peut lire l'onglet et mettre à jour uniquement une liste blanche de clés d'objectifs via l'API; il ne dispose pas d'un droit général d'écriture.
 
 | Clé | Type | Description |
 |---|---|---|
@@ -270,7 +272,7 @@ Synchronisé par `_syncCycle()` sur les classeurs autorisés au rôle actif.
 | `alerteSeuilTreso` | nombre | Seuil alerte trésorerie FCFA |
 | `feedPlanVersion` | texte | Identifiant du plan de repas appliqué à tous les rôles |
 | `sopProtocol` | JSON | Protocole SOP véto `[{j,ico,label,type,note}]` |
-| `_sopResetAt` | nombre | Timestamp dernier reset SOP |
+| `sopResetAt` | texte ISO | Date du dernier reset SOP (`CYCLE._sopResetAt` côté application) |
 | `numCnaas` | texte | N° police CNAAS |
 | `_lastFicheDate` | DD/MM/YYYY | Dernière fiche quotidienne |
 | `_lastSopDate` | DD/MM/YYYY | Dernier SOP check |

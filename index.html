@@ -2824,7 +2824,7 @@ function getTok() {
   });
 }
 
-function sheetsProxy(action, sid, range, values) {
+function sheetsProxy(action, sid, range, values, extra) {
   if (!S.sessionToken) {
     return Promise.resolve({ ok:false, error:'Session invalide' });
   }
@@ -2834,7 +2834,7 @@ function sheetsProxy(action, sid, range, values) {
       'Content-Type': 'application/json',
       'X-Session-Token': S.sessionToken || ''
     },
-    body: JSON.stringify({ action: action, sid: sid, range: range, values: values })
+    body: JSON.stringify(Object.assign({ action: action, sid: sid, range: range, values: values }, extra || {}))
   })
   .then(function(res){ return res.json(); })
   .then(function(data){
@@ -9687,8 +9687,13 @@ function _sopEntryAfterReset(h) {
 // Réécrit intégralement l'onglet SOP_Protocol dans Sheets (clear + PUT).
 // Appelé après toute modification du protocole ou validation d'un acte SOP.
 function _syncSopProtocol() {
-  var _validSids = [SID.gerant, SID.fondateur, SID.rga].filter(Boolean);
-  if (!_validSids.length) return;
+  var _validSids = S.user==='fondateur'
+    ? [SID.fondateur, SID.gerant]
+    : S.user==='rga'
+      ? [SID.fondateur]
+      : [];
+  _validSids = _validSids.filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
+  if (!_validSids.length) return Promise.resolve({ok:true, skipped:true});
 
   var _proto = _getSopProtocol();
   var _pdDeb  = parseISO(CYCLE.dateDebut);
@@ -9754,48 +9759,50 @@ function _syncSopProtocol() {
     return [evt.j, evt.label, evt.type==='pesee'?'Pesée':'Santé', evt.ico||'', evt.note||'', _statut, _dateReal];
   });
 
-  getTok().then(function(tk) {
-    if (!tk) return;
+  return Promise.resolve().then(function() {
     var _sheet  = 'SOP_Protocol';
     var _hdr1   = [['PROTOCOLE SOP VÉT\u00c9RINAIRE \u2014 BOAN', '', '', '', '', 'Cycle '+(CYCLE.numCycle||1), 'G\u00e9n\u00e9r\u00e9 auto']];
     var _hdr3   = [['J+', 'Libellé', 'Type', 'Icône', 'Note protocole', 'Statut', 'Date réalisation']];
 
     function _writeOnSid(sid) {
-      var _enc = encodeURIComponent(_sheet);
-      // 1. Effacer A5:G55
-      return sheetsProxyClear(sid, _sheet+'!A5:G55')
-      // 2. Écrire les données
-      .then(function() {
-        return sheetsProxyWriteMatrix(sid, _sheet+'!A5', _rows);
-      })
-      // 3. Si l'onglet n'existe pas, le créer + écrire en-têtes + données
-      .then(function(d) {
-        if (d && d.ok !== false) return d;
-        var _em = (d && (d.error || d.err)) || '';
-        if (_em.indexOf('Unable to parse range') === -1 && _em.indexOf('not found') === -1) return d;
-        // Créer l'onglet
-        return sheetsProxyBatchUpdateSpreadsheet(sid, [{addSheet:{properties:{title:_sheet}}}])
-        .then(function() {
-          // Écrire titre (A1) + en-têtes colonnes (A3)
-          return sheetsProxyBatchUpdateValues(sid, [
-              {range:_sheet+'!A1', values:_hdr1},
-              {range:_sheet+'!A3', values:_hdr3},
-              {range:_sheet+'!A5', values:_rows}
-            ]);
+      function writeTable() {
+        var ranges=[
+          {range:_sheet+'!A1',values:_hdr1},
+          {range:_sheet+'!A3',values:_hdr3}
+        ];
+        if(_rows.length) ranges.push({range:_sheet+'!A5',values:_rows});
+        return sheetsProxyBatchUpdateValues(sid,ranges);
+      }
+      return sheetsProxyClear(sid,_sheet+'!A5:G55').then(function(result){
+        if(result&&result.ok) return writeTable();
+        var message=(result&&(result.error||result.err))||'Effacement du protocole SOP échoué';
+        if(message.indexOf('Unable to parse range')===-1&&message.indexOf('not found')===-1) {
+          return {ok:false,error:message};
+        }
+        return sheetsProxyBatchUpdateSpreadsheet(sid,[{addSheet:{properties:{title:_sheet}}}]).then(function(createResult){
+          if(!createResult||!createResult.ok) {
+            return {ok:false,error:createResult&&(createResult.error||createResult.err)||'Création de SOP_Protocol échouée'};
+          }
+          return writeTable();
         });
-      })
-      .catch(function(e){ console.warn('[SOP_Protocol]', sid, e.message); });
+      }).catch(function(error){
+        return {ok:false,error:error&&error.message||'Synchronisation de SOP_Protocol échouée'};
+      });
     }
 
-    // Écrire le titre et les en-têtes aussi (non destructif — toujours utile)
-    _validSids.forEach(function(sid){
-      sheetsProxyBatchUpdateValues(sid, [
-          {range:_sheet+'!A1', values:_hdr1},
-          {range:_sheet+'!A3', values:_hdr3}
-        ]).catch(function(){});
-      _writeOnSid(sid);
+    return Promise.all(_validSids.map(function(sid){
+      return _writeOnSid(sid).then(function(result){
+        return result&&result.ok
+          ? {ok:true,sid:sid}
+          : {ok:false,sid:sid,error:result&&(result.error||result.err)||'Synchronisation de SOP_Protocol échouée'};
+      });
+    })).then(function(results){
+      var failed=results.filter(function(result){return !result||!result.ok;});
+      return failed.length
+        ? {ok:false,error:failed[0].error||'Synchronisation de SOP_Protocol échouée'}
+        : {ok:true};
     });
-  }).catch(function(e){ console.warn('[SOP_Protocol] getTok:', e.message); });
+  }).catch(function(e){ return {ok:false,error:e&&e.message||'Synchronisation de SOP_Protocol échouée'}; });
 }
 function _sopValider(idx){
   var _proto = _getSopProtocol();
@@ -9908,11 +9915,35 @@ function _sopInlineSave(idx, tous){
   r();
 }
 function saveObjectifs(){
-  if(!SID.fondateur && !SID.rga){ alert('SID non configuré'); return; }
+  if(['fondateur','rga'].indexOf(S.user)===-1) {
+    setStatusMsg('err:Seul le fondateur ou le RGA peut modifier les objectifs',4000);
+    return;
+  }
+  if(!SID.fondateur) {
+    setStatusMsg('err:Classeur Google requis non configuré',4000);
+    return;
+  }
   lsSet('cycle', CYCLE);
-  // Synchroniser aussi Config_Cycle : le numéro de cycle est stocké en colonne S.
-  Promise.all([_syncConfigApp(), _syncCycle(), _syncSopProtocol()]).then(function(results){
-    var failed = (results||[]).filter(function(result){ return result && result.ok === false; });
+  var objectiveUpdates={
+    gmqCible:CYCLE.gmqCible,
+    gmqWarn:CYCLE.gmqWarn,
+    poidsCible:CYCLE.poidsCible,
+    poidsVenteMin:CYCLE.poidsVenteMin,
+    tauxMortMax:CYCLE.tauxMortMax,
+    coutRevientMax:CYCLE.coutRevientMax,
+    margeParBeteMin:CYCLE.margeParBeteMin,
+    alerteSeuilTreso:CYCLE.alerteSeuilTreso,
+    prixAlim:CYCLE.prixAlim||0,
+    objectifPrix:CYCLE.objectifPrix||2000,
+    _mktUpdated:CYCLE._mktUpdated||'',
+    sopProtocol:CYCLE.sopProtocol||null,
+    sopResetAt:CYCLE._sopResetAt||''
+  };
+  var configSync=S.user==='fondateur'
+    ? _syncConfigApp()
+    : sheetsProxy('updateObjectives',SID.fondateur,'',null,{updates:objectiveUpdates});
+  Promise.all([configSync, _syncCycle(), _syncSopProtocol()]).then(function(results){
+    var failed = (results||[]).filter(function(result){ return !result || result.ok === false; });
     if (failed.length) {
       setStatusMsg('err:Erreur lors de l\'enregistrement (' + (failed[0].error||'Sheets') + ')', 4000);
     } else {
