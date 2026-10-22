@@ -1029,17 +1029,17 @@ function _feedStockStatus(mvts, heads, asOfISO) {
     (events[iso]||[]).forEach(function(e){ bal[e.type]=e.mode==='corriger'?e.kg:(bal[e.type]||0)+e.kg; });
   }
   var date=parseISO(start);
-  for(var guard=0; date && _feedIso(date)<today && guard<1000; guard++){
+  for(var guard=0; date && _feedIso(date)<=today && guard<1000; guard++){
     var iso=_feedIso(date);
     applyEvents(iso);
     var perHead=_feedPlanForDate(iso).perHead;
     Object.keys(perHead).forEach(function(t){ bal[t]=Math.max(0,(bal[t]||0)-perHead[t]*count); });
     date.setDate(date.getDate()+1);
   }
-  applyEvents(today);
   var items=types.map(function(t){
     var b=bal[t]||0, days=0, inPlan=false, runout=null;
     var d=parseISO(today);
+    d.setDate(d.getDate()+1);
     for(var day=0; day<365; day++){
       var need=(_feedPlanForDate(_feedIso(d)).perHead[t]||0)*count;
       if(need>0){ inPlan=true; if(b+0.0001<need){ runout=_feedIso(d); break; } b-=need; }
@@ -2309,28 +2309,16 @@ var _configAppTabOk  = false; // flag : onglet Config_App déjà créé ce cycle
 function resetActivity() { LAST_ACTIVITY = Date.now(); }
 
 // ── OFFLINE MODE ──
-// Queue pour les écritures échouées — replay automatique au retour online
-var _OFFLINE_QUEUE = [];
-function _replayOfflineQueue() {
-  if (!_OFFLINE_QUEUE.length) return;
-  setStatusMsg('🔄 Reconnexion — envoi des données en attente...', 3000);
-  var queue = _OFFLINE_QUEUE.slice();
-  _OFFLINE_QUEUE = [];
-  lsSet('offline_queue', []);
-  queue.forEach(function(fn) {
-    try { fn(); } catch(e) { console.error('[offline-retry]', e); }
-  });
-}
 window.addEventListener('online', function() {
   if (S.page === 'app') {
     console.log('[offline] Connexion rétablie');
-    _replayOfflineQueue();
-    refreshActorData(true);
+    ONLINE = true;
+    _flushOfflineWrites().then(function(){ refreshActorData(true); });
   }
 });
 window.addEventListener('offline', function() {
   console.log('[offline] Mode hors-ligne activé');
-  setStatusMsg('⚠️ Hors-ligne — données enregistrées localement', 0);
+  setStatusMsg('⚠️ Hors ligne — les prochaines saisies seront conservées localement en attente', 0);
 });
 
 // ── STANDARDIZED ERROR HANDLER ──
@@ -2361,24 +2349,7 @@ setInterval(function() {
 
 // Statut connexion
 var ONLINE = navigator.onLine;
-var OFFLINE_QUEUE = lsGet('offline_queue') || [];
-function saveToQueue(range, vals) {
-  OFFLINE_QUEUE.push({range:range, vals:vals, ts:Date.now()});
-  if (OFFLINE_QUEUE.length > 30) OFFLINE_QUEUE = OFFLINE_QUEUE.slice(-30);
-  lsSet('offline_queue', OFFLINE_QUEUE);
-}
-function flushQueue() {
-  if (!ONLINE || !OFFLINE_QUEUE.length) return;
-  var item = OFFLINE_QUEUE.shift();
-  lsSet('offline_queue', OFFLINE_QUEUE);
-  if (item && item.range && item.vals) {
-    appendRow(SID.gerant, item.range, item.vals).then(function(res){
-      if (res && res.ok) { setTimeout(flushQueue, 300); }
-      else { OFFLINE_QUEUE.unshift(item); lsSet('offline_queue', OFFLINE_QUEUE); }
-    });
-  }
-}
-window.addEventListener('online',  function(){ ONLINE=true;  r(); setTimeout(flushQueue, 500); });
+window.addEventListener('online', function(){ ONLINE=true; r(); });
 window.addEventListener('offline', function(){ ONLINE=false; r(); });
 
 // Modal init cycle
@@ -2764,9 +2735,8 @@ function doLogin() {
     LAST_ACTIVITY = Date.now();
     S.page = 'app';
     _saveNavState();
-    loadLiveData();             // sync immédiate — SID déjà peuplu00e9
+    _flushOfflineWrites().then(function(){ loadLiveData(); });
     setTimeout(rebuildAlimList, 50);
-    setTimeout(loadPesees, 50);  // LIVE.pesees + LIVE.beteIds
     setTimeout(loadPrix, 100);
     setTimeout(loadAlimPrix, 150);
     r();
@@ -2924,67 +2894,249 @@ function _firstEmptyTableRow(rows, tableRange) {
 function _cycleSetupPending() {
   return !!lsGet('_cycleConfigPending');
 }
+
+function _offlineWrites() {
+  var writes = lsGet('offline_writes');
+  return Array.isArray(writes) ? writes : [];
+}
+function _persistOfflineWrites(writes) {
+  try {
+    localStorage.setItem('boanr_offline_writes', JSON.stringify(writes));
+    return true;
+  } catch(e) {
+    S._lsQuotaError = true;
+    console.error('[offline-write] sauvegarde locale impossible', e);
+    return false;
+  }
+}
+function _enqueueOfflineWrite(sid, range, vals, targetLine) {
+  var writes = _offlineWrites();
+  var item = {
+    id: Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),
+    sid: sid, range: range, vals: vals.slice(), targetLine: targetLine || null,
+    createdAt: Date.now()
+  };
+  writes.push(item);
+  return _persistOfflineWrites(writes) ? item : null;
+}
+function _removeOfflineWrite(id) {
+  var writes = _offlineWrites().filter(function(item){return item.id!==id;});
+  _persistOfflineWrites(writes);
+}
+function _columnName(index) {
+  var name = '';
+  while (index > 0) {
+    var remainder = (index-1)%26;
+    name = String.fromCharCode(65+remainder)+name;
+    index = Math.floor((index-1)/26);
+  }
+  return name;
+}
+function _rowMatchesWrite(row, vals) {
+  if (!Array.isArray(row)) return false;
+  for (var i=0; i<vals.length; i++) {
+    var expected = vals[i];
+    var actual = row[i];
+    if (expected === '' || expected === null || expected === undefined) {
+      if (actual !== '' && actual !== null && actual !== undefined) return false;
+    } else if (String(actual) !== String(expected)) {
+      return false;
+    }
+  }
+  return true;
+}
+function _rowIsEmpty(row) {
+  return !row || !row.some(function(value){return value!==''&&value!==null&&value!==undefined;});
+}
+function _firstUnreservedTableRow(rows, tableRange, sid, sheetName, currentId) {
+  var reserved = _offlineWrites().filter(function(item){
+    return item.id!==currentId && item.sid===sid && item.range.split('!')[0]===sheetName && item.targetLine;
+  }).map(function(item){return item.targetLine;});
+  var capacity = tableRange.end-tableRange.start+1;
+  for (var i=0; i<capacity; i++) {
+    var line = tableRange.start+i;
+    var row = rows && rows[i];
+    if (reserved.indexOf(line)===-1 && _rowIsEmpty(row)) return line;
+  }
+  return null;
+}
+function _offlinePendingResult(item, error) {
+  return {
+    ok: true,
+    pending: true,
+    pendingId: item && item.id,
+    err: 'Saisie conservée localement; synchronisation en attente'+(error?': '+error:'')
+  };
+}
+
 var _pendingCycleSetupPromise = null;
 var _cycleContinueAfterPendingSync = false;
 
 function appendRow(sid, range, vals) {
   if (!sid) return Promise.resolve({ok:false, err:'SID spreadsheet non configuré — vérifier les variables SID_* dans Vercel'});
-  return getTok().then(function(tk) {
-    if (!tk) return {ok:false, err:'Token invalide'};
-    var sheetName = range.split('!')[0];
-    var tr = TABLE_RANGES[sheetName];
-    if (!tr) {
-      // Feuille non référencée — append classique hors tableau formaté
-      return sheetsProxy('append', sid, range, vals)
-        .then(function(d){
-          if (!d.ok) return {ok:false,err:d.error||'Erreur append'};
-          _clearSheetReadCache();
-          return {ok:true};
-        });
-    }
-    // 1. Lire la première colonne et trouver une véritable ligne vide sans écraser de données
-    var readRange = sheetName+'!A'+tr.start+':A'+tr.end;
-    return sheetsProxy('read', sid, readRange)
-      .then(function(d){
-        if (!d.ok) return {ok:false, err:d.error||'Erreur lecture'};
-        var targetLine = _firstEmptyTableRow(d.values || [], tr);
-        if (targetLine === null) return {ok:false, err:'Tableau "'+sheetName+'" complet (ligne '+tr.end+')'};
-        // 3. Écrire exactement à cette ligne (PUT — aucune insertion de ligne)
-        var writeRange = sheetName+'!A'+targetLine;
-        return sheetsProxy('write', sid, writeRange, vals).then(function(w){
-          if (!w.ok) return {ok:false, err:w.error||'Erreur écriture'};
-          return {ok:true};
-        });
-      })
-      .then(function(d){
-        if (!d.ok) {
-          var _em = d.err || '';
-          // Onglet inexistant → le créer automatiquement et réessayer une fois
-          if (_em.indexOf('Unable to parse range') !== -1 || _em.indexOf('not found') !== -1) {
-            return sheetsProxyBatchUpdateSpreadsheet(sid, [{addSheet:{properties:{title:sheetName}}}])
-            .then(function(){
-              var _rr2 = sheetName+'!A'+tr.start+':A'+tr.end;
-              return sheetsProxy('read', sid, _rr2)
-              .then(function(d2){
-                if (!d2.ok) return {ok:false, err:d2.error||'Erreur lecture'};
-                var _tl2=_firstEmptyTableRow(d2.values||[],tr);
-                if(_tl2===null) return {ok:false,err:'Tableau "'+sheetName+'" complet (ligne '+tr.end+')'};
-                var _wr2 = sheetName+'!A'+_tl2;
-                return sheetsProxy('write', sid, _wr2, vals);
-              }).then(function(d3){
-                if (!d3.ok) return {ok:false,err:d3.error||'Erreur écriture'};
-                _clearSheetReadCache();
-                return {ok:true};
-              });
-            }).catch(function(){ return {ok:false, err:'Impossible de créer l\'onglet "'+sheetName+'" — vérifier les permissions'}; });
-          }
-          return {ok:false, err:_em};
-        }
+  var sheetName = range.split('!')[0];
+  var tr = TABLE_RANGES[sheetName];
+  if (!tr) {
+    return getTok().then(function(tk) {
+      if (!tk) return {ok:false, err:'Token invalide'};
+      return sheetsProxy('append', sid, range, vals).then(function(d){
+        if (!d.ok) return {ok:false,err:d.error||'Erreur append'};
         _clearSheetReadCache();
         return {ok:true};
-      })
-      .catch(function(e){return{ok:false,err:e.message};});
-  }).catch(function(e){return{ok:false,err:e.message};});
+      });
+    }).catch(function(e){return{ok:false,err:e.message};});
+  }
+
+  function queueWithoutTarget(error) {
+    var item = _enqueueOfflineWrite(sid, range, vals, null);
+    return item ? _offlinePendingResult(item, error) : {ok:false,err:'Impossible de conserver la saisie hors ligne; libérez de l’espace local et réessayez'};
+  }
+  function createMissingSheet(error) {
+    var message = String(error||'');
+    if (message.indexOf('Unable to parse range')===-1 && message.indexOf('not found')===-1) {
+      return Promise.resolve(null);
+    }
+    return sheetsProxyBatchUpdateSpreadsheet(sid, [{addSheet:{properties:{title:sheetName}}}])
+      .then(function(result){
+        return result && result.ok ? {created:true} : {created:false};
+      }).catch(function(){return {created:false};});
+  }
+  function allocateAndWrite(sheetCreated) {
+    var readRange = sheetName+'!A'+tr.start+':A'+tr.end;
+    return sheetsProxy('read', sid, readRange).then(function(readResult){
+      if (!readResult.ok) {
+        return createMissingSheet(readResult.error).then(function(created){
+          if (created && created.created && !sheetCreated) return allocateAndWrite(true);
+          if (!ONLINE || /fetch|network|connexion|timeout/i.test(readResult.error||'')) {
+            return queueWithoutTarget(readResult.error);
+          }
+          return {ok:false,err:readResult.error||'Erreur lecture'};
+        });
+      }
+      var targetLine = _firstUnreservedTableRow(readResult.values||[],tr,sid,sheetName,null);
+      if (targetLine === null) return {ok:false,err:'Tableau "'+sheetName+'" complet (ligne '+tr.end+')'};
+      var item = _enqueueOfflineWrite(sid,range,vals,targetLine);
+      if (!item) return {ok:false,err:'Impossible de sécuriser la saisie localement; libérez de l’espace et réessayez'};
+      return sheetsProxy('write',sid,sheetName+'!A'+targetLine,vals).then(function(writeResult){
+        if (writeResult.ok) {
+          _removeOfflineWrite(item.id);
+          _clearSheetReadCache();
+          return {ok:true};
+        }
+        return _offlinePendingResult(item,writeResult.error);
+      });
+    }).catch(function(error){
+      return queueWithoutTarget(error && error.message || error);
+    });
+  }
+  if (!ONLINE) return Promise.resolve(queueWithoutTarget('appareil hors ligne'));
+  return getTok().then(function(token){
+    if (!token) return queueWithoutTarget('session Google indisponible');
+    return allocateAndWrite(false);
+  }).catch(function(error){
+    return queueWithoutTarget(error && error.message || error);
+  });
+}
+
+function _replayOfflineWrite(item, retriedMissingSheet) {
+  var tableName = item.range.split('!')[0];
+  var tableRange = TABLE_RANGES[tableName];
+  if (!tableRange || !item.sid || !Array.isArray(item.vals)) return Promise.resolve({ok:false});
+  if (Object.keys(SID).every(function(key){return SID[key]!==item.sid;})) {
+    return Promise.resolve({ok:false,skipped:true});
+  }
+
+  function persistTarget(line) {
+    item.targetLine = line;
+    var writes = _offlineWrites().map(function(saved){
+      if (saved.id===item.id) saved.targetLine=line;
+      return saved;
+    });
+    return _persistOfflineWrites(writes);
+  }
+  function writeTarget(line) {
+    if (!persistTarget(line)) return Promise.resolve({ok:false});
+    return sheetsProxy('write',item.sid,tableName+'!A'+line,item.vals).then(function(result){
+      if (!result.ok) return {ok:false};
+      _removeOfflineWrite(item.id);
+      _clearSheetReadCache();
+      return {ok:true};
+    });
+  }
+  function allocateNewTarget() {
+    var readRange = tableName+'!A'+tableRange.start+':A'+tableRange.end;
+    return sheetsProxy('read',item.sid,readRange).then(function(result){
+      if (!result.ok) return {ok:false};
+      var line = _firstUnreservedTableRow(result.values||[],tableRange,item.sid,tableName,item.id);
+      return line === null ? {ok:false} : writeTarget(line);
+    });
+  }
+  function ensureSheet(error) {
+    var message = String(error||'');
+    if (retriedMissingSheet || (message.indexOf('Unable to parse range')===-1 && message.indexOf('not found')===-1)) {
+      return Promise.resolve({ok:false});
+    }
+    return sheetsProxyBatchUpdateSpreadsheet(item.sid,[{addSheet:{properties:{title:tableName}}}]).then(function(result){
+      if (!result || !result.ok) return {ok:false};
+      return _replayOfflineWrite(item,true);
+    });
+  }
+
+  if (!item.targetLine) return allocateNewTarget().then(function(result){
+    if (result.ok) return result;
+    return sheetsProxy('read',item.sid,tableName+'!A'+tableRange.start+':A'+tableRange.end)
+      .then(function(readResult){
+        return readResult.ok ? {ok:false} : ensureSheet(readResult.error);
+      });
+  });
+
+  var lastColumn = _columnName(item.vals.length);
+  var rowRange = tableName+'!A'+item.targetLine+':'+lastColumn+item.targetLine;
+  return sheetsProxy('read',item.sid,rowRange).then(function(rowResult){
+    if (!rowResult.ok) return ensureSheet(rowResult.error);
+    var row = rowResult.values && rowResult.values[0];
+    if (_rowMatchesWrite(row,item.vals)) {
+      _removeOfflineWrite(item.id);
+      _clearSheetReadCache();
+      return {ok:true};
+    }
+    if (_rowIsEmpty(row)) return writeTarget(item.targetLine);
+    return allocateNewTarget();
+  });
+}
+
+var _offlineWriteFlushRunning = false;
+function _flushOfflineWrites() {
+  if (!ONLINE || !S.sessionToken || _offlineWriteFlushRunning) return Promise.resolve({sent:0});
+  var queue = _offlineWrites();
+  if (!queue.length) return Promise.resolve({sent:0});
+  _offlineWriteFlushRunning = true;
+  setStatusMsg('🔄 Reconnexion — synchronisation des saisies en attente...',3000);
+  var sent = 0;
+  return queue.reduce(function(chain,item){
+    return chain.then(function(){
+      return _replayOfflineWrite(item).then(function(result){
+        if (result.ok) sent++;
+      }).catch(function(error){
+        console.error('[offline-write] reprise impossible',item.range,error);
+      });
+    });
+  },Promise.resolve()).then(function(){
+    _offlineWriteFlushRunning = false;
+    if (sent) {
+      _clearSheetReadCache();
+      setStatusMsg('ok:'+sent+' saisie(s) synchronisée(s)',4000);
+      r();
+    } else if (_offlineWrites().length) {
+      setStatusMsg('err:'+_offlineWrites().length+' saisie(s) toujours en attente — vérifiez la connexion et les accès Sheets',6000);
+      r();
+    }
+    return {sent:sent};
+  }).catch(function(error){
+    _offlineWriteFlushRunning = false;
+    console.error('[offline-write] reprise échouée',error);
+    return {sent:sent};
+  });
 }
 
 // ── Lecture Google Sheets ──
@@ -3007,7 +3159,8 @@ function readSheet(sid, range, opts) {
     if (!d.ok) return null;
     return d.values || [];
   }).then(function(values) {
-    _sheetReadCache[_key] = { ts: Date.now(), values: values };
+    if (values === null) delete _sheetReadCache[_key];
+    else _sheetReadCache[_key] = { ts: Date.now(), values: values };
     delete _sheetReadInFlight[_key];
     return values;
   }).catch(function() {
@@ -3061,6 +3214,8 @@ function loadLiveData() {
   if (_LIVE_LOADING) return; // évite 2 chargements Sheets simultanés (auto-refresh + submit)
   _LIVE_LOADING = true;
   LIVE.source = 'loading';
+  LIVE._readWarnings = [];
+  if (_offlineWrites().length) LIVE._readWarnings.push('écritures locales en attente');
 
   // ── Retry archivage si un cycle précédent n'a pas pu être écrit (perte réseau) ──
   // On vide _cycleToArchive AVANT l'appel pour éviter double-écriture si loadLiveData
@@ -3106,10 +3261,16 @@ function loadLiveData() {
   }
   var _step1Sids=_uniqSidsLocal([sidFondateur,sidGerant,sidRga,sidCommerciale]);
   function _readStep1All(range) {
-    if (!_step1Sids.length) return Promise.resolve([]);
+    if (!_step1Sids.length) {
+      LIVE._readWarnings.push(range);
+      return Promise.resolve([]);
+    }
     return Promise.all(_step1Sids.map(function(sid){
       return readSheet(sid, range).catch(function(){ return null; });
-    }));
+    })).then(function(rowSets){
+      if (rowSets.some(function(rows){return rows===null;})) LIVE._readWarnings.push(range);
+      return rowSets;
+    });
   }
 
   // Rejouer une configuration de cycle non confirmée avant toute lecture distante.
@@ -3374,14 +3535,47 @@ function loadLiveData() {
       (arr || []).forEach(function(s){ if (s && out.indexOf(s) === -1) out.push(s); });
       return out;
     }
+    function _includePendingWrites(rows, range) {
+      var sheetName = range.split('!')[0];
+      var bySid = {};
+      _offlineWrites().forEach(function(item){
+        if (!item || !item.range || item.range.split('!')[0]!==sheetName || !Array.isArray(item.vals)) return;
+        (bySid[item.sid] = bySid[item.sid] || []).push(item.vals);
+      });
+      var rowSets = Array.isArray(rows) ? [rows] : [];
+      Object.keys(bySid).forEach(function(sid){rowSets.push(bySid[sid]);});
+      return rowSets.length ? _mergeMirroredRows(rowSets) : rows;
+    }
     function _readFromAny(range, sids, needNonEmpty) {
       var list = _uniqSids(sids);
-      if (!list.length) return Promise.resolve(null);
+      if (!list.length) {
+        LIVE._readWarnings.push(range);
+        return Promise.resolve(_includePendingWrites(null,range));
+      }
       return Promise.all(list.map(function(sid){
         return readSheet(sid,range).catch(function(){return null;});
       })).then(function(rowSets){
-        var merged=_mergeMirroredRows(rowSets);
+        var readable = rowSets.filter(function(rows){return Array.isArray(rows);});
+        if (!readable.length && !_offlineWrites().some(function(item){
+          return item && item.range && item.range.split('!')[0]===range.split('!')[0];
+        })) {
+          LIVE._readWarnings.push(range);
+          return null;
+        }
+        if (readable.length < rowSets.length) LIVE._readWarnings.push(range);
+        var merged=_includePendingWrites(_mergeMirroredRows(rowSets),range);
+        if (!readable.length) LIVE._readWarnings.push(range);
         return needNonEmpty&&!merged.length?null:merged;
+      });
+    }
+    function _readDirect(sid, range) {
+      if (!sid) {
+        LIVE._readWarnings.push(range);
+        return Promise.resolve(_includePendingWrites(null,range));
+      }
+      return readSheet(sid, range).then(function(rows){
+        if (rows === null) LIVE._readWarnings.push(range);
+        return _includePendingWrites(rows,range);
       });
     }
     var _sidPesees = _uniqSids([SID.gerant, SID.fondateur]);
@@ -3397,11 +3591,11 @@ function loadLiveData() {
       // ── Wave 1 : données critiques pour le dashboard ──
       _readFromAny('Pesees!A4:G200', _sidPesees, false),
       _readFromAny('Stock_Nourriture!A5:G500', _sidStock, false),
-      sidFondateur   ? readSheet(sidFondateur,   'KPI_Mensuels!A4:K50')      : Promise.resolve(null),
+      _readDirect(sidFondateur, 'KPI_Mensuels!A4:K50'),
       _readFromAny('Sante_Mortalite!A5:I200', _sidSante, false),
       _readFromAny('Ventes_Betes!A4:K200', _sidVentes, false),
-      sidFondateur   ? readSheet(sidFondateur,   'Ventes_CNAAS!A4:I500')     : Promise.resolve(null),
-      sidFondateur   ? readSheet(sidFondateur,   'Contacts_Refs!A4:N500')    : Promise.resolve(null),
+      _readDirect(sidFondateur, 'Ventes_CNAAS!A4:I500'),
+      _readDirect(sidFondateur, 'Contacts_Refs!A4:N500'),
       // ── Wave 2 : historique pour la sidebar (lancé en parallèle) ──
       _readFromAny('Fiche_Quotidienne!A4:G500', _sidFiches, false),
       _readFromAny('Incidents!A5:G200', _sidIncidents, false),
@@ -3421,13 +3615,19 @@ function loadLiveData() {
       var sops       = (results[10] || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
 
       // Sante_Mortalite → MOCK.betes + SPARK.betes (filtré par début de cycle)
-      if (rowsSante && rowsSante.length) {
+      if (rowsSante !== null) {
         var santesCycle = rowsSante.filter(function(r){ return r[0] && apresDebut(r[0]); });
-        var deces = santesCycle.filter(function(r){ return r[6] && r[6].toString().toUpperCase()==='OUI'; }).length;
+        var previousDeaths = (LIVE.deceased || []).slice();
         LIVE.deceased = santesCycle
           .filter(function(r){ return r[6] && r[6].toString().toUpperCase()==='OUI'; })
           .map(function(r){ return (r[1]||'').toString().trim(); })
           .filter(Boolean);
+        if (LIVE._readWarnings.indexOf('Sante_Mortalite!A5:I200') !== -1) {
+          previousDeaths.forEach(function(id){
+            if (LIVE.deceased.indexOf(id) === -1) LIVE.deceased.push(id);
+          });
+        }
+        var deces = LIVE.deceased.length;
         lsSet('deceased', LIVE.deceased); lsSet('deceased_debut', CYCLE.dateDebut);
         var valBetes = Math.max(0, (CYCLE.nbBetes||4) - deces);
         if (!isNaN(valBetes)) {
@@ -3443,8 +3643,10 @@ function loadLiveData() {
       }
 
       // Ventes_Betes → LIVE.sold + LIVE.ventes + correction MOCK.betes + MOCK.treso
-      if (rowsVentes && rowsVentes.length) {
+      if (rowsVentes !== null) {
         var ventesCycle = rowsVentes.filter(function(r){ return r[0] && apresDebut(r[0]); });
+        var previousSales = (LIVE.ventes || []).slice();
+        var previousSold = (LIVE.sold || []).slice();
         LIVE.ventes = ventesCycle.map(function(r){
           return {
             date:   r[0]||'',
@@ -3460,7 +3662,20 @@ function loadLiveData() {
             notes:  r[10]||''
           };
         });
-        LIVE.sold = LIVE.ventes.map(function(v){ return v.id; }).filter(Boolean);
+        if (LIVE._readWarnings.indexOf('Ventes_Betes!A4:K200') !== -1) {
+          previousSales.forEach(function(existing){
+            var exists = LIVE.ventes.some(function(v){
+              return v.date===existing.date && v.id===existing.id && v.total===existing.total;
+            });
+            if (!exists) LIVE.ventes.push(existing);
+          });
+        }
+        LIVE.sold = LIVE.ventes.map(function(v){ return v.id; }).filter(function(id,index,all){ return id && all.indexOf(id)===index; });
+        if (LIVE._readWarnings.indexOf('Ventes_Betes!A4:K200') !== -1) {
+          previousSold.forEach(function(id){
+            if (LIVE.sold.indexOf(id)===-1) LIVE.sold.push(id);
+          });
+        }
         lsSet('sold', LIVE.sold); lsSet('sold_debut', CYCLE.dateDebut); // persistance cache
         // Décrémenter MOCK.betes du nombre de bêtes vendues
         MOCK.betes = Math.max(0, MOCK.betes - LIVE.sold.length);
@@ -3477,22 +3692,24 @@ function loadLiveData() {
         MOCK.betes = Math.max(0, MOCK.betes - LIVE.sold.length);
       }
 
-      LIVE.venteCnaas = (rowsVentesCnaas || []).map(function(r, idx){
-        return _cloneVenteCnaasTask({
-          dateVente: r[0] || '',
-          id: (r[1] || '').toString().trim(),
-          race: r[2] || '',
-          acheteur: r[3] || '',
-          total: parseFloat(r[4]) || 0,
-          status: r[5] || 'PENDING',
-          cnaasCalledAt: r[6] || '',
-          cnaasAgent: r[7] || '',
-          cycleDebut: r[8] || '',
-          rowIndex: idx + 4,
-          createdAt: Date.now() - ((rowsVentesCnaas.length - idx) * 1000)
-        });
-      }).filter(_taskBelongsToCurrentCycle);
-      _saveVenteCnaasTasks(_mergeVenteCnaasTasks(LIVE.venteCnaas, lsGet('vente_cnaas_tasks') || []));
+      if (rowsVentesCnaas !== null) {
+        LIVE.venteCnaas = rowsVentesCnaas.map(function(r, idx){
+          return _cloneVenteCnaasTask({
+            dateVente: r[0] || '',
+            id: (r[1] || '').toString().trim(),
+            race: r[2] || '',
+            acheteur: r[3] || '',
+            total: parseFloat(r[4]) || 0,
+            status: r[5] || 'PENDING',
+            cnaasCalledAt: r[6] || '',
+            cnaasAgent: r[7] || '',
+            cycleDebut: r[8] || '',
+            rowIndex: idx + 4,
+            createdAt: Date.now() - ((rowsVentesCnaas.length - idx) * 1000)
+          });
+        }).filter(_taskBelongsToCurrentCycle);
+        _saveVenteCnaasTasks(_mergeVenteCnaasTasks(LIVE.venteCnaas, lsGet('vente_cnaas_tasks') || []));
+      }
       _maybeNotifyRgaVenteMessage();
 
       LIVE.contactsRefs = (rowsContactsRefs || []).map(function(r, idx){
@@ -3512,7 +3729,7 @@ function loadLiveData() {
       if (_urgLoaded && _urgLoaded.name) CYCLE.contactUrgence = _urgLoaded.name;
 
       // Pesées → MOCK.gmq + SPARK.gmq + LIVE.pesees (mis à jour à chaque refresh)
-      if (rowsPesees && rowsPesees.length) {
+      if (rowsPesees !== null) {
         // Construire LIVE.pesees avec GMQ réel par bête (disponible dès Vague 1)
         var _rawPv1 = rowsPesees.filter(function(r){ return r[0]&&r[1]&&parseFloat(r[3])>0; })
           .map(function(r){
@@ -3520,22 +3737,17 @@ function loadLiveData() {
               poids:parseFloat(r[3])||0, prev:parseFloat(r[4])||0,
               gain:parseFloat(r[5])||0, gmq:0};
           });
-        _applyGmqToPesees(_rawPv1);
-        var _cycleStartPv1 = _peseeDateValue(CYCLE.dateDebut);
-        var _peseesCycleV1 = _rawPv1.filter(function(p){
-          var date = _peseeDateValue(p.date);
-          return date && (!_cycleStartPv1 || date >= _cycleStartPv1);
-        }).sort(function(a,b){return _peseeDateValue(a.date)-_peseeDateValue(b.date);});
-        var _gmqValuesV1 = _peseesCycleV1.map(function(p){return p.gmq;})
-          .filter(function(value){return isFinite(value);});
-        if (_gmqValuesV1.length) {
-          var _gmqV1 = Math.round(_gmqValuesV1.reduce(function(sum,value){return sum+value;},0)/_gmqValuesV1.length*100)/100;
-          if (Math.abs(_gmqV1)<5) {
-            MOCK.gmq = _gmqV1;
-            SPARK.gmq = _peseesCycleV1.slice(-7).map(function(p){return p.gmq;});
-          }
+        if (LIVE._readWarnings.indexOf('Pesees!A4:G200') !== -1) {
+          (LIVE.pesees || []).forEach(function(existing){
+            var exists = _rawPv1.some(function(p){
+              return p.id===existing.id && p.date===existing.date && p.poids===existing.poids;
+            });
+            if (!exists) _rawPv1.push(Object.assign({}, existing));
+          });
         }
+        _applyGmqToPesees(_rawPv1);
         LIVE.pesees = _rawPv1;
+        _refreshGmqFromPesees(_rawPv1);
         // Reconstruire LIVE.beteIds depuis les pesées + CYCLE.betes
         var _idsV1 = {};
         if (CYCLE.betes && CYCLE.betes.length) {
@@ -3552,7 +3764,7 @@ function loadLiveData() {
       }
 
       // Stock_Nourriture → MOCK.stock + SPARK.stk (filtré par début de cycle)
-      if (rowsStock && rowsStock.length) {
+      if (rowsStock !== null) {
         var feedHeads = _feedActiveHeads();
         var cycleDebut = normalizeCycleDate(CYCLE.dateDebut || todayISO()) || todayISO();
         var sheetMvts = [];
@@ -3564,7 +3776,11 @@ function loadLiveData() {
           if (kgRow === null || kgRow < 0 || (kgRow === 0 && !isInv)) return;
           sheetMvts.push({ date: row[0], type: _feedCanonicalType(row[1]), mode: isInv ? 'corriger' : 'ajouter', kg: kgRow, cycleDebut: cycleDebut });
         });
-        if (sheetMvts.length && (!STOCK_MVTS || sheetMvts.length >= STOCK_MVTS.filter(function(m){return m.mode!=='consommer';}).length)) {
+        var stockReadPartial = LIVE._readWarnings.indexOf('Stock_Nourriture!A5:G500') !== -1;
+        if (!stockReadPartial) {
+          STOCK_MVTS = sheetMvts;
+          saveMvts();
+        } else if (sheetMvts.length > 0 && (!STOCK_MVTS || sheetMvts.length >= STOCK_MVTS.filter(function(m){return m.mode!=='consommer';}).length)) {
           STOCK_MVTS = sheetMvts;
           saveMvts();
         }
@@ -3590,7 +3806,7 @@ function loadLiveData() {
           }
         }
       }
-      if (!_kpiTresoFound && CYCLE.capital > 0) {
+      if (!_kpiTresoFound && rowsKpi !== null && CYCLE.capital > 0) {
         // Fallback 3 niveaux :
         // 1. KPI réel dans Sheets (traité au-dessus)
         // 2. Simulation configurée (prix/tête saisi dans Simulateur)
@@ -3605,13 +3821,15 @@ function loadLiveData() {
         }
       }
 
-      LIVE.source = 'live';
+      LIVE.source = LIVE._readWarnings.length ? 'partial' : 'live';
       r(); // → dashboard s'affiche avec vraies données
 
       // ── Traitement de l'historique directement (déjà chargé en parallèle) ──
       var stocks = (rowsStock || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
-      buildHistoryFromSheets(fiches, incidents, rowsSante, bilans, rowsPesees, sops, stocks);
-      _lastSyncTS = Date.now(); // ✓ marquer le moment de la synchro réussie
+      if (!LIVE._readWarnings.length) {
+        buildHistoryFromSheets(fiches, incidents, rowsSante, bilans, rowsPesees, sops, stocks);
+      }
+      if (LIVE.source === 'live') _lastSyncTS = Date.now();
       _LIVE_LOADING = false;
       r(); // → sidebar et alertes se mettent à jour
 
@@ -4076,11 +4294,32 @@ function _submitActual(type) {
         var founderIndex = validSids.indexOf(SID.fondateur);
         if (founderIndex >= 0) {
           var founderResult = results[founderIndex];
-          if (founderResult && founderResult.ok) return founderResult;
+          if (founderResult && founderResult.ok) {
+            var mirrorFailures = results.filter(function(result,index){
+              return index!==founderIndex && (!result||!result.ok);
+            });
+            var mirrorPending = results.some(function(result){return result&&result.pending;});
+            return {
+              ok:true,
+              pending:mirrorPending,
+              err:mirrorFailures.length
+                ? 'Écriture Fondateur confirmée; copie(s) miroir en échec'+(mirrorFailures[0]&&mirrorFailures[0].err?': '+mirrorFailures[0].err:'')
+                : (mirrorPending?'Écriture Fondateur confirmée; synchronisation miroir en attente':'')
+            };
+          }
           return {ok:false,err:'Ecriture du classeur Fondateur échouée'+(founderResult&&founderResult.err?': '+founderResult.err:'')};
         }
         var ok = results.find(function(r){return r&&r.ok;});
-        if(ok) return ok;
+        if(ok) {
+          var failedCopies = results.filter(function(result){return !result||!result.ok;});
+          return {
+            ok:true,
+            pending:results.some(function(result){return result&&result.pending;}),
+            err:failedCopies.length
+              ? 'Au moins une copie est enregistrée; une autre écriture a échoué'+(failedCopies[0]&&failedCopies[0].err?': '+failedCopies[0].err:'')
+              : ''
+          };
+        }
         // Toutes les écritures ont échoué — enrichir le message d'erreur
         var first = results[0];
         if(first && first.err && first.err.indexOf('not found') !== -1) {
@@ -4125,24 +4364,47 @@ function _submitActual(type) {
     var rat = _feedPlanForDate(feedDate).totalPerHead * feedHeads;
     f.rat = String(rat);
     {
-      var totalNet = mvts.reduce(function(s,m){ return s + (m.mode==='ajouter' ? m.kg : 0); }, 0);
-      // Enregistrer chaque mouvement dans STOCK_MVTS (1 entrée = 1 action)
-      mvts.forEach(function(m){
-        STOCK_MVTS.push({ date:td, type:_feedCanonicalType(m.type), mode:m.mode, kg:m.kg, meal:m.meal||'', cycleDebut:cycleDebut });
+      var totalNet = (parseFloat(f._stockPendingKpiNet)||0) + mvts.reduce(function(s,m){ return s + (m.mode==='ajouter' ? m.kg : 0); }, 0);
+      var pendingStock = mvts.map(function(m){
+        return {date:td,type:_feedCanonicalType(m.type),mode:m.mode,kg:m.kg,meal:m.meal||'',cycleDebut:cycleDebut};
       });
-      saveMvts();
-      var stockAfter = _feedStockStatus(STOCK_MVTS,feedHeads);
-      // Écrire dans Sheets : une ligne par mouvement
-      var sheetsPromises = mvts.map(function(m){
+      var stockAfter = _feedStockStatus(STOCK_MVTS.concat(pendingStock),feedHeads);
+      var movementIndex = 0;
+      function saveNextMovement() {
+        if (movementIndex >= mvts.length) {
+          return kpiAppend([td,'','',totalNet,'','','','','','','']).then(function(kpiResult){
+            f._stockPendingKpiNet = 0;
+            if (!kpiResult || !kpiResult.ok) {
+              console.warn('[stock] mouvement enregistré, mais KPI_Mensuels non synchronisé',kpiResult&&kpiResult.err);
+              return {ok:true,pending:true,err:'Stock enregistré; KPI_Mensuels reste à synchroniser'};
+            }
+            return kpiResult;
+          });
+        }
+        var m = mvts[movementIndex];
         var feedType=_feedCanonicalType(m.type);
         var item = stockAfter.items.filter(function(it){return it.type===feedType;})[0];
         var semType = item && item.days!==null ? (item.days/7).toFixed(1) : '';
-        return writeAll([SID.gerant,SID.fondateur],'Stock_Nourriture!A:G',[td,feedType,m.kg,rat,semType,semType!==''&&parseFloat(semType)<6?'OUI':'NON',m.mode==='corriger'?'INVENTAIRE':'']);
-      });
-      if(sheetsPromises.length === 0) sheetsPromises = [Promise.resolve({ok:true})];
-      p = Promise.all(sheetsPromises)
-      .then(function(results){ return results[results.length-1]||{ok:true}; })
-      .then(function(res){if(res.ok)return kpiAppend([td,'','',totalNet,'','','','','','','']);return res;});
+        return writeAll([SID.gerant,SID.fondateur],'Stock_Nourriture!A:G',[td,feedType,m.kg,rat,semType,semType!==''&&parseFloat(semType)<6?'OUI':'NON',m.mode==='corriger'?'INVENTAIRE':''])
+          .then(function(result){
+            if (!result || !result.ok) {
+              f._stockPendingKpiNet = totalNet;
+              f.mvts = mvts.slice(movementIndex);
+              if (movementIndex > 0) {
+                return {ok:false,err:movementIndex+' mouvement(s) enregistré(s); le reste est conservé pour réessai. '+(result&&result.err||'')};
+              }
+              return result || {ok:false,err:'Écriture du mouvement de stock échouée'};
+            }
+            STOCK_MVTS.push(pendingStock[movementIndex]);
+            saveMvts();
+            movementIndex++;
+            return saveNextMovement().then(function(nextResult){
+              if (nextResult && nextResult.ok && result.pending) nextResult.pending = true;
+              return nextResult;
+            });
+          });
+      }
+      p = saveNextMovement();
     }
   } else if(type==='inc'){
     var f=S.fin; var td=isoToFr(f.date);
@@ -4253,7 +4515,10 @@ function _submitActual(type) {
   return p.then(function(res){
     S.sending=false; S._sendCount=0; S._sendSheet='';
     if (res&&res.ok) {
-      S.msg='ok:\u2705 Envoy\u00e9 dans Sheets';
+      S.msg=res.pending
+        ? 'sync:\u2705 Saisie conserv\u00e9e; synchronisation Sheets en attente'+(res.err?' ('+res.err+')':'')
+        : 'ok:\u2705 Envoy\u00e9 dans Sheets'+(res.err?' — '+res.err:'');
+      if (res.pending) setTimeout(_flushOfflineWrites,2500);
       haptic('success');
       // Mise à jour immédiate MOCK.stock depuis STOCK_MVTS
       if(type==='stock'){ var s=calcStockLocal(); if(s>=0) MOCK.stock=s; }
@@ -4283,7 +4548,7 @@ function _submitActual(type) {
       if (type==='bilan')  CYCLE._lastBilanSem  = String(calcSemaine());
       lsSet('cycle', CYCLE);
       // Attendre que Config_App soit mis à jour avant de recharger (évite race condition step1)
-      _syncConfigApp().then(function(){ loadLiveData(); setTimeout(loadPesees, 300); if(type==='marche'){ setTimeout(function(){ loadPrix(true); }, 400); setTimeout(function(){ loadAlimPrix(true); }, 500); } });
+      _syncConfigApp().then(function(){ loadLiveData(); if(type==='marche'){ setTimeout(function(){ loadPrix(true); }, 400); setTimeout(function(){ loadAlimPrix(true); }, 500); } });
       // Reset formulaire après soumission réussie
       var td = todayISO();
       if(type==='fiche') S.fi={date:td,nb:'',nourris:'',eau:'',enclos:'',incident:'',desc:''};
@@ -4626,6 +4891,7 @@ function _peseeDateValue(value) {
 function _applyGmqToPesees(raw) {
   var _byB = {};
   raw.forEach(function(p){ if(!_byB[p.id]) _byB[p.id]=[]; _byB[p.id].push(p); });
+  var cycleStart = _peseeDateValue(CYCLE.dateDebut);
   Object.keys(_byB).forEach(function(id){
     var pesees = _byB[id];
     pesees.sort(function(a,b){
@@ -4635,11 +4901,23 @@ function _applyGmqToPesees(raw) {
     var beteCycle = (CYCLE.betes||[]).filter(function(b){return b.id===id;})[0] || {};
     var poidsInitial = parseFloat(beteCycle.poidsEntree) || parseFloat(CYCLE.poidsDepart) || 270;
     var dateInitiale = _peseeDateValue(beteCycle.dateIntro || CYCLE.dateDebut);
+    if (cycleStart && dateInitiale && dateInitiale < cycleStart) dateInitiale = cycleStart;
     pesees.forEach(function(p, i){
-      var previous = i ? pesees[i-1] : null;
-      var previousWeight = previous ? parseFloat(previous.poids) : poidsInitial;
-      var previousDate = previous ? _peseeDateValue(previous.date) : dateInitiale;
       var currentDate = _peseeDateValue(p.date);
+      var previous = i ? pesees[i-1] : null;
+      var previousDate = previous ? _peseeDateValue(previous.date) : null;
+      if (cycleStart && currentDate && currentDate >= cycleStart && previousDate && previousDate < cycleStart) {
+        previous = null;
+      }
+      if (cycleStart && currentDate && currentDate < cycleStart) {
+        p.prev = 0;
+        p.gain = 0;
+        p.gmq = null;
+        p.gmqDays = 0;
+        return;
+      }
+      var previousWeight = previous ? parseFloat(previous.poids) : poidsInitial;
+      previousDate = previous ? _peseeDateValue(previous.date) : dateInitiale;
       var currentWeight = parseFloat(p.poids);
       var gain = isFinite(currentWeight) && isFinite(previousWeight) ? currentWeight-previousWeight : 0;
       var days = currentDate && previousDate
@@ -4647,9 +4925,42 @@ function _applyGmqToPesees(raw) {
         : 0;
       p.prev = isFinite(previousWeight) ? previousWeight : 0;
       p.gain = Math.round(gain*10)/10;
-      p.gmq = days>0 ? Math.round((gain/days)*100)/100 : 0;
+      p.gmqDays = days > 0 ? days : 0;
+      p.gmq = days > 0 ? Math.round((gain/days)*100)/100 : null;
     });
   });
+}
+
+function _gmqSummary(pesees) {
+  var totalGain = 0;
+  var totalDays = 0;
+  (pesees || []).forEach(function(p){
+    var days = parseFloat(p.gmqDays) || 0;
+    var gain = parseFloat(p.gain);
+    if (days > 0 && isFinite(gain)) {
+      totalGain += gain;
+      totalDays += days;
+    }
+  });
+  return {
+    value: totalDays ? Math.round(totalGain/totalDays*100)/100 : 0,
+    gain: totalGain,
+    days: totalDays,
+    intervals: totalDays ? (pesees || []).filter(function(p){return (parseFloat(p.gmqDays)||0)>0;}).length : 0
+  };
+}
+
+function _refreshGmqFromPesees(pesees) {
+  var cycleStart = _peseeDateValue(CYCLE.dateDebut);
+  var cyclePesees = (pesees || []).filter(function(p){
+    var date = _peseeDateValue(p.date);
+    return date && (!cycleStart || date >= cycleStart);
+  });
+  var summary = _gmqSummary(cyclePesees);
+  MOCK.gmq = summary.value;
+  SPARK.gmq = cyclePesees.filter(function(p){return (parseFloat(p.gmqDays)||0)>0;})
+    .slice(-7).map(function(p){return p.gmq;});
+  return summary;
 }
 
 // Charge les pesées depuis Sheets pour les courbes de croissance
@@ -4657,19 +4968,15 @@ function _applyGmqToPesees(raw) {
 function loadPesees() {
   if (!S.user) return;
   if (['fondateur', 'gerant', 'rga'].indexOf(S.user) === -1) return; // ✓ validation rôle
-  var _sidPesee = SID.gerant || SID.fondateur;
-  if (!_sidPesee) return;
-  readSheet(_sidPesee, 'Pesees!A4:G200').then(function(rows) {
-    if (!rows) return;
-
-    // Parser les dates dd/mm/yyyy → Date object
-    function parseDate(str) {
-      if (!str) return null;
-      var p = String(str).split('/');
-      if (p.length !== 3) return null;
-      return new Date(p[2], p[1]-1, p[0]);
-    }
-
+  var sids = [SID.gerant, SID.fondateur].filter(function(sid,index,all){
+    return sid && all.indexOf(sid)===index;
+  });
+  if (!sids.length) return;
+  Promise.all(sids.map(function(sid){
+    return readSheet(sid, 'Pesees!A4:G200').catch(function(){return null;});
+  })).then(function(rowSets) {
+    if (!rowSets.some(function(rows){return Array.isArray(rows);})) return;
+    var rows = _mergeMirroredRows(rowSets);
     var raw = rows.filter(function(r){ return r[0] && r[1] && parseFloat(r[3])>0; })
       .map(function(r){
         return {
@@ -4679,31 +4986,13 @@ function loadPesees() {
           poids: parseFloat(r[3])||0,
           prev:  parseFloat(r[4])||0,
           gain:  parseFloat(r[5])||0,
-          gmq:   0  // calculé ci-dessous
+          gmq:   null
         };
       });
 
-    // Calculer GMQ réel par bête avec fallback gain-depuis-poids
     _applyGmqToPesees(raw);
-
     LIVE.pesees = raw;
-
-    // Override MOCK.gmq avec la moyenne réelle du cycle courant uniquement
-    // (filtrer par dateDebut pour exclure les cycles précédents)
-    var _lpcDebut = CYCLE.dateDebut ? parseISO(CYCLE.dateDebut) : null;
-    var rawCycle = _lpcDebut ? raw.filter(function(p){
-      var _dv = _peseeDateValue(p.date);
-      return _dv && _dv >= _lpcDebut;
-    }) : raw;
-    rawCycle.sort(function(a,b){return _peseeDateValue(a.date)-_peseeDateValue(b.date);});
-    var _allGmq = rawCycle.map(function(p){ return p.gmq; }).filter(function(g){ return isFinite(g); });
-    if (_allGmq.length) {
-      var _gmqReel = Math.round(_allGmq.reduce(function(s,g){ return s+g; }, 0) / _allGmq.length * 100) / 100;
-      if (Math.abs(_gmqReel) < 5) {
-        MOCK.gmq = _gmqReel;
-        SPARK.gmq = rawCycle.slice(-7).map(function(p){ return p.gmq; });
-      }
-    }
+    _refreshGmqFromPesees(raw);
 
     // IDs uniques — seed avec CYCLE.betes ou fallback B01..BNN pour ne jamais perdre les bêtes non encore pesées
     var ids = {};
@@ -4982,6 +5271,7 @@ function msgHtml(){
   if(S.msg==='load')return'<div class="msg-load">'+(S._sendSheet?'📤 Envoi vers '+S._sendCount+' sheet(s) ('+S._sendSheet+')...':'📤 Envoi en cours...')+'</div>';
   if(S.msg.indexOf('ok:')===0)return'<div class="msg-ok">'+_escHtml(S.msg.replace('ok:',''))+'</div>';
   var message=S.msg.replace(/^(err|sync):/,'');
+  if(S.msg.indexOf('sync:')===0)return'<div class="msg-load">\u23f3 '+_escHtml(message)+'</div>';
   return'<div class="msg-err">Erreur : '+_escHtml(message)
     +(_cycleSetupPending()&&S.user==='fondateur'
       ?'<button type="button" onclick="_retryPendingCycleSave()" style="display:block;width:100%;margin-top:8px">↻ Reprendre la synchronisation du cycle</button>'
@@ -5642,7 +5932,7 @@ function confirmResetWithPwd() {
 // Helper : champ ID bête avec autocomplete robuste
 function beteSelect(val, stateKey, extra) {
   // Sources d'IDs : CYCLE.betes > LIVE.beteIds > fallback B01..BNN
-  // LIVE.beteIds est déjà filtré des décès et ventes par loadPesees()
+  // LIVE.beteIds est déjà filtré des décès et ventes par loadLiveData()
   var beteIds = CYCLE.betes&&CYCLE.betes.length
     ? CYCLE.betes.filter(function(b){ return (LIVE.deceased||[]).indexOf(b.id)===-1&&(LIVE.sold||[]).indexOf(b.id)===-1; }).map(function(b){return b.id;})
     : LIVE.beteIds&&LIVE.beteIds.length
@@ -5696,7 +5986,7 @@ function beteSelect(val, stateKey, extra) {
 }
 
 function beteDropdown(val, stateKey, extra, excludeIds) {
-  // LIVE.beteIds est déjà filtré des décès et ventes par loadPesees()
+  // LIVE.beteIds est déjà filtré des décès et ventes par loadLiveData()
   var beteIds = CYCLE.betes && CYCLE.betes.length
     ? CYCLE.betes.filter(function(b){ return (LIVE.deceased||[]).indexOf(b.id)===-1&&(LIVE.sold||[]).indexOf(b.id)===-1; }).map(function(b){ return b.id; })
     : LIVE.beteIds && LIVE.beteIds.length
@@ -5839,7 +6129,7 @@ function buildAIContext() {
 
   // Score santé troupeau (même logique que la kcard dashboard)
   var _scGmq   = _gmqLiveAI > 0 ? Math.min(50, Math.round((_gmqLiveAI / (CYCLE.gmqCible||1)) * 50)) : 25; // neutre si pas de pesée
-  var _scStk   = (function(){ var _s = MOCK.stock > 0 ? MOCK.stock : calcStockLocal(); return _s>=6?30:_s>=4?20:_s>=2?10:0; })();
+  var _scStk   = (function(){ var _s = calcStockLocal(); return _s>=6?30:_s>=4?20:_s>=2?10:0; })();
   // _scBetes basé sur la mortalité réelle (deceased) — pas sur les bêtes vendues
   var _decAI   = (LIVE.deceased||[]).length;
   var _scBetes = (CYCLE.nbBetes||0) > 0 ? Math.round(((CYCLE.nbBetes - _decAI) / CYCLE.nbBetes) * 20) : 20;
@@ -5892,7 +6182,7 @@ function buildAIContext() {
     'Score santé troupeau: ' + _scoreSante + '/100',
     'Incidents ouverts: ' + _incOuvertsAI.length + (_incOuvertsAI.length ? ' — ' + _incResume : ''),
     'Ration du mois '+_feedPlanForDate(todayISO()).month+': '+_feedPlanSummary(todayISO())+' = '+_feedPlanForDate(todayISO()).totalPerHead+' kg/tête/jour; fourrage grossier à volonté non chiffré.',
-    'Stock restant: ' + (MOCK.stock > 0 ? MOCK.stock : calcStockLocal()) + ' semaines',
+    'Stock restant: ' + calcStockLocal() + ' semaines',
     'Détail stock: ' + stockDetail,
     'Compliance SOP véto: ' + _sopCompliance,
     '',
@@ -6440,7 +6730,7 @@ function exportKpiPDF(){
   var kpis = [
     [normalize('Betes actives'), MOCK.betes+' / '+(CYCLE.nbBetes||4)+((LIVE.sold||[]).length>0?' ('+LIVE.sold.length+' vendue'+(LIVE.sold.length>1?'s':'')+')'  :''), MOCK.betes>=(CYCLE.nbBetes||4)-(LIVE.sold||[]).length],
     [normalize(_gmqLabel()), gmqL+' kg/j', gmqL>=(CYCLE.gmqCible||1)],
-    [normalize('Stock aliments'), MOCK.stock+' semaines', MOCK.stock>=6],
+    [normalize('Stock aliments'), calcStockLocal()+' semaines', calcStockLocal()>=6],
     [normalize('Tresorerie'), Math.round(MOCK.treso/1000)+'k FCFA', MOCK.treso>=600000],
     [normalize('Avancement cycle'), pct+'% (Sem. '+sem+'/'+totalSemCycle+')', pct>=0],
   ];
@@ -6574,7 +6864,7 @@ function partagerRapportJourWhatsApp(){
   ];
 
   lines.push('🐮 Bêtes actives : *'+MOCK.betes+' / '+(CYCLE.nbBetes||4)+'*');
-  var stkDisplay = MOCK.stock > 0 ? MOCK.stock : calcStockLocal();
+  var stkDisplay = calcStockLocal();
   lines.push('🌾 Stock aliments : *'+stkDisplay+' semaines*'+(stkDisplay>=6?' ✅':stkDisplay>=4?' ⚠️':' 🔴'));
 
   if (incidents.length > 0) {
@@ -6617,6 +6907,7 @@ function partagerKpiWhatsApp(){
   var totalSemCycle = Math.round((CYCLE.dureeMois||8)*4.33);
   var pct = Math.round((sem/totalSemCycle)*100);
   var gmqL = MOCK.gmq; // valeur canonique (loadPesees filtre gmq>0)
+  var stockWeeks = calcStockLocal();
   var today = (function(){var n=_nowDakar();var mFR=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];return (n.day<10?'0':'')+n.day+' '+mFR[n.month-1]+' '+n.year;})();
   var debut = CYCLE.dateDebut ? isoToFr(CYCLE.dateDebut) : '—';
 
@@ -6627,7 +6918,7 @@ function partagerKpiWhatsApp(){
     '─────────────────────',
     '🐮 Bêtes actives : *'+MOCK.betes+' / '+(CYCLE.nbBetes||4)+'*',
     '📈 GMQ moyen : *'+gmqL+' kg/j*'+(gmqL>=(CYCLE.gmqCible||1)?' ✅':' ⚠️'),
-    '🌾 Stock aliments : *'+MOCK.stock+' sem.*'+(MOCK.stock>=6?' ✅':MOCK.stock>=4?' ⚠️':' 🔴'),
+    '🌾 Stock aliments : *'+stockWeeks+' sem.*'+(stockWeeks>=6?' ✅':stockWeeks>=4?' ⚠️':' 🔴'),
     '💰 Trésorerie : *'+Math.round(MOCK.treso/1000)+'k FCFA*'+(MOCK.treso>=600000?' ✅':' 🔴'),
     '─────────────────────',
   ];
@@ -7180,14 +7471,7 @@ function saveCycle(archiveConfirmed){
   lsSet('_cycleConfigPending', {cycle:CYCLE,stage:'config'});
   MOCK.betes = CYCLE.nbBetes || MOCK.betes;
   MOCK.sem = 1; // Nouveau cycle démarre à la semaine 1
-  MOCK.stock = 0; // Réinitialiser stock — sera recalculé depuis stockLines ou Sheets
-  // Calculer les semaines depuis le stock initial net et la ration totale quotidienne.
-  var stockNetInit={};
-  (CYCLE.stockLines||[]).forEach(function(line){
-    var type=_feedCanonicalType(line.type);
-    stockNetInit[type]=(stockNetInit[type]||0)+(parseFloat(line.kg)||0);
-  });
-  MOCK.stock = calcFeedStockWeeks(stockNetInit,CYCLE.dateDebut,CYCLE.nbBetes);
+  MOCK.stock = 0;
   // Initialiser STOCK_MVTS avec les stocks initiaux comme ajouts de départ
   if ((CYCLE.stockLines||[]).length > 0) {
     var cycleDebut = normalizeCycleDate(CYCLE.dateDebut || todayISO()) || todayISO();
@@ -7198,6 +7482,7 @@ function saveCycle(archiveConfirmed){
     });
     saveMvts();
   }
+  MOCK.stock = calcStockLocal();
   // Réinitialiser les valeurs du simulateur pour refléter le nouveau cycle
   S.sn = null; S.sp = null; S.spx = null; S.sveau = null;
   // Réinitialiser l'onglet actif pour éviter un état incohérent après reset cycle
@@ -7446,7 +7731,7 @@ function exportPDF() {
     var kpis = [
       ['Bêtes actives', MOCK.betes+' / '+(CYCLE.nbBetes||4)+' têtes', (function(){var mort=CYCLE.nbBetes>0?Math.round((LIVE.deceased||[]).length/(CYCLE.nbBetes||4)*100):0;return mort+'% mortalité'+(mort===0?' ✓':' ⚠');}())],
       ['GMQ moyen', (function(){return MOCK.gmq;})()+' kg/j', 'Cible \u2265 '+(CYCLE.gmqCible||1)+' kg/j'],
-      ['Stock aliments', (MOCK.stock>0?MOCK.stock:calcStockLocal())+' semaines', (MOCK.stock>0?MOCK.stock:calcStockLocal())>=6?'Suffisant ✓':'Attention ⚠'],
+      ['Stock aliments', calcStockLocal()+' semaines', calcStockLocal()>=6?'Suffisant ✓':'Attention ⚠'],
       ['Trésorerie', fmt(MOCK.treso)+' FCFA', MOCK.treso>=600000?'Seuil OK':'Surveiller']
     ];
     doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(40,40,40);
@@ -7846,7 +8131,7 @@ function pageRapportPreview(){
 function _sendRapportWA(){
   var nb=CYCLE.nbBetes||4;
   var gmq=LIVE.gmq||(MOCK.gmq||0);
-  var stock=LIVE.stock!=null?LIVE.stock:MOCK.stock;
+  var stock=calcStockLocal();
   var inc=LIVE.incidents&&LIVE.incidents.length?LIVE.incidents.filter(function(i){return i.date===today();}).length:0;
   var msg='*Rapport du jour — BOANR*\n';
   msg+='📅 '+today()+'\n';
@@ -8146,7 +8431,7 @@ function buildSidebar(){
         +(function(){
           // faitAujourdhui et joursSince sont des fonctions globales
           var fichOk2=ficheDejaSoumise();
-          var _stkSb=MOCK.stock>0?MOCK.stock:calcStockLocal();
+          var _stkSb=calcStockLocal();
           var _pFq=CYCLE.peseeFreq||30;
           var _cycleDays=CYCLE.dateDebut?Math.floor((Date.now()-(parseISO(CYCLE.dateDebut)||new Date()).getTime())/86400000):999;
           var peseeJ=joursSince('pesee'), peseeOk2=peseeJ<=_pFq||(peseeJ>=999&&_cycleDays<_pFq);
@@ -8210,7 +8495,7 @@ function buildSidebar(){
             +(!fichOk2?'<div class=\"alert-banner\">⚠ Fiche du jour non remplie</div>':'');
         })()
         +'<div class="sb-section-title">Stock aliments</div>'
-        +(function(){var stkDisplay=MOCK.stock>0?MOCK.stock:calcStockLocal();var stkCl=stkDisplay>=6?'sb-ok':stkDisplay>=4?'sb-warn':'sb-ko';var jours=Math.round(stkDisplay*7);return '<div class="sb-row"><span class="sb-lbl">Semaines restantes</span>'+'<span class="sb-val '+stkCl+'">'+stkDisplay+' sem.</span></div>'+'<div class="sb-row"><span class="sb-lbl">Rupture estimée</span>'+'<span style="font-size:12px;color:'+(stkDisplay>=6?'#4caf50':stkDisplay>=4?'#ff9800':'#f44336')+'">~'+jours+' jours</span></div>'+(STOCK_MVTS&&STOCK_MVTS.length?'<div style="margin-top:6px;padding:6px;background:'+(_sbLt?'#e8f0e8':'#0a150a')+';border-radius:6px">'+'<div style="font-size:10px;color:'+_sbSub+';margin-bottom:4px;text-transform:uppercase">Mouvements cycle</div>'+stockSyntheseHtml(true)+'</div>':'');})();
+        +(function(){var stkDisplay=calcStockLocal();var stkCl=stkDisplay>=6?'sb-ok':stkDisplay>=4?'sb-warn':'sb-ko';var jours=Math.round(stkDisplay*7);return '<div class="sb-row"><span class="sb-lbl">Semaines restantes</span>'+'<span class="sb-val '+stkCl+'">'+stkDisplay+' sem.</span></div>'+'<div class="sb-row"><span class="sb-lbl">Rupture estimée</span>'+'<span style="font-size:12px;color:'+(stkDisplay>=6?'#4caf50':stkDisplay>=4?'#ff9800':'#f44336')+'">~'+jours+' jours</span></div>'+(STOCK_MVTS&&STOCK_MVTS.length?'<div style="margin-top:6px;padding:6px;background:'+(_sbLt?'#e8f0e8':'#0a150a')+';border-radius:6px">'+'<div style="font-size:10px;color:'+_sbSub+';margin-bottom:4px;text-transform:uppercase">Mouvements cycle</div>'+stockSyntheseHtml(true)+'</div>':'');})();
     } else if(SB.tab==='week'){
       // ── Calendrier semaine dynamique (fuseau Dakar) ──
       var _calSub  = _sbSub;
@@ -8365,7 +8650,7 @@ function buildSidebar(){
           var fOk    = HISTORY.some(function(h){return h.type==='fiche'&&h.date===td2;}) || CYCLE._lastFicheDate === td2;
           var sopJ2  = joursSince('sop'); var sopOk2b = sopJ2<=14;
           var bilOk2 = bilanDejaFaitCetteSemaine();
-          var _stkSb2  = MOCK.stock>0?MOCK.stock:calcStockLocal();
+          var _stkSb2  = calcStockLocal();
           var incNb2   = (LIVE.incidents||[]).filter(function(i){return i.clos!=='OUI';}).length;
           var mort2    = (LIVE.deceased||[]).length; // décès uniquement, pas les vendues
           return ''
@@ -8504,7 +8789,7 @@ function buildSidebar(){
     if(SB.tab==='today'){
       body='<div class="sb-card">'
         +(function(){ var td2=today(); var _nd48h=_nowDakar();var _y48h=new Date(_nd48h.year,_nd48h.month-1,_nd48h.day-1);var _yest48=(_y48h.getDate()<10?'0':'')+_y48h.getDate()+'/'+((_y48h.getMonth()+1)<10?'0':'')+(_y48h.getMonth()+1)+'/'+_y48h.getFullYear(); var ok=HISTORY.some(function(h){return (h.type==='fiche'||h.type==='pesee'||h.type==='sante'||h.type==='inc')&&(h.date===td2||h.date===_yest48);}); return '<div class="sb-row"><span class="sb-lbl">Données reçues</span><span class="'+(ok?'sb-ok':'sb-ko')+'">'+(ok?'reçues ✓':'en attente ✗')+'</span></div>'; })()
-        +(function(){ var gmqOk=MOCK.gmq>=(CYCLE.gmqCible||1); var stkOk=(MOCK.stock>0?MOCK.stock:calcStockLocal())>=6; var ok=gmqOk&&stkOk; return '<div class="sb-row"><span class="sb-lbl">KPI cycle</span><span class="sb-val '+(ok?'kval-ok':'kval-crit')+'">'+(ok?'conforme ✓':'à revoir ✗')+'</span></div>'; })()
+        +(function(){ var gmqOk=MOCK.gmq>=(CYCLE.gmqCible||1); var stkOk=calcStockLocal()>=6; var ok=gmqOk&&stkOk; return '<div class="sb-row"><span class="sb-lbl">KPI cycle</span><span class="sb-val '+(ok?'kval-ok':'kval-crit')+'">'+(ok?'conforme ✓':'à revoir ✗')+'</span></div>'; })()
         +(function(){ var _pv=_getVenteCnaasPendingTasks().length; return '<div class="sb-row" onclick="chTab(\'livrables\');chSub(\'ventes\');closeSB()" style="cursor:pointer"><span class="sb-lbl">📞 Ventes CNAAS</span><span class="sb-val '+(_pv>0?'sb-ko':'sb-ok')+'">'+(_pv>0?_pv+' à traiter →':'aucune ✓')+'</span></div>'; })()
         +'</div>'
         +'<div class="sb-shortcut" onclick="chTab(\'livrables\');chSub(\'kpi\');closeSB()">'
@@ -8986,7 +9271,7 @@ function viewDash(){
         +'</div>';
     })()
     +(function(){
-    var stkDisplay = MOCK.stock > 0 ? MOCK.stock : calcStockLocal();
+    var stkDisplay = calcStockLocal();
     var stkCl = stkDisplay>=6?'kval-ok':stkDisplay>=4?'kval-warn':'kval-crit';
     var stkBgCl = stkDisplay>=6?'kcard-ok':stkDisplay>=4?'kcard-warn':'kcard-crit';
     var statut = stkDisplay>=6?'Suffisant ✓':stkDisplay>=4?'Attention ⚠':'Critique 🔴';
@@ -9101,7 +9386,7 @@ function viewDash(){
     })()
 
     +(function(){
-      var stk = MOCK.stock > 0 ? MOCK.stock : calcStockLocal();
+      var stk = calcStockLocal();
       if(stk>=6) return '<div class="al al-g">🌾 Stock aliments '+stk+' sem. restantes — suffisant ✅</div>';
       if(stk>=4) return '<div class="al al-o">⚠️ Stock '+stk+' sem. — penser à réapprovisionner</div>';
       if(stk>0)  return '<div class="al al-r">🔴 Stock critique '+stk+' sem. — commander maintenant</div>';
@@ -9555,7 +9840,7 @@ function viewSaisie(){
     // Pré-remplir depuis données réelles si champs vides
     if (!f.nb && MOCK.betes) { f.nb = String(MOCK.betes); S.fb.nb = f.nb; }
     if (!f.stk) {
-      var stkVal = MOCK.stock > 0 ? MOCK.stock : calcStockLocal();
+      var stkVal = calcStockLocal();
       if(stkVal > 0) { f.stk = String(stkVal); S.fb.stk = f.stk; }
     }
     var prog=formProgress(countFilled([f.sem,f.nb,f.stk]),3);
@@ -9566,7 +9851,7 @@ function viewSaisie(){
       +'</div>'
       +'<div class="fg"><label>Tous nourris ?</label>'+yn(f.nou,'nou','fb')+'</div>'
       +(function(){
-        var stkCalc = MOCK.stock > 0 ? MOCK.stock : calcStockLocal();
+        var stkCalc = calcStockLocal();
         if(!f.stk && stkCalc > 0){ f.stk = String(stkCalc); S.fb.stk = f.stk; }
         var stkCls = parseFloat(f.stk)>=6?'al-g':parseFloat(f.stk)>=4?'al-o':'al-r';
         return fl('Stock alim. (semaines)','<input type="number" inputmode="decimal" step="0.1" placeholder=" " value="'+f.stk+'" oninput="S.fb.stk=this.value">',f.stk)
@@ -10211,7 +10496,7 @@ function viewLiv(){
     var _soldCnt   = (LIVE.sold||[]).length;
     var _deadCnt   = (LIVE.deceased||[]).length;
     var objBetes   = Math.max(0, (CYCLE.nbBetes || 4) - _soldCnt - _deadCnt);
-    var actStock   = MOCK.stock;
+    var actStock   = calcStockLocal();
     var actBetes   = MOCK.betes;
     var _ventesCA  = (LIVE.ventes||[]).reduce(function(s,v){return s+(v.total||0);},0);
     var _nVentes   = (LIVE.ventes||[]).length;
@@ -10338,18 +10623,13 @@ function viewLiv(){
           return da-db;
         });
         var derniere = peseesBete[peseesBete.length-1] || {};
-        // GMQ : moyenne des p.gmq déjà calculés par loadPesees() (intervalles réels)
-        // → même méthode que MOCK.gmq et dashboard — cohérence garantie
-        var _gmqVals = peseesBete.map(function(p){ return p.gmq||0; }).filter(function(g){ return g>0; });
-        var gmqMoy = _gmqVals.length
-          ? Math.round(_gmqVals.reduce(function(s,g){return s+g;},0)/_gmqVals.length*100)/100
-          : (MOCK.gmq || 1);
+        var gmqMoy = _gmqSummary(peseesBete).value;
         var poidsCourant = derniere.poids || poidsDepart;
         var joursRestants = Math.max(0,(totalSemCycle-semCourante)*7);
         var coutBete = (CYCLE.capital||1450000)/(CYCLE.nbBetes||4);
         var prixRef = CYCLE.objectifPrix || 2000;
         var poidsMin = Math.max(Math.ceil(coutBete/prixRef), CYCLE.poidsVenteMin||340);
-        var poidsFinal = Math.round(poidsCourant + (gmqMoy || MOCK.gmq || 1) * joursRestants);
+        var poidsFinal = Math.round(poidsCourant + gmqMoy * joursRestants);
         betesData.push({id:id, race:derniere.race||'Djakoré', poids:poidsCourant,
           poidsFinal:poidsFinal, gmq:gmqMoy, poidsMin:poidsMin,
           rentable:poidsCourant>=poidsMin, historique:peseesBete});
@@ -10991,7 +11271,7 @@ function viewLiv(){
         +'</div>'
         +'<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">'
         +'<div style="background:'+(LIGHT_MODE?'rgba(0,0,0,.06)':'#162a16')+';border-radius:7px;padding:7px;text-align:center"><div style="font-size:15px;font-weight:700;color:#C8A06A">'+_curCycleActives+'/'+_curCycleBetes+'</div><div style="font-size:9px;color:'+(LIGHT_MODE?'#557755':'#88aa88')+'">Bêtes actives</div></div>'
-        +'<div style="background:'+(LIGHT_MODE?'rgba(0,0,0,.06)':'#162a16')+';border-radius:7px;padding:7px;text-align:center"><div style="font-size:15px;font-weight:700;color:#C8A06A">'+(MOCK.stock||0)+' sem.</div><div style="font-size:9px;color:'+(LIGHT_MODE?'#557755':'#88aa88')+'">Stock aliments</div></div>'
+        +'<div style="background:'+(LIGHT_MODE?'rgba(0,0,0,.06)':'#162a16')+';border-radius:7px;padding:7px;text-align:center"><div style="font-size:15px;font-weight:700;color:#C8A06A">'+calcStockLocal()+' sem.</div><div style="font-size:9px;color:'+(LIGHT_MODE?'#557755':'#88aa88')+'">Stock aliments</div></div>'
         +'<div style="background:'+(LIGHT_MODE?'rgba(0,0,0,.06)':'#162a16')+';border-radius:7px;padding:7px;text-align:center"><div style="font-size:15px;font-weight:700;color:#C8A06A">'+(MOCK.gmq||0)+'</div><div style="font-size:9px;color:'+(LIGHT_MODE?'#557755':'#88aa88')+'">GMQ kg/j</div></div>'
         +'</div>'
         +'<div style="font-size:10px;color:'+(LIGHT_MODE?'#557755':'#7a9a7a')+';margin-top:10px">Les cycles clôturés apparaîtront ici avec leur bilan détaillé.</div>'
@@ -11746,12 +12026,10 @@ function viewMarche(){
         });
         var _dern = _pb[_pb.length-1]||{};
         // GMQ : même méthode que loadPesees() et MOCK.gmq — moyenne des p.gmq (intervalles réels)
-        var _gmqVals = _pb.map(function(p){ return p.gmq||0; }).filter(function(g){ return g>0; });
-        var _gmq = _gmqVals.length
-          ? Math.round(_gmqVals.reduce(function(s,g){return s+g;},0)/_gmqVals.length*100)/100
-          : (MOCK.gmq||1);
+        var _gmq = _gmqSummary(_pb).value;
         // GMQ récent = moyen des 2 dernières pesées pour détecter stagnation
-        var _gmqRecent = _pb.length>=2 ? ((_pb[_pb.length-1].gmq||0)+(_pb[_pb.length-2].gmq||0))/2 : _gmq;
+        var _recentIntervals = _pb.filter(function(p){return (parseFloat(p.gmqDays)||0)>0;}).slice(-2);
+        var _gmqRecent = _recentIntervals.length ? _gmqSummary(_recentIntervals).value : _gmq;
         var _poidsCur = _dern.poids || _poidsDepBeteCycle;
         var _projFinal = Math.round(_poidsCur + _gmq * _joursRest);
         var _rentableNow = _poidsCur >= _poidsMin;
@@ -12224,7 +12502,7 @@ function viewGuide(){
   if(u==='gerant'){
     var _ficheFaitGG = ficheDejaSoumise();
     var _sopFaitGG   = sopDejaFait();
-    var _stockSemGG  = MOCK.stock > 0 ? MOCK.stock : calcStockLocal();
+    var _stockSemGG  = calcStockLocal();
     view += '<div style="background:#0a1a0a;border:1px solid #2a4a2a;border-radius:12px;padding:14px;margin-bottom:14px">'
       + '<div style="font-size:11px;color:#4caf50;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px;font-weight:700">📍 Situation aujourd\'hui</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:8px">'
@@ -12668,10 +12946,19 @@ function _updateSyncStatusUI() {
   var color = '#88aa88';
   var icon = '❓';
   
-  if (LIVE.source === 'loading') {
+  var pendingWrites = _offlineWrites().length;
+  if (pendingWrites) {
+    status = pendingWrites+' saisie(s) en attente';
+    color = '#ff9800';
+    icon = '⏳';
+  } else if (LIVE.source === 'loading') {
     status = 'syncing';
     color = '#5ab4ff';
     icon = '↻';
+  } else if (LIVE.source === 'partial') {
+    status = 'données partiellement synchronisées';
+    color = '#ff9800';
+    icon = '⚠️';
   } else if (LIVE.source === 'live') {
     status = 'synced';
     color = '#4caf50';
@@ -12684,7 +12971,7 @@ function _updateSyncStatusUI() {
   
   badge.textContent = icon;
   badge.style.color = color;
-  badge.title = 'Sync: ' + status;
+  badge.title = 'Sync: ' + status+(LIVE._readWarnings&&LIVE._readWarnings.length?'\nSources illisibles: '+LIVE._readWarnings.join(', '):'');
 }
 
 // ── Hook audit into key save functions (non-invasive) ──

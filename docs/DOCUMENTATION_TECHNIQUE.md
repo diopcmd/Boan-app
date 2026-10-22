@@ -267,27 +267,15 @@ var url = '.../values/' + encodeURIComponent('Stock_Nourriture!A5:G500');
 // → Promise.all sur les SIDs, pas plusieurs appendRow() parallèles sur le même SID
 ```
 
-### Mécanisme hors-ligne — `OFFLINE_QUEUE`
+### Mécanisme hors-ligne — `offline_writes`
 
-```js
-// Déclaration (L895-L920) :
-var ONLINE = navigator.onLine;
-var OFFLINE_QUEUE = lsGet('offline_queue') || [];  // persisté localStorage
-
-// Quand une soumission échoue hors connexion :
-function saveToQueue(type, vals) { /* push + lsSet */ }  // appelé dans _submitActual si !ONLINE
-
-// Reprise automatique au retour réseau :
-window.addEventListener('online', function(){ ONLINE=true; r(); setTimeout(flushQueue, 500); });
-
-// flushQueue() (L902) : dépile OFFLINE_QUEUE un par un (300ms entre chaque)
-// → appendRow(SID.gerant, item.range, item.vals)
-// Si echec → remise en tête de queue
-// Capacité max : 30 items (OFFLINE_QUEUE.slice(-30))
-```
-
-> **Ne pas modifier `appendRow()`** sans vérifier que `flushQueue()` fonctionne toujours —  
-> ils partagent la même signature `(sid, range, vals)`.
+`appendRow()` conserve les écritures de journaux tabulaires dans `boanr_offline_writes`
+avant de les envoyer. Une entrée contient les valeurs, le SID et la ligne cible; la reprise
+relit la ligne pour reconnaître une réponse réseau ambiguë et éviter les doublons.
+Les entrées ne sont acquittées qu'après confirmation ou vérification de la ligne. Elles
+sont fusionnées aux lectures de `loadLiveData()` et signalées dans le badge de sync.
+La reprise ne joue que les SIDs disponibles dans la session; la configuration du cycle
+garde son flux de reprise dédié. Ne pas contourner `appendRow()` pour les journaux.
 
 ### Erreurs silencieuses — cas à connaître
 
@@ -295,7 +283,7 @@ window.addEventListener('online', function(){ ONLINE=true; r(); setTimeout(flush
 |---|---|---|
 | SID non configuré dans Vercel | "Envoyé ✅" mais rien dans Sheets | `appendRow()` retourne `{ok:false}` si `!sid` — mais l'UI affiche `ok:` si au moins un SID réussit dans `writeAll` |
 | Onglet inexistant dans le sheet | Formulaire semble envoyer | `appendRow()` tente de créer l'onglet — si permissions insuffisantes, retourne `{ok:false}` |
-| Token Google expiré (>1h) | Données non rechargées | `getTok()` échoue silencieusement → `readSheet()` retourne `null` → Vague 1/2 ignorée |
+| Lecture Sheets échouée | Badge orange « données partiellement synchronisées » | `readSheet()` retourne `null`; cette erreur n'est pas confondue avec un onglet vide, les données locales valides sont conservées |
 | Double virgule `,,` dans index.html | Page blanche, aucune erreur console | Erreur de syntaxe JS fatale non catchée |
 | `CYCLE.dateDebut` vide | Calculs `calcSemaine()` = 1, stock = 0 | Cycle non initialisé — toujours tester `if (CYCLE.dateDebut)` avant les calculs basés sur les dates |
 | `writeAll` avec aucun SID valide | Console warning uniquement | `validSids.filter(Boolean)` retourne `[]` → `{ok:false, err:'SID non configuré'}` — l'utilisateur voit le message d'erreur |
@@ -907,7 +895,7 @@ renderTab(tab)
 | `var HISTORY` | L484 | Saisies fusionnées local + Sheets — trié desc |
 | `var STOCK_MVTS` | L488 | Mouvements stock — persisté localStorage |
 | `var ONLINE` | L895 | `navigator.onLine` — mis à jour par events |
-| `var OFFLINE_QUEUE` | L896 | Queue hors-ligne — persistée localStorage |
+| `boanr_offline_writes` | — | File persistante localStorage des ajouts Sheets en attente; les lignes sont vérifiées avant rejeu |
 | `var METEO` | L927 | Météo Thiès — chargée à la demande sidebar |
 | `var _lastPrixLoad` | L~903 | Timestamp dernier `loadPrix()` réussi — TTL 5 min *(commit e1aa293)* |
 | `var _lastAlimLoad` | L~904 | Timestamp dernier `loadAlimPrix()` réussi — TTL 5 min *(commit e1aa293)* |
@@ -983,7 +971,7 @@ renderTab(tab)
 | `_syncCycle()` | L2097 | Réécrit `Config_Cycle!A1:S1` sur les classeurs autorisés au rôle (fondateur : Fondateur/Gérant/Commerciale; RGA : Fondateur/Gérant/RGA) |
 | `_syncConfigApp()` | L2048 | Réécrit `Config_App!A:B` dans le classeur Fondateur — paramètres étendus, dont `feedPlanVersion` |
 | `_syncSopProtocol()` | L~6320 | Sync SOP_Protocol Sheets — auto-appelée depuis `saveObjectifs()` *(commit 9766040)* |
-| `flushQueue()` | L902 | Dépile `OFFLINE_QUEUE` — auto-déclenché au retour réseau |
+| `_flushOfflineWrites()` | — | Rejoue les ajouts Sheets en attente au retour réseau après vérification de la ligne cible |
 
 ### Soumission
 

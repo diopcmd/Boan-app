@@ -381,14 +381,14 @@ Après loadLiveData() : setTimeout(loadPesees, 300)
 
 ```
 L352   var USERS          L361   var MOCK           L419  var CYCLE
-L484   var HISTORY        L488   var STOCK_MVTS     L895  var ONLINE / OFFLINE_QUEUE
+L484   var HISTORY        L488  var STOCK_MVTS      var ONLINE / offline_writes
 L1148  var TABLE_RANGES   L2186  var LIVE
 
 L368   _nowDakar()        L400   today()            L404  todayISO()
 L412   parseISO()         L471   calcSemaine()      L584  calcStockLocal()
 L663   addHistory()       L689   peseeDejaFaite()   L698  joursSince()
 L751   ficheDejaSoumise() L865   bilanDejaFaitCetteSemaine()
-L902   flushQueue()       L1009  r()
+_flushOfflineWrites()    L1009 r()
 L1062  doLogin()          L1121  getTok()
 L1163  appendRow()        L1228  readSheet()
 L1247  loadLiveData()     L1585  buildHistoryFromSheets()
@@ -423,12 +423,9 @@ L6013  viewLiv()          L6776  viewMarche()
 
 ### Mécanisme hors-ligne
 
-```js
-// OFFLINE_QUEUE : persistée localStorage, max 30 items
-// flushQueue() : dépile au retour réseau (window 'online' + setTimeout 500ms)
-// Ne pas modifier appendRow(sid, range, vals) sans vérifier flushQueue()
-// — ils partagent la même signature
-```
+Les ajouts de journaux sont conservés dans `boanr_offline_writes` avant envoi,
+rejoués de façon idempotente après contrôle de la ligne cible et fusionnés aux
+lectures pendant l'attente. Le badge signale toute écriture qui reste à synchroniser.
 
 ### Erreurs silencieuses — à connaître
 
@@ -479,7 +476,7 @@ L6013  viewLiv()          L6776  viewMarche()
 - Anti-doublons calendaires (fiche/bilan/sop/pesée/incident/santé)
 - Confirmation visuelle : "✅ Envoyé dans Sheets" après soumission
 - Bilan hebdo : pré-rempli (nb bêtes depuis MOCK, stock depuis MOCK/localStorage)
-- flushQueue auto au retour réseau
+- `_flushOfflineWrites()` reprend les saisies au retour réseau; la confirmation distingue une saisie locale en attente de l'écriture Sheets confirmée
 
 ### Header
 - Timestamp synchro en tooltip sur le point vert (live/cache)
@@ -517,7 +514,7 @@ Philosophie : ✗ rouge = OBLIGATION non remplie. Jamais ✗ pour une info ou un
 
 Gérant + Fondateur :
   🌾 Stock  → niveau physique calculé (sem.) : ≥6 sem. ✓ / 4-5 sem. ⚠ / <4 sem. ✗
-              PAS la date de dernière saisie (_stkSb = MOCK.stock>0 ? MOCK.stock : calcStockLocal())
+              toujours recalculé depuis les mouvements + ration quotidienne (calcStockLocal())
   ⚖️ Pesée  → "dans Xj ✓" si cycle récent (joursSinceDebut < peseeFreq) — évite faux ✗ dès J+1
   ⚠️ Incidents → incidents OUVERTS (non clôturés) — PAS "N auj." (qui punissait le bon comportement)
   💊 Santé  → mortalité cycle (mort = nbBetes - MOCK.betes) — PAS nb saisies du jour

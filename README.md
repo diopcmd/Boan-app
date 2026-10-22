@@ -111,8 +111,8 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - **Mouvements de stock** — arrivages et correction d’inventaire à la quantité réellement pesée; la correction remplace le solde estimé de l’aliment, sans être comptée comme un nouvel arrivage
 - **Plan alimentaire** — M1 : 4 kg Ripas + 2 kg Maïs pilé/tête/jour; M2 et suivants : 3 kg de chaque (Ripas, Maïs pilé, Koray). Matin et soir sont détaillés; le fourrage de l’après-midi est à volonté, non chiffré et exclu des pesées.
 - **Consommation planifiée** — prépare les quantités du jour selon la phase et les bêtes actives; les ajouts et consommations manuels restent disponibles.
-- **Calcul du stock** — simulation quotidienne de chaque ingrédient; la couverture s’arrête quand un aliment requis manque, sans compenser par les stocks d’autres aliments.
-- **Pesées** — poids individuel par bête, gains recalculés entre les poids datés (avec poids d’entrée individuel pour la première pesée), GMQ sur la durée réelle et alerte doublon
+- **Calcul du stock** — simulation quotidienne de chaque ingrédient; la ration planifiée du jour est déduite du solde affiché et la projection commence demain. La couverture s’arrête quand un aliment requis manque, sans compenser par les stocks d’autres aliments.
+- **Pesées** — poids individuel par bête, gains recalculés entre les poids datés (avec poids d’entrée individuel pour la première pesée), GMQ pondéré par le nombre réel de jours entre les pesées et alerte doublon
 - **Santé / Mortalité** — symptômes, traitement, coût, issue (décès → filtre automatique des bêtes décédées)
 - **Incidents** — signalement avec gravité, action corrective, clôture
 - **Bilan hebdo** — pré-rempli GMQ moyen + nb pesées, envoi vendredi avant 20h
@@ -160,7 +160,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 ### Persistance et mode offline
 - **Double couche** : localStorage (cache immédiat) + Google Sheets (source de vérité)
 - **Seed au démarrage** : `MOCK.betes` et `MOCK.treso` seedés depuis le cache localStorage avant la sync Sheets — zéro flash au chargement
-- **Queue offline** : saisies mises en file si connexion absente, synchronisées à la reconnexion
+- **Queue offline durable** : les écritures de journaux sont conservées localement avant envoi; les écritures incertaines sont vérifiées à la reprise pour éviter les doublons, puis rejouées à la reconnexion. Le badge indique les saisies encore en attente.
 - **Historique cycles** : archivage snapshot automatique (nb bêtes, GMQ, marge, poids, dates) avant chaque clôture de cycle
 
 ### Règles de maintenance

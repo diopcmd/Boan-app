@@ -364,7 +364,7 @@ Plages définies dans `TABLE_RANGES` :
 | `SB` | Object | L1005 | Sidebar — `{open, tab, closing, _freqDone}` |
 | `USERS` | Object | L494 | Mapping rôle → onglets autorisés |
 | `ONLINE` | Boolean | L978 | État connexion réseau |
-| `OFFLINE_QUEUE` | Array | L979 | File d'attente écritures offline (max 30) |
+| `boanr_offline_writes` | localStorage | — | File persistante des ajouts Sheets en attente, rejoués après contrôle anti-doublon |
 | `LIGHT_MODE` | Boolean | (init) | Mode clair/sombre |
 
 ### 5.2 Variables de cache / timestamps
@@ -747,41 +747,28 @@ Panneau latéral droit (300px) avec 4 sous-onglets temporels :
 ### 11.1 Détection réseau
 
 ```js
-var ONLINE = navigator.onLine;
-window.addEventListener('online', function() { ONLINE = true; r(); flushQueue(); });
+window.addEventListener('online', function() {
+  ONLINE = true;
+  _flushOfflineWrites().then(function() { refreshActorData(true); });
+});
 window.addEventListener('offline', function() { ONLINE = false; r(); });
 ```
 
 ### 11.2 File d'attente offline
 
-```js
-var OFFLINE_QUEUE = lsGet('offline_queue') || [];
+Les ajouts aux journaux tabulaires passent par `appendRow()`. Avant l'écriture Sheets,
+la ligne complète et son SID sont enregistrés dans `boanr_offline_writes`. Chaque
+entrée conserve la ligne cible quand elle est connue. À la reprise, `_replayOfflineWrite()`
+relit cette ligne : si elle contient déjà les valeurs attendues, l'entrée est acquittée
+sans nouvel ajout; si elle est vide, elle est écrite; si elle a été prise par une autre
+écriture, une nouvelle ligne libre est réservée.
 
-function saveToQueue(range, vals) {
-  OFFLINE_QUEUE.push({ range: range, vals: vals, ts: Date.now() });
-  if (OFFLINE_QUEUE.length > 30) OFFLINE_QUEUE.shift(); // max 30
-  lsSet('offline_queue', OFFLINE_QUEUE);
-}
-```
-
-### 11.3 Flush au retour connexion
-
-```js
-function flushQueue() {
-  if (!OFFLINE_QUEUE.length) return;
-  // Écrit sur SID.gerant uniquement (limitation connue)
-  // Ne flush PAS vers fondateur/rga (pas de multi-SID offline)
-  var item = OFFLINE_QUEUE.shift();
-  appendRow(SID.gerant, item.range, item.vals).then(function() {
-    lsSet('offline_queue', OFFLINE_QUEUE);
-    if (OFFLINE_QUEUE.length) flushQueue(); // récursif
-  });
-}
-```
-
-> ⚠️ **Limitation connue** : `flushQueue()` écrit uniquement vers `SID.gerant`.
-> Les données ne sont PAS propagées vers fondateur/rga en offline.
-> Le fondateur verra les données au prochain `loadLiveData()` qui lit depuis `SID.gerant`.
+La file n'est retirée qu'après confirmation ou vérification de l'écriture. Une erreur
+de réseau ou une fermeture pendant la requête ne supprime donc pas la saisie. Les
+écritures en attente sont également fusionnées aux lectures locales, et le badge de
+synchronisation les signale. Chaque classeur conserve sa propre entrée; la reprise
+n'envoie que les SIDs disponibles pour la session courante. Les écritures de
+configuration de cycle suivent leur mécanisme distinct de reprise.
 
 ### 11.4 Cache localStorage
 
@@ -790,7 +777,7 @@ function flushQueue() {
 | `cycle` | Objet CYCLE complet | Jusqu'au prochain loadLiveData |
 | `history` | Tableau HISTORY | Idem |
 | `stock_mvts` | STOCK_MVTS | Idem |
-| `offline_queue` | OFFLINE_QUEUE | Jusqu'au flush |
+| `offline_writes` | Écritures de journaux non confirmées, avec SID et ligne cible | Jusqu'à confirmation |
 | `last_fond_visit_ts` | Timestamp | Permanent |
 | `light` | Boolean mode clair | Permanent |
 | `sinistres_ouverts` | (Futur) Sinistres en cours | Variable |
@@ -838,7 +825,7 @@ function flushQueue() {
 | Installation (A2HS) | ✅ Android + iOS |
 | Mode standalone | ✅ |
 | Offline basic | ✅ (page en cache + localStorage) |
-| Offline saisie | ✅ (OFFLINE_QUEUE → flush au retour) |
+| Offline saisie | ✅ (saisies conservées localement, puis synchronisées au retour du réseau) |
 | Push notifications navigateur | ❌ Non implémenté |
 | Notifications email CNAAS | ✅ `notify-immediate` + `cron` (SendGrid) |
 | Background sync | ❌ Non implémenté |
@@ -1086,7 +1073,6 @@ if (!S.fp.poids || S.fp.poids <= 0) { S.msg = 'err:Poids invalide'; r(); return;
 | `r()` sans mutation | Appeler `r()` sans changer l'état ne fait rien de visible | Confusion |
 | `_escHtml` oublié | XSS possible si champ libre affiché sans escaping | Sécurité |
 | `getTok()` expired | Si token expiré et pas re-fetché → erreur 401 Sheets | Fonctionnel |
-| `flushQueue` SID unique | Offline queue écrit seulement sur SID.gerant | Données incomplètes |
 | `CYCLE` non sauvé | Si `lsSet('cycle', CYCLE)` oublié → perte au rechargement | Données |
 | `appendRow` row overflow | Le tableau complet est maintenant signalé explicitement; aucune ligne occupée n'est écrasée | Corrigé |
 | `fl()` corps vide | Si `inputHtml`/`label` omis dans le return → tous les champs `fl()` invisibles (regression `f7a962b`, corrigé `5bad4a0`) | Critique |
@@ -1210,7 +1196,7 @@ GitHub main → Vercel auto-deploy → https://boan-app-ur3x.vercel.app
 
 | # | Risque | Sévérité | Description |
 |---|---|---|---|
-| D-01 | flushQueue SID unique | ⚠️ Moyen | Données offline non propagées vers fondateur/rga |
+| D-01 | Rejeu des saisies en attente | ✅ Corrigé | Les écritures sont conservées localement, rejouées sur leurs SIDs autorisés et vérifiées avant rejeu pour éviter les doublons |
 | D-02 | appendRow sur plages discontinues ou complètes | ✅ Corrigé | Recherche la première ligne vide réelle et renvoie une erreur si la plage est pleine |
 | D-03 | Pas de backup Sheets | ⚠️ Moyen | Google versionne, mais pas de backup externe |
 | D-04 | Sync Config multi-acteurs | ⚠️ Faible | Config_Cycle se réconcilie depuis les classeurs accessibles au rôle; pas de verrou inter-classeur |
