@@ -4,6 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const sheetsApi = fs.readFileSync(path.join(__dirname, '..', 'api', 'sheets.js'), 'utf8');
 for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
   new vm.Script(match[1]);
 }
@@ -497,7 +498,26 @@ function checkRgaProjectionConfidence() {
   assert.equal(context._projectionConfidenceLabel(1,2),'🟡 À surveiller');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(() => {
+function checkFounderSheetsAccess() {
+  const knownMatch=sheetsApi.match(/var KNOWN_SHEETS = \[([\s\S]*?)\];/);
+  const rolesMatch=sheetsApi.match(/var ROLE_WRITABLE_SHEETS = \{([\s\S]*?)\n\};/);
+  assert.ok(knownMatch,'Sheets allowlist must exist');
+  assert.ok(rolesMatch,'Sheets write-role map must exist');
+  const known=new Set(Array.from(knownMatch[1].matchAll(/'([^']+)'/g),match=>match[1]));
+  const roleBlock=rolesMatch[1];
+  const roleSheets=function(role){
+    const match=roleBlock.match(new RegExp(role+": \\[([^\\]]*)\\]"));
+    return new Set(match?Array.from(match[1].matchAll(/'([^']+)'/g),item=>item[1]):[]);
+  };
+  const rga=roleSheets('rga');
+  const commerciale=roleSheets('fallou');
+  for (const sheet of ['Contacts_Refs','Ventes_CNAAS']) assert.ok(known.has(sheet),sheet+' must be readable by the Founder');
+  assert.ok(rga.has('Contacts_Refs'),'RGA contact editing must be authorized');
+  assert.ok(rga.has('Ventes_CNAAS'),'RGA CNAAS task updates must be authorized');
+  assert.ok(commerciale.has('Ventes_CNAAS'),'Commerciale must be able to create a CNAAS task after a sale');
+}
+
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkFounderSheetsAccess).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -513,4 +533,5 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: dashboard distinguishes unknown stock from confirmed zero');
   console.log('PASS: commercial market/feed prices and animal sales reject invalid values and dates');
   console.log('PASS: RGA projection confidence cannot be green when projected margin is non-positive');
+  console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
 }).catch(error => { console.error(error); process.exitCode = 1; });

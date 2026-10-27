@@ -379,14 +379,14 @@ var KNOWN_SHEETS = [
   'Config_Cycle', 'Config_App', 'Config_Passwords',
   'Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Sante_Mortalite',
   'Hebdomadaire', 'KPI_Mensuels', 'KPI_Hebdo', 'Historique_Cycles', 'SOP_Protocol',
-  'Ventes_Betes', 'Suivi_Marche', 'Suivi_Aliments'
+  'Ventes_Betes', 'Ventes_CNAAS', 'Contacts_Refs', 'Suivi_Marche', 'Suivi_Aliments'
 ];
 
 var ROLE_WRITABLE_SHEETS = {
   fondateur: ['*'],
   gerant: ['Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Sante_Mortalite', 'Hebdomadaire', 'KPI_Mensuels', 'KPI_Hebdo'],
-  rga: ['SOP_Check', 'Incidents', 'Sante_Mortalite', 'Hebdomadaire', 'Config_Cycle'],
-  fallou: ['Suivi_Marche', 'Suivi_Aliments', 'Ventes_Betes']
+  rga: ['SOP_Check', 'Incidents', 'Sante_Mortalite', 'Hebdomadaire', 'Config_Cycle', 'Ventes_CNAAS', 'Contacts_Refs'],
+  fallou: ['Suivi_Marche', 'Suivi_Aliments', 'Ventes_Betes', 'Ventes_CNAAS']
 };
 
 function normalizeRole(role) {

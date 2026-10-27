@@ -45,6 +45,12 @@
 - Action CNAAS : marquer une tâche fictive `DONE`, agent et heure renseignés, bannière d'action immédiate retirée après résolution de la promesse. Mise à jour Sheet interceptée ; aucun appel/téléphone réel.
 - Pas de certification des autorisations Google ni d'ergonomie mobile réelle.
 
+## Google Sheets Fondateur — lecture réelle, sans écriture
+
+- Depuis la session de production du Fondateur, `Config_Cycle`, `Config_App`, `Historique_Cycles` et toutes les plages opérationnelles visées par l'initialisation ont répondu en lecture. Aucun contenu opérationnel n'est recopié dans cette documentation.
+- `Contacts_Refs` et `Ventes_CNAAS` renvoyaient `Feuille non autorisée` : les deux onglets manquaient de `KNOWN_SHEETS` dans `api/sheets.js`. Correctif local : ajout à l'allowlist, écriture RGA de contacts/CNAAS et création de tâches CNAAS par Commerciale. Ce correctif n'est pas encore déployé.
+- Aucune écriture, aucun effacement et aucune initialisation n'ont été faits en production. La validation réelle de la séquence complète reste à effectuer sur une copie des classeurs et un déploiement de test isolé.
+
 ## Source commune multi-appareils — 27 Octobre 2026
 
 - `Config_Cycle` et `Config_App` sont relus sur `SID.fondateur` avec `force:true`. La date et le numéro locaux, même plus grands, ne sont pas une preuve de fraîcheur. Aucun auto-heal depuis `HISTORY` ou `STOCK_MVTS` ne doit réécrire la configuration distante pendant une lecture.
