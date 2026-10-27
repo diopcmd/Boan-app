@@ -40,6 +40,7 @@ input,textarea,select,button,a{touch-action:manipulation}
 .tab{padding:12px 20px;font-size:14px;color:#88bb88;cursor:pointer;white-space:nowrap;border-bottom:2px solid transparent;position:relative}
 .tab:hover{color:#b8ddb8;background:rgba(255,255,255,.045)}
 .tab.on{color:#fff;border-bottom-color:#fff;background:rgba(255,255,255,0.09);text-shadow:0 0 8px rgba(200,230,200,.22)}
+@media (max-width:480px){.tab{flex:1 1 auto;padding:10px 6px;font-size:13px;text-align:center}}
 .cnt{padding:16px;max-width:600px;margin:0 auto;overflow:hidden}
 @media (max-width:480px){.cnt{padding:12px;max-width:100%}}
 .stitle{font-size:11px;font-weight:600;color:#88bb88;letter-spacing:.05em;text-transform:uppercase;margin-bottom:12px;padding-left:9px;border-left:3px solid #2d6a2d}
@@ -258,7 +259,7 @@ body.light .tabs{background:#e8f0e8;border-color:#c8dcc8}
 body.light .hdr.hdr-compact{background:rgba(243,248,243,0.96) !important;border-color:#b8d0b8 !important;box-shadow:0 8px 18px rgba(45,106,45,0.12)}
 body.light .tabs.tabs-compact{background:rgba(232,240,232,0.94) !important;border-color:#b8d0b8 !important;box-shadow:0 6px 14px rgba(45,106,45,0.12)}
 body.light .tab{color:#2a6a2a}
-body.light .tab.on{color:#fff;border-bottom-color:#fff;background:rgba(45,106,45,0.14)}
+body.light .tab.on{color:#fff;border-bottom-color:#a07020;background:#2d6a2d;text-shadow:none}
 body.light .kcard,body.light .card,body.light .reco-card,body.light .mkt{background:#fff;border-color:#c8dcc8}
 body.light .kcard-warn{background:#fff8ee;border-color:#e8a840}
 body.light .kcard-crit{background:#fff0f0;border-color:#e84040}
@@ -266,6 +267,12 @@ body.light input,body.light select,body.light textarea{background:#f8faf8 !impor
 body.light div[style*="background:#0a150a"],body.light div[style*="background:#0a1a0a"],body.light div[style*="background:#111f11"],body.light div[style*="background:#0d1f0d"],body.light div[style*="background:#0f2010"],body.light tr[style*="background:#0a150a"]{background:#f0f5f0 !important}
 body.light div[style*="background:#1a2e1a"],body.light div[style*="background:#162516"]{background:#f0f5f0 !important}
 body.light div[style*="background:#0a150a"] *,body.light div[style*="background:#0a1a0a"] *,body.light div[style*="background:#111f11"] *,body.light div[style*="background:#1a2e1a"] *{color:#1a2e1a !important}
+/* Couleurs de statut conservées (version foncée) dans les blocs ci-dessus */
+body.light div[style*="background:#0a150a"] [style*="color:#4caf50"],body.light div[style*="background:#0a1a0a"] [style*="color:#4caf50"],body.light div[style*="background:#0f1f0f"] [style*="color:#4caf50"]{color:#1a7a1a !important}
+body.light div[style*="background:#0a150a"] [style*="color:#f44336"],body.light div[style*="background:#0a1a0a"] [style*="color:#f44336"],body.light div[style*="background:#0f1f0f"] [style*="color:#f44336"]{color:#c82020 !important}
+body.light div[style*="background:#0a150a"] [style*="color:#88aaee"],body.light div[style*="background:#0a1a0a"] [style*="color:#88aaee"]{color:#2050a0 !important}
+body.light div[style*="background:#0a150a"] [style*="color:#C8A06A"],body.light div[style*="background:#0a1a0a"] [style*="color:#C8A06A"]{color:#7a5010 !important}
+body.light div[style*="background:#0a150a"] [style*="color:#ff9800"],body.light div[style*="background:#0a1a0a"] [style*="color:#ff9800"],body.light div[style*="background:#0f1f0f"] [style*="color:#ff9800"]{color:#b86a00 !important}
 body.light .stitle{color:#2d6a2d}body.light label{color:#557755}
 body.light .lbg{background:#f0f5f0}
 body.light .lcard{background:#fff;border-color:#c8dcc8}
@@ -3903,10 +3910,10 @@ function loadLiveData() {
         MOCK.kpiDate = null;
         // Fallback 3 niveaux :
         // 1. KPI réel dans Sheets (traité au-dessus)
-        // 2. Simulation configurée (prix/tête saisi dans Simulateur)
-        // 3. Capital brut — prévoir prix/tête pour une estimation fiable
+        // 2. Estimation : capital − dépenses simulées (prix d'achat du registre, sinon capital ÷ bêtes)
+        // 3. Capital brut seulement si aucune dépense n'est estimable
         var _simFallback = _calcDepSim();
-        if (_simFallback.veauConfigured) {
+        if (_simFallback.dep > 0) {
           MOCK.treso = Math.max(0, CYCLE.capital - _simFallback.dep);
           MOCK.tresoSource = 'sim';
         } else {
@@ -9858,31 +9865,31 @@ function viewDash(){
         var _cover=item.inPlan?(item.days===null?'>365 j':item.days+' j'+(item.runout?' · rupture '+isoToFr(item.runout):'')):'Hors ration';
         return '<tr style="border-bottom:1px solid #1a2e1a">'
           +'<td style="padding:6px 8px;font-size:13px;color:#ccc">'+_escHtml(item.type)+'</td>'
-          +'<td style="padding:6px 8px;text-align:right;color:#4caf50;font-weight:600">+'+kgLabel(added)+' kg</td>'
-          +'<td style="padding:6px 8px;text-align:right;color:#f44336;font-weight:600">-'+kgLabel(item.consumed)+' kg<br><span style="font-size:9px;font-weight:400;color:#7a9a7a">'+item.consumedSince+'</span></td>'
-          +'<td style="padding:6px 8px;text-align:right;font-size:11px;color:#88aaee;font-weight:600">'+referenceLabel(item)+'</td>'
-          +'<td style="padding:6px 8px;text-align:right;font-size:11px;color:#88aa88">'+kgLabel(item.perDay)+' kg/j</td>'
           +'<td style="padding:6px 8px;text-align:right;color:#C8A06A;font-weight:700">'+kgLabel(item.remaining)+' kg</td>'
-          +'<td style="padding:6px 8px;text-align:right;font-size:10px;color:'+(item.days!==null&&item.days<28?'#f44336':'#88aa88')+'">'+_cover+'</td>'
+          +'<td style="padding:6px 8px;text-align:right;font-size:10px;color:'+(!item.inPlan||item.days===null?'#88aa88':item.days<28?'#f44336':item.days<42?'#ff9800':'#4caf50')+'">'+_cover+'</td>'
+          +'<td style="padding:6px 8px;text-align:right;color:#f44336;font-weight:600">-'+kgLabel(item.consumed)+' kg<br><span style="font-size:9px;font-weight:400;color:#7a9a7a">'+item.consumedSince+'</span></td>'
+          +'<td style="padding:6px 8px;text-align:right;font-size:11px;color:#88aa88">'+kgLabel(item.perDay)+' kg/j</td>'
+          +'<td style="padding:6px 8px;text-align:right;font-size:11px;color:#88aaee;font-weight:600">'+referenceLabel(item)+'</td>'
+          +'<td style="padding:6px 8px;text-align:right;color:#4caf50;font-weight:600">+'+kgLabel(added)+' kg</td>'
           +'</tr>';
       }).join('');
       var th='padding:6px 8px;text-align:right;font-size:11px;font-weight:600;color:';
       var table='<div style="overflow-x:auto"><table style="width:100%;min-width:600px;border-collapse:collapse"><thead><tr style="background:#0f200f">'
         +'<th style="padding:6px 8px;text-align:left;font-size:11px;color:#88aa88;font-weight:600">Aliment</th>'
-        +'<th style="'+th+'#4caf50">Ajouté</th>'
-        +'<th style="'+th+'#f44336">Consommé</th>'
-        +'<th style="'+th+'#88aaee">Inventaire</th>'
-        +'<th style="'+th+'#88aa88">Prévu/jour</th>'
         +'<th style="'+th+'#C8A06A">Restant</th>'
         +'<th style="'+th+'#88aa88">Couverture</th>'
+        +'<th style="'+th+'#f44336">Consommé</th>'
+        +'<th style="'+th+'#88aa88">Prévu/jour</th>'
+        +'<th style="'+th+'#88aaee">Inventaire</th>'
+        +'<th style="'+th+'#4caf50">Ajouté</th>'
         +'</tr></thead><tbody>'+rows
         +'<tr style="background:#0a150a"><td style="padding:6px 8px;font-size:12px;font-weight:700;color:#C8A06A">TOTAL</td>'
-        +'<td style="padding:6px 8px;text-align:right;color:#4caf50;font-weight:700">+'+kgLabel(totalAdded)+' kg</td>'
-        +'<td style="padding:6px 8px;text-align:right;color:#f44336;font-weight:700">-'+kgLabel(totalConsumed)+' kg</td>'
-        +'<td style="padding:6px 8px;text-align:right;color:#88aaee;font-weight:700">—</td>'
-        +'<td style="padding:6px 8px;text-align:right;color:#88aa88;font-weight:700">'+kgLabel(totalPerDay)+' kg/j</td>'
         +'<td style="padding:6px 8px;text-align:right;color:#C8A06A;font-weight:700">'+kgLabel(totalRemaining)+' kg</td>'
-        +'<td style="padding:6px 8px;text-align:right;color:#88aa88;font-weight:700">—</td></tr>'
+        +'<td style="padding:6px 8px;text-align:right;color:#88aa88;font-weight:700">—</td>'
+        +'<td style="padding:6px 8px;text-align:right;color:#f44336;font-weight:700">-'+kgLabel(totalConsumed)+' kg</td>'
+        +'<td style="padding:6px 8px;text-align:right;color:#88aa88;font-weight:700">'+kgLabel(totalPerDay)+' kg/j</td>'
+        +'<td style="padding:6px 8px;text-align:right;color:#88aaee;font-weight:700">—</td>'
+        +'<td style="padding:6px 8px;text-align:right;color:#4caf50;font-weight:700">+'+kgLabel(totalAdded)+' kg</td></tr>'
         +'</tbody></table></div>';
       return '<div class="stitle">Synthèse Stock du Cycle</div>'
         +'<div style="background:#0a150a;border-radius:10px;padding:10px;margin-bottom:8px">'
@@ -10836,14 +10843,14 @@ function viewLiv(){
       }
       if (_src === 'sim') {
         return '<div style="margin-top:6px;padding:7px 12px;border-radius:8px;background:#1a1500;border:1px solid #8a6a00;font-size:11px;color:#ff9800">'
-          +'⚡ Estimation — Prix/tête configuré dans Simulateur'
-          +(S.user==='rga'?' Le fondateur doit saisir la trésorerie réelle pour votre contrôle comptable.':' Saisir le KPI réel via Dashboard > KPI pour remplacer cette estimation.')
+          +'⚡ Estimation — capital − dépenses estimées (achat des bêtes, ration, charges).'
+          +(S.user==='rga'?' Le fondateur doit saisir la trésorerie réelle pour votre contrôle comptable.':' Saisir le solde réel dans KPI_Mensuels pour remplacer cette estimation.')
           +'</div>';
       }
-      // 'capital' : aucune sim configurée
+      // 'capital' : aucune dépense estimable
       return '<div style="margin-top:6px;padding:7px 12px;border-radius:8px;background:#2e1a00;border:1px solid #8a5a00;font-size:11px;color:#ff9800">'
-        +'⚠️ Capital brut — Configurer le prix/tête dans Simulateur pour une estimation fiable.'
-        +(S.user==='rga'?' Le fondateur doit saisir le prix d\'achat/tête et les charges.':' Saisir via Paramètres > Simulateur.')
+        +'⚠️ Capital brut — aucune dépense estimée pour l’instant.'
+        +(S.user==='rga'?' Le fondateur doit saisir la trésorerie réelle.':' Renseigner le prix d’achat de chaque bête dans le registre du cycle et le solde réel dans KPI_Mensuels.')
         +'</div>';
     })();
 
@@ -10934,7 +10941,7 @@ function viewLiv(){
           +'<span style="font-size:12px;color:#88aa88">Budget cible / jour</span>'
           +'<span style="color:#4caf50">'+fmt(_budCible)+' FCFA/j</span></div>':'')
           +'<div style="font-size:10px;color:#7a9a7a;margin-top:8px">🟢 donnée réelle &nbsp;⚡ estimée (sim.)'
-          +(CYCLE.prixAlim?'':' — <em>Renseigner le prix aliment dans le cycle pour le calcul réel</em>')+'</div>'
+          +(_sd.useRealAlim?'':' — <em>Saisir les prix Ripas, Maïs pilé et Koray dans Marché &gt; Prix aliments pour le calcul réel</em>')+'</div>'
           +'</div>'
           +'<div class="tw"><table>'
           +'<tr><th>Date</th><th>Libellé</th><th style="text-align:right;color:#f44336">Sortie</th><th>Source</th></tr>'
