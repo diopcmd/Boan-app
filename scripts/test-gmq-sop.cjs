@@ -24,7 +24,7 @@ for (const name of [
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics',
-  '_resetCycleForms', '_clearCycleActivityMarkers'
+  '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -522,6 +522,30 @@ function checkCycleResetClearsSubmissions() {
   assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')<saveSource.indexOf("lsSet('_cycleConfigPending'"),'Markers must be cleared before the pending config replays them to Config_App');
 }
 
+function checkSimulatorDefaults() {
+  const saved={CYCLE:context.CYCLE,MOCK:context.MOCK,LIVE:context.LIVE,complete:context._feedPlanPricesComplete,cost:context._feedPlanCost};
+  context.CYCLE={dateDebut:'2026-10-27',poidsDepart:270,poidsCible:400,gmqCible:1,budgetSante:60000,prixAlim:0,betes:[{poidsEntree:260},{poidsEntree:265}]};
+  context.MOCK={gmq:0};
+  context.LIVE={alimPrix:[]};
+  context._feedPlanPricesComplete=()=>false;
+  let d=context._simDefaultInputs(2,3);
+  assert.equal(d.days,91);
+  assert.equal(d.weight,Math.round(262.5+91));
+  assert.equal(d.gmqReal,false);
+  assert.equal(d.monthlyFeed,180000);
+  assert.equal(d.feedPriced,false);
+  assert.equal(d.vetPerHead,30000);
+  context.MOCK={gmq:1.6};
+  context._feedPlanPricesComplete=()=>true;
+  context._feedPlanCost=(start,days,heads)=>heads*days*1500;
+  d=context._simDefaultInputs(2,3);
+  assert.equal(d.weight,400,'Sale weight is capped at the target weight');
+  assert.equal(d.capped,true);
+  assert.equal(d.gmqReal,true);
+  assert.equal(d.monthlyFeed,Math.round(2*91*1500/3));
+  Object.assign(context,{CYCLE:saved.CYCLE,MOCK:saved.MOCK,LIVE:saved.LIVE,_feedPlanPricesComplete:saved.complete,_feedPlanCost:saved.cost});
+}
+
 function checkTreasurySourceConsistency() {
   const simulated={dep:120000,veau:80000,trans:10000};
   const live=context._treasuryExpenseMetrics(1000000,0,990000,'kpi',simulated);
@@ -591,7 +615,7 @@ function checkFounderSheetsAccess() {
   assert.ok(commerciale.has('Ventes_CNAAS'),'Commerciale must be able to create a CNAAS task after a sale');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -609,6 +633,7 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: RGA projection confidence cannot be green when projected margin is non-positive');
   console.log('PASS: treasury cash source is consistent between Dashboard and ledger');
   console.log('PASS: new cycle clears fiche/bilan/SOP markers and forms before Config_App sync');
+  console.log('PASS: simulator defaults use entry weight + GMQ, ration cost and health budget');
   console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
   console.log('PASS: sidebar weighing and stock indicators at schedule boundaries');
   console.log('PASS: dashboard stock summary shows inventory, estimated consumption and daily ration');

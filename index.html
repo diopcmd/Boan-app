@@ -7763,7 +7763,9 @@ function saveCycle(archiveConfirmed){
   }
   MOCK.stock = calcStockLocal();
   // Réinitialiser les valeurs du simulateur pour refléter le nouveau cycle
-  S.sn = null; S.sp = null; S.spx = null; S.sveau = null;
+  S.sn = null; S.sp = null; S.spx = null; S.simMois = undefined;
+  // undefined (pas null) : le simulateur reprend alors les valeurs par défaut du nouveau cycle
+  ['sveau','salim','svet','ssec','seau','smdo','sassur','strans','smat','sterrain','sprospect','sfoirail','sgestion','simpMode','simpPct','simpFix'].forEach(function(key){ S[key] = undefined; });
   // Réinitialiser l'onglet actif pour éviter un état incohérent après reset cycle
   S.tab = USERS[S.user] && USERS[S.user].tabs ? USERS[S.user].tabs[0] : 'dashboard';
   S.sub = '';
@@ -9229,13 +9231,36 @@ function _joursDepuisDebut() {
 }
 
 // Calcule les dépenses proratisées à date depuis les charges du simulateur
+function _simDefaultInputs(heads, months) {
+  var nb=Math.max(0,parseFloat(heads)||0);
+  var cm=Math.max(0,parseFloat(months)||0);
+  var days=Math.round(cm*30.4);
+  var weights=(CYCLE.betes||[]).map(function(b){return parseFloat(b.poidsEntree);}).filter(function(w){return w>0;});
+  var entry=weights.length?weights.reduce(function(s,w){return s+w;},0)/weights.length:(parseFloat(CYCLE.poidsDepart)||0);
+  var gmqReal=(parseFloat(MOCK.gmq)||0)>0;
+  var gmq=gmqReal?parseFloat(MOCK.gmq):(parseFloat(CYCLE.gmqCible)||1);
+  var target=parseFloat(CYCLE.poidsCible)||0;
+  var weight=entry>0?Math.round(entry+gmq*days):420;
+  var capped=target>0&&weight>target;
+  if(capped) weight=Math.round(target);
+  var feedTotal=nb>0&&days>0&&_feedPlanPricesComplete(CYCLE.dateDebut,days,LIVE.alimPrix,CYCLE.prixAlim)
+    ? _feedPlanCost(CYCLE.dateDebut,days,nb,LIVE.alimPrix,CYCLE.prixAlim) : 0;
+  var budget=parseFloat(CYCLE.budgetSante)||0;
+  return {
+    weight:weight, entry:Math.round(entry), gmq:gmq, gmqReal:gmqReal, days:days, capped:capped,
+    monthlyFeed:feedTotal>0&&cm>0?Math.round(feedTotal/cm):180000, feedPriced:feedTotal>0,
+    vetPerHead:budget>0&&nb>0?Math.round(budget/nb):20000, vetFromBudget:budget>0&&nb>0
+  };
+}
+
 function _calcDepSim() {
   var sc  = CYCLE.simCharges || {};
   var nb  = CYCLE.nbBetes || 4;
   var cm  = CYCLE.dureeMois || 8;
+  var _defaults = _simDefaultInputs(nb, cm);
   var simV = sc.sveau   !== undefined ? sc.sveau   : (CYCLE.capital && nb ? Math.round(CYCLE.capital / nb) : 450000);
   var simA = sc.salim   !== undefined ? sc.salim   : 180000;
-  var simW = sc.svet    !== undefined ? sc.svet    : 20000;
+  var simW = sc.svet    !== undefined ? sc.svet    : _defaults.vetPerHead;
   var simG = sc.ssec    !== undefined ? sc.ssec    : 50000;
   var simE = sc.seau    !== undefined ? sc.seau    : 5000;   // eau mensuelle
   var simM = sc.smdo    !== undefined ? sc.smdo    : 0;      // main d'œuvre mensuelle
@@ -12015,12 +12040,13 @@ function viewMarche(){
     // nb : priorité S.sn (saisi manuellement) → MOCK.betes (actuel = initial − décédées − vendues) → CYCLE.nbBetes
     var _nbActifSim = MOCK.betes || CYCLE.nbBetes || 4;
     var nb      = S.sn  !== null && S.sn  !== undefined ? S.sn  : _nbActifSim;
-    var sp      = S.sp  !== null && S.sp  !== undefined ? S.sp  : (CYCLE.poidsDepart ? Math.round(CYCLE.poidsDepart*1.5) : 420); // poids vente ≈ 1.5× départ
+    var _simDef = _simDefaultInputs(nb, cycleMois);
+    var sp      = S.sp  !== null && S.sp  !== undefined ? S.sp  : _simDef.weight;
     var _lastLiveMoy = (function(){ var _e=_livePrixMax(); return _e?_e.moy:0; })();
     var px      = S.spx !== null && S.spx !== undefined ? S.spx : (_lastLiveMoy || CYCLE.objectifPrix || 2000);
     var pveau   = S.sveau !== undefined ? S.sveau : (CYCLE.capital && CYCLE.nbBetes ? Math.round(CYCLE.capital/CYCLE.nbBetes) : 450000);
-    var calim   = S.salim    !== undefined ? S.salim    : 180000; // alim FCFA/mois troupeau entier
-    var cvet    = S.svet     !== undefined ? S.svet     : 20000;  // vét FCFA/bête/cycle
+    var calim   = S.salim    !== undefined ? S.salim    : _simDef.monthlyFeed; // alim FCFA/mois troupeau entier
+    var cvet    = S.svet     !== undefined ? S.svet     : _simDef.vetPerHead;  // vét FCFA/bête/cycle
     var csec    = S.ssec     !== undefined ? S.ssec     : 50000;  // sécurité FCFA/mois
     var ceau    = S.seau     !== undefined ? S.seau     : 5000;   // eau FCFA/mois
     var cmdo    = S.smdo     !== undefined ? S.smdo     : 0;      // main d'œuvre gérant FCFA/mois
@@ -12208,6 +12234,7 @@ function viewMarche(){
     + simPanel('vente', '💰', 'Paramètres de vente',
         simField('Nombre de bêtes',   'sn',    nb,   1,    200,      1,      'têtes',     false)
       + simField('Poids moyen vente', 'sp',    sp,   250,  1300,     5,      'kg / bête', false)
+      + (S.sp===null||S.sp===undefined ? '<div style="font-size:11px;color:#7a9a7a;margin:-6px 0 8px">Estimé : entrée '+_simDef.entry+' kg + GMQ '+_simDef.gmq+' kg/j ('+(_simDef.gmqReal?'réel':'cible')+') × '+_simDef.days+' j'+(_simDef.capped?' — plafonné au poids cible':'')+'</div>' : '')
       + simField('Prix de vente',     'spx',   px,   1600, 2600,     50,     'FCFA / kg', false)
       + '<div style="padding:8px;background:#0f1f0f;border-radius:7px;font-size:13px;color:#88aa88">CA estimé : <strong style="color:#eee;font-size:15px">' + fmt(ca) + ' FCFA</strong></div>', '#2d6a2d')
     + simPanel('achat', '🐄', 'Achat des veaux',
@@ -12215,9 +12242,11 @@ function viewMarche(){
       + '<div style="font-size:12px;color:#88aa88;margin-top:-6px">Total lot : <strong style="color:#eee">' + fmt(cVeau) + ' FCFA</strong> pour ' + nb + ' bête' + (nb>1?'s':'') + '</div>', '#5a6330')
     + simPanel('alim', '🌾', 'Alimentation',
         simField('Coût mensuel total (tout le troupeau)', 'salim', calim, 10000, 2000000, 5000, 'FCFA / mois', false)
-      + '<div style="font-size:12px;color:#88aa88;margin-top:-6px">Sur ' + cycleMois + ' mois → <strong style="color:#eee">' + fmt(cAlim) + ' FCFA</strong></div>', '#6a5a20')
+      + '<div style="font-size:12px;color:#88aa88;margin-top:-6px">Sur ' + cycleMois + ' mois → <strong style="color:#eee">' + fmt(cAlim) + ' FCFA</strong></div>'
+      + (S.salim===undefined ? '<div style="font-size:11px;color:'+(_simDef.feedPriced?'#7a9a7a':'#ff9800')+';margin-top:4px">'+(_simDef.feedPriced?'Calculé : ration du plan × '+nb+' bêtes × prix aliments saisis':'Forfait par défaut — saisir les prix Ripas, Maïs pilé et Koray pour un calcul selon la ration')+'</div>' : ''), '#6a5a20')
     + simPanel('ops', '⚙️', 'Opérations (santé, sécurité, transport, eau, main d\'œuvre, assurance)',
         simField('Frais vét. / bête / cycle', 'svet', cvet, 0, 200000, 5000, 'FCFA / bête', false)
+      + (S.svet===undefined&&_simDef.vetFromBudget ? '<div style="font-size:11px;color:#7a9a7a;margin:-6px 0 8px">Budget santé du cycle ('+fmt(CYCLE.budgetSante)+' FCFA) ÷ '+nb+' bêtes</div>' : '')
       + simField('Salaire gardien / mois', 'ssec', csec, 0, 300000, 5000, 'FCFA / mois', false)
       + simField('Coût transport total (foirail ↔ ferme + vente)', 'strans', ctrans, 0, 2000000, 10000, 'FCFA (forfait)', false)
       + simField('Coût de l\'eau / mois', 'seau', ceau, 0, 200000, 1000, 'FCFA / mois', false)
