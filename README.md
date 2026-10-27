@@ -1,4 +1,4 @@
-﻿# BOAN — Application de Gestion d'Élevage Bovin
+﻿
 
 Application web mobile de gestion d'élevage bovin pour la **Ferme BOAN** (Thiès, Sénégal).  
 Pilotage à distance multi-rôles : direction, gérant terrain, RGA, commerciale.
