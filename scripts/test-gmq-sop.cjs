@@ -25,7 +25,7 @@ for (const name of [
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
-  '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice'
+  '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -563,6 +563,18 @@ function checkInsuranceAndMortality() {
   const fixed=1500000, price=context._breakEvenPrice(fixed,2,354,2,3,400000);
   const net=2*354*price*0.98-fixed-context._mortalityRisk(2,3,354*price,400000);
   assert.ok(net>=0&&net<2*354,'Break-even price cancels net profit including mortality risk');
+  Object.assign(context,{CNAAS_FRANCHISE_LOCAL:0.20,CNAAS_FRANCHISE_EXOTIC_FIRST:0.20,CNAAS_FRANCHISE_EXOTIC_NEXT:0.60});
+  assert.equal(context._isLocalRace('Gobra'),true);
+  assert.equal(context._isLocalRace('Djakoré'),true);
+  assert.equal(context._isLocalRace('Métisse Bouchra'),false);
+  const savedCycle=context.CYCLE;
+  context.CYCLE={race:'Gobra',betes:[{race:'Gobra'},{race:'Autre',raceCustom:'Métisse Bouchra'}]};
+  assert.equal(context._herdExoticShare(),0.5);
+  context.CYCLE=savedCycle;
+  assert.equal(context._expectedIndemnityPerDeath(4,3,475000,0),380000,'Local breed: 20 % franchise');
+  assert.equal(context._expectedIndemnityPerDeath(4,3,475000,1),380000,'First exotic claim: 20 % franchise');
+  assert.equal(context._expectedIndemnityPerDeath(100,3,475000,1),Math.round(475000*(0.8+2*0.4)/3),'Exotic claims after the first: 60 % franchise');
+  assert.equal(context._expectedIndemnityPerDeath(4,3,0,1),0,'No insured value, no indemnity');
 }
 
 function checkTreasurySourceConsistency() {

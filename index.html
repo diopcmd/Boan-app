@@ -9233,7 +9233,7 @@ function _calcPxSeuil() {
   var cImprev = iMode === 'pct' ? Math.round(cBase * iPct / 100) : iFix;
   var cTotal  = cBase + cImprev + tr + asu;
   if (comm >= 100) return 0;
-  return _breakEvenPrice(cTotal, nb, sp, comm, CYCLE.tauxMortMax||3, asu>0?pv:0);
+  return _breakEvenPrice(cTotal, nb, sp, comm, CYCLE.tauxMortMax||3, asu>0?_expectedIndemnityPerDeath(nb, CYCLE.tauxMortMax||3, pv, _herdExoticShare()):0);
 }
 function _simSet(key, val) {
   S[key] = val;
@@ -9290,10 +9290,32 @@ function _cnaasPremium(heads, insuredValuePerHead) {
   var insured=Math.max(0,parseFloat(heads)||0)*Math.max(0,parseFloat(insuredValuePerHead)||0);
   return insured>0?Math.round(insured*CNAAS_RATE*(1-CNAAS_SUBSIDY))+CNAAS_FEES:0;
 }
-// Perte attendue : bêtes mortes × (valeur de vente perdue − indemnité = valeur assurée).
+// Perte attendue : bêtes mortes × (valeur de vente perdue − indemnité moyenne par décès).
 function _mortalityRisk(heads, ratePct, saleValuePerHead, indemnityPerHead) {
   var expectedDeaths=Math.max(0,parseFloat(heads)||0)*Math.max(0,parseFloat(ratePct)||0)/100;
   return Math.round(expectedDeaths*Math.max(0,(parseFloat(saleValuePerHead)||0)-(parseFloat(indemnityPerHead)||0)));
+}
+// Franchise CNAAS : race locale 20 % ; métis/exotique 20 % au 1er sinistre, 60 % ensuite.
+var CNAAS_FRANCHISE_LOCAL = 0.20, CNAAS_FRANCHISE_EXOTIC_FIRST = 0.20, CNAAS_FRANCHISE_EXOTIC_NEXT = 0.60;
+function _isLocalRace(race) {
+  return /gobra|djakor|diakor|n.?dama|z[ée]bu|maure|peul|touabire/i.test(String(race||''));
+}
+function _herdExoticShare() {
+  var races=(CYCLE.betes||[]).map(function(b){return b.race==='Autre'?(b.raceCustom||'Autre'):b.race;});
+  if(!races.length) races=[CYCLE.race];
+  return races.filter(function(race){return !_isLocalRace(race);}).length/races.length;
+}
+function _expectedIndemnityPerDeath(heads, ratePct, insuredValuePerHead, exoticShare) {
+  var value=Math.max(0,parseFloat(insuredValuePerHead)||0);
+  if(!value) return 0;
+  var deaths=Math.max(0,parseFloat(heads)||0)*Math.max(0,parseFloat(ratePct)||0)/100;
+  var share=Math.min(1,Math.max(0,parseFloat(exoticShare)||0));
+  var localDeaths=deaths*(1-share), exoticDeaths=deaths*share;
+  if(!deaths) return Math.round(value*(1-(share>0?CNAAS_FRANCHISE_EXOTIC_FIRST:CNAAS_FRANCHISE_LOCAL)));
+  var exoticCovered=exoticDeaths<=1
+    ? exoticDeaths*(1-CNAAS_FRANCHISE_EXOTIC_FIRST)
+    : (1-CNAAS_FRANCHISE_EXOTIC_FIRST)+(exoticDeaths-1)*(1-CNAAS_FRANCHISE_EXOTIC_NEXT);
+  return Math.round(value*(localDeaths*(1-CNAAS_FRANCHISE_LOCAL)+exoticCovered)/deaths);
 }
 // Prix de vente annulant le bénéfice net, risque mortalité inclus.
 function _breakEvenPrice(fixedCosts, heads, weight, commissionPct, ratePct, indemnityPerHead) {
@@ -12135,7 +12157,8 @@ function viewMarche(){
     var cProspect = cprospect;
     var cFoirail = cfoirail;
     var _tauxMort = CYCLE.tauxMortMax || 3;
-    var _indemnite = cAssur > 0 ? pveau : 0;
+    var _exoticShare = _herdExoticShare();
+    var _indemnite = cAssur > 0 ? _expectedIndemnityPerDeath(nb, _tauxMort, pveau, _exoticShare) : 0;
     var cRisk   = _mortalityRisk(nb, _tauxMort, sp * px, _indemnite);
     var _cFixed = cBase + cImprev + cTrans + cAssur + cMat + cProspect + cFoirail;
     var cTotal  = _cFixed + cRisk;
@@ -12349,6 +12372,7 @@ function viewMarche(){
     +   (cProspect > 0 ? simRow('− Prospection clients', fmt(cProspect) + ' FCFA', '#ff9090') : '')
     +   (cFoirail > 0 ? simRow('− Droits foirail',       fmt(cFoirail) + ' FCFA', '#ff9090') : '')
     +   simRow('− Risque mortalité (' + _tauxMort + ' %' + (_indemnite > 0 ? ', net assurance' : ', non assuré') + ')', fmt(cRisk) + ' FCFA', '#ff9800')
+    +   (_indemnite > 0 ? '<div style="font-size:10px;color:#7a9a7a;margin:-2px 0 6px">Indemnité moyenne par décès : ' + fmt(_indemnite) + ' FCFA — franchise ' + (_exoticShare > 0 ? 'métis/exotique 20 % au 1er sinistre puis 60 %' + (_exoticShare < 1 ? ', locale 20 %' : '') : 'race locale 20 %') + '</div>' : '')
     +   simRow('− Imprévus (≤10%)',            fmt(cImprev)+ ' FCFA', '#ff9800')
     +   '<div style="height:1px;background:#2a4a2a;margin:6px 0"></div>'
     +   simRow('Total charges',               fmt(cTotal) + ' FCFA', '#ff6060')
