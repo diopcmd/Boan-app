@@ -9699,33 +9699,38 @@ function viewDash(){
         return item.reference==='Stock initial'?'Initial : '+kgLabel(item.inventoryKg)+' kg':'—';
       }
       var _mv=_feedMovementSummary(STOCK_MVTS);
-      var totalAdded=0, totalConsumed=0, totalRemaining=0;
+      var totalAdded=0, totalConsumed=0, totalRemaining=0, totalPerDay=0;
       var rows=_stockRows.map(function(item){
         var added=_mv.ajouts[item.type]||0;
-        totalAdded+=added; totalConsumed+=item.consumed; totalRemaining+=item.remaining;
+        totalAdded+=added; totalConsumed+=item.consumed; totalRemaining+=item.remaining; totalPerDay+=item.perDay;
         var _cover=item.inPlan?(item.days===null?'>365 j':item.days+' j'+(item.runout?' · rupture '+isoToFr(item.runout):'')):'Hors ration';
         return '<tr style="border-bottom:1px solid #1a2e1a">'
-          +'<td style="padding:6px 8px;font-size:13px;color:#ccc">'+_escHtml(item.type)
-          +'<br><span style="font-size:9px;color:'+(item.days!==null&&item.days<28&&item.inPlan?'#f44336':'#7a9a7a')+'">'+(item.inPlan?kgLabel(item.perDay)+' kg/j · ':'')+_cover+'</span></td>'
+          +'<td style="padding:6px 8px;font-size:13px;color:#ccc">'+_escHtml(item.type)+'</td>'
           +'<td style="padding:6px 8px;text-align:right;color:#4caf50;font-weight:600">+'+kgLabel(added)+' kg</td>'
           +'<td style="padding:6px 8px;text-align:right;color:#f44336;font-weight:600">-'+kgLabel(item.consumed)+' kg<br><span style="font-size:9px;font-weight:400;color:#7a9a7a">'+item.consumedSince+'</span></td>'
           +'<td style="padding:6px 8px;text-align:right;font-size:11px;color:#88aaee;font-weight:600">'+referenceLabel(item)+'</td>'
+          +'<td style="padding:6px 8px;text-align:right;font-size:11px;color:#88aa88">'+kgLabel(item.perDay)+' kg/j</td>'
           +'<td style="padding:6px 8px;text-align:right;color:#C8A06A;font-weight:700">'+kgLabel(item.remaining)+' kg</td>'
+          +'<td style="padding:6px 8px;text-align:right;font-size:10px;color:'+(item.days!==null&&item.days<28?'#f44336':'#88aa88')+'">'+_cover+'</td>'
           +'</tr>';
       }).join('');
       var th='padding:6px 8px;text-align:right;font-size:11px;font-weight:600;color:';
-      var table='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr style="background:#0f200f">'
+      var table='<div style="overflow-x:auto"><table style="width:100%;min-width:600px;border-collapse:collapse"><thead><tr style="background:#0f200f">'
         +'<th style="padding:6px 8px;text-align:left;font-size:11px;color:#88aa88;font-weight:600">Aliment</th>'
         +'<th style="'+th+'#4caf50">Ajouté</th>'
         +'<th style="'+th+'#f44336">Consommé</th>'
         +'<th style="'+th+'#88aaee">Inventaire</th>'
+        +'<th style="'+th+'#88aa88">Prévu/jour</th>'
         +'<th style="'+th+'#C8A06A">Restant</th>'
+        +'<th style="'+th+'#88aa88">Couverture</th>'
         +'</tr></thead><tbody>'+rows
         +'<tr style="background:#0a150a"><td style="padding:6px 8px;font-size:12px;font-weight:700;color:#C8A06A">TOTAL</td>'
         +'<td style="padding:6px 8px;text-align:right;color:#4caf50;font-weight:700">+'+kgLabel(totalAdded)+' kg</td>'
         +'<td style="padding:6px 8px;text-align:right;color:#f44336;font-weight:700">-'+kgLabel(totalConsumed)+' kg</td>'
         +'<td style="padding:6px 8px;text-align:right;color:#88aaee;font-weight:700">—</td>'
-        +'<td style="padding:6px 8px;text-align:right;color:#C8A06A;font-weight:700">'+kgLabel(totalRemaining)+' kg</td></tr>'
+        +'<td style="padding:6px 8px;text-align:right;color:#88aa88;font-weight:700">'+kgLabel(totalPerDay)+' kg/j</td>'
+        +'<td style="padding:6px 8px;text-align:right;color:#C8A06A;font-weight:700">'+kgLabel(totalRemaining)+' kg</td>'
+        +'<td style="padding:6px 8px;text-align:right;color:#88aa88;font-weight:700">—</td></tr>'
         +'</tbody></table></div>';
       return '<div class="stitle">Synthèse Stock du Cycle</div>'
         +'<div style="background:#0a150a;border-radius:10px;padding:10px;margin-bottom:8px">'
