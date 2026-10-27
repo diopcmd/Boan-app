@@ -414,6 +414,16 @@ body.light input::placeholder,body.light textarea::placeholder{color:#99aa99}
 body.light [style*="color:#ccc"]{color:#7a9a7a !important}
 body.light [style*="color:#aaa"]{color:#557755 !important}
 body.light [style*="color:#88aa88"]{color:#2d6a2d !important}
+/* Textes clairs prévus pour fond sombre -> versions foncées en thème clair */
+body.light [style*="color:rgba(255,255,255,0.45)"]{color:#557755 !important}
+body.light [style*="color:#b8cbb8"]{color:#334433 !important}
+body.light [style*="color:#cfc"]{color:#1a4a1a !important}
+body.light [style*="color:#5ab4ff"]{color:#1a5a9a !important}
+body.light .stitle[style*="color:#ff9966"]{color:#b04a10 !important}
+body.light div[style*="background:#2a0f0f"] [style*="color:#fff"]{color:#8b0000 !important}
+/* Boutons colorés : texte blanc conservé ; boutons sombres -> boutons clairs */
+body.light div[style] button[style*="color:#fff"]{color:#fff !important}
+body.light div[style] button[style*="background:#1a2e1a"],body.light button[style*="background:#1a2e1a"]{background:#e8f5e8 !important;color:#1a4a1a !important;border-color:#a8c8a8 !important}
 /* météo sidebar — fonds sombres remplacés en thème clair */
 /* Dialogue de confirmation — thème clair */
 body.light .confirm-inner{background:#fff;border-color:#c8dcc8;color:#1a2e1a}
@@ -6661,7 +6671,7 @@ function pageAI() {
       +'<button type="button" onclick="S._aiResult=\'\';S._aiQuestion=\'\';r()" '
       +'style="flex:1;padding:10px 8px;background:'+bgNew+';border:1px solid '+bdNew+';border-radius:8px;color:'+txtNew+';font-size:13px;cursor:pointer">🔄 Nouvelle question</button>'
       +'<button type="button" onclick="partagerAIWhatsApp()" '
-      +'style="flex:1;padding:10px 8px;background:#25D366;border:none;border-radius:8px;color:#fff;font-size:13px;cursor:pointer;font-weight:700">💬 WhatsApp</button>'
+      +'style="flex:1;padding:10px 8px;background:#128C4A;border:none;border-radius:8px;color:#fff;font-size:13px;cursor:pointer;font-weight:700">💬 WhatsApp</button>'
       +'</div>'
       +'</div>';
   }
@@ -9176,7 +9186,7 @@ function buildSidebar(){
     +'<div style="flex:1;padding-left:14px">'
     +'<div style="font-size:12px;color:#88bb88">Avancement cycle</div>'
     +'<div style="font-size:20px;font-weight:700;color:#C8A06A;margin-top:2px">Sem. '+calcSemaine()+' / '+Math.round((CYCLE.dureeMois||8)*4.33)+'</div>'
-    +'<div style="font-size:11px;color:#665540;margin-top:2px">Mois '+(Math.ceil(calcSemaine()/4.33)|0)+' / '+(CYCLE.dureeMois||8)+'</div>'
+    +'<div style="font-size:11px;color:#a08a60;margin-top:2px">Mois '+(Math.ceil(calcSemaine()/4.33)|0)+' / '+(CYCLE.dureeMois||8)+'</div>'
     +'</div></div>'
     +'</div>'
     +'<div class="sb-tabs">'+tabsHtml+'</div>'
@@ -9742,7 +9752,7 @@ function viewDash(){
     +'<div class="card">'
     +'<div style="display:flex;justify-content:space-between;margin-bottom:8px"><span style="font-size:13px;color:#aaa">Avancement cycle</span><span style="font-size:11px;background:#2a1f0a;color:#C8A06A;padding:3px 10px;border-radius:12px">Mois '+MOCK.mois+'/'+(CYCLE.dureeMois||8)+'</span></div>'
     +'<div style="display:flex;align-items:center"><div class="prog-bar"><div class="prog-fill" style="width:'+pct+'%;background:linear-gradient(90deg,#2d6a2d,#C8A06A)"></div></div><span style="font-size:12px;color:#C8A06A;font-weight:600;margin-left:4px">'+pct+'%</span></div>'
-    +'<div style="margin-top:6px;font-size:11px;color:#665540">Semaine '+semActuelle+' / '+totalSemCycle+'</div>'
+    +'<div style="margin-top:6px;font-size:11px;color:#a08a60">Semaine '+semActuelle+' / '+totalSemCycle+'</div>'
     +'</div>'
     +((S.user==='fondateur'||S.user==='rga')
       ?'<button type="button" onclick="exportKpiPDF()" style="width:100%;padding:10px;border-radius:8px;background:#1a3a6a;color:#fff;font-size:13px;font-weight:700;border:none;cursor:pointer;margin-bottom:8px">📄 Télécharger le rapport KPI en PDF</button>'
@@ -9764,9 +9774,9 @@ function viewDash(){
         +'<button type="button" onclick="partagerRapportJourWhatsApp()" '
         +'style="width:100%;padding:13px 16px;border-radius:12px;margin-bottom:10px;cursor:pointer;'
         +'background:linear-gradient(135deg,#0f2a1a,#0d2515);'
-        +'border:1px solid #25D366;color:#fff;font-size:14px;font-weight:700;'
+        +'border:1px solid #128C4A;color:#fff;font-size:14px;font-weight:700;'
         +'display:flex;align-items:center;gap:12px">'
-        +'<div style="width:38px;height:38px;border-radius:10px;background:#25D366;'
+        +'<div style="width:38px;height:38px;border-radius:10px;background:#128C4A;'
         +'display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0">💬</div>'
         +'<div style="text-align:left;flex:1">'
         +'<div style="font-size:14px;font-weight:700;color:#fff">Rapport du jour</div>'
@@ -9908,7 +9918,7 @@ function viewDash(){
         +'</button>'
         +'</div>'
       : '')
-    +'<div class="sep"></div>'    +'<div class="stitle">Activité récente</div>'    +(HISTORY.filter(function(h){return h.type!=='cycle';}).length      ? HISTORY.filter(function(h){return h.type!=='cycle';}).slice(0,4).map(function(h){          return '<div class="act"><div class="dot"></div><div>'            +'<div style="font-size:13px;color:#ccc">'+h.icon+' '+h.label+'</div>'            +'<div style="font-size:11px;color:#555;margin-top:2px">'+h.date+' — '+h.time+'</div>'            +'</div></div>';        }).join('')      : '<div style="color:#7a9a7a;font-size:12px;padding:8px 0">Aucune activité enregistrée</div>')    +'</div>';
+    +'<div class="sep"></div>'    +'<div class="stitle">Activité récente</div>'    +(HISTORY.filter(function(h){return h.type!=='cycle';}).length      ? HISTORY.filter(function(h){return h.type!=='cycle';}).slice(0,4).map(function(h){          return '<div class="act"><div class="dot"></div><div>'            +'<div style="font-size:13px;color:#ccc">'+h.icon+' '+h.label+'</div>'            +'<div style="font-size:11px;color:#7a9a7a;margin-top:2px">'+h.date+' — '+h.time+'</div>'            +'</div></div>';        }).join('')      : '<div style="color:#7a9a7a;font-size:12px;padding:8px 0">Aucune activité enregistrée</div>')    +'</div>';
 }
 
 function getSaisieSubtabs(){
@@ -10106,7 +10116,7 @@ function viewSaisie(){
           +'</div>'
           +'<div style="display:flex;gap:8px;margin-top:12px">'
           +'<button type="button" onclick="exportSynthesePDF()" '+(allTypes.length===0?'disabled style="opacity:.45;cursor:not-allowed;':' style="')+'flex:1;padding:10px;border-radius:8px;background:#1a3a6a;color:#fff;font-size:13px;font-weight:700;border:none;cursor:pointer">📄 PDF</button>'
-          +'<button type="button" onclick="partagerSyntheseWhatsApp()" '+(allTypes.length===0?'disabled style="opacity:.45;cursor:not-allowed;':' style="')+'flex:1;padding:10px;border-radius:8px;background:#25D366;color:#fff;font-size:13px;font-weight:700;border:none">💬 WhatsApp</button>'
+          +'<button type="button" onclick="partagerSyntheseWhatsApp()" '+(allTypes.length===0?'disabled style="opacity:.45;cursor:not-allowed;':' style="')+'flex:1;padding:10px;border-radius:8px;background:#128C4A;color:#fff;font-size:13px;font-weight:700;border:none">💬 WhatsApp</button>'
           +'</div>'
             +'</div>';
           })())
@@ -12335,7 +12345,7 @@ function viewMarche(){
     // ── Durée cycle simulée — stepper ──
     + '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;margin-bottom:10px;background:#1a2e1a;border-radius:10px;border:1px solid #2a4a2a">'
     +   '<div><div style="font-size:11px;color:#88aa88">\u23f1 Dur\u00e9e simul\u00e9e</div>'
-    +   '<div style="font-size:10px;color:#445540;margin-top:2px">R\u00e9el\u00a0: ' + (CYCLE.dureeMois||8) + '\u00a0m</div></div>'
+    +   '<div style="font-size:10px;color:#7a9a7a;margin-top:2px">R\u00e9el\u00a0: ' + (CYCLE.dureeMois||8) + '\u00a0m</div></div>'
     +   '<div style="display:flex;align-items:center;gap:8px">'
     +     '<button onclick="event.stopPropagation();S.simMois=null;S.sn=null;S.sp=null;S.spx=null;S.sveau=undefined;S.salim=undefined;S.svet=undefined;S.ssec=undefined;S.seau=undefined;S.smdo=undefined;S.sassur=undefined;S.strans=undefined;S.smat=undefined;S.sterrain=undefined;S.sprospect=undefined;S.sfoirail=undefined;S.sgestion=undefined;S.simpMode=undefined;S.simpPct=undefined;S.simpFix=undefined;r()" style="font-size:11px;padding:5px 10px;border-radius:7px;background:#0a150a;border:1px solid #2a4a2a;color:#88aa88;cursor:pointer">↺ Reset</button>'
     +     '<div style="display:flex;align-items:center">'
