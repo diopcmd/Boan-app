@@ -25,7 +25,8 @@ for (const name of [
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
-  '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath'
+  '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
+  '_feedPlanTypes'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -577,6 +578,33 @@ function checkInsuranceAndMortality() {
   assert.equal(context._expectedIndemnityPerDeath(4,3,0,1),0,'No insured value, no indemnity');
 }
 
+function checkManualOffPlanConsumption() {
+  const saved={CYCLE:context.CYCLE,todayISO:context.todayISO,plan:context._feedPlanForDate,m1:context.FEED_PLAN_MONTH_1,m2:context.FEED_PLAN_MONTH_2,status:context._feedStockStatus,iso:context._feedIso,canon:context._feedCanonicalType};
+  for (const name of ['_feedStockStatus','_feedIso','_feedCanonicalType']) {
+    const start=html.indexOf('function '+name+'(');
+    let source='';
+    for (const line of html.slice(start).split('\n')) { source+=line+'\n'; try { new vm.Script(source).runInContext(context); break; } catch {} }
+  }
+  context.CYCLE={dateDebut:'2026-10-25'};
+  context.todayISO=()=> '2026-10-27';
+  context.FEED_PLAN_MONTH_1=[{items:[{type:'Ripas',kg:2}]}];
+  context.FEED_PLAN_MONTH_2=context.FEED_PLAN_MONTH_1;
+  context._feedPlanForDate=()=>({perHead:{Ripas:2},totalPerHead:2});
+  const status=context._feedStockStatus([
+    {date:'25/10/2026',type:'Ripas',mode:'ajouter',kg:100},
+    {date:'25/10/2026',type:'Ruminant',mode:'ajouter',kg:50},
+    {date:'26/10/2026',type:'Ruminant',mode:'consommer',kg:8},
+    {date:'26/10/2026',type:'Ripas',mode:'consommer',kg:30}
+  ],1,'2026-10-27');
+  const byType=Object.fromEntries(status.items.map(item=>[item.type,item]));
+  assert.equal(byType.Ruminant.kg,42,'Off-plan feed is reduced by manual consumption');
+  assert.equal(byType.Ruminant.consumed,8);
+  assert.equal(byType.Ruminant.inPlan,false);
+  assert.equal(byType.Ripas.kg,94,'Manual consumption of a planned feed is ignored (ration already deducted)');
+  Object.assign(context,{CYCLE:saved.CYCLE,todayISO:saved.todayISO,_feedPlanForDate:saved.plan,FEED_PLAN_MONTH_1:saved.m1,FEED_PLAN_MONTH_2:saved.m2,_feedStockStatus:saved.status,_feedIso:saved.iso,_feedCanonicalType:saved.canon});
+  assert.ok(/mode === 'ajouter' && S\.user !== 'fondateur'/.test(html),'Only the Founder records feed arrivals');
+}
+
 function checkTreasurySourceConsistency() {
   const simulated={dep:120000,veau:80000,trans:10000};
   const live=context._treasuryExpenseMetrics(1000000,0,990000,'kpi',simulated);
@@ -646,7 +674,7 @@ function checkFounderSheetsAccess() {
   assert.ok(commerciale.has('Ventes_CNAAS'),'Commerciale must be able to create a CNAAS task after a sale');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -666,6 +694,7 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: new cycle clears fiche/bilan/SOP markers and forms before Config_App sync');
   console.log('PASS: simulator defaults use entry weight + GMQ, ration cost and health budget');
   console.log('PASS: CNAAS premium, mortality risk net of indemnity and break-even price');
+  console.log('PASS: off-plan feed manual consumption; arrivals restricted to the Founder');
   console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
   console.log('PASS: sidebar weighing and stock indicators at schedule boundaries');
   console.log('PASS: dashboard stock summary shows inventory, estimated consumption and daily ration');

@@ -1005,18 +1005,25 @@ function _feedIso(date) {
   return date.getFullYear()+'-'+('0'+(date.getMonth()+1)).slice(-2)+'-'+('0'+date.getDate()).slice(-2);
 }
 // Stock estimé = arrivages (ou dernier inventaire) − ration du plan × bêtes actives, jour par jour.
+function _feedPlanTypes() {
+  var types=[];
+  FEED_PLAN_MONTH_1.concat(FEED_PLAN_MONTH_2).forEach(function(meal){
+    meal.items.forEach(function(item){ if(types.indexOf(item.type)===-1) types.push(item.type); });
+  });
+  return types;
+}
 function _feedStockStatus(mvts, heads, asOfISO) {
   var today=normalizeCycleDate(asOfISO||todayISO())||todayISO();
   var start=normalizeCycleDate(CYCLE.dateDebut)||today;
   if(start>today) start=today;
   var count=Math.max(0,parseFloat(heads)||0);
-  var events={}, received={}, consumed={}, lastInventory={}, types=[];
-  FEED_PLAN_MONTH_1.concat(FEED_PLAN_MONTH_2).forEach(function(meal){
-    meal.items.forEach(function(item){ if(types.indexOf(item.type)===-1) types.push(item.type); });
-  });
+  var events={}, received={}, consumed={}, lastInventory={}, types=_feedPlanTypes();
+  var planTypes=types.slice();
   (mvts||[]).forEach(function(m){
-    if(m.mode!=='ajouter'&&m.mode!=='corriger') return;
     var t=_feedCanonicalType(m.type); if(!t) return;
+    // Une consommation manuelle d'un aliment du plan ferait double emploi avec la ration déduite.
+    if(m.mode==='consommer'&&planTypes.indexOf(t)!==-1) return;
+    if(m.mode!=='ajouter'&&m.mode!=='corriger'&&m.mode!=='consommer') return;
     var d=normalizeCycleDate(m.date)||today;
     if(d>today) return;
     if(d<start) d=start;
@@ -1031,6 +1038,9 @@ function _feedStockStatus(mvts, heads, asOfISO) {
         bal[e.type]=e.kg;
         consumed[e.type]=0;
         lastInventory[e.type]={date:iso,kg:e.kg};
+      } else if(e.mode==='consommer') {
+        consumed[e.type]=(consumed[e.type]||0)+e.kg;
+        bal[e.type]=Math.max(0,(bal[e.type]||0)-e.kg);
       } else {
         bal[e.type]=(bal[e.type]||0)+e.kg;
       }
@@ -3854,15 +3864,16 @@ function loadLiveData() {
           if (!row[0] || !row[1] || !apresDebut(row[0])) return;
           var kgRow = safeNum(row[2]);
           var isInv = String(row[6]||'').toUpperCase()==='INVENTAIRE';
+          var isConso = String(row[6]||'').toUpperCase()==='CONSOMMATION';
           // Les anciennes lignes négatives (consommation manuelle) sont remplacées par la ration du plan.
           if (kgRow === null || kgRow < 0 || (kgRow === 0 && !isInv)) return;
-          sheetMvts.push({ date: row[0], type: _feedCanonicalType(row[1]), mode: isInv ? 'corriger' : 'ajouter', kg: kgRow, cycleDebut: cycleDebut });
+          sheetMvts.push({ date: row[0], type: _feedCanonicalType(row[1]), mode: isInv ? 'corriger' : isConso ? 'consommer' : 'ajouter', kg: kgRow, cycleDebut: cycleDebut });
         });
         var stockReadPartial = LIVE._readWarnings.indexOf('Stock_Nourriture!A5:G500') !== -1;
         if (!stockReadPartial) {
           STOCK_MVTS = sheetMvts;
           saveMvts();
-        } else if (sheetMvts.length > 0 && (!STOCK_MVTS || sheetMvts.length >= STOCK_MVTS.filter(function(m){return m.mode!=='consommer';}).length)) {
+        } else if (sheetMvts.length > 0 && (!STOCK_MVTS || sheetMvts.length >= STOCK_MVTS.length)) {
           STOCK_MVTS = sheetMvts;
           saveMvts();
         }
@@ -4274,6 +4285,9 @@ function doSubmit(type) {
   if (type==='stock' && (!S.fst.mvts || S.fst.mvts.length===0)) {
     S.msg='err:Ajouter au moins un mouvement de stock'; r(); return;
   }
+  if (type==='stock' && S.user!=='fondateur' && S.fst.mvts.some(function(m){return m.mode==='ajouter';})) {
+    S.msg='err:Seul le Fondateur enregistre les arrivages d’aliment'; r(); return;
+  }
   if (type==='stock') {
     var _stockDate=normalizeCycleDate(S.fst.date||todayISO())||todayISO();
     var _stockPlan=_feedPlanForDate(_stockDate);
@@ -4599,7 +4613,7 @@ function _submitActual(type) {
         var feedType=_feedCanonicalType(m.type);
         var item = stockAfter.items.filter(function(it){return it.type===feedType;})[0];
         var semType = item && item.days!==null ? (item.days/7).toFixed(1) : '';
-        return writeAll([SID.gerant,SID.fondateur],'Stock_Nourriture!A:G',[td,feedType,m.kg,rat,semType,semType!==''&&parseFloat(semType)<6?'OUI':'NON',m.mode==='corriger'?'INVENTAIRE':''])
+        return writeAll([SID.gerant,SID.fondateur],'Stock_Nourriture!A:G',[td,feedType,m.kg,rat,semType,semType!==''&&parseFloat(semType)<6?'OUI':'NON',m.mode==='corriger'?'INVENTAIRE':m.mode==='consommer'?'CONSOMMATION':''])
           .then(function(result){
             if (!result || !result.ok) {
               f._stockPendingKpiNet = totalNet;
@@ -6300,7 +6314,7 @@ function beteDropdown(val, stateKey, extra, excludeIds) {
 }
 
 function addStockLigne(mode){
-  mode = mode || 'ajouter';
+  mode = mode || (S.user==='fondateur' ? 'ajouter' : 'corriger');
   // Lire depuis le DOM pour la quantité, et S.fst pour le type (select + custom input)
   var customEl = document.getElementById('stk-type-custom');
   var kEl      = document.getElementById('stk-kg-inp');
@@ -6314,9 +6328,16 @@ function addStockLigne(mode){
     S.msg = 'err:Saisir une quantité valide'; r(); return;
   }
   if (k < 0 || (k === 0 && mode !== 'corriger')) { S.msg = 'err:Quantité doit être > 0'; r(); return; }
+  if (mode === 'ajouter' && S.user !== 'fondateur') { S.msg = 'err:Seul le Fondateur enregistre les arrivages d’aliment'; r(); return; }
+  if (mode === 'consommer') {
+    if (_feedPlanTypes().indexOf(t) !== -1) { S.msg = 'err:'+t+' est déjà déduit chaque jour par la ration'; r(); return; }
+    var _pending = (S.fst.mvts||[]).map(function(m){return {date:S.fst.date,type:m.type,mode:m.mode,kg:m.kg};});
+    var _avail = (_feedStockStatus(_feedStockSource().concat(_pending),_feedActiveHeads()).items.filter(function(it){return it.type===t;})[0]||{}).kg||0;
+    if (k > _avail) { S.msg = 'err:Stock insuffisant '+t+' : '+_avail+' kg estimés'; r(); return; }
+  }
 
   if (!S.fst.mvts) S.fst.mvts = [];
-  if (mode !== 'corriger') mode = 'ajouter';
+  if (mode !== 'corriger' && mode !== 'consommer') mode = 'ajouter';
 
   // Sauvegarder le type dans CYCLE.alimentTypes pour suggestions futures
   if (!CYCLE.alimentTypes) CYCLE.alimentTypes = [];
@@ -9363,6 +9384,10 @@ function _calcDepSim() {
   } else {
     cAlimPeriode = tj > 0 ? Math.round(simA * cm * je / tj) : 0;
   }
+  var _planFeedTypes = _feedPlanTypes();
+  cAlimPeriode += Math.round(_feedCostFromMovements((STOCK_MVTS||[]).filter(function(m){
+    return m.mode==='consommer' && _planFeedTypes.indexOf(_feedCanonicalType(m.type))===-1;
+  }), LIVE.alimPrix, 0));
   var cGardPeriode   = tj > 0 ? Math.round(simG * cm * je / tj) : 0;
   var cVetPeriode    = tj > 0 ? Math.round(nb * simW * je / tj) : 0;
   var cImprevPeriode = tj > 0 ? Math.round(cImprev * je / tj) : 0;
@@ -9972,7 +9997,8 @@ function viewSaisie(){
     var _rationCycle=String(_feedPlan.totalPerHead*_feedHeads);
     S.fst.rat=_rationCycle; f.rat=_rationCycle;
     if (!f.mvts) { f.mvts = []; S.fst.mvts = []; }
-    var _stkMode = f.stkMode==='corriger' ? 'corriger' : 'ajouter';
+    var _stkModes = S.user==='fondateur' ? ['ajouter','corriger','consommer'] : ['corriger','consommer'];
+    var _stkMode = _stkModes.indexOf(f.stkMode)!==-1 ? f.stkMode : _stkModes[0];
     var prog=formProgress(countFilled([f.date, (f.mvts&&f.mvts.length?'ok':'')]),2);
     form='<div class="card">'+prog
       +(function(){
@@ -9992,10 +10018,11 @@ function viewSaisie(){
         var mvts=f.mvts||[];
         var lignes=mvts.length?mvts.map(function(m,i){
           var isFix = m.mode === 'corriger';
-          var badge = isFix ? '📋 Il reste' : '📦 Arrivé';
+          var isConso = m.mode === 'consommer';
+          var badge = isFix ? '📋 Il reste' : isConso ? '🍽 Donné' : '📦 Arrivé';
           return '<div style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:#1a2e1a;border-radius:8px;margin-bottom:4px">'
             +'<span style="font-size:13px;flex:1">'+badge+' · '+m.type+'</span>'
-            +'<span style="font-size:14px;font-weight:700;color:#C8A06A;margin-right:12px">'+(isFix?'':'+')+m.kg+' kg</span>'
+            +'<span style="font-size:14px;font-weight:700;color:#C8A06A;margin-right:12px">'+(isFix?'':isConso?'−':'+')+m.kg+' kg</span>'
             +'<span onclick="S.fst.mvts.splice('+i+',1);r()" style="color:#f44336;cursor:pointer;font-size:20px;line-height:1;padding:0 4px">&times;</span>'
             +'</div>';
         }).join(''):'';
@@ -10004,6 +10031,7 @@ function viewSaisie(){
         var _alimCyc=CYCLE.alimentTypes||[];
         var _alimMvts=(STOCK_MVTS||[]).map(function(m){return m.type;});
         var _alimAll=_alimDef.concat(_alimCyc).concat(_alimMvts).filter(function(v,i,a){return v&&a.indexOf(v)===i;});
+        if(_stkMode==='consommer'){ var _planT=_feedPlanTypes(); _alimAll=_alimAll.filter(function(a){return _planT.indexOf(_feedCanonicalType(a))===-1;}); }
         var _stkAutre=f._stkAutre||(f.stockInput&&_alimAll.indexOf(f.stockInput)===-1&&f.stockInput!=='');
         var _stkSelVal=_stkAutre?'__autre__':(f.stockInput||'');
         var _alimOpts='<option value="">— Choisir un aliment —</option>'
@@ -10014,13 +10042,14 @@ function viewSaisie(){
           return '<button type="button" onclick="S.fst.stkMode=\''+mode+'\';r()" style="flex:1;padding:10px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;border:1px solid '+(on?'#4caf50':'#2a4a2a')+';background:'+(on?'#2d6a2d':'#0a1a0a')+';color:'+(on?'#fff':'#88aa88')+'">'+label+'</button>';
         };
         return '<div style="margin-bottom:12px">'
-          +'<div style="display:flex;gap:8px;margin-bottom:8px">'+_modeBtn('ajouter','📦 Aliment arrivé')+_modeBtn('corriger','📋 Corriger le stock')+'</div>'
+          +'<div style="display:flex;gap:8px;margin-bottom:8px">'+_stkModes.map(function(mode){return _modeBtn(mode,{ajouter:'📦 Aliment arrivé',corriger:'📋 Corriger le stock',consommer:'🍽 Consommé'}[mode]);}).join('')+'</div>'
           +(_stkMode==='corriger'?'<div style="font-size:12px;color:#88aa88;margin-bottom:8px">Inventaire mesuré avant les repas du jour.</div>':'')
+          +(_stkMode==='consommer'?'<div style="font-size:12px;color:#88aa88;margin-bottom:8px">Aliment hors ration donné aujourd’hui (ex. Ruminant). Ripas, Maïs pilé et Koray sont déduits automatiquement.</div>':'')
           +'<div style="margin-top:8px">'
           +'<div class="fg"><label>Aliment</label>'
           +'<select onchange="S.fst._stkAutre=(this.value===\'__autre__\');S.fst.stockInput=(this.value===\'__autre__\'?\'\':this.value);r()">'+_alimOpts+'</select></div>'
           +(_stkAutre?'<div class="fg"><label>Préciser le type</label><input id="stk-type-custom" placeholder=" " autocomplete="off" value="'+(f.stockInput||'')+'" oninput="S.fst.stockInput=this.value"></div>':'')
-          +fl(_stkMode==='corriger'?'Quantité avant repas (kg)':'Quantité arrivée (kg)','<input id="stk-kg-inp" type="number" inputmode="decimal" placeholder=" " value="'+(f.stockKg||'')+'" oninput="S.fst.stockKg=this.value" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addStockLigne(\''+_stkMode+'\');}">',f.stockKg)
+          +fl(_stkMode==='corriger'?'Quantité avant repas (kg)':_stkMode==='consommer'?'Quantité donnée (kg)':'Quantité arrivée (kg)','<input id="stk-kg-inp" type="number" inputmode="decimal" placeholder=" " value="'+(f.stockKg||'')+'" oninput="S.fst.stockKg=this.value" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addStockLigne(\''+_stkMode+'\');}">',f.stockKg)
           +'<button type="button" onclick="addStockLigne(\''+_stkMode+'\')" style="width:100%;padding:12px;border-radius:8px;background:#2d6a2d;color:#fff;font-size:14px;font-weight:700;border:none;cursor:pointer;margin-bottom:8px">+ Ajouter à la liste</button>'
           +lignes
           +'</div>'
