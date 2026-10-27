@@ -1,5 +1,16 @@
 ﻿# DOCUMENTATION TECHNIQUE — BOAN App
 
+## Régression Pesées / SOP — 27 Octobre 2026
+
+- `_peseeReference()` est la référence commune au formulaire, à la sauvegarde et au recalcul du GMQ. Ne pas reprendre une pesée d'un ancien cycle ou du même jour comme pesée précédente.
+- Le GMQ reste quotidien même si `peseeFreq > 7` : ne pas le renommer gain inter-pesée (kg). Préserver les pertes de poids et la moyenne pondérée par les jours réels.
+- Métadonnées SOP ajoutées à droite, sans déplacement : H:I de `Pesees`, J:K de `Sante_Mortalite` = `sopLabel`, `sopId`. Étendre les lectures avec les écritures. Les anciennes lignes restent compatibles.
+- Un `sopId` explicite ne doit jamais retomber sur le matching par date d'une autre étape. Filtrer cycle et reset avant matching ; ne compter que les bêtes actives, pas une seule bête pour tout le troupeau.
+- La déduplication de l'historique inclut l'étape SOP. Conserver les actes SOP au-delà des 100 dernières activités afin de ne pas perdre les étapes anciennes du cycle.
+- `_sopInlineSave()` confirme le soin auprès du classeur Fondateur avant de valider l'étape. Respecter les écritures en attente et ne pas afficher un faux succès.
+- `buildHistoryFromSheets()` doit rester autonome : un helper local à `loadLiveData()` n'est pas accessible depuis cette fonction.
+- Validation : `node scripts/test-gmq-sop.cjs` (Node 22 testé). Les réponses Sheets sont simulées, aucune donnée de production n'est écrite par ce test.
+
 Aliments du plan : **Maïs pilé**, **Ripas** et **Koray**. M1 = 2 kg Ripas + 1 kg Maïs pilé matin et soir; M2+ = 2 kg Ripas + 1 kg Maïs pilé + 2 kg Koray le matin, puis 1 kg Ripas + 2 kg Maïs pilé + 1 kg Koray le soir. Fourrage grossier à volonté l’après-midi, non chiffré. `Ripas` reste un nom commercial; ne pas lui attribuer une catégorie nutritionnelle sans preuve fournisseur.
 
 Référence développeur pour l'application de gestion d'élevage **BOAN**.  

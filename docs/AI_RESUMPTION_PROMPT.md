@@ -17,6 +17,14 @@ Tu travailles sur **BOANR**, une application web mobile de gestion d'élevage bo
 
 ## Règles fonctionnelles actuelles
 
+### Correctif Pesées / SOP du 27 Octobre 2026
+
+- `_peseeReference()` fournit le poids et la date de référence au formulaire, à la sauvegarde et au calcul. Première pesée depuis le début du cycle (ou arrivée ultérieure), suivantes depuis la dernière pesée antérieure du cycle. Garder les pertes de poids ; intervalle nul = GMQ indisponible.
+- Le GMQ est en kg/j, indépendamment de la fréquence de rappel ; le gain est en kg. Conserver la pondération par jours réels introduite dans `5353512`.
+- `sopLabel` et `sopId` sont persistés en H:I de `Pesees` et J:K de `Sante_Mortalite`. Ne pas décaler les anciennes colonnes, ne pas effacer l'historique existant.
+- Ne pas valider une autre étape par proximité de date si l'acte a déjà un identifiant. Respecter cycle, reset et toutes les bêtes actives ; les actes distincts du même jour ne sont pas des doublons.
+- Exécuter `node scripts/test-gmq-sop.cjs` avant publication. Le test couvre la syntaxe et les scénarios métier avec Sheets simulé ; il ne remplace pas un contrôle de production authentifié.
+
 - Guide intégré : Gérant uniquement.
 - Trésorerie et Go/No-Go : Fondateur uniquement.
 - Cycles : cycle actif visible et cycles clôturés archivés.
@@ -204,8 +212,8 @@ Fusionne 7 onglets Sheets avec HISTORY local. Déduplication par clé `type|date
 | `SOP_Check` | Gérant + Fondateur | **A:H**, ligne 4+ : Date, Net, Des, Rat, Eau, Stk, San, Prob |
 | `Stock_Nourriture` | Gérant + Fondateur | **A:G**, ligne 5+ : Date, aliment, quantité kg, ration/jour, semaines, alerte, mouvement (`INVENTAIRE` pour correction; vide pour mouvement normal) |
 | `Incidents` | Gérant + Fondateur | **A:G**, ligne 5+ : Date, IdBete, Type, Gravite(1-3), Description, Action, Cloture |
-| `Pesees` | Gérant + Fondateur | **A:G**, ligne 4+ : Date, IdBete, Race, Poids, PoidsPrec, Gain, Statut |
-| `Sante_Mortalite` | Gérant + Fondateur | **A:I**, ligne 5+ : Date, IdBete, Symptome, Traitement, Cout, Resultat, Deces (`OUI`), BCS, muqueuse |
+| `Pesees` | Gérant + Fondateur | **A:I**, ligne 4+ : Date, IdBete, Race, Poids, PoidsPrec, Gain, Statut, sopLabel, sopId |
+| `Sante_Mortalite` | Gérant + Fondateur | **A:K**, ligne 5+ : Date, IdBete, Symptome, Traitement, Cout, Resultat, Deces (`OUI`), BCS, muqueuse, sopLabel, sopId |
 | `Hebdomadaire` | Gérant + Fondateur | **A:H**, ligne 4+ : Semaine, NbBetes, Nourris, Stock (semaines), Incidents, Poids, Alerte, Msg |
 | `KPI_Mensuels` | Fondateur | **A:K**, ligne 4+ : A=date, B=événement, D=stock net kg, G=poids kg, H=trésorerie FCFA, I=incidents/décès, K=note; E:F:J réservées |
 | `KPI_Hebdo` | Fondateur | **A:J**, ligne 4+ : Semaine, NbBetes, Stock (semaines), D:E réservées, incidents, G réservée, nourris, I réservée, alerte |

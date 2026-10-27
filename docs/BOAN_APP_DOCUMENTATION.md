@@ -303,8 +303,8 @@ Le Fondateur peut remplacer toute la configuration. Le RGA peut lire l'onglet et
 | `SOP_Check` | A:H | A4:H200 (en-tête ligne 3) | Date, nettoyage, désinfection, ration, eau, stock, sanitaire, problème |
 | `Stock_Nourriture` | A:G | A5:G500 (en-tête ligne 4) | Date, aliment, quantité kg (ajout ou solde réel si inventaire), ration troupeau/jour, semaines, alerte, type de mouvement (`INVENTAIRE` ou vide) |
 | `Incidents` | A:G | A5:G200 (en-tête ligne 4) | Date, ID bête, type, gravité, description, action, clôturé |
-| `Pesees` | A:G | A4:G200 (en-tête ligne 3) | Date, ID, race, poids actuel, poids précédent, gain kg, statut |
-| `Sante_Mortalite` | A:I | A5:I200 (en-tête ligne 4) | Date, ID, symptômes, traitement, coût, résultat, décès, BCS, muqueuse |
+| `Pesees` | A:I | A4:I200 (en-tête ligne 3) | Date, ID, race, poids actuel, poids précédent, gain kg, statut, sopLabel, sopId |
+| `Sante_Mortalite` | A:K | A5:K200 (en-tête ligne 4) | Date, ID, symptômes, traitement, coût, résultat, décès, BCS, muqueuse, sopLabel, sopId |
 | `Hebdomadaire` | A:H | A4:H200 (en-tête ligne 3) | Semaine, nombre de bêtes, nourris, stock (semaines), incidents, poids, alerte, message |
 | `Suivi_Marche` | A:E | A4:E200 (en-tête ligne 3) | Date, foirail, prix bas, moyen et haut |
 | `Suivi_Aliments` | A:C | A4:C200 (en-tête ligne 3) | Date, type d’aliment, prix/kg |

@@ -1125,10 +1125,16 @@ function _getSopProtocol() {
 }
 function _sopEntryMatchesEvent(h, evt, targetDate, windowDays) {
   if (!h || !evt) return false;
+  if (h.type && h.type !== evt.type) return false;
+  var entryDate = _peseeDateValue(h.date);
+  var cycleStart = _peseeDateValue(CYCLE.dateDebut);
+  if (!entryDate || (cycleStart && entryDate < cycleStart) || !_sopEntryAfterReset(h)) return false;
   var sid = String((evt.id || '')).trim();
-  if (sid && String((h.sopId || '')).trim() === sid) return true;
+  var entryId = String((h.sopId || '')).trim();
+  if (entryId) return !!sid && entryId === sid;
   var slbl = String((evt.label || '')).trim();
-  if (slbl && String((h.sopLabel || '')).trim() === slbl) return true;
+  var entryLabel = String((h.sopLabel || '')).trim();
+  if (entryLabel) return !!slbl && entryLabel === slbl;
   if (!targetDate || !h.date) return false;
   var p = String(h.date).split('/'); if (p.length !== 3) return false;
   var hd = new Date(p[2], p[1]-1, p[0]);
@@ -1136,10 +1142,31 @@ function _sopEntryMatchesEvent(h, evt, targetDate, windowDays) {
   return Math.abs(hd - targetDate) <= wd * 86400000;
 }
 
+function _sopActiveBeteIds() {
+  var ids = CYCLE.betes && CYCLE.betes.length
+    ? CYCLE.betes.map(function(animal){ return animal.id; })
+    : LIVE.beteIds && LIVE.beteIds.length ? LIVE.beteIds.slice() : [];
+  if (!ids.length) {
+    for (var index=1; index <= (parseInt(CYCLE.nbBetes,10)||0); index++) ids.push('B'+('0'+index).slice(-2));
+  }
+  return ids.filter(function(id,index,all){
+    return id && all.indexOf(id)===index && (LIVE.deceased||[]).indexOf(id)===-1 && (LIVE.sold||[]).indexOf(id)===-1;
+  });
+}
+
+function _sopDoneBeteIds(evt, targetDate, ids, windowDays) {
+  return ids.filter(function(id){
+    return HISTORY.some(function(entry){
+      var animalId = entry.id || entry._id;
+      return (animalId===id || animalId==='__tous__') && _sopEntryMatchesEvent(entry,evt,targetDate,windowDays);
+    });
+  });
+}
+
 // Calcul semaine depuis date début
 // Libellé adaptatif GMQ : "Gain inter-pesée moyen" si peseeFreq > 7 jours, sinon "GMQ moyen"
 function _gmqLabel() {
-  return (CYCLE.peseeFreq || 7) > 7 ? 'Gain inter-pesée moy.' : 'GMQ moyen';
+  return 'GMQ moyen';
 }
 function calcSemaine() {
   if (!CYCLE.dateDebut) return MOCK.sem;
@@ -3589,10 +3616,10 @@ function loadLiveData() {
     
     return Promise.all([
       // ── Wave 1 : données critiques pour le dashboard ──
-      _readFromAny('Pesees!A4:G200', _sidPesees, false),
+      _readFromAny('Pesees!A4:I200', _sidPesees, false),
       _readFromAny('Stock_Nourriture!A5:G500', _sidStock, false),
       _readDirect(sidFondateur, 'KPI_Mensuels!A4:K50'),
-      _readFromAny('Sante_Mortalite!A5:I200', _sidSante, false),
+      _readFromAny('Sante_Mortalite!A5:K200', _sidSante, false),
       _readFromAny('Ventes_Betes!A4:K200', _sidVentes, false),
       _readDirect(sidFondateur, 'Ventes_CNAAS!A4:I500'),
       _readDirect(sidFondateur, 'Contacts_Refs!A4:N500'),
@@ -3622,7 +3649,7 @@ function loadLiveData() {
           .filter(function(r){ return r[6] && r[6].toString().toUpperCase()==='OUI'; })
           .map(function(r){ return (r[1]||'').toString().trim(); })
           .filter(Boolean);
-        if (LIVE._readWarnings.indexOf('Sante_Mortalite!A5:I200') !== -1) {
+        if (LIVE._readWarnings.indexOf('Sante_Mortalite!A5:K200') !== -1) {
           previousDeaths.forEach(function(id){
             if (LIVE.deceased.indexOf(id) === -1) LIVE.deceased.push(id);
           });
@@ -3737,7 +3764,7 @@ function loadLiveData() {
               poids:parseFloat(r[3])||0, prev:parseFloat(r[4])||0,
               gain:parseFloat(r[5])||0, gmq:0};
           });
-        if (LIVE._readWarnings.indexOf('Pesees!A4:G200') !== -1) {
+        if (LIVE._readWarnings.indexOf('Pesees!A4:I200') !== -1) {
           (LIVE.pesees || []).forEach(function(existing){
             var exists = _rawPv1.some(function(p){
               return p.id===existing.id && p.date===existing.date && p.poids===existing.poids;
@@ -3851,7 +3878,20 @@ function loadLiveData() {
 // ── Reconstruction HISTORY depuis les données Sheets (Agent 3) ──
 // Appelée après la Vague 2 de loadLiveData()
 // Paramètres : tableaux de lignes brutes filtrées depuis CYCLE.dateDebut
+function _historyEntryKey(entry) {
+  var key = entry.type + '|' + entry.date + '|' + (entry._id || entry.id || '');
+  if (entry.type === 'sante' || entry.type === 'pesee') {
+    key += '|' + (entry.sopId || entry.sopLabel || entry._sym || '');
+  }
+  return key;
+}
+
 function buildHistoryFromSheets(fiches, incidents, santes, bilans, pesees, sops, stocks) {
+  function apresDebut(value) {
+    var date = _peseeDateValue(value);
+    var start = _peseeDateValue(CYCLE.dateDebut);
+    return !!date && (!start || date >= start);
+  }
   var icons = { fiche:'📋', inc:'⚠️', sante:'💊', bilan:'📊', pesee:'⚖️', sop:'✅', stock:'🌾' };
 
   // Helper : convertir date FR "dd/mm/yyyy" en objet Date
@@ -3887,6 +3927,7 @@ function buildHistoryFromSheets(fiches, incidents, santes, bilans, pesees, sops,
     var id = r[1] || '—'; var sym = r[2] || '—';
     // sopLabel/sopId : si sym correspond à un label SOP santé connu, l'associer
     var _sopMeta = (function(){
+      if (r[9] || r[10]) return {sopLabel:r[9] || '', sopId:r[10] || ''};
       var _proto = _getSopProtocol();
       for (var _si=0; _si<_proto.length; _si++) {
         if (_proto[_si].type === 'sante' && _proto[_si].label === sym) {
@@ -3913,6 +3954,7 @@ function buildHistoryFromSheets(fiches, incidents, santes, bilans, pesees, sops,
     if (!r[0]) return;
     var id = r[1] || '\u2014'; var poids = r[3] || '\u2014';
     var _peseeSopMeta = (function(){
+      if (r[7] || r[8]) return {sopLabel:r[7] || '', sopId:r[8] || ''};
       var _proto = _getSopProtocol();
       var _deb = parseISO(CYCLE.dateDebut);
       if (!_deb) return {sopLabel:undefined, sopId:''};
@@ -3956,7 +3998,7 @@ function buildHistoryFromSheets(fiches, incidents, santes, bilans, pesees, sops,
   // Garder les entrées locales qui n'ont PAS de doublon dans Sheets
   var sheetsKeys = {};
   entries.forEach(function(e) {
-    sheetsKeys[e.type + '|' + e.date + '|' + (e._id || '')] = true;
+    sheetsKeys[_historyEntryKey(e)] = true;
   });
 
   // Types pour lesquels Sheets est définitivement vide ce cycle (source de vérité)
@@ -3984,7 +4026,7 @@ function buildHistoryFromSheets(fiches, incidents, santes, bilans, pesees, sops,
         if (_hd < _cycleStart) return false;
       }
     }
-    var key = h.type + '|' + h.date + '|' + (h._id || '');
+    var key = _historyEntryKey(h);
     return !sheetsKeys[key]; // garder si pas de doublon Sheets
   });
 
@@ -3994,7 +4036,7 @@ function buildHistoryFromSheets(fiches, incidents, santes, bilans, pesees, sops,
   var seen = {};
   var deduped = [];
   merged.forEach(function(e) {
-    var key = e.type + '|' + e.date + '|' + (e._id || '');
+    var key = _historyEntryKey(e);
     if (seen[key]) {
       // En cas de doublon : garder l'entrée Sheets (déjà dans entries en premier)
       if (e._src === 'sheets') { seen[key] = e; }
@@ -4024,7 +4066,7 @@ function buildHistoryFromSheets(fiches, incidents, santes, bilans, pesees, sops,
   });
 
   // 5. Limiter à 100 entrées (les bilans (max ~40/cycle) doivent survivre au slice)
-  result = result.slice(0, 100);
+  result = result.filter(function(entry,index){ return index < 100 || entry.sopId || entry.sopLabel; });
 
   // 6. Sauvegarder dans localStorage ET mettre à jour HISTORY global
   HISTORY = result;
@@ -4412,13 +4454,18 @@ function _submitActual(type) {
     .then(function(res){if(res.ok&&parseInt(f.grav)>=2)return kpiAppend([td,'','','','','','','',1,'','Incident G'+f.grav]);return res;});
   } else if(type==='pesee'){
     var f=S.fp; var td=isoToFr(f.date);
+    var reference = _peseeReference(f.id,f.date,LIVE.pesees);
+    if (reference.date) {
+      f.prev = String(reference.poids);
+      f.datePrev = _feedIso(reference.date);
+    }
     var poidsActuel=parseFloat(f.poids), poidsPrecedent=parseFloat(f.prev);
     var gain=isFinite(poidsActuel)&&isFinite(poidsPrecedent)?(poidsActuel-poidsPrecedent).toFixed(1):'';
-    p=writeAll([SID.gerant,SID.fondateur],'Pesees!A:G',[td,f.id,(f.race==='Autre'&&f.raceCustom?f.raceCustom:f.race),f.poids,f.prev,gain,gain&&parseFloat(gain)<0?'ALERTE':'OK'])
+    p=writeAll([SID.gerant,SID.fondateur],'Pesees!A:I',[td,f.id,(f.race==='Autre'&&f.raceCustom?f.raceCustom:f.race),f.poids,f.prev,gain,gain&&parseFloat(gain)<0?'ALERTE':'OK',S._sopCtx&&S._sopCtx.label||'',S._sopCtx&&S._sopCtx.sopId||''])
     .then(function(res){if(res.ok)return kpiAppend([td,'','','','','',f.poids,'','','','']);return res;});
   } else if(type==='sante'){
     var f=S.fsa; var td=isoToFr(f.date);
-    p=writeAll([SID.gerant,SID.fondateur],'Sante_Mortalite!A:I',[td,f.id,f.sym,f.tra,f.cout,f.res,f.dec,f.bcs||'',f.muq||''])
+    p=writeAll([SID.gerant,SID.fondateur],'Sante_Mortalite!A:K',[td,f.id,f.sym,f.tra,f.cout,f.res,f.dec,f.bcs||'',f.muq||'',f.sopLabel||'',f.sopId||''])
     .then(function(res){if(res.ok&&f.dec==='OUI')return kpiAppend([td,'DECES','','','','','','',1,'','APPELER FONDATEUR']);return res;});
   } else if(type==='bilan'){
     var f=S.fb;
@@ -4525,7 +4572,8 @@ function _submitActual(type) {
       // Métas pour anti-doublons
       var _meta = {};
       if(type==='inc')   _meta = {_id: S.fin.id, _typeInc: S.fin.type};
-      if(type==='sante') _meta = {id: S.fsa.id, _id: S.fsa.id, _sym: S.fsa.sym, sopLabel: S.fsa.sopLabel, sopId: S.fsa.sopId||''};
+      if(type==='sante') _meta = {date:isoToFr(S.fsa.date||todayISO()),id: S.fsa.id, _id: S.fsa.id, _sym: S.fsa.sym, sopLabel: S.fsa.sopLabel, sopId: S.fsa.sopId||''};
+      if(type==='pesee') _meta = {date:isoToFr(S.fp.date||todayISO()),id:S.fp.id,_id:S.fp.id};
       if(type==='pesee' && S._sopCtx) { _meta.sopLabel = S._sopCtx.label; _meta.sopId = S._sopCtx.sopId || ''; } // ancre pesée SOP au protocole
       if(type==='bilan') _meta._sem = String(calcSemaine()); // pour bilanDejaFaitCetteSemaine() via h._sem
       // Capturer ID bête avant reset formulaire (pour tracker les bêtes déjà traitées)
@@ -4888,6 +4936,30 @@ function _peseeDateValue(value) {
   return iso ? parseISO(iso) : null;
 }
 
+function _peseeReference(id, date, rows) {
+  var cycleStart = _peseeDateValue(CYCLE.dateDebut);
+  var currentDate = _peseeDateValue(date);
+  var animal = (CYCLE.betes || []).filter(function(b){ return b.id === id; })[0] || {};
+  var entryDate = _peseeDateValue(animal.dateIntro) || cycleStart;
+  if (cycleStart && entryDate && entryDate < cycleStart) entryDate = cycleStart;
+  var reference = {
+    poids: parseFloat(animal.poidsEntree) || parseFloat(CYCLE.poidsDepart) || 270,
+    date: entryDate,
+    race: animal.race || '',
+    baseline: true
+  };
+  (rows || []).forEach(function(reading){
+    var readingDate = _peseeDateValue(reading.date);
+    var weight = parseFloat(reading.poids);
+    if (reading.id !== id || !readingDate || !currentDate || !isFinite(weight) || weight <= 0) return;
+    if (readingDate >= currentDate || (entryDate && readingDate < entryDate)) return;
+    if (!reference.date || readingDate >= reference.date) {
+      reference = {poids:weight, date:readingDate, race:reading.race || reference.race, baseline:false};
+    }
+  });
+  return reference;
+}
+
 function _applyGmqToPesees(raw) {
   var _byB = {};
   raw.forEach(function(p){ if(!_byB[p.id]) _byB[p.id]=[]; _byB[p.id].push(p); });
@@ -4898,17 +4970,8 @@ function _applyGmqToPesees(raw) {
       var da=_peseeDateValue(a.date), db=_peseeDateValue(b.date);
       return (da&&db) ? da-db : 0;
     });
-    var beteCycle = (CYCLE.betes||[]).filter(function(b){return b.id===id;})[0] || {};
-    var poidsInitial = parseFloat(beteCycle.poidsEntree) || parseFloat(CYCLE.poidsDepart) || 270;
-    var dateInitiale = _peseeDateValue(beteCycle.dateIntro || CYCLE.dateDebut);
-    if (cycleStart && dateInitiale && dateInitiale < cycleStart) dateInitiale = cycleStart;
     pesees.forEach(function(p, i){
       var currentDate = _peseeDateValue(p.date);
-      var previous = i ? pesees[i-1] : null;
-      var previousDate = previous ? _peseeDateValue(previous.date) : null;
-      if (cycleStart && currentDate && currentDate >= cycleStart && previousDate && previousDate < cycleStart) {
-        previous = null;
-      }
       if (cycleStart && currentDate && currentDate < cycleStart) {
         p.prev = 0;
         p.gain = 0;
@@ -4916,8 +4979,9 @@ function _applyGmqToPesees(raw) {
         p.gmqDays = 0;
         return;
       }
-      var previousWeight = previous ? parseFloat(previous.poids) : poidsInitial;
-      previousDate = previous ? _peseeDateValue(previous.date) : dateInitiale;
+      var reference = _peseeReference(id, p.date, pesees);
+      var previousWeight = reference.poids;
+      var previousDate = reference.date;
       var currentWeight = parseFloat(p.poids);
       var gain = isFinite(currentWeight) && isFinite(previousWeight) ? currentWeight-previousWeight : 0;
       var days = currentDate && previousDate
@@ -4973,7 +5037,7 @@ function loadPesees() {
   });
   if (!sids.length) return;
   Promise.all(sids.map(function(sid){
-    return readSheet(sid, 'Pesees!A4:G200').catch(function(){return null;});
+    return readSheet(sid, 'Pesees!A4:I200').catch(function(){return null;});
   })).then(function(rowSets) {
     if (!rowSets.some(function(rows){return Array.isArray(rows);})) return;
     var rows = _mergeMirroredRows(rowSets);
@@ -9715,30 +9779,12 @@ function viewSaisie(){
     if (f.id && LIVE.loaded && !f._autoFilled) {
       f._autoFilledBaseline = false; S.fp._autoFilledBaseline = false;
       var _datePeseeCourante = _peseeDateValue(f.date);
-      var poseesId = LIVE.pesees.filter(function(p){
-        var date = _peseeDateValue(p.date);
-        return p.id===f.id && date && (!_datePeseeCourante || date<_datePeseeCourante);
-      });
-      if (poseesId.length > 0) {
-        f._autoFilledBaseline = false; S.fp._autoFilledBaseline = false;
-        poseesId.sort(function(a,b){
-          return _peseeDateValue(b.date)-_peseeDateValue(a.date);
-        });
-        var derniere = poseesId[0];
-        if (derniere.poids) { f.prev = String(derniere.poids); S.fp.prev = f.prev; }
-        if (derniere.date) { f.datePrev = normalizeCycleDate(derniere.date); S.fp.datePrev = f.datePrev; }
-        if (derniere.race) { f.race = derniere.race; S.fp.race = f.race; }
-      } else {
-        var _betePesee = (CYCLE.betes||[]).filter(function(b){return b.id===f.id;})[0];
-        var _datePoidsInitial = normalizeCycleDate(_betePesee&&_betePesee.dateIntro||CYCLE.dateDebut);
-        var _datePoidsInitialObj = _peseeDateValue(_datePoidsInitial);
-        if (_datePoidsInitial && _datePoidsInitialObj && _datePeseeCourante && _datePoidsInitialObj<_datePeseeCourante) {
-          f.prev = String(parseFloat(_betePesee&&_betePesee.poidsEntree)||parseFloat(CYCLE.poidsDepart)||270);
-          f.datePrev = _datePoidsInitial;
-          S.fp.prev = f.prev;
-          S.fp.datePrev = f.datePrev;
-          f._autoFilledBaseline = true; S.fp._autoFilledBaseline = true;
-        }
+      var reference = _peseeReference(f.id, f.date, LIVE.pesees);
+      if (reference.date && _datePeseeCourante && reference.date <= _datePeseeCourante) {
+        f.prev = String(reference.poids);
+        f.datePrev = _feedIso(reference.date);
+        f._autoFilledBaseline = reference.baseline;
+        if (reference.race) f.race = reference.race;
       }
       f._autoFilled = true; S.fp._autoFilled = true;
     }
@@ -9761,10 +9807,10 @@ function viewSaisie(){
       +(f.id && peseeDejaFaite(f.id) ? '<div class="al al-o" style="margin-bottom:6px">⚠️ '+f.id+' a déjà été pesée aujourd\'hui — continuer quand même ?</div>' : '')
       +'<div class="fg"><label>Race</label><select onchange="S.fp.race=this.value;r()"><option'+((!f.race||f.race==='Djakoré')?' selected':'')+'>Djakoré</option><option'+(f.race==='Gobra'?' selected':'')+'>Gobra</option><option'+(f.race==='Autre'||(f.race&&f.race!=='Djakoré'&&f.race!=='Gobra')?' selected':'')+'>Autre</option></select></div>'  +((f.race==='Autre'||(f.race&&f.race!=='Djakoré'&&f.race!=='Gobra'))?fl('Préciser la race','<input placeholder=" " value="'+(f.raceCustom||'')+'" oninput="S.fp.raceCustom=this.value">',f.raceCustom):'')
       +'<div class="frow">'
-      +fl('Poids actuel (kg)','<input type="number" inputmode="decimal" placeholder=" " value="'+f.poids+'" oninput="S.fp.poids=this.value">',f.poids)
-      +(f._autoFilled&&f.prev?'<div style="font-size:10px;color:#4caf50;margin-bottom:4px">✓ '+(f._autoFilledBaseline?'Pré-rempli depuis le poids d’entrée du cycle':'Pré-rempli depuis la dernière pesée')+' — modifiable</div>':'')+fl('Poids précédent (kg)','<input type="number" inputmode="decimal" placeholder=" " value="'+f.prev+'" oninput="S.fp.prev=this.value">',f.prev)
+      +fl('Poids actuel (kg)','<input type="number" inputmode="decimal" placeholder=" " value="'+f.poids+'" oninput="S.fp.poids=this.value" onchange="r()">',f.poids)
+      +(f._autoFilled&&f.prev?'<div style="font-size:10px;color:#4caf50;margin-bottom:4px">✓ '+(f._autoFilledBaseline?'Référence : poids d’entrée du cycle':'Référence : dernière pesée du cycle')+'</div>':'')+fl('Poids précédent (kg)','<input type="number" inputmode="decimal" placeholder=" " value="'+f.prev+'" readonly>',f.prev)
       +'</div>'
-      +fl('Date pesée précédente','<input type="date" value="'+(f.datePrev||'')+'" oninput="S.fp.datePrev=this.value">',f.datePrev)
+      +fl('Date pesée précédente','<input type="date" value="'+(f.datePrev||'')+'" readonly>',f.datePrev)
       +(gain2 !== null ? '<div class="al '+(gain2>=0?'al-g':'al-r')+'" style="margin-bottom:8px">'
         +'<div style="display:flex;justify-content:space-between;align-items:center">'
         +'<span>Gain de poids</span>'
@@ -9924,7 +9970,7 @@ function viewSaisie(){
             var _hid = h.id || h._id || '';
             if(_hid === '__tous__'){
               _betesDonePd = _sopBeteIds.slice();
-            } else if(_hid && _betesDonePd.indexOf(_hid) === -1){
+            } else if(_sopBeteIds.indexOf(_hid)!==-1 && _betesDonePd.indexOf(_hid) === -1){
               _betesDonePd.push(_hid);
             }
           }
@@ -10114,7 +10160,7 @@ function _syncSopProtocol() {
         if (_inW) {
           var _hid = h.id || h._id || '';
           if (_hid === '__tous__') _betesDone = _beteIds.slice();
-          else if (_hid && _betesDone.indexOf(_hid) === -1) _betesDone.push(_hid);
+          else if (_beteIds.indexOf(_hid)!==-1 && _betesDone.indexOf(_hid) === -1) _betesDone.push(_hid);
         }
       });
     }
@@ -10130,11 +10176,7 @@ function _syncSopProtocol() {
       HISTORY.forEach(function(h) {
         if (h.type !== evt.type) return;
         var _isThis = _sopEntryMatchesEvent(h, evt, _td, 3);
-        if (!_isThis && _td) {
-          var _pp = h.date.split('/'); if (_pp.length !== 3) return;
-          _isThis = Math.abs(new Date(_pp[2],_pp[1]-1,_pp[0]) - _td) <= 3*86400000;
-        }
-        if (_isThis && (!_last || h.date > _last)) _last = h.date;
+        if (_isThis && (!_last || _peseeDateValue(h.date) > _peseeDateValue(_last))) _last = h.date;
       });
       _dateReal = _last || '';
     } else if (_nbDone > 0) {
@@ -10219,6 +10261,7 @@ function _sopValider(idx){
   r();
 }
 function _sopInlineSave(idx, tous){
+  if (S.sending) return;
   if (_cycleSetupPending()) {
     if (S.user === 'fondateur') {
       S.msg='sync:Synchronisation du cycle requise — reprise automatique avant la saisie';
@@ -10270,7 +10313,7 @@ function _sopInlineSave(idx, tous){
       if(_inW){
         var _hid = h.id || h._id || '';
         if(_hid === '__tous__') _doneBetes = _allBetes.slice();
-        else if(_hid && _doneBetes.indexOf(_hid)===-1) _doneBetes.push(_hid);
+        else if(_allBetes.indexOf(_hid)!==-1 && _doneBetes.indexOf(_hid)===-1) _doneBetes.push(_hid);
       }
     });
   }
@@ -10285,31 +10328,39 @@ function _sopInlineSave(idx, tous){
     _entries.push({type:'sante',date:td,id:'__tous__',_id:'__tous__',label:'Troupeau \u2014 '+evt.label,icon:'\uD83D\uDC8A',sopLabel:evt.label,sopId:evt.id||'',sym:evt.label,tra:evt.note||'Acte SOP v\u00e9t.',cout:'',res:d.res||'Gu\u00e9ri',dec:'',bcs:'',muq:''});
   } else {
     if(!d.id){ S.msg='err:Choisir une b\u00eate'; r(); return; }
+    if (_remBetes.indexOf(d.id)===-1) { S.msg='err:Bête déjà traitée ou hors du troupeau actif'; r(); return; }
     _entries.push({type:'sante',date:td,id:d.id,_id:d.id,label:d.id+' \u2014 '+evt.label,icon:'\uD83D\uDC8A',sopLabel:evt.label,sopId:evt.id||'',sym:evt.label,tra:evt.note||'Acte SOP v\u00e9t.',cout:'',res:d.res||'Gu\u00e9ri',dec:'',bcs:'',muq:''});
   }
-  // Sauvegarder dans HISTORY
-  _entries.forEach(function(e){ HISTORY.push(e); });
-  lsSet('history', HISTORY);
-  // Mettre à jour SOP_Protocol sheet (statut auto)
-  _syncSopProtocol();
-  // Fermer le form si toutes les bêtes traitées ou mode "tous"
-  var _nowDoneIds = _doneBetes.concat(_entries.map(function(e){ return e.id; }));
-  var _stillRem = _allBetes.filter(function(bid){ return _nowDoneIds.indexOf(bid)===-1; });
-  if(tous || _stillRem.length === 0) S._sopInlineIdx = null;
-  S._sopInlineData = {id:'', res:'Gu\u00e9ri'};
-  // Sync vers Sheets (Sante_Mortalite) — même logique que doSubmit('sante')
-  var _validSids = [SID.gerant, SID.fondateur, SID.rga].filter(Boolean);
-  if(_validSids.length){
-    var _writePs = [];
-    _entries.forEach(function(e){
-      var _row = [td, e.id, e.sym, e.tra, '', e.res, '', '', ''];
-      _validSids.forEach(function(sid){ _writePs.push(appendRow(sid, 'Sante_Mortalite!A:I', _row)); });
-    });
-    Promise.all(_writePs).then(function(){
-      CYCLE._lastSanteDate = td; lsSet('cycle', CYCLE);
-    }).catch(function(e){ console.warn('_sopInlineSave Sheets:', e); });
-  }
+  if (!SID.fondateur) { S.msg='err:Classeur Fondateur requis pour confirmer le soin'; r(); return; }
+  var _validSids = [SID.fondateur,SID.gerant,SID.rga].filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
+  S.sending = true;
   r();
+  return Promise.all(_validSids.map(function(sid){
+    var entry = _entries[0];
+    var row = [td,entry.id,entry.sym,entry.tra,'',entry.res,'','','',entry.sopLabel,entry.sopId];
+    return appendRow(sid,'Sante_Mortalite!A:K',row);
+  })).then(function(results){
+    var confirmed = results[0] && results[0].ok && !results[0].pending;
+    if (!confirmed) {
+      S.msg = results[0] && results[0].pending
+        ? 'sync:Soin conservé, confirmation Sheets en attente'
+        : 'err:'+(results[0] && (results[0].err||results[0].error) || 'Enregistrement du soin échoué');
+      return;
+    }
+    _entries.forEach(function(entry){ HISTORY.push(entry); });
+    lsSet('history',HISTORY);
+    CYCLE._lastSanteDate = td;
+    lsSet('cycle',CYCLE);
+    var remaining = _remBetes.filter(function(id){return id!==d.id;});
+    if (tous || !remaining.length) S._sopInlineIdx = null;
+    S._sopInlineData = {id:'',res:'Gu\u00e9ri'};
+    S.msg = results.some(function(result){return !result||!result.ok||result.pending;})
+      ? 'sync:Soin confirmé, copie miroir en attente'
+      : 'ok:Soin enregistré dans Sheets';
+    return _syncSopProtocol();
+  }).catch(function(error){
+    S.msg='err:'+(error&&error.message||'Enregistrement du soin échoué');
+  }).then(function(){ S.sending=false; r(); });
 }
 function saveObjectifs(){
   if(['fondateur','rga'].indexOf(S.user)===-1) {
@@ -11210,16 +11261,13 @@ function viewLiv(){
       var _cb = parseISO(CYCLE.dateDebut);
       var _cn = _nowDakar(); var _ct = new Date(_cn.year, _cn.month-1, _cn.day);
       var _cp = _getSopProtocol();
+      var _activeIds = _sopActiveBeteIds();
       var _cc = _cp.map(function(evt){
         if(!_cb) return '<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #1a2e1a"><div style="font-size:20px;width:32px;text-align:center">'+evt.ico+'</div><div style="flex:1"><div style="font-size:13px;color:#88aa88;font-weight:600">J+'+evt.j+' — '+evt.label+'</div><div style="font-size:10px;color:#7a9a7a">'+evt.note+'</div></div><div style="font-size:11px;color:#2a4a2a">Non démarré</div></div>';
         var _td2 = new Date(_cb.getTime()); _td2.setDate(_td2.getDate()+evt.j);
         var _win = 3*86400000;
-        var _f = HISTORY.some(function(h){
-          if(h.type!==evt.type) return false;
-          if(!_sopEntryAfterReset(h)) return false;
-          var _p=h.date.split('/'); if(_p.length!==3) return false;
-          return _sopEntryMatchesEvent(h, evt, _td2, 7);
-        });
+        var _doneIds = _sopDoneBeteIds(evt,_td2,_activeIds,7);
+        var _f = _activeIds.length > 0 && _doneIds.length===_activeIds.length;
         var _dt = Math.round((_td2-_ct)/86400000);
         var _s,_sc,_sb,_sbd;
         if(_f){_s='✅ Fait';_sc='#4caf50';_sb='#0f2a0f';_sbd='#2d6a2d';}
@@ -11228,7 +11276,7 @@ function viewLiv(){
         else{var _d2=_td2,_ds=('0'+_d2.getDate()).slice(-2)+'/'+('0'+(_d2.getMonth()+1)).slice(-2)+'/'+_d2.getFullYear();_s='📅 '+_ds;_sc='#88aa88';_sb='#0a150a';_sbd='#1a2e1a';}
         return '<div style="background:'+_sb+';border:1px solid '+_sbd+';border-radius:8px;padding:10px 12px;margin-bottom:8px"><div style="display:flex;align-items:center;gap:10px"><div style="font-size:20px;width:32px;text-align:center;flex-shrink:0">'+evt.ico+'</div><div style="flex:1"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px"><div style="font-size:13px;color:#ccc;font-weight:700">J+'+evt.j+' — '+evt.label+'</div><div style="font-size:11px;font-weight:700;color:'+_sc+'">'+_s+'</div></div><div style="font-size:10px;color:#7a9a7a;margin-top:2px">'+evt.note+'</div></div></div></div>';
       }).join('');
-      var _cd = _cp.filter(function(e){ if(!_cb)return false; var _td3=new Date(_cb.getTime()); _td3.setDate(_td3.getDate()+e.j); return HISTORY.some(function(h){ if(h.type!==e.type)return false; if(!_sopEntryAfterReset(h))return false; var _p=h.date.split('/'); if(_p.length!==3)return false; return _sopEntryMatchesEvent(h, e, _td3, 7); }); }).length;
+      var _cd = _cp.filter(function(e){ if(!_cb||!_activeIds.length)return false; var _td3=new Date(_cb.getTime()); _td3.setDate(_td3.getDate()+e.j); return _sopDoneBeteIds(e,_td3,_activeIds,7).length===_activeIds.length; }).length;
       return '<div class="stitle">📅 Calendrier SOP vétérinaire</div>'
         +(!_cb ? '<div style="background:#2e1500;border:1px solid #8a4400;border-radius:8px;padding:12px;margin-bottom:14px;font-size:12px;color:#ff9800">⚠️ Cycle non démarré — saisissez une date de début dans les paramètres.</div>'
           : '<div style="background:#0f1f0f;border-radius:8px;padding:10px 14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center"><div><div style="font-size:11px;color:#7a9a7a">Début cycle</div><div style="font-size:13px;color:#C8A06A;font-weight:700">'+isoToFr(CYCLE.dateDebut)+'</div></div><div style="text-align:right"><div style="font-size:11px;color:#7a9a7a">Complétés</div><div style="font-size:20px;font-weight:800;color:'+(_cd>=_cp.length?'#4caf50':'#C8A06A')+'">' +_cd+' / '+_cp.length+'</div></div></div>')

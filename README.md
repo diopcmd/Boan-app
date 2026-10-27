@@ -1,5 +1,13 @@
 ﻿# BOAN — Application de Gestion d'Élevage Bovin
 
+## Vérification Pesées / SOP (Octobre 2026)
+
+- Première pesée : poids d'entrée individuel (sinon poids de départ du cycle), depuis le début du cycle ou l'arrivée de l'animal si elle est ultérieure.
+- Pesées suivantes : dernière pesée strictement antérieure du même animal dans le cycle courant. Gain en kg ; GMQ en kg/j, pondéré par les jours réels. La fréquence de rappel ne change pas la formule.
+- Les identifiants SOP sont enregistrés dans Sheets : `Pesees` H:I et `Sante_Mortalite` J:K (`sopLabel`, `sopId`). Les colonnes métier existantes restent inchangées ; les anciennes lignes sans marqueurs restent lisibles.
+- Une étape SOP n'est complète que lorsque toutes les bêtes actives sont traitées. Un soin en attente de confirmation Sheets ne valide pas l'étape.
+- Test sans dépendance npm : `node scripts/test-gmq-sop.cjs`. Il vérifie aussi la syntaxe des scripts inline, les échecs d'écriture et la relecture depuis Sheets simulée.
+
 Application web mobile de gestion d'élevage bovin pour la **Ferme BOAN** (Thiès, Sénégal).  
 Pilotage à distance multi-rôles : direction, gérant terrain, RGA, commerciale.
 
@@ -231,10 +239,10 @@ Boan-app/
 | `Historique_Cycles` A:AC | Fondateur | A:AB : synthèse de clôture (28 colonnes); AC : snapshot JSON complet de `CYCLE` et des données de clôture |
 | `Fiche_Quotidienne` A:G | Gérant + Fondateur | Date, nombre de bêtes, nourris, eau, enclos, incident, description |
 | `SOP_Check` A:H | Gérant + Fondateur | Checklist SOP quotidienne |
-| `Pesees` A:G | Gérant + Fondateur | Date, ID, race, poids actuel, poids précédent, gain (kg), statut |
+| `Pesees` A:I | Gérant + Fondateur | Date, ID, race, poids actuel, poids précédent, gain (kg), statut, sopLabel, sopId |
 | `Stock_Nourriture` A:G | Gérant + Fondateur | Date, aliment, quantité (kg), ration troupeau/jour, semaines, alerte, type de mouvement (`INVENTAIRE` pour une correction) |
 | `Incidents` | Gérant + Fondateur | Signalements incidents |
-| `Sante_Mortalite` | Gérant + Fondateur | Soins + décès (col G = OUI → bête décédée) |
+| `Sante_Mortalite` A:K | Gérant + Fondateur | Soins + décès (col G = OUI), BCS, muqueuse, sopLabel (J), sopId (K) |
 | `Hebdomadaire` A:H | Gérant + Fondateur | Bilans hebdomadaires |
 | `KPI_Mensuels` A:K | Fondateur | Journal KPI; stock (D), poids (G), trésorerie réelle (H), alertes (I) |
 | `KPI_Hebdo` A:J | Fondateur | Semaine, effectif, stock (semaines), incidents, nourris et alerte |
