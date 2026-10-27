@@ -1,4 +1,4 @@
-﻿# BOAN — Application de Gestion d'Élevage Bovin
+﻿
 
 ## Vérification Pesées / SOP (Octobre 2026)
 
