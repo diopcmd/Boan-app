@@ -9217,7 +9217,7 @@ function _calcPxSeuil() {
   var vt  = sc.svet   !== undefined ? sc.svet   : _defaults.vetPerHead;
   var sec = sc.ssec   !== undefined ? sc.ssec   : _defaults.guardMonthly;
   var tr  = sc.strans !== undefined ? sc.strans : 0;
-  var asu = sc.sassur !== undefined ? sc.sassur : 0;
+  var asu = sc.sassur !== undefined ? sc.sassur : _cnaasPremium(nb, pv);
   var eau = sc.seau   !== undefined ? sc.seau   : _defaults.waterMonthly;
   var mdo = sc.smdo   !== undefined ? sc.smdo   : 0;
   var comm = CYCLE.commission || 2;
@@ -9233,7 +9233,7 @@ function _calcPxSeuil() {
   var cImprev = iMode === 'pct' ? Math.round(cBase * iPct / 100) : iFix;
   var cTotal  = cBase + cImprev + tr + asu;
   if (comm >= 100) return 0;
-  return Math.ceil(cTotal / (nb * sp * (1 - comm / 100)));
+  return _breakEvenPrice(cTotal, nb, sp, comm, CYCLE.tauxMortMax||3, asu>0?pv:0);
 }
 function _simSet(key, val) {
   S[key] = val;
@@ -9284,6 +9284,26 @@ function _simDefaultInputs(heads, months) {
   };
 }
 
+// Barème devis CNAAS « mortalité tous risques », sans vol.
+var CNAAS_RATE = 0.10, CNAAS_SUBSIDY = 0.50, CNAAS_FEES = 5000;
+function _cnaasPremium(heads, insuredValuePerHead) {
+  var insured=Math.max(0,parseFloat(heads)||0)*Math.max(0,parseFloat(insuredValuePerHead)||0);
+  return insured>0?Math.round(insured*CNAAS_RATE*(1-CNAAS_SUBSIDY))+CNAAS_FEES:0;
+}
+// Perte attendue : bêtes mortes × (valeur de vente perdue − indemnité = valeur assurée).
+function _mortalityRisk(heads, ratePct, saleValuePerHead, indemnityPerHead) {
+  var expectedDeaths=Math.max(0,parseFloat(heads)||0)*Math.max(0,parseFloat(ratePct)||0)/100;
+  return Math.round(expectedDeaths*Math.max(0,(parseFloat(saleValuePerHead)||0)-(parseFloat(indemnityPerHead)||0)));
+}
+// Prix de vente annulant le bénéfice net, risque mortalité inclus.
+function _breakEvenPrice(fixedCosts, heads, weight, commissionPct, ratePct, indemnityPerHead) {
+  var nb=parseFloat(heads)||0, sp=parseFloat(weight)||0, net=1-(parseFloat(commissionPct)||0)/100;
+  if(nb<=0||sp<=0||net<=0) return 0;
+  var k=nb*Math.max(0,parseFloat(ratePct)||0)/100, ind=Math.max(0,parseFloat(indemnityPerHead)||0);
+  var withRisk=nb*net-k>0?Math.ceil((fixedCosts-k*ind)/(sp*(nb*net-k))):0;
+  return withRisk*sp>=ind?withRisk:Math.ceil(fixedCosts/(nb*sp*net));
+}
+
 function _calcDepSim() {
   var sc  = CYCLE.simCharges || {};
   var nb  = CYCLE.nbBetes || 4;
@@ -9296,7 +9316,7 @@ function _calcDepSim() {
   var simE = sc.seau    !== undefined ? sc.seau    : 5000;   // eau mensuelle
   var simM = sc.smdo    !== undefined ? sc.smdo    : 0;      // main d'œuvre mensuelle
   var simT = sc.strans  !== undefined ? sc.strans  : 0;      // transport one-shot
-  var simAs= sc.sassur  !== undefined ? sc.sassur  : 0;      // assurance CNAAS one-shot
+  var simAs= sc.sassur  !== undefined ? sc.sassur  : _cnaasPremium(nb, simV); // assurance CNAAS one-shot
   var iMode= sc.simpMode || 'pct';
   var iPct = sc.simpPct !== undefined ? sc.simpPct : 5;
   var iFix = sc.simpFix !== undefined ? sc.simpFix : 100000;
@@ -9326,7 +9346,7 @@ function _calcDepSim() {
   var cImprevPeriode = tj > 0 ? Math.round(cImprev * je / tj) : 0;
   var dep = cVeau + simT + simAs + cAlimPeriode + cGardPeriode + cVetPeriode + cImprevPeriode;
   return {
-    dep: dep, total: cTotal, veau: cVeau, trans: simT, recurr: cRecurr, joursTotal: tj,
+    dep: dep, total: cTotal, veau: cVeau, trans: simT, assur: simAs, recurr: cRecurr, joursTotal: tj,
     alim: cAlimPeriode, gard: cGardPeriode, vet: cVetPeriode, imprev: cImprevPeriode,
     useRealAlim: useRealAlim, veauConfigured: sc.sveau !== undefined
   };
@@ -9338,9 +9358,10 @@ function _treasuryExpenseMetrics(capital, salesTotal, balance, source, simulated
   var kpiSurplus=source==='kpi'&&currentBalance>baseCapital;
   var hasRealTreso=source==='kpi'&&!kpiSurplus;
   var expenses=hasRealTreso?Math.max(0,baseCapital-currentBalance):(Number(simulated.dep)||0);
+  var oneShot=(Number(simulated.veau)||0)+(Number(simulated.trans)||0)+(Number(simulated.assur)||0);
   var recurringExpenses=hasRealTreso
-    ? Math.max(0,expenses-(Number(simulated.veau)||0)-(Number(simulated.trans)||0))
-    : (Number(simulated.dep)||0)-(Number(simulated.veau)||0)-(Number(simulated.trans)||0);
+    ? Math.max(0,expenses-oneShot)
+    : (Number(simulated.dep)||0)-oneShot;
   return {baseCapital:baseCapital,kpiSurplus:kpiSurplus,hasRealTreso:hasRealTreso,expenses:expenses,recurringExpenses:recurringExpenses};
 }
 
@@ -9395,7 +9416,7 @@ function viewDash(){
   var _depADate=_tresoMetrics.expenses;
   var _depRecurrADate=_tresoMetrics.recurringExpenses;
   var _budgetJour = _joursEcoules >= 7 ? Math.round(_depRecurrADate / _joursEcoules) : null;
-  var _budgetJourCible = _simDep.joursTotal > 0 ? Math.round((_simDep.total - _simDep.veau - _simDep.trans) / _simDep.joursTotal) : null;
+  var _budgetJourCible = _simDep.joursTotal > 0 ? Math.round((_simDep.total - _simDep.veau - _simDep.trans - (_simDep.assur||0)) / _simDep.joursTotal) : null;
   // Alertes (recalculées ici pour rester dans le scope viewDash)
   var _semRest = Math.max(0, totalSemCycle - semActuelle);
   var _alertFinCycle = (S.user==='fondateur'||S.user==='rga') && _semRest <= 2 && CYCLE.dateDebut;
@@ -10802,7 +10823,7 @@ function viewLiv(){
         var _dep = _tresoMetrics.expenses;
         var _depRecurr = _tresoMetrics.recurringExpenses;
         var _budJ = _je >= 7 ? Math.round(_depRecurr / _je) : 0;
-        var _budCible = _sd.joursTotal > 0 ? Math.round((_sd.total - _sd.veau - _sd.trans) / _sd.joursTotal) : 0;
+        var _budCible = _sd.joursTotal > 0 ? Math.round((_sd.total - _sd.veau - _sd.trans - (_sd.assur||0)) / _sd.joursTotal) : 0;
         function fRow(date, lib, sortie, srcBadge) {
           return '<tr>'
             +'<td style="font-size:10px;color:#88aa88;white-space:nowrap">'+date+'</td>'
@@ -10817,6 +10838,7 @@ function viewLiv(){
           +'<td style="text-align:right;color:#4caf50;font-weight:700">+'+fmt(CYCLE.capital)+'</td><td></td></tr>');
         rows.push(fRow(CYCLE.dateDebut||'—', 'Achat '+_nb+' bêtes ('+fmt(_pveau)+'/tête)', _nb*_pveau, '⚡'));
         if (_sd.trans > 0) rows.push(fRow('one-shot', 'Transport (foirail ↔ ferme + vente)', _sd.trans, '⚡'));
+        if (_sd.assur > 0) rows.push(fRow('one-shot', 'Prime assurance CNAAS', _sd.assur, '⚡'));
         // ── Lignes de ventes (revenus) ──
         if (LIVE.ventes && LIVE.ventes.length) {
           LIVE.ventes.forEach(function(v){
@@ -12082,7 +12104,7 @@ function viewMarche(){
     var ceau    = S.seau     !== undefined ? S.seau     : _simDef.waterMonthly;  // eau FCFA/mois
     var cmdo    = S.smdo     !== undefined ? S.smdo     : 0;      // main d'œuvre gérant FCFA/mois
     var ctrans  = S.strans   !== undefined ? S.strans   : 0;      // transport FCFA (one-shot)
-    var cassur  = S.sassur   !== undefined ? S.sassur   : 0;      // assurance CNAAS FCFA (one-shot)
+    var cassur  = S.sassur   !== undefined ? S.sassur   : _cnaasPremium(nb, pveau); // assurance CNAAS FCFA (one-shot)
     var cmat     = S.smat     !== undefined ? S.smat     : 0;     // matériels démarrage (one-shot)
     var cterrain = S.sterrain !== undefined ? S.sterrain : 0;     // terrain FCFA/mois
     var cprospect= S.sprospect!== undefined ? S.sprospect: 0;     // prospection FCFA (forfait)
@@ -12112,7 +12134,11 @@ function viewMarche(){
     var cMat    = cmat;
     var cProspect = cprospect;
     var cFoirail = cfoirail;
-    var cTotal  = cBase + cImprev + cTrans + cAssur + cMat + cProspect + cFoirail;
+    var _tauxMort = CYCLE.tauxMortMax || 3;
+    var _indemnite = cAssur > 0 ? pveau : 0;
+    var cRisk   = _mortalityRisk(nb, _tauxMort, sp * px, _indemnite);
+    var _cFixed = cBase + cImprev + cTrans + cAssur + cMat + cProspect + cFoirail;
+    var cTotal  = _cFixed + cRisk;
     var ben     = ca - cTotal;
     var commVal = Math.round(ca * comm / 100);
     var benNet  = ben - commVal;
@@ -12121,7 +12147,7 @@ function viewMarche(){
     // ── Prix seuil de rentabilité (Feature 1) : prix minimum pour que benNet = 0 ──
     // ca*(1-comm/100) = cTotal  =>  px_seuil = cTotal / (nb*sp*(1-comm/100))
     var pxSeuil = (nb > 0 && sp > 0 && comm < 100)
-      ? Math.ceil(cTotal / (nb * sp * (1 - comm / 100)))
+      ? _breakEvenPrice(_cFixed, nb, sp, comm, _tauxMort, _indemnite)
       : 0;
     var _vsSeuilMkt = (_lastLiveMoy && pxSeuil)
       ? Math.round((_lastLiveMoy / pxSeuil - 1) * 100) : null;
@@ -12285,6 +12311,7 @@ function viewMarche(){
       + (S.seau===undefined ? '<div style="font-size:11px;color:#ff9800;margin:-6px 0 8px">Estimation à confirmer</div>' : '')
       + simField('Salaire / rémunération par mois', 'smdo', cmdo, 0, 500000, 5000, 'FCFA / mois', false)
       + simField('Prime assurance (forfait cycle)', 'sassur', cassur, 0, 500000, 5000, 'FCFA (one-shot)', false)
+      + (S.sassur===undefined ? '<div style="font-size:11px;color:#7a9a7a;margin:-6px 0 8px">Devis CNAAS : valeur assurée '+fmt(nb*pveau)+' × 10 % − 50 % subvention + 5 000 accessoires. Mortalité tous risques, vol non couvert. Mettre 0 si non assuré.</div>' : '')
       + '<div style="font-size:11px;color:#88aa88;line-height:1.7;background:#0f1f0f;border-radius:7px;padding:8px 10px">'
       + 'Santé: <strong style="color:#eee">'+fmt(cVet)+'</strong> · Sécurité: <strong style="color:#eee">'+fmt(cSec)+'</strong> · Eau: <strong style="color:#eee">'+fmt(cEau)+'</strong> · MdO: <strong style="color:#eee">'+fmt(cMdo)+'</strong>'
       + '</div>', '#2a4a5a')
@@ -12321,6 +12348,7 @@ function viewMarche(){
     +   (cMat > 0 ? simRow('− Matériels démarrage',      fmt(cMat)   + ' FCFA', '#ff9090') : '')
     +   (cProspect > 0 ? simRow('− Prospection clients', fmt(cProspect) + ' FCFA', '#ff9090') : '')
     +   (cFoirail > 0 ? simRow('− Droits foirail',       fmt(cFoirail) + ' FCFA', '#ff9090') : '')
+    +   simRow('− Risque mortalité (' + _tauxMort + ' %' + (_indemnite > 0 ? ', net assurance' : ', non assuré') + ')', fmt(cRisk) + ' FCFA', '#ff9800')
     +   simRow('− Imprévus (≤10%)',            fmt(cImprev)+ ' FCFA', '#ff9800')
     +   '<div style="height:1px;background:#2a4a2a;margin:6px 0"></div>'
     +   simRow('Total charges',               fmt(cTotal) + ' FCFA', '#ff6060')

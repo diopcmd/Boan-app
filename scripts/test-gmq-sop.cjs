@@ -24,7 +24,8 @@ for (const name of [
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics',
-  '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs'
+  '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
+  '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -552,6 +553,18 @@ function checkSimulatorDefaults() {
   Object.assign(context,{CYCLE:saved.CYCLE,MOCK:saved.MOCK,LIVE:saved.LIVE,_feedPlanPricesComplete:saved.complete,_feedPlanCost:saved.cost});
 }
 
+function checkInsuranceAndMortality() {
+  Object.assign(context,{CNAAS_RATE:0.10,CNAAS_SUBSIDY:0.50,CNAAS_FEES:5000});
+  assert.equal(context._cnaasPremium(4,475000),100000,'CNAAS quote: 1 900 000 × 10 % − 50 % + 5 000');
+  assert.equal(context._cnaasPremium(0,475000),0);
+  assert.equal(context._mortalityRisk(2,3,708000,400000),18480);
+  assert.equal(context._mortalityRisk(2,3,708000,0),42480);
+  assert.equal(context._mortalityRisk(2,3,300000,400000),0,'Indemnity above sale value cannot create a gain');
+  const fixed=1500000, price=context._breakEvenPrice(fixed,2,354,2,3,400000);
+  const net=2*354*price*0.98-fixed-context._mortalityRisk(2,3,354*price,400000);
+  assert.ok(net>=0&&net<2*354,'Break-even price cancels net profit including mortality risk');
+}
+
 function checkTreasurySourceConsistency() {
   const simulated={dep:120000,veau:80000,trans:10000};
   const live=context._treasuryExpenseMetrics(1000000,0,990000,'kpi',simulated);
@@ -621,7 +634,7 @@ function checkFounderSheetsAccess() {
   assert.ok(commerciale.has('Ventes_CNAAS'),'Commerciale must be able to create a CNAAS task after a sale');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -640,6 +653,7 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: treasury cash source is consistent between Dashboard and ledger');
   console.log('PASS: new cycle clears fiche/bilan/SOP markers and forms before Config_App sync');
   console.log('PASS: simulator defaults use entry weight + GMQ, ration cost and health budget');
+  console.log('PASS: CNAAS premium, mortality risk net of indemnity and break-even price');
   console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
   console.log('PASS: sidebar weighing and stock indicators at schedule boundaries');
   console.log('PASS: dashboard stock summary shows inventory, estimated consumption and daily ration');
