@@ -34,7 +34,7 @@ Tu travailles sur **BOANR**, une application web mobile de gestion d'élevage bo
 - Cycles : cycle actif visible et cycles clôturés archivés.
 - Rapports : aucun chargement Marché dans le rendu ; `chTab()` ferme `_rapportOpen` et `_rapportData`.
 - Cycle : aucune suppression opérationnelle avant confirmation de l’archive précédente.
-- Aliments actifs : Maïs pilé, Ripas et Ruminant. Ne pas renommer Ripas en une catégorie générique sans confirmation fournisseur.
+- Aliments du plan : Maïs pilé, Ripas et Koray (ration déduite automatiquement). Ruminant : hors ration, consommation saisie à la main (« Consommé »). Seul le Fondateur enregistre les arrivages. Ne pas renommer Ripas en une catégorie générique sans confirmation fournisseur.
 
 ---
 
@@ -179,6 +179,39 @@ var joursRestants = Math.max(0, (totalSemCycle - sem) * 7);
 2. Formuler une hypothèse locale et un contrôle discriminant avant le premier patch.
 3. Valider immédiatement après chaque patch.
 4. Vérifier `git diff --check`, les réponses `{ok:true}` de Sheets et l’onglet touché.
+
+### Méthode de travail recommandée — simulation live + correction en continu
+
+Méthode validée avec le Fondateur (Octobre 2026) : ouvrir l'app dans un navigateur piloté, simuler des scénarios réalistes avec des chiffres fictifs, observer valeurs et rendu, corriger, puis re-simuler avant de commiter.
+
+**1. Ouvrir l'app en local, jamais la production en écriture**
+- Ouvrir `file:///<dossier>/index.html?simulation=reset-review` dans le navigateur intégré (Playwright).
+- Remplacer `window.fetch` par un faux backend en mémoire avant toute action : `/api/token` renvoie un faux jeton ; `/api/sheets` gère `read`, `clear`, `batchUpdateValues`, `update`/`write` et `append` sur un objet `store[sid][feuille]` (lignes/colonnes A1). Toute autre URL est refusée. Journaliser les actions pour vérifier ce qui aurait été écrit.
+- Utiliser des SID fictifs (`F`, `G`…). Aucune écriture, aucun effacement et aucune initialisation sur les classeurs réels. La production ne se consulte qu'en lecture, avec accord explicite.
+
+**2. Simuler comme un utilisateur réel**
+- Injecter un état fictif cohérent (`CYCLE`, `MOCK`, `LIVE`, `STOCK_MVTS`, `HISTORY`), puis changer de rôle (`S.user`), d'onglet (`S.tab`, `S.sub`) et appeler `r()`.
+- Pour un scénario multi-appareils (ex. réinitialisation de cycle) : sauvegarder le `localStorage` et l'état du Gérant, exécuter l'action Fondateur, restaurer l'appareil Gérant, puis `loadLiveData()`. Comparer l'état avant/après des variables et des feuilles simulées.
+- Les champs lus dans le DOM (ex. `#stk-kg-inp` dans `addStockLigne()`) doivent être remplis dans le DOM, pas seulement dans `S`.
+- Neutraliser `showConfirm` (appeler directement le callback) pour tester un envoi complet.
+
+**3. Évaluer la pertinence des valeurs avec l'utilisateur**
+- Présenter un tableau « valeur affichée / source / avis » et signaler les valeurs par défaut arbitraires.
+- Poser les choix métier sous forme de sondage (questions à options), puis implémenter seulement ce qui est tranché.
+- Recouper les calculs à la main (ex. coût ration M1/M2+, prime CNAAS 4 × 475 000 → 100 000 FCFA, seuil de rentabilité ≈ bénéfice net 0).
+
+**4. Vérifier le rendu visuel (thèmes clair et sombre)**
+- Viewport téléphone `400 px` ; basculer le thème avec `toggleLight()` et remettre le thème initial à la fin.
+- Captures d'écran ciblées ; attendre ~800 ms après l'ouverture de la sidebar (animation).
+- Audit automatique sur toutes les vues et la sidebar : débordement horizontal (élément au-delà de `innerWidth` hors conteneur défilant) et contraste WCAG texte/fond (< 2,5 à corriger). Le fond effectif se lit en remontant les parents jusqu'au premier fond opaque ou dégradé.
+- Pièges connus : `.stitle` est en majuscules CSS, utiliser `textContent` plutôt que `innerText` ; une règle `@media` placée avant la règle de base est écrasée ; en thème clair, `body.light div[style*="background:#0a150a"] *` force le texte en sombre, donc ajouter des règles plus spécifiques pour les couleurs de statut et les boutons.
+
+**5. Valider puis publier par petits commits**
+- Après chaque correctif : `node scripts/test-gmq-sop.cjs`, `get_errors`, `git diff --check`, re-simulation du scénario.
+- Ajouter un test Node pour chaque règle métier corrigée. Le harnais charge les fonctions d'`index.html` dans une VM, et certains tests remplacent des fonctions par des stubs (ex. `_feedStockStatus`) : les recharger depuis le HTML si besoin.
+- Préserver l'encodage UTF-8 avec BOM et les fins de ligne LF d'`index.html` lors d'éditions par script.
+- `git fetch`, vérifier l'absence de divergence, commit conventionnel, push `main`. Documenter la règle dans `docs/DOCUMENTATION_TECHNIQUE.md`.
+- Dans le compte rendu, distinguer ce qui a été vérifié en simulation de ce qui ne l'a pas été (vrais téléphones, autorisations Google de production, déploiement Vercel).
 
 ### Interdits de maintenance
 
