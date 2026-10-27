@@ -1,5 +1,50 @@
 ﻿# DOCUMENTATION TECHNIQUE — BOAN App
 
+## Réinitialisation — revue collaborative en simulation
+
+- Décisions : le Fondateur conserve la décision Go/No-Go finale ; la recette de clôture est obligatoire (zéro accepté), les autres champs restent facultatifs. Stock initial du nouveau cycle saisi à neuf après inventaire.
+- Le mot de passe de confirmation est mémorisé à la saisie et réaffiché lors d'un rendu, uniquement en mémoire de session.
+- `_cycleClosureValidationError()` protège l'ouverture du formulaire et `saveCycle()`. `_cycleClosureData()` ne reprend pas un brouillon persistant d'un autre cycle.
+- `recetteVenteConfirmee` distingue un zéro volontaire d'un ancien résultat non renseigné : ne pas remplacer ce zéro par `tresoFin` dans l'archive.
+- `_openCycleInitModal()` copie profondément le cycle. `addModalStock()` et `removeModalStock()` ne modifient que le brouillon, sans synchronisation avant confirmation.
+- Contrôles navigateur simulés : Annuler conserve le cycle ; mauvais mot de passe et rôle Gérant bloqués ; recette vide/négative bloquée ; zéro accepté ; échec d'archive sans nettoyage ; confirmation d'archive avant configuration, nettoyage et stock initial.
+- Les réponses d'authentification, d'archive et de Sheets sont fictives. Ces vérifications ne certifient pas les accès ni les écritures des classeurs de production.
+- Fiche du Gérant : `_ficheValidationError()` exige quatre réponses explicites OUI/NON, sans valeurs présélectionnées. Envoi normal et doublon annulé testés dans le navigateur avec écritures simulées.
+- Commande : `node scripts/test-gmq-sop.cjs` ; inclut les contrôles de recette, brouillons périmés et isolation des stocks.
+
+## Onglets Gérant — suite de la revue locale
+
+- `addStockLigne()` distingue quantité vide et zéro. Inventaire avant repas : conserver la déduction de la ration du jour. Arrivages multi-aliments, inventaire zéro, date future et écritures miroir testés dans le navigateur.
+- `_peseeValidationError()` et `_santeValidationError()` contrôlent animal actif, date du cycle/arrivée et absence de date future ; poids strictement positif et coût santé non négatif. Bornes couvertes par tests Node ; envois normaux vérifiés dans le navigateur.
+- Santé : résultat initial « En cours », Décès obligatoire. Décès confirmé puis relecture par le vrai `loadLiveData()` sur réponses Sheets fictives : animal exclu de l'effectif et des sélecteurs actifs. Incident créé puis clôturé dans les deux copies simulées.
+- Incident G3 : alerte urgente affichée ; Annuler ne génère aucune écriture. Confirmer écrit `Incidents!A:G` sur Gérant/Fondateur/RGA et ajoute le KPI `Incident G3`. L'écran demande l'appel immédiat à la Direction ; la saisie n'appelle pas `_notifyImmediate()` et n'envoie donc pas de notification automatique.
+- Aliments hors ligne : `appendRow()` natif testé avec `ONLINE=false` ; les deux écritures `Stock_Nourriture` et le KPI sont persistés via `offline_writes`, le panier est conservé dans l'historique local et l'UI annonce l'attente. `_flushOfflineWrites()` puis `_replayOfflineWrite()` vérifiés au retour simulé du réseau : 3 entrées synchronisées, lecture de la première ligne vide, écriture des trois entrées et file vidée. Aucun accès Google réel.
+- `_sopValidationError()` impose six réponses OUI/NON, sans interdire NON. Checklist tous les 14 jours, décision utilisateur ; guides alignés, sans changement du calendrier vétérinaire.
+- `_submitActual()` renvoie maintenant son résultat : `doSubmit('sop')` peut ouvrir Santé/Pesée après une checklist confirmée. Régression reproduite dans le navigateur, correction vérifiée ; tests Node des deux transitions et de l'échec d'envoi. La checklist seule ne crée pas de ligne clinique.
+- `_bilanValidationError()` accepte zéro pour effectif/stock et garde `nou/inc/poi` facultatifs, sans avertissement « Requis ». `bilanDejaFaitCetteSemaine(selectedWeek)`, l'historique `_sem` et `_lastBilanSem` suivent la semaine saisie. Envoi semaine antérieure et annulation de doublon vérifiés dans le navigateur.
+- Dashboard, Guide et sept sous-onglets : rendu sans exception ; cinq liens du guide testés. Rapports du jour et Bilan générés avec interception de `window.open` / `navigator.share`, sans partage réel.
+- Dashboard Gérant : `_sopWithinInterval()` est partagé par le statut de tâche et le blocage de soumission ; à J+14, la tâche devient due. `_dashboardLatestDate()` retient la date la plus récente des marqueurs `Config_App`, de `HISTORY` et des données Stock/Pesée chargées, pour éviter des rappels périmés en présence d'un marqueur plus récent. Scénarios J+13/J+14/J+15 et marqueur récent avec historique absent/ancien vérifiés.
+- `_hasStockData()` distingue absence de relevé (KPI `—`, alerte « Stock inconnu ») d'un mouvement/inventaire confirmé à zéro (KPI `0`, alerte de stock critique). Aucun changement du calcul de stock ou de ration.
+- Limites : simulation locale uniquement, pas de certification des autorisations de production ni de l'ergonomie tactile. Les confirmations décès et G3 ont été déclenchées par le DOM après limitation du viewport intégré.
+
+## Onglets Commerciale — revue locale
+
+- `USERS.commerciale.tabs` reste limité à `dashboard` et `marche`; les six sous-vues Marché ont rendu sans erreur.
+- Le Dashboard exclut maintenant la carte Trésorerie et l'alerte dépenses/jour pour `commerciale`, sans les retirer à `fondateur`.
+- `_marketPriceValidationError()`, `_feedPriceValidationError()` et `_saleValidationError()` sont appelés par `doSubmit()` et réappliqués dans `_submitActual()`. Ils bloquent montants non positifs/non finis, dates invalides/futures, ordre incohérent bas/moyen/haut, dates hors cycle et ventes d'animaux inactifs.
+- Scénario navigateur simulé : prix valides vers `Suivi_Marche!A:E` / `Suivi_Aliments!A:C`; vente annulée sans écriture ; vente confirmée vers `Ventes_Betes!A:K` et `KPI_Mensuels!A:K`, mise à jour optimiste `LIVE.sold`/trésorerie et création locale de la tâche CNAAS. Append, tâche CNAAS et notification interceptés ; pas d'appel de production.
+- Partage des rapports foirail/aliments intercepté. Simulateur recalculé avec `_syncCycle()` neutralisé ; Fiche commerciale sans boutons ni champs éditables.
+- Validation : `node scripts/test-gmq-sop.cjs` couvre les validateurs commerciaux ; vérification navigateur uniquement en données fictives. Les autorisations Google de production et le partage mobile réel ne sont pas certifiés.
+
+## Onglets RGA — revue locale
+
+- `USERS.rga.tabs` limité à `dashboard` et `livrables`. Les huit sous-vues KPI/Bêtes/Incidents/Ventes/Objectifs/Contacts/SOP Véto/Cycles rendent sans exception. Tentatives `marche` et `treso` refusées/routées vers KPI.
+- Dashboard : `Projection solide` dépend maintenant aussi d'une marge calculée strictement positive. Projection déficitaire → rouge ; équilibre → jaune. Vérifié au navigateur en cas déficit/bénéfice et couvert par `_projectionConfidenceLabel()` dans le test Node.
+- Objectifs : sauvegarde RGA appelle `sheetsProxy('updateObjectives', SID.fondateur, ..., {updates})`, puis synchronise Config_Cycle et SOP ; payload vérifié, aucune écriture RGA/Gérant.
+- SOP Véto et Contact vétérinaire modifiés avec les fonctions UI, mais leurs transports Sheets ont été neutralisés. Le pont Contact vers `CYCLE.veterinaire` est vérifié.
+- Action CNAAS : marquer une tâche fictive `DONE`, agent et heure renseignés, bannière d'action immédiate retirée après résolution de la promesse. Mise à jour Sheet interceptée ; aucun appel/téléphone réel.
+- Pas de certification des autorisations Google ni d'ergonomie mobile réelle.
+
 ## Source commune multi-appareils — 27 Octobre 2026
 
 - `Config_Cycle` et `Config_App` sont relus sur `SID.fondateur` avec `force:true`. La date et le numéro locaux, même plus grands, ne sont pas une preuve de fraîcheur. Aucun auto-heal depuis `HISTORY` ou `STOCK_MVTS` ne doit réécrire la configuration distante pendant une lecture.

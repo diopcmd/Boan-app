@@ -11,12 +11,18 @@ const context = vm.createContext({
   CYCLE: {dateDebut: '2026-10-01', poidsDepart: 270, betes: [], peseeFreq: 30}
 });
 for (const name of [
-  'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset',
+  'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
   '_sopEntryMatchesEvent', '_gmqLabel', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
   '_historyEntryKey', '_sopActiveBeteIds', '_sopDoneBeteIds',
   '_sopInlineSave', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
   'loadLiveData', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
-  'refreshActorData'
+  'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError',
+  '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue',
+  '_openCycleInitModal', 'addModalStock', 'removeModalStock', '_ficheValidationError',
+  '_peseeValidationError', 'addStockLigne', '_santeValidationError',
+  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate',
+  '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError',
+  '_feedPriceValidationError', '_saleValidationError'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -290,10 +296,221 @@ async function checkDeviceSync() {
   assert.equal(refreshed,1,'Do not redraw while the user is editing');
 }
 
-checkPersistence().then(checkDeviceSync).then(() => {
+function checkResetEntry() {
+  const saved = {};
+  const openDraft = context._openCycleInitModal;
+  context.lsGet = key => saved[key] || null;
+  context.S = {user:'fondateur',_clotureData:{},_cycleSaveInProgress:false,_clotureOpen:true};
+  context.CYCLE = {initialized:true,dateDebut:'2026-09-01',numCycle:2};
+  context.MODAL = {open:false,data:{}};
+  context._openCycleInitModal = () => { context.MODAL.open=true; context.S._clotureOpen=false; };
+  context.r = () => {};
+  const initialCycle = JSON.stringify(context.CYCLE);
+  context._ouvrirModalInit();
+  assert.equal(context.MODAL.open,false,'Empty receipt must block the next form');
+  assert.ok(context.S._clotureError);
+  context.saveCycle();
+  assert.equal(JSON.stringify(context.CYCLE),initialCycle,'Empty closure must not reset the cycle');
+  for (const invalid of ['', ' ', '-1', 'NaN', 'Infinity']) {
+    assert.ok(context._cycleClosureValidationError({recetteVente:invalid}));
+  }
+  for (const valid of ['0',0,'1400000']) {
+    assert.equal(context._cycleClosureValidationError({recetteVente:valid}),'');
+  }
+  assert.equal(context._hasConfirmedCycleRevenue({recetteVente:0,recetteVenteConfirmee:true}),true);
+  assert.equal(context._hasConfirmedCycleRevenue({recetteVente:0}),false,'Keep legacy unconfirmed zero distinct from a new explicit zero');
+  assert.equal(context._hasConfirmedCycleRevenue({recetteVente:1400000}),true);
+  context.S._clotureData = {recetteVente:'0'};
+  context._ouvrirModalInit();
+  assert.equal(context.MODAL.open,true,'Explicit zero must allow preparation of the next cycle');
+  assert.equal(JSON.stringify(context.CYCLE),initialCycle);
+  context.S._clotureData = null;
+  saved._cycleClosureDraft = {dateDebut:'2026-08-01',numCycle:1,data:{recetteVente:'100'}};
+  assert.equal(context._cycleClosureData().recetteVente,undefined,'An older cycle draft must not supply the receipt');
+  saved._cycleClosureDraft = {dateDebut:'2026-09-01',numCycle:2,data:{recetteVente:'0'}};
+  assert.equal(context._cycleClosureData().recetteVente,'0');
+  context.MODAL.open = false;
+  context.S.user = 'gerant';
+  context._ouvrirModalInit();
+  assert.equal(context.MODAL.open,false,'The field manager cannot initialize a cycle');
+
+  context.S.user = 'fondateur';
+  context.CYCLE.stockLines = [{type:'Ripas',kg:200}];
+  context.CYCLE.alimentTypes = ['Ripas'];
+  context.CYCLE.betes = [{id:'C2-001'}];
+  context.closeSB = () => {};
+  context.rebuildAlimList = () => {};
+  context.setTimeout = () => {};
+  context.document = {getElementById:() => ({value:'100'})};
+  let syncs = 0;
+  context._syncConfigApp = async () => { syncs++; return {ok:true}; };
+  const oldCycle = JSON.stringify(context.CYCLE);
+  openDraft();
+  assert.equal(context.MODAL.data.stockLines.length,0,'The new cycle starts with a fresh inventory');
+  context.MODAL.data.stockLines.push({type:'Ripas',kg:20});
+  context.MODAL.data._msi = 'Maïs pilé';
+  context.addModalStock();
+  context.removeModalStock(0);
+  assert.equal(JSON.stringify(context.CYCLE),oldCycle,'Draft stock changes must not mutate the active cycle');
+  assert.equal(context.MODAL.data.stockLines[0].type,'Maïs pilé');
+  assert.equal(syncs,0,'Draft stock changes must not synchronize before confirmation');
+}
+
+function checkFiche() {
+  const complete = {nb:'2',nourris:'OUI',eau:'OUI',enclos:'OUI',incident:'NON'};
+  assert.equal(context._ficheValidationError(complete),'');
+  for (const field of ['nb','nourris','eau','enclos','incident']) {
+    assert.ok(context._ficheValidationError({...complete,[field]:''}),field+' must be answered');
+  }
+  assert.equal(context._ficheValidationError({...complete,nourris:'NON',incident:'OUI'}),'');
+}
+
+function checkFieldBounds() {
+  context.CYCLE = {dateDebut:'2026-10-01',nbBetes:2,poidsDepart:270,alimentTypes:['Ripas'],betes:[
+    {id:'B01',dateIntro:'2026-10-01',poidsEntree:270},
+    {id:'B02',dateIntro:'2026-10-10',poidsEntree:280}
+  ]};
+  context.LIVE = {beteIds:['B01','B02'],deceased:[],sold:[]};
+  context.todayISO = () => '2026-10-27';
+  const valid = {id:'B01',poids:'280',date:'2026-10-11'};
+  assert.equal(context._peseeValidationError(valid),'');
+  for (const weight of ['', '0', '-10', 'NaN', 'Infinity']) {
+    assert.ok(context._peseeValidationError({...valid,poids:weight}));
+  }
+  assert.ok(context._peseeValidationError({...valid,date:'2027-01-01'}));
+  assert.ok(context._peseeValidationError({...valid,date:'2026-09-30'}));
+  assert.ok(context._peseeValidationError({...valid,id:'B02',date:'2026-10-05'}));
+  context.LIVE.sold=['B01'];
+  assert.ok(context._peseeValidationError(valid));
+  context.LIVE.sold=[];
+  const health={id:'B01',date:'2026-10-11',sym:'Observation',cout:'0',dec:'NON'};
+  assert.equal(context._santeValidationError(health),'');
+  for (const invalid of [{dec:''},{cout:'-1'},{date:'2027-01-01'},{date:'2026-09-01'},{sym:' '},{id:'missing'}]) {
+    assert.ok(context._santeValidationError({...health,...invalid}));
+  }
+  assert.equal(context._santeValidationError({...health,dec:'OUI'}),'');
+  context.S = {fst:{stockInput:'Ripas',mvts:[]}};
+  context._feedCanonicalType = value => value;
+  const input = {value:''};
+  context.document = {getElementById:id=>id==='stk-kg-inp'?input:null};
+  context.rebuildAlimList=()=>{};
+  for (const value of ['', ' ', '-1', 'NaN', 'Infinity']) {
+    input.value=value;
+    context.addStockLigne('corriger');
+    assert.equal(context.S.fst.mvts.length,0);
+  }
+  input.value='0';
+  context.addStockLigne('ajouter');
+  assert.equal(context.S.fst.mvts.length,0);
+  context.S.fst.stockInput='Ripas';
+  context.addStockLigne('corriger');
+  assert.equal(context.S.fst.mvts.length,1);
+  assert.equal(context.S.fst.mvts[0].kg,0);
+  const sop={date:'2026-10-27',net:'OUI',des:'NON',rat:'OUI',eau:'OUI',stk:'OUI',san:'OUI'};
+  assert.equal(context._sopValidationError(sop),'');
+  for (const field of ['net','des','rat','eau','stk','san']) assert.ok(context._sopValidationError({...sop,[field]:''}));
+  assert.ok(context._sopValidationError({...sop,date:'2027-01-01'}));
+  assert.equal(context._bilanValidationError({nb:0,stk:0,sem:'2',nou:'',inc:'',poi:''}),'');
+  for (const summary of [{nb:'',stk:'0',sem:'2'},{nb:'1',stk:'-1',sem:'2'},{nb:'1',stk:'0',sem:'0'}]) assert.ok(context._bilanValidationError(summary));
+  context.calcSemaine=()=>4;
+  context.CYCLE._lastBilanSem='4';
+  context.HISTORY=[{type:'bilan',date:'27/10/2026',_sem:'2'}];
+  context.today=()=>'27/10/2026';
+  assert.equal(context.bilanDejaFaitCetteSemaine('2'),true);
+  assert.equal(context.bilanDejaFaitCetteSemaine('3'),false);
+  assert.equal(context.yn('','nou','fb').includes('Requis'),false);
+  assert.equal(context.yn('','nourris','fi').includes('Requis'),true);
+}
+
+async function checkSopRouting() {
+  context._cycleSetupPending=()=>false;
+  context.SID={fondateur:'SIM_F',gerant:'SIM_G'};
+  context.haptic=()=>{};
+  context.addHistory=()=>{};
+  context.setStatusMsg=()=>{};
+  context._syncConfigApp=async()=>({ok:true});
+  context.loadLiveData=async()=>{};
+  const checklist={date:'2026-10-27',net:'OUI',des:'NON',rat:'OUI',eau:'OUI',stk:'OUI',san:'OUI',prob:'',sopStep:0};
+  for (const type of ['sante','pesee']) {
+    const event={id:'SIM-SOP',type,label:'Acte fictif',note:'Note fictive',j:26};
+    context._getSopProtocol=()=>[event];
+    context.S={fs:{...checklist},fsa:{},sub:'sop'};
+    context.appendRow=async()=>({ok:false,err:'Simulation failure'});
+    await context.doSubmit('sop');
+    assert.equal(context.S.sub,'sop','Failed checklist must not open the clinical form');
+    context.appendRow=async()=>({ok:true});
+    await context.doSubmit('sop');
+    assert.equal(context.S.sub,type,'Confirmed checklist must open the selected clinical form');
+    assert.equal(type==='sante'?context.S.fsa.sopId:context.S._sopCtx.sopId,event.id);
+  }
+}
+
+function checkSopDashboardBoundary() {
+  assert.equal(context._sopWithinInterval(13),true);
+  assert.equal(context._sopWithinInterval(14),false);
+  assert.equal(context._sopWithinInterval(15),false);
+}
+
+function checkDashboardFreshnessMarkers() {
+  context.CYCLE={_lastStockDate:'27/10/2026',_lastPeseeDate:'27/10/2026'};
+  context.HISTORY=[{type:'stock',date:'17/09/2026'},{type:'pesee',date:'17/09/2026'}];
+  context.STOCK_MVTS=[];
+  context.LIVE={pesees:[]};
+  assert.equal(context._dashboardLatestDate('stock'),'27/10/2026');
+  assert.equal(context._dashboardLatestDate('pesee'),'27/10/2026');
+  context.CYCLE._lastPeseeDate='';
+  context.LIVE.pesees=[{date:'20/10/2026'}];
+  assert.equal(context._dashboardLatestDate('pesee'),'20/10/2026');
+}
+
+function checkDashboardStockKnowledge() {
+  context.CYCLE={stockLines:[]};
+  context.STOCK_MVTS=[];
+  assert.equal(context._hasStockData(),false);
+  context.STOCK_MVTS=[{type:'Ripas',mode:'corriger',kg:0}];
+  assert.equal(context._hasStockData(),true);
+  context.STOCK_MVTS=[];
+  context.CYCLE.stockLines=[{type:'Ripas',kg:0}];
+  assert.equal(context._hasStockData(),true);
+}
+
+function checkCommercialValidation() {
+  context.todayISO=()=> '2026-10-27';
+  context.CYCLE={dateDebut:'2026-10-01',betes:[{id:'B01'},{id:'B02'}]};
+  context.LIVE={deceased:[],sold:[],beteIds:['B01','B02']};
+  assert.equal(context._marketPriceValidationError({date:'2026-10-27',bas:'1800',moy:'2000',haut:'2200'}),'');
+  assert.equal(context._marketPriceValidationError({date:'2026-10-27',bas:'1800',moy:'',haut:''}),'');
+  for (const invalid of [{bas:'',moy:'',haut:''},{bas:'-1',moy:'2000'},{bas:'1900',moy:'1800'},{moy:'2000',haut:'1900'},{moy:'Infinity'},{date:'2026-10-28',moy:'2000'}]) assert.ok(context._marketPriceValidationError({date:'2026-10-27',...invalid}));
+  assert.equal(context._feedPriceValidationError({date:'2026-10-27',type:'Ripas',prix:'270'}),'');
+  for (const invalid of [{type:'',prix:'270'},{type:'Ripas',prix:'0'},{type:'Ripas',prix:'-1'},{type:'Ripas',prix:'NaN'},{type:'Ripas',prix:'270',date:'2026-10-28'}]) assert.ok(context._feedPriceValidationError({date:'2026-10-27',...invalid}));
+  const sale={date:'2026-10-27',id:'B01',poids:'380',prixKg:'2000',acheteur:'Client'};
+  assert.equal(context._saleValidationError(sale),'');
+  for (const invalid of [{id:''},{id:'B99'},{poids:'-380'},{poids:'0'},{poids:'Infinity'},{prixKg:'-1'},{acheteur:' '},{date:'2026-10-28'},{date:'2026-09-30'}]) assert.ok(context._saleValidationError({...sale,...invalid}));
+  context.LIVE.sold=['B01'];
+  assert.ok(context._saleValidationError(sale));
+}
+
+function checkRgaProjectionConfidence() {
+  assert.equal(context._projectionConfidenceLabel(-1,4),'🔴 Projection déficitaire');
+  assert.equal(context._projectionConfidenceLabel(0,4),'🟡 Projection à l’équilibre');
+  assert.equal(context._projectionConfidenceLabel(1,4),'🟢 Projection solide');
+  assert.equal(context._projectionConfidenceLabel(1,2),'🟡 À surveiller');
+}
+
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
   console.log('PASS: SOP failed/pending/confirmed writes and Sheets round-trip');
   console.log('PASS: two-device convergence, canonical empty/zero values, no cache republishing, offline fallback');
+  console.log('PASS: reset entry, required closure receipt, explicit zero, stale drafts and founder-only access');
+  console.log('PASS: daily fiche requires four explicit OUI/NON checks');
+  console.log('PASS: feed quantities and weighing date/weight/active-animal bounds');
+  console.log('PASS: health bounds, SOP completeness and selected weekly summary validation');
+  console.log('PASS: SOP checklist routes to health/weighing only after successful submission');
+  console.log('PASS: dashboard SOP status matches the 14-day submission boundary');
+  console.log('PASS: dashboard stock/weighing reminders prefer the newest shared/local date');
+  console.log('PASS: dashboard distinguishes unknown stock from confirmed zero');
+  console.log('PASS: commercial market/feed prices and animal sales reject invalid values and dates');
+  console.log('PASS: RGA projection confidence cannot be green when projected margin is non-positive');
 }).catch(error => { console.error(error); process.exitCode = 1; });

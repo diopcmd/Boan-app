@@ -2,6 +2,47 @@
 
 ## Vérification Pesées / SOP (Octobre 2026)
 
+### Parcours de clôture en cours de validation
+
+- Décisions validées : le Fondateur peut confirmer un Go/No-Go incomplet ; la recette totale précédente est obligatoire, avec zéro accepté.
+- Un zéro confirmé reste zéro dans l'archive, sans remplacement par la trésorerie. Les autres champs de bilan restent facultatifs.
+- La préparation du nouveau cycle doit rester un brouillon isolé : modifier ses aliments/stocks ne change pas le cycle actif et ne déclenche aucune écriture Sheets.
+- Stock initial du nouveau cycle : saisie à neuf après inventaire, sans reprise automatique des anciennes quantités.
+- Test de non-régression : `node scripts/test-gmq-sop.cjs`. La validation complète du redémarrage puis des onglets Gérant se fait étape par étape en simulation.
+
+### Fiche du Gérant — point de validation local
+
+Alimentation, eau, enclos et incident commencent sans réponse ; chaque OUI/NON est obligatoire avant envoi. Contrôles simulés : champs incomplets bloqués sans écriture, envoi identique aux classeurs Gérant/Fondateur, confirmation avant doublon, annulation du doublon sans nouvel envoi.
+
+### Autres onglets Gérant — revue locale
+
+- Aliments : quantité vide refusée ; zéro accepté pour un inventaire, pas pour un arrivage ; envois multi-aliments et date future vérifiés. L'inventaire est mesuré avant les repas du jour, dont la ration reste déduite.
+- Pesée : envoi et calcul du GMQ vérifiés dans le navigateur. Les nouvelles bornes de poids, date et animal actif sont couvertes par les tests automatisés.
+- Santé / Incident : soin, décès confirmé avec exclusion de l'animal actif, création et clôture d'incident testés sur Sheets simulé. Le résultat Santé démarre sur « En cours » ; Décès exige un OUI/NON explicite. Pour G3, Annuler ne produit aucune écriture ; Confirmer enregistre l'incident et le KPI G3. L'écran demande d'appeler la Direction ; cette saisie ne déclenche pas de notification automatique.
+- SOP : six OUI/NON obligatoires, NON accepté. Fréquence confirmée : tous les 14 jours, distincte du calendrier des actes vétérinaires. La checklist confirmée ouvre le soin associé ; les transitions Santé/Pesée et l'échec d'envoi sont couverts par les tests automatisés.
+- Bilan : effectif et stock à zéro acceptés ; nourriture, incidents et poids restent facultatifs. La semaine choisie est conservée dans le suivi ; un doublon annulé n'ajoute aucune ligne.
+- Dashboard / Guide : rendu des vues et navigation des sept saisies sans erreur JavaScript ; cinq raccourcis du guide vérifiés. Le statut SOP passe à « à faire » dès le jour 14, identique au formulaire. Les rappels Stock/Pesée privilégient la date la plus récente entre marqueur partagé et historique/données chargées ; un zéro stock confirmé est distingué d'un stock sans relevé. Scénarios sain/dégradé et textes de partage testés sans envoyer de message.
+
+Aliments hors ligne : les écritures Stock des deux classeurs et KPI sont conservées dans la file locale, signalées en attente, puis rejouées par `_flushOfflineWrites()` et retirées de la file avec Sheets simulé.
+
+Ces contrôles sont locaux, sans écriture de production ni publication. Restent à vérifier : ergonomie sur de vrais smartphones et autorisations Sheets réelles. Les confirmations G3 et décès ont été déclenchées par le DOM, le viewport du navigateur intégré n'ayant pas permis de valider leur accessibilité tactile.
+
+### Onglets Commerciale — revue locale
+
+- Les six vues Marché (Prix foirail, Prix aliments, Vente, Simulateur, Recommandations, Fiche commerciale) et les restrictions de navigation du rôle ont été exercées sans erreur de rendu.
+- Le Dashboard Commerciale masque la trésorerie et les dépenses/jour ; les indicateurs restent visibles pour le Fondateur.
+- Prix foirail/aliment et vente refusent valeurs non positives ou dates futures. Les formulaires refusent aussi les prix incohérents, les ventes antérieures au cycle, les bêtes inactives et les champs acheteur/poids/prix manquants.
+- Prix valides et vente positive vérifiés avec faux `appendRow`. La vente confirmée affiche son récapitulatif, ajoute `Ventes_Betes` et le KPI, retire la bête du troupeau et crée l'action CNAAS. Notification et persistance CNAAS ont été interceptées ; aucun message ni écrit Google réel.
+- Les rapports mensuels foirail/aliments ont été générés vers un intercepteur local. Fiche commerciale sans contrôle d'édition ; simulateur recalculé avec synchronisation neutralisée.
+
+### Onglets RGA — revue locale
+
+- Les huit sous-onglets Livrables (KPI, Bêtes, Incidents, Ventes, Objectifs, Contacts, SOP Véto, Cycles) rendent sans erreur. Marché est refusé et Trésorerie revient au KPI, conformément aux onglets autorisés.
+- Objectifs, contact vétérinaire et étape SOP modifiés avec synchronisations simulées ; les objectifs partent par mise à jour ciblée du classeur Fondateur, sans écriture du classeur Gérant.
+- Tâche CNAAS testée : saisie de l'agent et de l'heure, statut `DONE`, alerte retirée du Dashboard.
+- La confiance de projection ne peut plus être verte quand la marge calculée est négative ou nulle : déficit rouge, équilibre jaune, bénéfice positif évalué selon les autres critères.
+- Toutes les écritures Sheets/API étaient interceptées ; aucun appel ni changement de production. Dashboard et flux CNAAS testés en simulation uniquement.
+
 ### Synchronisation entre téléphones
 
 Le classeur Fondateur est la référence commune pour le cycle, les paramètres et les données confirmées. Un cache local ou un miroir ne doit pas écraser cette référence au chargement. Les copies miroir ne servent qu'en cas d'échec de lecture centrale, avec un statut partiel ; les saisies hors ligne restent signalées comme en attente.
