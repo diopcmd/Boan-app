@@ -6051,6 +6051,13 @@ function pageModal(){
       +'oninput="MODAL.data.poidsDepart=parseFloat(this.value)||MODAL.data.poidsDepart">'
       +'<button type="button" onclick="_resetAllPoids()" style="padding:6px 10px;border-radius:6px;border:1px solid #2d6a2d;background:#1a2e1a;color:#88aa88;font-size:12px;cursor:pointer">Réinitialiser tous →</button>'
       +'</div>'
+      +'<div style="display:flex;align-items:center;gap:8px;margin-top:8px">'
+      +'<div style="font-size:12px;color:#88aa88;white-space:nowrap">Prix d\'achat :</div>'
+      +'<input type="number" inputmode="decimal" placeholder="FCFA" value="'+(MODAL.data._bulkPrixAchat||'')+'" '
+      +'style="width:96px;padding:6px 8px;border-radius:6px;border:1px solid #2d6a2d;background:#1a2e1a;color:#fff;font-size:13px;text-align:center" '
+      +'oninput="MODAL.data._bulkPrixAchat=this.value">'
+      +'<button type="button" onclick="_applyBulkPrixAchat()" style="padding:6px 10px;border-radius:6px;border:1px solid #2d6a2d;background:#1a2e1a;color:#88aa88;font-size:12px;cursor:pointer">Appliquer à toutes →</button>'
+      +'</div>'
       +'</div>'
       // ── Liste des bêtes ──
       + MODAL.data.betes.map(function(b,i){
@@ -6073,6 +6080,13 @@ function pageModal(){
             +'style="width:58px;padding:6px 4px;border-radius:6px;border:1px solid #2d4a2d;background:#0f2a0f;color:#fff;font-size:13px;text-align:center" '
             +'oninput="var _v=parseFloat(this.value);if(!isNaN(_v))MODAL.data.betes['+i+'].poidsEntree=_v">'
             +'<span style="font-size:11px;color:#556855;flex-shrink:0">kg</span>'
+            +'</div>'
+            +'<div style="display:flex;align-items:center;gap:6px">'
+            +'<span style="font-size:11px;color:#88aa88;min-width:76px">Prix d\'achat</span>'
+            +'<input type="number" inputmode="decimal" placeholder="FCFA" value="'+(b.prixAchat>0?b.prixAchat:'')+'" '
+            +'style="flex:1;padding:6px 8px;border-radius:6px;border:1px solid #2d4a2d;background:#0f2a0f;color:#fff;font-size:13px" '
+            +'oninput="var _v=parseFloat(this.value);MODAL.data.betes['+i+'].prixAchat=isNaN(_v)?\'\':_v">'
+            +'<span style="font-size:11px;color:#556855;flex-shrink:0">FCFA</span>'
             +'</div>'
             +(_isAut
               ?'<input placeholder="ex: Zébu Maure" value="'+_escHtml(b.raceCustom||'')+'" '
@@ -7423,6 +7437,13 @@ function _resetAllPoids() {
   r();
 }
 
+function _applyBulkPrixAchat() {
+  var price = parseFloat(MODAL.data._bulkPrixAchat);
+  if (!(price >= 0)) return;
+  (MODAL.data.betes||[]).forEach(function(b){ b.prixAchat = price; });
+  r();
+}
+
 // ── ARCHIVAGE CYCLE ──
 // Écrit une ligne de synthèse dans Historique_Cycles (sheet fondateur uniquement).
 // Colonnes A:AB = synthèse; AC = snapshot JSON complet de la configuration.
@@ -7591,6 +7612,9 @@ function _cycleSaveValidationError(data) {
     }
     if (ids[betes[i].id]) return 'Chaque bête doit avoir un identifiant unique';
     ids[betes[i].id] = true;
+    if (betes[i].prixAchat !== undefined && betes[i].prixAchat !== '' && betes[i].prixAchat !== null && !(number(betes[i].prixAchat) >= 0)) {
+      return 'Le prix d’achat de '+betes[i].id+' doit être un montant positif';
+    }
   }
   return '';
 }
@@ -9184,17 +9208,18 @@ function animateCounters() {
 function _calcPxSeuil() {
   var sc = CYCLE.simCharges || {};
   var nb  = sc.sn  !== undefined ? sc.sn  : (CYCLE.nbBetes || 4);
-  var sp  = sc.sp  !== undefined ? sc.sp  : (CYCLE.poidsDepart ? Math.round(CYCLE.poidsDepart * 1.5) : 420);
+  var cm  = CYCLE.dureeMois || 8;
+  var _defaults = _simDefaultInputs(nb, cm);
+  var sp  = sc.sp  !== undefined ? sc.sp  : _defaults.weight;
   if (nb <= 0 || sp <= 0) return 0;
-  var pv  = sc.sveau  !== undefined ? sc.sveau  : (CYCLE.capital && nb ? Math.round(CYCLE.capital / nb) : 450000);
+  var pv  = sc.sveau  !== undefined ? sc.sveau  : _defaults.purchasePerHead;
   var al  = sc.salim  !== undefined ? sc.salim  : 180000;
-  var vt  = sc.svet   !== undefined ? sc.svet   : 20000;
-  var sec = sc.ssec   !== undefined ? sc.ssec   : 50000;
+  var vt  = sc.svet   !== undefined ? sc.svet   : _defaults.vetPerHead;
+  var sec = sc.ssec   !== undefined ? sc.ssec   : _defaults.guardMonthly;
   var tr  = sc.strans !== undefined ? sc.strans : 0;
   var asu = sc.sassur !== undefined ? sc.sassur : 0;
-  var eau = sc.seau   !== undefined ? sc.seau   : 5000;
+  var eau = sc.seau   !== undefined ? sc.seau   : _defaults.waterMonthly;
   var mdo = sc.smdo   !== undefined ? sc.smdo   : 0;
-  var cm  = CYCLE.dureeMois || 8;
   var comm = CYCLE.commission || 2;
   // Coût planifié par aliment et par phase; sinon conserver le forfait saisi.
   var feedDays=Math.round(cm*30.4);
@@ -9246,10 +9271,16 @@ function _simDefaultInputs(heads, months) {
   var feedTotal=nb>0&&days>0&&_feedPlanPricesComplete(CYCLE.dateDebut,days,LIVE.alimPrix,CYCLE.prixAlim)
     ? _feedPlanCost(CYCLE.dateDebut,days,nb,LIVE.alimPrix,CYCLE.prixAlim) : 0;
   var budget=parseFloat(CYCLE.budgetSante)||0;
+  var prices=(CYCLE.betes||[]).map(function(b){return parseFloat(b.prixAchat);}).filter(function(p){return p>0;});
+  var registryHeads=parseInt(CYCLE.nbBetes,10)||0;
   return {
     weight:weight, entry:Math.round(entry), gmq:gmq, gmqReal:gmqReal, days:days, capped:capped,
     monthlyFeed:feedTotal>0&&cm>0?Math.round(feedTotal/cm):180000, feedPriced:feedTotal>0,
-    vetPerHead:budget>0&&nb>0?Math.round(budget/nb):20000, vetFromBudget:budget>0&&nb>0
+    vetPerHead:budget>0&&nb>0?Math.round(budget/nb):20000, vetFromBudget:budget>0&&nb>0,
+    purchasePerHead:prices.length?Math.round(prices.reduce(function(s,p){return s+p;},0)/prices.length)
+      :(CYCLE.capital&&registryHeads?Math.round(CYCLE.capital/registryHeads):450000),
+    purchaseFromRegistry:prices.length>0, purchasePricedHeads:prices.length,
+    guardMonthly:100000, waterMonthly:5000
   };
 }
 
@@ -9258,10 +9289,10 @@ function _calcDepSim() {
   var nb  = CYCLE.nbBetes || 4;
   var cm  = CYCLE.dureeMois || 8;
   var _defaults = _simDefaultInputs(nb, cm);
-  var simV = sc.sveau   !== undefined ? sc.sveau   : (CYCLE.capital && nb ? Math.round(CYCLE.capital / nb) : 450000);
+  var simV = sc.sveau   !== undefined ? sc.sveau   : _defaults.purchasePerHead;
   var simA = sc.salim   !== undefined ? sc.salim   : 180000;
   var simW = sc.svet    !== undefined ? sc.svet    : _defaults.vetPerHead;
-  var simG = sc.ssec    !== undefined ? sc.ssec    : 50000;
+  var simG = sc.ssec    !== undefined ? sc.ssec    : _defaults.guardMonthly;
   var simE = sc.seau    !== undefined ? sc.seau    : 5000;   // eau mensuelle
   var simM = sc.smdo    !== undefined ? sc.smdo    : 0;      // main d'œuvre mensuelle
   var simT = sc.strans  !== undefined ? sc.strans  : 0;      // transport one-shot
@@ -10761,7 +10792,7 @@ function viewLiv(){
         var _sc  = CYCLE.simCharges || {};
         var _nb  = CYCLE.nbBetes || 4;
         var _je  = _joursDepuisDebut();
-        var _pveau = _sc.sveau !== undefined ? _sc.sveau : Math.round((CYCLE.capital||1450000)/(_nb||4));
+        var _pveau = _sc.sveau !== undefined ? _sc.sveau : _simDefaultInputs(_nb, CYCLE.dureeMois||8).purchasePerHead;
         // Recettes ventes : inclure dans le calcul des dépenses réelles
         var _ventesTotal = (LIVE.ventes||[]).reduce(function(s,v){ return s+(Number(v.total)||0); }, 0);
         var _tresoMetrics = _treasuryExpenseMetrics(CYCLE.capital,_ventesTotal,MOCK.treso,MOCK.tresoSource,_sd);
@@ -12044,11 +12075,11 @@ function viewMarche(){
     var sp      = S.sp  !== null && S.sp  !== undefined ? S.sp  : _simDef.weight;
     var _lastLiveMoy = (function(){ var _e=_livePrixMax(); return _e?_e.moy:0; })();
     var px      = S.spx !== null && S.spx !== undefined ? S.spx : (_lastLiveMoy || CYCLE.objectifPrix || 2000);
-    var pveau   = S.sveau !== undefined ? S.sveau : (CYCLE.capital && CYCLE.nbBetes ? Math.round(CYCLE.capital/CYCLE.nbBetes) : 450000);
+    var pveau   = S.sveau !== undefined ? S.sveau : _simDef.purchasePerHead;
     var calim   = S.salim    !== undefined ? S.salim    : _simDef.monthlyFeed; // alim FCFA/mois troupeau entier
     var cvet    = S.svet     !== undefined ? S.svet     : _simDef.vetPerHead;  // vét FCFA/bête/cycle
-    var csec    = S.ssec     !== undefined ? S.ssec     : 50000;  // sécurité FCFA/mois
-    var ceau    = S.seau     !== undefined ? S.seau     : 5000;   // eau FCFA/mois
+    var csec    = S.ssec     !== undefined ? S.ssec     : _simDef.guardMonthly;  // sécurité FCFA/mois
+    var ceau    = S.seau     !== undefined ? S.seau     : _simDef.waterMonthly;  // eau FCFA/mois
     var cmdo    = S.smdo     !== undefined ? S.smdo     : 0;      // main d'œuvre gérant FCFA/mois
     var ctrans  = S.strans   !== undefined ? S.strans   : 0;      // transport FCFA (one-shot)
     var cassur  = S.sassur   !== undefined ? S.sassur   : 0;      // assurance CNAAS FCFA (one-shot)
@@ -12239,6 +12270,7 @@ function viewMarche(){
       + '<div style="padding:8px;background:#0f1f0f;border-radius:7px;font-size:13px;color:#88aa88">CA estimé : <strong style="color:#eee;font-size:15px">' + fmt(ca) + ' FCFA</strong></div>', '#2d6a2d')
     + simPanel('achat', '🐄', 'Achat des veaux',
         simField("Prix d'achat / veau", 'sveau', pveau, 300000, 2000000, 10000, 'FCFA / tête', false)
+      + (S.sveau===undefined ? '<div style="font-size:11px;color:'+(_simDef.purchaseFromRegistry?'#7a9a7a':'#ff9800')+';margin:-6px 0 8px">'+(_simDef.purchaseFromRegistry?'Moyenne des prix d\'achat du registre ('+_simDef.purchasePricedHeads+' bête'+(_simDef.purchasePricedHeads>1?'s':'')+')':'Estimation : capital ÷ bêtes — saisir le prix d\'achat de chaque bête dans le registre du cycle')+'</div>' : '')
       + '<div style="font-size:12px;color:#88aa88;margin-top:-6px">Total lot : <strong style="color:#eee">' + fmt(cVeau) + ' FCFA</strong> pour ' + nb + ' bête' + (nb>1?'s':'') + '</div>', '#5a6330')
     + simPanel('alim', '🌾', 'Alimentation',
         simField('Coût mensuel total (tout le troupeau)', 'salim', calim, 10000, 2000000, 5000, 'FCFA / mois', false)
@@ -12250,6 +12282,7 @@ function viewMarche(){
       + simField('Salaire gardien / mois', 'ssec', csec, 0, 300000, 5000, 'FCFA / mois', false)
       + simField('Coût transport total (foirail ↔ ferme + vente)', 'strans', ctrans, 0, 2000000, 10000, 'FCFA (forfait)', false)
       + simField('Coût de l\'eau / mois', 'seau', ceau, 0, 200000, 1000, 'FCFA / mois', false)
+      + (S.seau===undefined ? '<div style="font-size:11px;color:#ff9800;margin:-6px 0 8px">Estimation à confirmer</div>' : '')
       + simField('Salaire / rémunération par mois', 'smdo', cmdo, 0, 500000, 5000, 'FCFA / mois', false)
       + simField('Prime assurance (forfait cycle)', 'sassur', cassur, 0, 500000, 5000, 'FCFA (one-shot)', false)
       + '<div style="font-size:11px;color:#88aa88;line-height:1.7;background:#0f1f0f;border-radius:7px;padding:8px 10px">'

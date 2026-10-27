@@ -535,6 +535,12 @@ function checkSimulatorDefaults() {
   assert.equal(d.monthlyFeed,180000);
   assert.equal(d.feedPriced,false);
   assert.equal(d.vetPerHead,30000);
+  assert.equal(d.guardMonthly,100000);
+  assert.equal(d.purchaseFromRegistry,false);
+  context.CYCLE.capital=1000000; context.CYCLE.nbBetes=2;
+  assert.equal(context._simDefaultInputs(2,3).purchasePerHead,500000);
+  context.CYCLE.betes=[{poidsEntree:260,prixAchat:420000},{poidsEntree:265,prixAchat:380000}];
+  assert.equal(context._simDefaultInputs(2,3).purchasePerHead,400000,'Registry purchase prices replace capital ÷ heads');
   context.MOCK={gmq:1.6};
   context._feedPlanPricesComplete=()=>true;
   context._feedPlanCost=(start,days,heads)=>heads*days*1500;
