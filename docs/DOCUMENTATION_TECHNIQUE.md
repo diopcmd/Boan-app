@@ -11,6 +11,7 @@
 - Les réponses d'authentification, d'archive et de Sheets sont fictives. Ces vérifications ne certifient pas les accès ni les écritures des classeurs de production.
 - Fiche du Gérant : `_ficheValidationError()` exige quatre réponses explicites OUI/NON, sans valeurs présélectionnées. Envoi normal et doublon annulé testés dans le navigateur avec écritures simulées.
 - Commande : `node scripts/test-gmq-sop.cjs` ; inclut les contrôles de recette, brouillons périmés et isolation des stocks.
+- Marqueurs et formulaires : `saveCycle()` appelle `_clearCycleActivityMarkers()` et `_resetCycleForms()` **avant** d'écrire `_cycleConfigPending`, car la reprise réécrit ces marqueurs dans `Config_App`. Avant le correctif, `lastFicheDate`/`lastBilanSem`/`lastSopDate` de l'ancien cycle étaient republiés et la fiche/le bilan restaient « déjà envoyés ». Les autres appareils détectent le nouveau cycle par date **ou** numéro, et vident aussi leurs formulaires. Simulation sur des classeurs en mémoire : les onglets de saisie sont vidés, `Config_App` passe à `""`, la fiche/le bilan/la SOP sont à refaire chez le Fondateur et le Gérant, aucun appel réel.
 
 ## Onglets Gérant — suite de la revue locale
 

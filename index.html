@@ -2554,6 +2554,26 @@ var S = {
   fv:{date:'',id:'',race:'',poids:'',prixKg:'',acheteur:'',tel:'',mode:'CASH',ctx:'DIRECT',notes:''}  // formulaire vente
 };
 
+function _resetCycleForms() {
+  S.fi={date:'',nb:'',nourris:'',eau:'',enclos:'',incident:'',desc:''};
+  S.fs={date:'',net:'',des:'',rat:'',eau:'',stk:'',san:'',prob:'',sopStep:-1};
+  S.fst={date:'',mvts:[],stockInput:'',stockKg:'',rat:''};
+  S.fin={date:'',id:'',type:'',grav:'1',desc:'',act:'',clos:''};
+  S.fp={date:'',id:'',race:'',raceCustom:'',poids:'',prev:'',datePrev:'',_autoFilled:false,_autoFilledId:''};
+  S.fsa={date:'',id:'',sym:'',tra:'',cout:'',res:'',dec:'',bcs:'',muq:'',sopLabel:'',sopId:''};
+  S.fb={sem:'',nb:'',nou:'',stk:'',inc:'',poi:'',msg:''};
+  S.fv={date:'',id:'',race:'',poids:'',prixKg:'',acheteur:'',tel:'',mode:'CASH',ctx:'DIRECT',notes:''};
+  S._donePesee=[]; S.selectedBete=null;
+  S._sopInlineIdx=null; S._sopCtx=null; S._sopInlineData={};
+}
+
+function _clearCycleActivityMarkers() {
+  CYCLE._lastFicheDate=''; CYCLE._lastSopDate=''; CYCLE._lastStockDate='';
+  CYCLE._lastPeseeDate=''; CYCLE._lastIncDate=''; CYCLE._lastSanteDate='';
+  CYCLE._lastBilanSem='';
+  lsSet('last_fiche', null);
+}
+
 function fmt(n) { return new Intl.NumberFormat('fr-FR').format(Math.round(n)); }
 function gc(t,v) {
   var _gc = CYCLE.gmqCible||1, _gw = CYCLE.gmqWarn||0.8;
@@ -3492,6 +3512,7 @@ function loadLiveData() {
           updates.initialized = true;
           // Détection changement de cycle — wipe immédiat sur l'appareil des autres acteurs
           var _prevDateDebut = normalizeCycleDate(CYCLE.dateDebut);
+          var _prevNumCycle = parseInt(CYCLE.numCycle, 10) || 0;
           Object.assign(CYCLE, updates);
           CYCLE.ration = 6;
           CYCLE.feedPlanVersion = FEED_PLAN_VERSION;
@@ -3503,8 +3524,11 @@ function loadLiveData() {
           if (CYCLE.capital && MOCK.treso === 680000) MOCK.treso = CYCLE.capital;
           // Toujours persister après sync Sheets — fix: sans ça le cache vide ne se repeuple jamais
           lsSet('cycle', CYCLE);
-          if (updates.dateDebut && _prevDateDebut && normalizeCycleDate(updates.dateDebut) !== _prevDateDebut) {
+          var _newNumCycle = parseInt(updates.numCycle, 10) || 0;
+          if ((updates.dateDebut && _prevDateDebut && normalizeCycleDate(updates.dateDebut) !== _prevDateDebut)
+              || (_prevNumCycle && _newNumCycle && _newNumCycle !== _prevNumCycle)) {
             // Nouveau cycle détecté par un acteur non-fondateur (ou fondateur après sync)
+            _resetCycleForms();
             HISTORY = []; lsSet('history', []);
             lsSet('last_fiche', null); // effacer le marqueur fiche du jour
             LIVE.incidents = []; LIVE.pesees = []; LIVE.beteIds = []; LIVE.deceased = []; LIVE.sold = []; LIVE.ventes = [];
@@ -3576,6 +3600,7 @@ function loadLiveData() {
                 var _curDebut = normalizeCycleDate(CYCLE.dateDebut) || CYCLE.dateDebut;
                 if (_cfgDebut && _cfgDebut !== _curDebut) {
                   CYCLE.dateDebut = _cfgDebut;
+                _resetCycleForms();
                 HISTORY = []; lsSet('history', []);
                 lsSet('last_fiche', null);
                 LIVE.incidents = []; LIVE.pesees = []; LIVE.beteIds = []; LIVE.deceased = []; LIVE.sold = []; LIVE.ventes = [];
@@ -7709,6 +7734,9 @@ function saveCycle(archiveConfirmed){
   CYCLE.simCharges = {};        // [fix] charges simulateur spécifiques au cycle sortant
   CYCLE._mktUpdated = '';       // [fix] date de mise à jour marché — repart de zéro
   CYCLE._sopResetAt = '';       // [fix] reset SOP date from previous cycle
+  // Avant _cycleConfigPending : sa reprise réécrit ces marqueurs dans Config_App.
+  _clearCycleActivityMarkers();
+  _resetCycleForms();
   // ── Reset état UI SOP ──
   S._sopEd          = null;     // [fix] formulaire d'édition SOP ouvert
   S._sopInlineIdx   = null;     // [fix] formulaire inline SOP ouvert

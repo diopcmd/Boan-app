@@ -23,7 +23,8 @@ for (const name of [
   '_peseeValidationError', 'addStockLigne', '_santeValidationError',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError',
-  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics'
+  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics',
+  '_resetCycleForms', '_clearCycleActivityMarkers'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -501,6 +502,26 @@ function checkRgaProjectionConfidence() {
   assert.equal(context._projectionConfidenceLabel(1,2),'🟡 À surveiller');
 }
 
+function checkCycleResetClearsSubmissions() {
+  const store={last_fiche:'2026-10-27'};
+  const lsSet=context.lsSet;
+  context.lsSet=(key,value)=>{store[key]=value;};
+  context.CYCLE=Object.assign({},context.CYCLE,{_lastFicheDate:'27/10/2026',_lastBilanSem:'9',_lastSopDate:'27/10/2026',_lastStockDate:'x',_lastPeseeDate:'x',_lastIncDate:'x',_lastSanteDate:'x'});
+  context.S=Object.assign({},context.S,{fi:{date:'2026-10-27',nb:'3',desc:'ancien'},fb:{sem:'9',msg:'ancien'},_sopInlineData:{a:1}});
+  context._clearCycleActivityMarkers();
+  context._resetCycleForms();
+  context.lsSet=lsSet;
+  for (const key of ['_lastFicheDate','_lastBilanSem','_lastSopDate','_lastStockDate','_lastPeseeDate','_lastIncDate','_lastSanteDate']) assert.equal(context.CYCLE[key],'');
+  assert.equal(store.last_fiche,null);
+  assert.equal(context.S.fi.desc,'');
+  assert.equal(context.S.fi.nb,'');
+  assert.equal(context.S.fb.sem,'');
+  assert.equal(Object.keys(context.S._sopInlineData).length,0);
+  const saveSource=html.slice(html.indexOf('function saveCycle('),html.indexOf('function saveCycle(')+12000);
+  assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')>=0,'saveCycle must clear activity markers');
+  assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')<saveSource.indexOf("lsSet('_cycleConfigPending'"),'Markers must be cleared before the pending config replays them to Config_App');
+}
+
 function checkTreasurySourceConsistency() {
   const simulated={dep:120000,veau:80000,trans:10000};
   const live=context._treasuryExpenseMetrics(1000000,0,990000,'kpi',simulated);
@@ -570,7 +591,7 @@ function checkFounderSheetsAccess() {
   assert.ok(commerciale.has('Ventes_CNAAS'),'Commerciale must be able to create a CNAAS task after a sale');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -587,6 +608,7 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: commercial market/feed prices and animal sales reject invalid values and dates');
   console.log('PASS: RGA projection confidence cannot be green when projected margin is non-positive');
   console.log('PASS: treasury cash source is consistent between Dashboard and ledger');
+  console.log('PASS: new cycle clears fiche/bilan/SOP markers and forms before Config_App sync');
   console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
   console.log('PASS: sidebar weighing and stock indicators at schedule boundaries');
   console.log('PASS: dashboard stock summary shows inventory, estimated consumption and daily ration');
