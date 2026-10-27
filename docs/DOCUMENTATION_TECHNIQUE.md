@@ -1,5 +1,14 @@
 ﻿# DOCUMENTATION TECHNIQUE — BOAN App
 
+## Source commune multi-appareils — 27 Octobre 2026
+
+- `Config_Cycle` et `Config_App` sont relus sur `SID.fondateur` avec `force:true`. La date et le numéro locaux, même plus grands, ne sont pas une preuve de fraîcheur. Aucun auto-heal depuis `HISTORY` ou `STOCK_MVTS` ne doit réécrire la configuration distante pendant une lecture.
+- `_readSharedRows()` privilégie les données centrales confirmées, y compris une table vide. Les miroirs ne sont lus qu'en secours, avec `confirmed:false` et statut partiel.
+- Zéros, tableaux vides et effacements confirmés doivent remplacer les valeurs en cache. Après une lecture complète, les activités locales orphelines ne doivent pas recréer des soins/pesées absents de Sheets.
+- Les écritures en attente restent dans leur file durable ; elles ne sont pas assimilées à des données partagées confirmées.
+- `_refreshOnForeground()` rafraîchit au retour d'arrière-plan, sans interférer avec une saisie ni doubler les appels focus/visibilitychange. L'application utilise encore un rafraîchissement périodique, pas du temps réel poussé.
+- Test de convergence : `node scripts/test-gmq-sop.cjs` (caches contradictoires, rôles Fondateur/RGA/Commerciale, zéros/effacements, miroirs périmés et panne centrale).
+
 ## Régression Pesées / SOP — 27 Octobre 2026
 
 - `_peseeReference()` est la référence commune au formulaire, à la sauvegarde et au recalcul du GMQ. Ne pas reprendre une pesée d'un ancien cycle ou du même jour comme pesée précédente.

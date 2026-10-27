@@ -2,6 +2,12 @@
 
 ## Vérification Pesées / SOP (Octobre 2026)
 
+### Synchronisation entre téléphones
+
+Le classeur Fondateur est la référence commune pour le cycle, les paramètres et les données confirmées. Un cache local ou un miroir ne doit pas écraser cette référence au chargement. Les copies miroir ne servent qu'en cas d'échec de lecture centrale, avec un statut partiel ; les saisies hors ligne restent signalées comme en attente.
+
+L'application rafraîchit les données au retour au premier plan, sans interrompre une saisie. Elle ne dispose pas d'une synchronisation instantanée par WebSocket. Le test `node scripts/test-gmq-sop.cjs` couvre aussi la convergence de plusieurs caches et rôles, les zéros/effacements et la panne de la source centrale.
+
 - Première pesée : poids d'entrée individuel (sinon poids de départ du cycle), depuis le début du cycle ou l'arrivée de l'animal si elle est ultérieure.
 - Pesées suivantes : dernière pesée strictement antérieure du même animal dans le cycle courant. Gain en kg ; GMQ en kg/j, pondéré par les jours réels. La fréquence de rappel ne change pas la formule.
 - Les identifiants SOP sont enregistrés dans Sheets : `Pesees` H:I et `Sante_Mortalite` J:K (`sopLabel`, `sopId`). Les colonnes métier existantes restent inchangées ; les anciennes lignes sans marqueurs restent lisibles.

@@ -17,6 +17,10 @@ Tu travailles sur **BOANR**, une application web mobile de gestion d'élevage bo
 
 ## Règles fonctionnelles actuelles
 
+### Synchronisation multi-appareils
+
+`SID.fondateur` est la source commune confirmée. Ne jamais republier un cache ancien pendant `loadLiveData()`, ni retenir arbitrairement la plus grande date/numéro de cycle. `_readSharedRows()` ne fusionne pas de miroirs si la lecture centrale réussit, même vide. Respecter les valeurs zéro et les effacements. En panne réseau : signaler le mode partiel/cache et conserver les saisies en attente. Tester les caches contradictoires et tous les rôles avec `node scripts/test-gmq-sop.cjs`.
+
 ### Correctif Pesées / SOP du 27 Octobre 2026
 
 - `_peseeReference()` fournit le poids et la date de référence au formulaire, à la sauvegarde et au calcul. Première pesée depuis le début du cycle (ou arrivée ultérieure), suivantes depuis la dernière pesée antérieure du cycle. Garder les pertes de poids ; intervalle nul = GMQ indisponible.

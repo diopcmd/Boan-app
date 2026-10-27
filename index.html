@@ -2762,10 +2762,11 @@ function doLogin() {
     LAST_ACTIVITY = Date.now();
     S.page = 'app';
     _saveNavState();
-    _flushOfflineWrites().then(function(){ loadLiveData(); });
+    _flushOfflineWrites().then(function(){ return loadLiveData(); }).then(function(){
+      loadPrix(true);
+      loadAlimPrix(true);
+    });
     setTimeout(rebuildAlimList, 50);
-    setTimeout(loadPrix, 100);
-    setTimeout(loadAlimPrix, 150);
     r();
   })
   .catch(function(e){
@@ -3236,6 +3237,20 @@ function _mergeMirroredRows(rowSets) {
 
 // Appelé au login — remplace MOCK{} par données réelles
 var _LIVE_LOADING = false; // guard anti-concurrence : bloque les appels parallèles
+function _readSharedRows(range, mirrors) {
+  var source = SID.fondateur;
+  var canonical = source ? readSheet(source,range,{force:true}) : Promise.resolve(null);
+  return canonical.catch(function(){ return null; }).then(function(rows){
+    if (Array.isArray(rows)) return {rows:rows,confirmed:true};
+    var backups = (mirrors||[]).filter(function(sid,index,all){return sid&&sid!==source&&all.indexOf(sid)===index;});
+    return Promise.all(backups.map(function(sid){
+      return readSheet(sid,range,{force:true}).catch(function(){return null;});
+    })).then(function(rowSets){
+      return {rows:rowSets.some(Array.isArray)?_mergeMirroredRows(rowSets):null,confirmed:false};
+    });
+  });
+}
+
 function loadLiveData() {
   if (!S.user) return;
   if (_LIVE_LOADING) return; // évite 2 chargements Sheets simultanés (auto-refresh + submit)
@@ -3286,14 +3301,14 @@ function loadLiveData() {
     (arr || []).forEach(function(s){ if (s && out.indexOf(s) === -1) out.push(s); });
     return out;
   }
-  var _step1Sids=_uniqSidsLocal([sidFondateur,sidGerant,sidRga,sidCommerciale]);
+  var _step1Sids=_uniqSidsLocal([sidFondateur]);
   function _readStep1All(range) {
     if (!_step1Sids.length) {
       LIVE._readWarnings.push(range);
       return Promise.resolve([]);
     }
     return Promise.all(_step1Sids.map(function(sid){
-      return readSheet(sid, range).catch(function(){ return null; });
+      return readSheet(sid, range, {force:true}).catch(function(){ return null; });
     })).then(function(rowSets){
       if (rowSets.some(function(rows){return rows===null;})) LIVE._readWarnings.push(range);
       return rowSets;
@@ -3366,25 +3381,26 @@ function loadLiveData() {
         if (rows && rows[0] && rows[0][0]) {
           var row = rows[0];
           var updates = {};
-          if (row[0])  updates.dateDebut      = pickLatestCycleDate(CYCLE.dateDebut, row[0]) || CYCLE.dateDebut;
-          if (row[1])  updates.nbBetes        = parseInt(row[1])   || CYCLE.nbBetes;
+          if (row[0])  updates.dateDebut      = normalizeCycleDate(row[0]) || CYCLE.dateDebut;
+          if (row[1] !== '' && row[1] !== undefined) updates.nbBetes = parseInt(row[1]);
           if (row[2])  updates.poidsDepart    = parseInt(row[2])   || CYCLE.poidsDepart;
           if (row[3])  updates.race           = row[3];
           if (row[4])  updates.ration         = parseFloat(row[4]) || CYCLE.ration;
-          if (row[5])  updates.capital        = parseInt(row[5])   || CYCLE.capital;
+          if (row[5] !== '' && row[5] !== undefined) updates.capital = parseInt(row[5]);
           if (row[6])  updates.objectifPrix   = parseInt(row[6])   || CYCLE.objectifPrix;
-          if (row[7])  updates.budgetSante    = parseInt(row[7])   || CYCLE.budgetSante;
-          if (row[8])  updates.veterinaire    = row[8];
+          if (row[7] !== '' && row[7] !== undefined) updates.budgetSante = parseInt(row[7]);
+          updates.veterinaire = row[8] || '';
           if (row[9])  updates.foirail        = row[9];
-          if (row[10]) updates.commission     = parseFloat(row[10]) || CYCLE.commission;
+          if (row[10] !== '' && row[10] !== undefined) updates.commission = parseFloat(row[10]);
           if (row[11]) updates.contactUrgence = row[11];
           if (row[12]) updates.peseeFreq      = parseInt(row[12])  || CYCLE.peseeFreq;
           try { if (row[13]) updates.betes      = JSON.parse(row[13]); } catch(e) {}
           try { if (row[14]) updates.stockLines = JSON.parse(row[14]); } catch(e) {}
           if (row[15]) updates.dureeMois      = parseInt(row[15])  || CYCLE.dureeMois; // col P
           try { if (row[16]) updates.simCharges = JSON.parse(row[16]); } catch(e) {}  // col Q
-          if (row[17]) updates.prixAlim        = parseFloat(row[17]) || CYCLE.prixAlim; // col R
+          if (row[17] !== '' && row[17] !== undefined) updates.prixAlim = parseFloat(row[17]);
           if (row[18]) updates.numCycle         = parseInt(row[18])   || CYCLE.numCycle;  // col S
+          updates.initialized = true;
           // Détection changement de cycle — wipe immédiat sur l'appareil des autres acteurs
           var _prevDateDebut = normalizeCycleDate(CYCLE.dateDebut);
           Object.assign(CYCLE, updates);
@@ -3416,34 +3432,13 @@ function loadLiveData() {
           }
         }
 
-        // Le fondateur ne peut pas écrire dans le classeur RGA; le rôle RGA réconcilie sa copie au chargement.
-        if(S.user==='rga'&&sidRga) {
-          var _rgaIdx=_step1Sids.indexOf(sidRga);
-          var _rgaRows=_rgaIdx>=0?rowsBySid[_rgaIdx]:null;
-          var _rgaRow=_rgaRows&&_rgaRows[0];
-          var _rgaDate=normalizeCycleDate(_rgaRow&&_rgaRow[0])||'';
-          var _rgaNum=parseInt(_rgaRow&&_rgaRow[18])||1;
-          var _currentCycleDate=normalizeCycleDate(CYCLE.dateDebut)||'';
-          var _currentCycleNum=parseInt(CYCLE.numCycle)||1;
-          if(_currentCycleDate&&(_rgaDate!==_currentCycleDate||_rgaNum!==_currentCycleNum)) {
-            _syncCycle().then(function(result){
-              if(!result||result.ok===false) {
-                var syncError=result&&(result.error||result.err)||'réconciliation du classeur RGA échouée';
-                S.msg='err:'+syncError;
-                console.warn('[cycle-sync]',syncError);
-                r();
-              }
-            });
-          }
-        }
-
         // ── Config_App (clé-valeur extensible) ──
         if (appRows && appRows.length) {
           appRows.forEach(function(r) {
             if (!r || !r[0]) return;
             try {
               var key = r[0]; var val = JSON.parse(r[1] || 'null');
-              if (key === 'alimentTypes'  && Array.isArray(val) && val.length) CYCLE.alimentTypes   = val;
+              if (key === 'alimentTypes' && Array.isArray(val)) CYCLE.alimentTypes = val;
               if (key === 'feedPlanVersion' && val) CYCLE.feedPlanVersion = FEED_PLAN_VERSION;
               // _last* : n'appliquer que si val est non-vide (une chaîne vide = cycle vient d'être réinitialisé)
               if (key === 'lastFicheDate' && val && val.length) CYCLE._lastFicheDate = val;
@@ -3471,24 +3466,24 @@ function loadLiveData() {
               if (key === 'tauxMortMax'      && val && parseFloat(val) > 0) CYCLE.tauxMortMax      = parseFloat(val);
               if (key === 'coutRevientMax'   && val && parseInt(val)   > 0) CYCLE.coutRevientMax   = parseInt(val);
               if (key === 'margeParBeteMin'  && val && parseInt(val)   > 0) CYCLE.margeParBeteMin  = parseInt(val);
-              if (key === 'alerteSeuilTreso' && val && parseInt(val)   >= 0) CYCLE.alerteSeuilTreso = parseInt(val);
-              if (key === 'prixAlim'     && val && parseFloat(val) > 0) CYCLE.prixAlim     = parseFloat(val);
+              if (key === 'alerteSeuilTreso' && val !== null && parseInt(val) >= 0) CYCLE.alerteSeuilTreso = parseInt(val);
+              if (key === 'prixAlim' && val !== null && parseFloat(val) >= 0) CYCLE.prixAlim = parseFloat(val);
               if (key === 'objectifPrix' && val && parseInt(val)   > 0) CYCLE.objectifPrix = parseInt(val);
-              if (key === '_mktUpdated'  && val) CYCLE._mktUpdated = val;
+              if (key === '_mktUpdated' && typeof val === 'string') CYCLE._mktUpdated = val;
               if (key === 'sopProtocol') {
                 if (val === null) CYCLE.sopProtocol = null;                     // reset explicite depuis _sopReset()
-                else if (Array.isArray(val) && val.length) CYCLE.sopProtocol = _normalizeSopProtocol(val);
+                else if (Array.isArray(val)) CYCLE.sopProtocol = _normalizeSopProtocol(val);
               }
               if (key === 'sopResetAt') {
                 if (val && val.length) CYCLE._sopResetAt = val;
                 else CYCLE._sopResetAt = '';
               }
-              if (key === 'numCycle'    && val && parseInt(val) > 0) CYCLE.numCycle = parseInt(val);
+              if (key === 'numCycle' && !rows && val && parseInt(val) > 0) CYCLE.numCycle = parseInt(val);
               if (key === 'numCnaas'    && val !== null && val !== undefined) CYCLE.numCnaas = val;
-              if (key === 'gonogo'      && val && typeof val === 'object') CYCLE.gonogo = Object.assign(CYCLE.gonogo||{}, val);
+              if (key === 'gonogo' && val && typeof val === 'object') CYCLE.gonogo = Object.assign({},val);
               // cycleDebut dans Config_App = source de vérité de secours si Config_Cycle est en retard
               if (key === 'cycleDebut' && val && val.length) {
-                var _cfgDebut = pickLatestCycleDate(CYCLE.dateDebut, val) || CYCLE.dateDebut;
+                var _cfgDebut = rows ? CYCLE.dateDebut : normalizeCycleDate(val) || CYCLE.dateDebut;
                 var _curDebut = normalizeCycleDate(CYCLE.dateDebut) || CYCLE.dateDebut;
                 if (_cfgDebut && _cfgDebut !== _curDebut) {
                   CYCLE.dateDebut = _cfgDebut;
@@ -3510,49 +3505,10 @@ function loadLiveData() {
           });
         }
 
-        // Réconciliation finale (sans hardcode): consolider dateDebut + numCycle depuis signaux locaux/distants
-        // pour éviter qu'une copie Sheets obsolète réimpose un ancien cycle.
-        (function(){
-          var _bestDate = normalizeCycleDate(CYCLE.dateDebut) || '';
-          var _bestNum = parseInt(CYCLE.numCycle) || 1;
-
-          // Signaux locaux persistés
-          var _lc = lsGet('cycle') || {};
-          _bestDate = pickLatestCycleDate(_bestDate, _lc.dateDebut || _bestDate) || _bestDate;
-          _bestNum = Math.max(_bestNum, parseInt(_lc.numCycle) || 0);
-
-          // Historique local: entrée "cycle démarré" porte une date FR fiable
-          (HISTORY || []).forEach(function(h){
-            if (!h || h.type !== 'cycle') return;
-            if (h.date) _bestDate = pickLatestCycleDate(_bestDate, h.date) || _bestDate;
-            if (h.numCycle) _bestNum = Math.max(_bestNum, parseInt(h.numCycle) || 0);
-          });
-
-          // Mouvements stock: cycleDebut est propagé lors des saisies
-          (STOCK_MVTS || []).forEach(function(m){
-            if (m && m.cycleDebut) _bestDate = pickLatestCycleDate(_bestDate, m.cycleDebut) || _bestDate;
-          });
-
-          var _curDate = normalizeCycleDate(CYCLE.dateDebut) || '';
-          var _curNum = parseInt(CYCLE.numCycle) || 1;
-          var _changed = false;
-          if (_bestDate && _bestDate !== _curDate) { CYCLE.dateDebut = _bestDate; _changed = true; }
-          if (_bestNum && _bestNum !== _curNum) { CYCLE.numCycle = _bestNum; _changed = true; }
-
-          if (_changed) {
-            lsSet('cycle', CYCLE);
-            // Auto-heal non bloquant: republier la config canonique si rôle autorisé
-            if (['fondateur', 'rga'].indexOf(S.user) !== -1) {
-              _syncCycle();
-              if(S.user==='fondateur') _syncConfigApp();
-            }
-          }
-        })();
-
         lsSet('cycle', CYCLE);
       }).catch(function() { /* Sheets inaccessible → garder CYCLE local existant */ });
 
-  step1.then(function() {
+  return step1.then(function() {
     // ── ÉTAPE 2 — Vagues 1+2 fusionnées (parallèle, optimisé) ──
     // Lancer TOUS les readSheet en parallèle — wave1 (critique) + wave2 (historique)
     // → Aucune dépendance entre les waves (cache est isolé par clé)
@@ -3574,25 +3530,9 @@ function loadLiveData() {
       return rowSets.length ? _mergeMirroredRows(rowSets) : rows;
     }
     function _readFromAny(range, sids, needNonEmpty) {
-      var list = _uniqSids(sids);
-      if (!list.length) {
-        LIVE._readWarnings.push(range);
-        return Promise.resolve(_includePendingWrites(null,range));
-      }
-      return Promise.all(list.map(function(sid){
-        return readSheet(sid,range).catch(function(){return null;});
-      })).then(function(rowSets){
-        var readable = rowSets.filter(function(rows){return Array.isArray(rows);});
-        if (!readable.length && !_offlineWrites().some(function(item){
-          return item && item.range && item.range.split('!')[0]===range.split('!')[0];
-        })) {
-          LIVE._readWarnings.push(range);
-          return null;
-        }
-        if (readable.length < rowSets.length) LIVE._readWarnings.push(range);
-        var merged=_includePendingWrites(_mergeMirroredRows(rowSets),range);
-        if (!readable.length) LIVE._readWarnings.push(range);
-        return needNonEmpty&&!merged.length?null:merged;
+      return _readSharedRows(range,sids).then(function(result){
+        if (!result.confirmed) LIVE._readWarnings.push(range);
+        return _includePendingWrites(result.rows,range);
       });
     }
     function _readDirect(sid, range) {
@@ -3735,15 +3675,16 @@ function loadLiveData() {
             createdAt: Date.now() - ((rowsVentesCnaas.length - idx) * 1000)
           });
         }).filter(_taskBelongsToCurrentCycle);
-        _saveVenteCnaasTasks(_mergeVenteCnaasTasks(LIVE.venteCnaas, lsGet('vente_cnaas_tasks') || []));
+        _saveVenteCnaasTasks(LIVE.venteCnaas);
       }
       _maybeNotifyRgaVenteMessage();
 
-      LIVE.contactsRefs = (rowsContactsRefs || []).map(function(r, idx){
-        return _rowToContactRef(r, idx + 4);
-      }).filter(function(c){ return CONTACT_TYPES.indexOf(c.type) >= 0; });
-      LIVE.contactsRefs = _mergeContactsRefs(LIVE.contactsRefs, lsGet('contacts_refs') || []);
-      _saveContactsLocal(LIVE.contactsRefs);
+      if (rowsContactsRefs !== null) {
+        LIVE.contactsRefs = rowsContactsRefs.map(function(r, idx){
+          return _rowToContactRef(r, idx + 4);
+        }).filter(function(c){ return CONTACT_TYPES.indexOf(c.type) >= 0; });
+        _saveContactsLocal(LIVE.contactsRefs);
+      }
 
       var _cnaasLoaded = _findContactByType('CNAAS', false);
       if (_cnaasLoaded) {
@@ -3833,7 +3774,8 @@ function loadLiveData() {
           }
         }
       }
-      if (!_kpiTresoFound && rowsKpi !== null && CYCLE.capital > 0) {
+      if (!_kpiTresoFound && rowsKpi !== null && CYCLE.capital >= 0) {
+        MOCK.kpiDate = null;
         // Fallback 3 niveaux :
         // 1. KPI réel dans Sheets (traité au-dessus)
         // 2. Simulation configurée (prix/tête saisi dans Simulateur)
@@ -4016,6 +3958,7 @@ function buildHistoryFromSheets(fiches, incidents, santes, bilans, pesees, sops,
   var _cycleStart = parseISO(CYCLE.dateDebut);
   var localOnly = (HISTORY || []).filter(function(h) {
     if (h._src === 'sheets') return false; // déjà issu de Sheets
+    if (['fiche','sop','stock','inc','pesee','sante','bilan'].indexOf(h.type)!==-1) return false;
     // Sheets vide → orphelin invalide, SAUF si soumis aujourd'hui (race condition : Sheets n'a pas encore confirmé)
     if (_emptyInSheets[h.type] && h.date !== today()) return false;
     // Exclure les entrées d'un cycle précédent survivant en localStorage
@@ -5036,11 +4979,10 @@ function loadPesees() {
     return sid && all.indexOf(sid)===index;
   });
   if (!sids.length) return;
-  Promise.all(sids.map(function(sid){
-    return readSheet(sid, 'Pesees!A4:I200').catch(function(){return null;});
-  })).then(function(rowSets) {
-    if (!rowSets.some(function(rows){return Array.isArray(rows);})) return;
-    var rows = _mergeMirroredRows(rowSets);
+  return _readSharedRows('Pesees!A4:I200',sids).then(function(result) {
+    if (!result.rows) return;
+    if (!result.confirmed) LIVE.source = 'partial';
+    var rows = result.rows;
     var raw = rows.filter(function(r){ return r[0] && r[1] && parseFloat(r[3])>0; })
       .map(function(r){
         return {
@@ -5153,15 +5095,29 @@ function loadAlimPrix(force) {
   });
 }
 function refreshActorData(forcePrices) {
+  if (_LIVE_LOADING || S._cycleSaveInProgress) return Promise.resolve();
   if(forcePrices) _clearSheetReadCache();
   LIVE.source='loading';
   r();
-  loadLiveData();
-  if (['fondateur','commerciale','rga'].indexOf(S.user)!==-1) {
-    loadPrix(!!forcePrices);
-    loadAlimPrix(!!forcePrices);
-  }
+  return Promise.resolve(loadLiveData()).then(function(){
+    if (['fondateur','commerciale','rga'].indexOf(S.user)!==-1) {
+      loadPrix(!!forcePrices);
+      loadAlimPrix(!!forcePrices);
+    }
+  });
 }
+
+function _refreshOnForeground() {
+  if (document.hidden || !ONLINE || !S || !S.user || S.page!=='app' || S.sending || MODAL.open || S._cycleSaveInProgress || _LIVE_LOADING) return;
+  var active = document.activeElement;
+  if (active && (active.tagName==='INPUT' || active.tagName==='TEXTAREA' || active.tagName==='SELECT')) return;
+  var now = Date.now();
+  if (now-LAST_ACTIVITY > 8*3600*1000 || now-_lastAutoRefresh < 30000) return;
+  _lastAutoRefresh = now;
+  return _flushOfflineWrites().then(function(){ refreshActorData(true); });
+}
+document.addEventListener('visibilitychange',_refreshOnForeground);
+window.addEventListener('focus',_refreshOnForeground);
 
 
 var SWIPE = { x0:0, y0:0, active:false, dir:0 }; // dir: -1=gauche, 1=droite

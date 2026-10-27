@@ -14,7 +14,9 @@ for (const name of [
   'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset',
   '_sopEntryMatchesEvent', '_gmqLabel', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
   '_historyEntryKey', '_sopActiveBeteIds', '_sopDoneBeteIds',
-  '_sopInlineSave', 'buildHistoryFromSheets'
+  '_sopInlineSave', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
+  'loadLiveData', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
+  'refreshActorData'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -164,9 +166,134 @@ async function checkPersistence() {
     'Old SOP treatments must survive the recent-history limit');
 }
 
-checkPersistence().then(() => {
+async function checkDeviceSync() {
+  const reads = [];
+  const writes = [];
+  const errors = [];
+  let centralAvailable = true;
+  let saved = {};
+  const centralRow = ['2026-10-01',2,270,'Gobra',6,0,2000,0,'','Thies',0,'Direction',30,'[]','[]',8,'{}',0,2];
+  const centralApp = [
+    ['cycleDebut','"2026-10-01"'], ['numCycle','99'], ['alimentTypes','[]'],
+    ['gonogo','{}'], ['sopProtocol','null'], ['prixAlim','0'],
+    ['alerteSeuilTreso','0'], ['sopResetAt','""'], ['lastFicheDate','""']
+  ];
+  context.SID = {fondateur:'canonical',gerant:'mirror'};
+  context.S = {user:'fondateur',page:'login'};
+  context.FEED_PLAN_VERSION = 'test';
+  context._LIVE_LOADING = false;
+  context._offlineWrites = () => [];
+  context.lsGet = key => saved[key] || null;
+  context.lsSet = (key,value) => { saved[key] = value; };
+  context.saveMvts = () => {};
+  context.addHistory = () => {};
+  context._syncCycle = async () => { writes.push('cycle'); return {ok:true}; };
+  context._syncConfigApp = async () => { writes.push('app'); return {ok:true}; };
+  context._maybeNotifyRgaVenteMessage = () => {};
+  context._saveVenteCnaasTasks = () => {};
+  context._taskBelongsToCurrentCycle = () => true;
+  context._saveContactsLocal = () => {};
+  context._rowToContactRef = () => ({});
+  context.CONTACT_TYPES = [];
+  context._findContactByType = () => null;
+  context._feedActiveHeads = () => context.CYCLE.nbBetes;
+  context._feedStockSource = () => [];
+  context._feedStockStatus = () => ({weeks:0});
+  context._feedIso = date => date.toISOString().slice(0,10);
+  context.todayISO = () => '2026-10-02';
+  context._calcDepSim = () => ({veauConfigured:false});
+  context.calcStockLocal = () => 0;
+  context._handleError = (scope,error) => { errors.push(error.stack||String(error)); };
+  context._getSopProtocol = () => [];
+  context.readSheet = async (sid,range,options) => {
+    reads.push({sid,range,force:!!(options&&options.force)});
+    if (sid !== 'canonical') return [['obsolete']];
+    if (!centralAvailable) return null;
+    if (range==='Config_Cycle!A1:S1') return [centralRow];
+    if (range==='Config_App!A:B') return centralApp;
+    return [];
+  };
+  async function phone(date,num,price,role) {
+    reads.length = 0;
+    saved = {};
+    context.S.user = role || 'fondateur';
+    context.CYCLE = {
+      dateDebut:date,numCycle:num,nbBetes:5,poidsDepart:300,prixAlim:price,
+      commission:5,budgetSante:500,veterinaire:'obsolete',capital:5000,
+      alimentTypes:['obsolete'],gonogo:{cash:true},sopProtocol:null
+    };
+    saved.cycle = {...context.CYCLE};
+    context.HISTORY = [
+      {type:'cycle',date:'25/10/2026',numCycle:99},
+      {type:'sante',date:'02/10/2026',id:'obsolete',sopId:'obsolete'}
+    ];
+    context.STOCK_MVTS = [];
+    context.LIVE = {deceased:[],sold:[],ventes:[],pesees:[],beteIds:[],contactsRefs:[],incidents:[]};
+    context.MOCK = {betes:5,treso:price,gmq:0};
+    context.SPARK = {};
+    context._LIVE_LOADING = false;
+    await context.loadLiveData();
+    assert.equal(context.LIVE.source,'live',errors.join('\n'));
+    assert.equal(context._LIVE_LOADING,false);
+    assert.ok(reads.every(read=>read.sid==='canonical'),'Readable central data must not be merged with stale mirrors');
+    assert.ok(reads.filter(read=>read.range.startsWith('Config_')).every(read=>read.force));
+    assert.equal(context.HISTORY.some(entry=>entry.type==='sante'),false,'Confirmed empty remote table must clear stale local activity');
+    return JSON.stringify({cycle:context.CYCLE,heads:context.MOCK.betes,cash:context.MOCK.treso,price:context.CYCLE.prixAlim});
+  }
+  const first = await phone('2026-10-25',99,999);
+  const second = await phone('2026-09-01',1,12);
+  assert.equal(first,second,'Two different phone caches must converge');
+  const rga = await phone('2026-10-25',77,300,'rga');
+  const commercial = await phone('2026-09-15',3,20,'commerciale');
+  assert.equal(first,rga,'RGA must read the same central cycle');
+  assert.equal(first,commercial,'Commerciale must read the same central cycle');
+  assert.equal(context.CYCLE.numCycle,2);
+  assert.equal(context.CYCLE.dateDebut,'2026-10-01');
+  assert.equal(context.CYCLE.prixAlim,0);
+  assert.equal(context.CYCLE.commission,0);
+  assert.equal(context.CYCLE.veterinaire,'');
+  assert.equal(context.MOCK.treso,0);
+  assert.equal(writes.length,0,'Reading must never republish old local configuration');
+  const empty = await context._readSharedRows('Pesees!A4:I200',['mirror']);
+  assert.equal(empty.rows.length,0);
+  assert.equal(empty.confirmed,true);
+  centralAvailable = false;
+  const backup = await context._readSharedRows('Pesees!A4:I200',['mirror']);
+  assert.equal(backup.confirmed,false);
+  assert.equal(backup.rows[0][0],'obsolete');
+
+  const sequence = [];
+  context._LIVE_LOADING = false;
+  context.S = {user:'fondateur',page:'app'};
+  context._clearSheetReadCache = () => {};
+  context.loadLiveData = async () => { sequence.push('cycle'); };
+  context.loadPrix = () => { sequence.push('prices'); };
+  context.loadAlimPrix = () => { sequence.push('feed'); };
+  await context.refreshActorData(true);
+  assert.deepEqual(sequence,['cycle','prices','feed'],'Refresh must load the cycle before filtering prices');
+
+  let refreshed = 0;
+  context.document = {hidden:false,activeElement:null};
+  context.ONLINE = true;
+  context.S = {user:'fondateur',page:'app',sending:false};
+  context.MODAL = {open:false};
+  context.LAST_ACTIVITY = Date.now();
+  context._lastAutoRefresh = 0;
+  context._flushOfflineWrites = async () => ({sent:0});
+  context.refreshActorData = () => { refreshed++; };
+  await context._refreshOnForeground();
+  await context._refreshOnForeground();
+  assert.equal(refreshed,1,'Focus and visibility events must not trigger duplicate refreshes');
+  context._lastAutoRefresh = 0;
+  context.document.activeElement = {tagName:'INPUT'};
+  await context._refreshOnForeground();
+  assert.equal(refreshed,1,'Do not redraw while the user is editing');
+}
+
+checkPersistence().then(checkDeviceSync).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
   console.log('PASS: SOP failed/pending/confirmed writes and Sheets round-trip');
+  console.log('PASS: two-device convergence, canonical empty/zero values, no cache republishing, offline fallback');
 }).catch(error => { console.error(error); process.exitCode = 1; });
