@@ -21,9 +21,9 @@ for (const name of [
   '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue',
   '_openCycleInitModal', 'addModalStock', 'removeModalStock', '_ficheValidationError',
   '_peseeValidationError', 'addStockLigne', '_santeValidationError',
-  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate',
+  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError',
-  '_feedPriceValidationError', '_saleValidationError'
+  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -453,15 +453,18 @@ function checkSopDashboardBoundary() {
 }
 
 function checkDashboardFreshnessMarkers() {
+  context.todayISO=()=> '2026-10-27';
   context.CYCLE={_lastStockDate:'27/10/2026',_lastPeseeDate:'27/10/2026'};
   context.HISTORY=[{type:'stock',date:'17/09/2026'},{type:'pesee',date:'17/09/2026'}];
   context.STOCK_MVTS=[];
   context.LIVE={pesees:[]};
   assert.equal(context._dashboardLatestDate('stock'),'27/10/2026');
   assert.equal(context._dashboardLatestDate('pesee'),'27/10/2026');
+  assert.equal(context._dashboardDaysSince('pesee'),0);
   context.CYCLE._lastPeseeDate='';
   context.LIVE.pesees=[{date:'20/10/2026'}];
   assert.equal(context._dashboardLatestDate('pesee'),'20/10/2026');
+  assert.equal(context._dashboardDaysSince('pesee'),7);
 }
 
 function checkDashboardStockKnowledge() {
@@ -498,6 +501,56 @@ function checkRgaProjectionConfidence() {
   assert.equal(context._projectionConfidenceLabel(1,2),'🟡 À surveiller');
 }
 
+function checkTreasurySourceConsistency() {
+  const simulated={dep:120000,veau:80000,trans:10000};
+  const live=context._treasuryExpenseMetrics(1000000,0,990000,'kpi',simulated);
+  assert.equal(live.hasRealTreso,true);
+  assert.equal(live.expenses,10000);
+  assert.equal(live.recurringExpenses,0);
+  const unchanged=context._treasuryExpenseMetrics(1000000,0,1000000,'kpi',simulated);
+  assert.equal(unchanged.hasRealTreso,true);
+  assert.equal(unchanged.expenses,0);
+  const surplus=context._treasuryExpenseMetrics(1000000,500000,1600000,'kpi',simulated);
+  assert.equal(surplus.kpiSurplus,true);
+  assert.equal(surplus.hasRealTreso,false);
+  assert.equal(surplus.expenses,120000);
+  const estimated=context._treasuryExpenseMetrics(1000000,0,880000,'sim',simulated);
+  assert.equal(estimated.hasRealTreso,false);
+  assert.equal(estimated.expenses,120000);
+}
+
+function checkSidebarIndicators() {
+  for (const [age,cycleAge,expected] of [[13,56,'il y a 13j ✓'],[18,56,'il y a 18j ✓'],[19,56,'dans 2j ⚠'],[21,56,'aujourd’hui ⚠'],[22,56,'retard 1j ✗'],[999,5,'dans 16j ✓']]) {
+    const status=context._sidebarPeseeStatus(age,21,cycleAge);
+    assert.equal(status.label,expected);
+    assert.equal(status.ok,age<19||(age===999&&cycleAge<18));
+    assert.equal(status.warn,(age===19||age===21)||(age===999&&cycleAge>=18&&cycleAge<=21));
+  }
+  assert.equal(context._sidebarStockStatus(0,false),'inconnu ✗');
+  assert.equal(context._sidebarStockStatus(0,true),'0 sem. ✗');
+  assert.equal(context._sidebarStockStatus(5.6,true),'5.6 sem. ⚠');
+  checkDashboardStockSummary();
+}
+
+function checkDashboardStockSummary() {
+  context.todayISO=()=> '2026-10-27';
+  context.CYCLE={stockLines:[]};
+  context._feedPlanForDate=()=>({perHead:{Ripas:2,'Maïs pilé':1}});
+  const summary=context._dashboardStockSummary({heads:3,items:[
+    {type:'Ripas',kg:94,consumed:6,inventoryKg:100,inventoryDate:'2026-10-27',days:15,runout:'2026-11-12',inPlan:true},
+    {type:'Maïs pilé',kg:47,consumed:3,inventoryKg:50,inventoryDate:'2026-10-27',days:15,runout:'2026-11-12',inPlan:true}
+  ]});
+  assert.equal(summary[0].perDay,6);
+  assert.equal(summary[0].remaining,94);
+  assert.equal(summary[0].consumed,6);
+  assert.equal(summary[0].reference,'Inventaire');
+  assert.equal(summary[1].perDay,3);
+  context.CYCLE.stockLines=[{type:'Ripas',kg:80}];
+  const initial=context._dashboardStockSummary({heads:3,items:[{type:'Ripas',kg:74,consumed:6,inventoryKg:null,inventoryDate:null,days:15,runout:'2026-11-12',inPlan:true}]});
+  assert.equal(initial[0].reference,'Stock initial');
+  assert.equal(initial[0].consumedSince,'depuis début cycle');
+}
+
 function checkFounderSheetsAccess() {
   const knownMatch=sheetsApi.match(/var KNOWN_SHEETS = \[([\s\S]*?)\];/);
   const rolesMatch=sheetsApi.match(/var ROLE_WRITABLE_SHEETS = \{([\s\S]*?)\n\};/);
@@ -517,7 +570,7 @@ function checkFounderSheetsAccess() {
   assert.ok(commerciale.has('Ventes_CNAAS'),'Commerciale must be able to create a CNAAS task after a sale');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkFounderSheetsAccess).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -529,9 +582,12 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: health bounds, SOP completeness and selected weekly summary validation');
   console.log('PASS: SOP checklist routes to health/weighing only after successful submission');
   console.log('PASS: dashboard SOP status matches the 14-day submission boundary');
-  console.log('PASS: dashboard stock/weighing reminders prefer the newest shared/local date');
+  console.log('PASS: dashboard and sidebar reminders use the newest shared/local date');
   console.log('PASS: dashboard distinguishes unknown stock from confirmed zero');
   console.log('PASS: commercial market/feed prices and animal sales reject invalid values and dates');
   console.log('PASS: RGA projection confidence cannot be green when projected margin is non-positive');
+  console.log('PASS: treasury cash source is consistent between Dashboard and ledger');
   console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
+  console.log('PASS: sidebar weighing and stock indicators at schedule boundaries');
+  console.log('PASS: dashboard stock summary shows inventory, estimated consumption and daily ration');
 }).catch(error => { console.error(error); process.exitCode = 1; });
