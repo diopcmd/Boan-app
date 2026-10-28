@@ -543,6 +543,12 @@ function checkSimulatorDefaults() {
   assert.equal(context._simDefaultInputs(2,3).purchasePerHead,500000);
   context.CYCLE.betes=[{poidsEntree:260,prixAchat:420000},{poidsEntree:265,prixAchat:380000}];
   assert.equal(context._simDefaultInputs(2,3).purchasePerHead,400000,'Registry purchase prices replace capital ÷ heads');
+  context.CYCLE.betes=[{poidsEntree:260,prixAchat:500000},{poidsEntree:265},{poidsEntree:270},{poidsEntree:275}];
+  context.CYCLE.capital=1600000; context.CYCLE.nbBetes=4;
+  d=context._simDefaultInputs(4,3);
+  assert.equal(d.purchasePerHead,425000,'A missing animal price falls back to capital ÷ registered heads');
+  assert.equal(d.purchasePricedHeads,1);
+  assert.equal(d.purchaseEstimatedHeads,3);
   context.MOCK={gmq:1.6};
   context._feedPlanPricesComplete=()=>true;
   context._feedPlanCost=(start,days,heads)=>heads*days*1500;
@@ -610,10 +616,15 @@ function checkTreasurySourceConsistency() {
   const live=context._treasuryExpenseMetrics(1000000,0,990000,'kpi',simulated);
   assert.equal(live.hasRealTreso,true);
   assert.equal(live.expenses,10000);
-  assert.equal(live.recurringExpenses,0);
+  assert.equal(live.oneShotMismatch,true);
+  assert.equal(live.recurringExpenses,null);
   const unchanged=context._treasuryExpenseMetrics(1000000,0,1000000,'kpi',simulated);
   assert.equal(unchanged.hasRealTreso,true);
   assert.equal(unchanged.expenses,0);
+  assert.equal(unchanged.oneShotMismatch,true);
+  const reconciled=context._treasuryExpenseMetrics(1000000,0,900000,'kpi',simulated);
+  assert.equal(reconciled.oneShotMismatch,false);
+  assert.equal(reconciled.recurringExpenses,10000);
   const surplus=context._treasuryExpenseMetrics(1000000,500000,1600000,'kpi',simulated);
   assert.equal(surplus.kpiSurplus,true);
   assert.equal(surplus.hasRealTreso,false);
@@ -621,8 +632,64 @@ function checkTreasurySourceConsistency() {
   const estimated=context._treasuryExpenseMetrics(1000000,0,880000,'sim',simulated);
   assert.equal(estimated.hasRealTreso,false);
   assert.equal(estimated.expenses,120000);
+  assert.ok(html.includes('_depRecurrADate!==null'),'Dashboard must hide the daily burn rate when KPI one-shots are not reconciled');
+  assert.ok(html.includes('burn rate masqué'),'Ledger must explain why the KPI burn rate is unavailable');
 }
 
+function checkTreasuryProjectionAccuracy() {
+  const financial=vm.createContext({
+    CYCLE:{dateDebut:'2026-10-08',nbBetes:4,dureeMois:3,capital:1600000,poidsCible:400,gmqCible:1,tauxMortMax:3,commission:2,prixAlim:0,simCharges:{},race:'Gobra',betes:[1,2,3,4].map(index=>({id:'C7-00'+index,race:'Gobra',prixAchat:400000}))},
+    MOCK:{gmq:0},LIVE:{alimPrix:[{date:'2026-10-08',type:'Ripas',prix:150},{date:'2026-10-08',type:'Ruminant',prix:300}]},
+    STOCK_MVTS:[{type:'Ruminant',mode:'consommer',date:'27/10/2026',kg:10}],
+    HISTORY:[{type:'sante',date:'23/10/2026',cout:10000}],
+    _simDefaultInputs:()=>({purchasePerHead:400000,vetPerHead:15000,guardMonthly:100000,waterMonthly:5000,weight:353}),
+    _feedPlanPricesComplete:()=>true,
+    _feedPlanCost:(start,days)=>Math.round(568400*days/91),
+    _feedPlanTypes:()=>['Ripas','Maïs pilé','Koray'],
+    _feedCanonicalType:value=>value,
+    _feedCostFromMovements:rows=>rows.reduce((sum,row)=>sum+row.kg*(financial.LIVE.alimPrix.some(item=>item.type===row.type)?300:0),0),
+    _feedPriceForType:type=>financial.LIVE.alimPrix.some(item=>item.type===type)?300:0,
+    _feedActiveHeads:()=>4,
+    _joursDepuisDebut:()=>21,
+    _livePrixMax:()=>({moy:2000}),
+    _cnaasPremium:()=>85000
+  });
+  for (const name of ['_mortalityRisk','_expectedIndemnityPerDeath','_isLocalRace','_herdExoticShare','_simManualFeedSummary','_calcDepSim','_simulatedCashBalance']) {
+    const start=html.indexOf('function '+name+'(');
+    assert.ok(start>=0,name+' must exist');
+    let source='';
+    for (const line of html.slice(start).split('\n')) { source+=line+'\n'; try { new vm.Script(source).runInContext(financial); break; } catch {} }
+  }
+  financial.CNAAS_FRANCHISE_LOCAL=0.2;
+  financial.CNAAS_FRANCHISE_EXOTIC_FIRST=0.2;
+  financial.CNAAS_FRANCHISE_EXOTIC_NEXT=0.6;
+  const projection=financial._calcDepSim();
+  assert.equal(projection.assur,85000);
+  assert.equal(projection.riskTotal,46320,'Full-cycle mortality risk must match 4 × 3% × (706 000 − 320 000)');
+  assert.equal(projection.risk,10689,'To-date mortality risk is prorated over 21 of 91 days');
+  assert.equal(projection.vet,10000,'Recorded health spending replaces prorated health estimate');
+  assert.equal(projection.alim,134169,'Manual Ruminant cost is included once alongside planned feed');
+  assert.equal(projection.total,2805040,'Full-cycle total includes mortality risk and manual off-plan feed');
+  assert.equal(projection.dep,1941933,'To-date expenses reconcile from one-shots and prorated costs');
+  assert.equal(financial._simulatedCashBalance(1600000,500000,projection.dep),158067,'Sales remain credited in the simulated balance');
+  assert.equal(financial._simulatedCashBalance(1600000,0,2000000),-400000,'Funding shortfall is not silently clamped to zero');
+  financial.HISTORY=[];
+  assert.equal(financial._calcDepSim().vet,13846,'Health cost stays estimated only until actual care is recorded');
+  financial.STOCK_MVTS.push({type:'Ruminant',mode:'consommer',date:'27/10/2026',kg:10});
+  financial.LIVE.alimPrix=financial.LIVE.alimPrix.filter(item=>item.type!=='Ruminant');
+  const unpriced=financial._calcDepSim();
+  assert.equal(unpriced.manualFeedUnpricedKg,20,'Unpriced manual feed is disclosed instead of counted as real-cost data');
+  assert.equal(unpriced.useRealAlim,false);
+  financial.LIVE.alimPrix.push({date:'2026-10-08',type:'Ruminant',prix:300});
+  financial.CYCLE.simCharges={smdo:20000,sterrain:30000,sgestion:10000,smat:50000,sprospect:20000,sfoirail:10000};
+  const withExtras=financial._calcDepSim();
+  assert.equal(withExtras.mat,50000);
+  assert.equal(withExtras.prospect,20000);
+  assert.equal(withExtras.foirail,10000);
+  assert.ok(withExtras.mdo>0&&withExtras.terrain>0&&withExtras.gestion>0&&withExtras.eau>0,'Monthly supplementary charges enter the cash forecast');
+  assert.equal(withExtras.total,3077190,'One-shot, monthly extras and both manual feed entries enter the full-cycle cost');
+  assert.ok(html.includes('_simulatedCashBalance(CYCLE.capital,_salesForSim,_simFallback.dep)'),'Fallback balance must retain cycle sales');
+}
 function checkSidebarIndicators() {
   for (const [age,cycleAge,expected] of [[13,56,'il y a 13j ✓'],[18,56,'il y a 18j ✓'],[19,56,'dans 2j ⚠'],[21,56,'aujourd’hui ⚠'],[22,56,'retard 1j ✗'],[999,5,'dans 16j ✓']]) {
     const status=context._sidebarPeseeStatus(age,21,cycleAge);
@@ -674,7 +741,7 @@ function checkFounderSheetsAccess() {
   assert.ok(commerciale.has('Ventes_CNAAS'),'Commerciale must be able to create a CNAAS task after a sale');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -695,6 +762,7 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: simulator defaults use entry weight + GMQ, ration cost and health budget');
   console.log('PASS: CNAAS premium, mortality risk net of indemnity and break-even price');
   console.log('PASS: off-plan feed manual consumption; arrivals restricted to the Founder');
+    console.log('PASS: treasury projection reconciles mortality, actual health, manual feed and sales');
   console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
   console.log('PASS: sidebar weighing and stock indicators at schedule boundaries');
   console.log('PASS: dashboard stock summary shows inventory, estimated consumption and daily ration');

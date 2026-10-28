@@ -3924,7 +3924,8 @@ function loadLiveData() {
         // 3. Capital brut seulement si aucune dépense n'est estimable
         var _simFallback = _calcDepSim();
         if (_simFallback.dep > 0) {
-          MOCK.treso = Math.max(0, CYCLE.capital - _simFallback.dep);
+          var _salesForSim=(LIVE.ventes||[]).reduce(function(sum,sale){return sum+(Number(sale.total)||0);},0);
+          MOCK.treso = _simulatedCashBalance(CYCLE.capital,_salesForSim,_simFallback.dep);
           MOCK.tresoSource = 'sim';
         } else {
           MOCK.treso = CYCLE.capital;
@@ -4021,7 +4022,7 @@ function buildHistoryFromSheets(fiches, incidents, santes, bilans, pesees, sops,
       return { sopLabel: undefined, sopId: '' };
     })();
     entries.push({ type:'sante', label:(id==='__tous__'?'Troupeau \u2014 '+sym:id+' \u2014 '+sym), icon:icons.sante,
-      date:r[0], time:'—', id:id, _id:id, _sym:sym, sopLabel:_sopMeta.sopLabel, sopId:_sopMeta.sopId, _src:'sheets' });
+      date:r[0], time:'—', id:id, _id:id, _sym:sym, cout:Math.max(0,parseFloat(r[4])||0), sopLabel:_sopMeta.sopLabel, sopId:_sopMeta.sopId, _src:'sheets' });
   });
 
   // Hebdomadaire [sem, nb, nou, stk, inc, poi, al, msg]
@@ -4772,7 +4773,7 @@ function _submitActual(type) {
       // Métas pour anti-doublons
       var _meta = {};
       if(type==='inc')   _meta = {_id: S.fin.id, _typeInc: S.fin.type};
-      if(type==='sante') _meta = {date:isoToFr(S.fsa.date||todayISO()),id: S.fsa.id, _id: S.fsa.id, _sym: S.fsa.sym, sopLabel: S.fsa.sopLabel, sopId: S.fsa.sopId||''};
+      if(type==='sante') _meta = {date:isoToFr(S.fsa.date||todayISO()),id: S.fsa.id, _id: S.fsa.id, _sym: S.fsa.sym, cout:Math.max(0,parseFloat(S.fsa.cout)||0), sopLabel: S.fsa.sopLabel, sopId: S.fsa.sopId||''};
       if(type==='pesee') _meta = {date:isoToFr(S.fp.date||todayISO()),id:S.fp.id,_id:S.fp.id};
       if(type==='pesee' && S._sopCtx) { _meta.sopLabel = S._sopCtx.label; _meta.sopId = S._sopCtx.sopId || ''; } // ancre pesée SOP au protocole
       if(type==='bilan') _meta._sem = String(S.fb.sem || calcSemaine());
@@ -9258,18 +9259,23 @@ function _calcPxSeuil() {
   var asu = sc.sassur !== undefined ? sc.sassur : _cnaasPremium(nb, pv);
   var eau = sc.seau   !== undefined ? sc.seau   : _defaults.waterMonthly;
   var mdo = sc.smdo   !== undefined ? sc.smdo   : 0;
+  var terrain=sc.sterrain!==undefined?sc.sterrain:0;
+  var gestion=sc.sgestion!==undefined?sc.sgestion:0;
+  var mat=sc.smat!==undefined?sc.smat:0;
+  var prospect=sc.sprospect!==undefined?sc.sprospect:0;
+  var foirail=sc.sfoirail!==undefined?sc.sfoirail:0;
   var comm = CYCLE.commission || 2;
   // Coût planifié par aliment et par phase; sinon conserver le forfait saisi.
   var feedDays=Math.round(cm*30.4);
   var feedPlanPriced=_feedPlanPricesComplete(CYCLE.dateDebut,feedDays,LIVE.alimPrix,CYCLE.prixAlim);
   var feedPlanCost=feedPlanPriced?_feedPlanCost(CYCLE.dateDebut,feedDays,nb,LIVE.alimPrix,CYCLE.prixAlim):0;
-  var alTotal = sc.salim === undefined && feedPlanCost>0 ? feedPlanCost : al*cm;
-  var cBase = nb * pv + alTotal + nb * vt + sec * cm + eau * cm + mdo * cm;
+  var alTotal = (sc.salim === undefined && feedPlanCost>0 ? feedPlanCost : al*cm)+_simManualFeedSummary().cost;
+  var cBase = nb * pv + alTotal + nb * vt + sec * cm + eau * cm + mdo * cm + terrain*cm + gestion*cm;
   var iMode = sc.simpMode || 'pct';
   var iPct  = sc.simpPct !== undefined ? sc.simpPct : 5;
   var iFix  = sc.simpFix !== undefined ? sc.simpFix : 100000;
   var cImprev = iMode === 'pct' ? Math.round(cBase * iPct / 100) : iFix;
-  var cTotal  = cBase + cImprev + tr + asu;
+  var cTotal  = cBase + cImprev + tr + asu + mat + prospect + foirail;
   if (comm >= 100) return 0;
   return _breakEvenPrice(cTotal, nb, sp, comm, CYCLE.tauxMortMax||3, asu>0?_expectedIndemnityPerDeath(nb, CYCLE.tauxMortMax||3, pv, _herdExoticShare()):0);
 }
@@ -9309,16 +9315,32 @@ function _simDefaultInputs(heads, months) {
   var feedTotal=nb>0&&days>0&&_feedPlanPricesComplete(CYCLE.dateDebut,days,LIVE.alimPrix,CYCLE.prixAlim)
     ? _feedPlanCost(CYCLE.dateDebut,days,nb,LIVE.alimPrix,CYCLE.prixAlim) : 0;
   var budget=parseFloat(CYCLE.budgetSante)||0;
-  var prices=(CYCLE.betes||[]).map(function(b){return parseFloat(b.prixAchat);}).filter(function(p){return p>0;});
-  var registryHeads=parseInt(CYCLE.nbBetes,10)||0;
+  var registry=CYCLE.betes||[];
+  var prices=registry.map(function(b){return parseFloat(b.prixAchat);}).filter(function(p){return p>0;});
+  var registryHeads=parseInt(CYCLE.nbBetes,10)||registry.length||0;
+  var fallbackPurchasePerHead=CYCLE.capital&&registryHeads?Math.round(CYCLE.capital/registryHeads):450000;
+  var registryPurchaseTotal=registry.reduce(function(sum,b){
+    var price=parseFloat(b.prixAchat);
+    return sum+(price>0?price:fallbackPurchasePerHead);
+  },0);
+  var purchasePerHead=registry.length?Math.round(registryPurchaseTotal/registry.length):fallbackPurchasePerHead;
   return {
     weight:weight, entry:Math.round(entry), gmq:gmq, gmqReal:gmqReal, days:days, capped:capped,
-    monthlyFeed:feedTotal>0&&cm>0?Math.round(feedTotal/cm):180000, feedPriced:feedTotal>0,
+    monthlyFeed:feedTotal>0&&cm>0?Math.round(feedTotal/cm):180000, feedTotal:feedTotal, feedPriced:feedTotal>0,
     vetPerHead:budget>0&&nb>0?Math.round(budget/nb):20000, vetFromBudget:budget>0&&nb>0,
-    purchasePerHead:prices.length?Math.round(prices.reduce(function(s,p){return s+p;},0)/prices.length)
-      :(CYCLE.capital&&registryHeads?Math.round(CYCLE.capital/registryHeads):450000),
+    purchasePerHead:purchasePerHead,
     purchaseFromRegistry:prices.length>0, purchasePricedHeads:prices.length,
+    purchaseEstimatedHeads:Math.max(0,registry.length-prices.length), fallbackPurchasePerHead:fallbackPurchasePerHead,
     guardMonthly:100000, waterMonthly:5000
+  };
+}
+
+function _simManualFeedSummary() {
+  var planTypes=_feedPlanTypes();
+  var rows=(STOCK_MVTS||[]).filter(function(m){return m.mode==='consommer'&&planTypes.indexOf(_feedCanonicalType(m.type))===-1;});
+  return {
+    cost:Math.round(_feedCostFromMovements(rows,LIVE.alimPrix,CYCLE.prixAlim)),
+    unpricedKg:rows.reduce(function(sum,m){return sum+(_feedPriceForType(m.type,m.date,LIVE.alimPrix,CYCLE.prixAlim)>0?0:Math.max(0,parseFloat(m.kg)||0));},0)
   };
 }
 
@@ -9375,8 +9397,13 @@ function _calcDepSim() {
   var simG = sc.ssec    !== undefined ? sc.ssec    : _defaults.guardMonthly;
   var simE = sc.seau    !== undefined ? sc.seau    : 5000;   // eau mensuelle
   var simM = sc.smdo    !== undefined ? sc.smdo    : 0;      // main d'œuvre mensuelle
+  var simTerrain=sc.sterrain!==undefined?sc.sterrain:0;
+  var simGestion=sc.sgestion!==undefined?sc.sgestion:0;
   var simT = sc.strans  !== undefined ? sc.strans  : 0;      // transport one-shot
   var simAs= sc.sassur  !== undefined ? sc.sassur  : _cnaasPremium(nb, simV); // assurance CNAAS one-shot
+  var simMat=sc.smat!==undefined?sc.smat:0;
+  var simProspect=sc.sprospect!==undefined?sc.sprospect:0;
+  var simFoirail=sc.sfoirail!==undefined?sc.sfoirail:0;
   var iMode= sc.simpMode || 'pct';
   var iPct = sc.simpPct !== undefined ? sc.simpPct : 5;
   var iFix = sc.simpFix !== undefined ? sc.simpFix : 100000;
@@ -9385,12 +9412,21 @@ function _calcDepSim() {
   var feedDays=Math.round(cm*30.4);
   var feedPlanPriced=_feedPlanPricesComplete(CYCLE.dateDebut,feedDays,LIVE.alimPrix,CYCLE.prixAlim);
   var feedPlanCost=feedPlanPriced?_feedPlanCost(CYCLE.dateDebut,feedDays,nb,LIVE.alimPrix,CYCLE.prixAlim):0;
-  var cAlimTotal = sc.salim === undefined && feedPlanCost>0 ? feedPlanCost : simA*cm;
-  var cRec    = cAlimTotal + nb * simW + simG * cm + simE * cm + simM * cm;
+  var _manualFeedSummary=_simManualFeedSummary();
+  var _manualFeedCost=_manualFeedSummary.cost;
+  var _manualFeedUnpricedKg=_manualFeedSummary.unpricedKg;
+  var cAlimTotal = (sc.salim === undefined && feedPlanCost>0 ? feedPlanCost : simA*cm)+_manualFeedCost;
+  var cRec    = cAlimTotal + nb * simW + simG * cm + simE * cm + simM * cm + simTerrain*cm + simGestion*cm;
   var cBase   = cVeau + cRec;
   var cImprev = iMode === 'pct' ? Math.round(cBase * iPct / 100) : iFix;
   var cRecurr = cRec + cImprev;
-  var cTotal  = cVeau + cRecurr + simT + simAs;
+  var simHeads=sc.sn!==undefined?Math.max(0,parseFloat(sc.sn)||0):nb;
+  var saleWeight=sc.sp!==undefined?Math.max(0,parseFloat(sc.sp)||0):_defaults.weight;
+  var liveSalePrice=(function(){var entry=_livePrixMax();return entry?entry.moy:0;})();
+  var salePrice=sc.spx!==undefined?Math.max(0,parseFloat(sc.spx)||0):(liveSalePrice||CYCLE.objectifPrix||2000);
+  var indemnity=simAs>0?_expectedIndemnityPerDeath(simHeads,CYCLE.tauxMortMax||3,simV,_herdExoticShare()):0;
+  var cRiskTotal=_mortalityRisk(simHeads,CYCLE.tauxMortMax||3,saleWeight*salePrice,indemnity);
+  var cTotal  = cVeau + cRecurr + cRiskTotal + simT + simAs + simMat + simProspect + simFoirail;
   var tj = Math.round(cm * 30.4);
   var je = _joursDepuisDebut();
   // Alimentation réelle si prixAlim configuré (kg consommés × prix/kg)
@@ -9402,18 +9438,34 @@ function _calcDepSim() {
     cAlimPeriode = tj > 0 ? Math.round(simA * cm * je / tj) : 0;
   }
   var _planFeedTypes = _feedPlanTypes();
-  cAlimPeriode += Math.round(_feedCostFromMovements((STOCK_MVTS||[]).filter(function(m){
-    return m.mode==='consommer' && _planFeedTypes.indexOf(_feedCanonicalType(m.type))===-1;
-  }), LIVE.alimPrix, 0));
+  cAlimPeriode += _manualFeedCost;
   var cGardPeriode   = tj > 0 ? Math.round(simG * cm * je / tj) : 0;
-  var cVetPeriode    = tj > 0 ? Math.round(nb * simW * je / tj) : 0;
+  var cEauPeriode    = tj > 0 ? Math.round(simE * cm * je / tj) : 0;
+  var cMdoPeriode    = tj > 0 ? Math.round(simM * cm * je / tj) : 0;
+  var cTerrainPeriode= tj > 0 ? Math.round(simTerrain * cm * je / tj) : 0;
+  var cGestionPeriode= tj > 0 ? Math.round(simGestion * cm * je / tj) : 0;
+  var _healthEntries=(HISTORY||[]).filter(function(h){
+    if(h.type!=='sante') return false;
+    var parts=String(h.date||'').split('/');
+    if(parts.length!==3) return false;
+    var iso=parts[2]+'-'+('0'+parts[1]).slice(-2)+'-'+('0'+parts[0]).slice(-2);
+    return !CYCLE.dateDebut||iso>=CYCLE.dateDebut;
+  });
+  var _healthActual=_healthEntries.reduce(function(sum,h){return sum+(Math.max(0,parseFloat(h.cout)||0));},0);
+  var cVetPeriode    = _healthEntries.length ? _healthActual : (tj > 0 ? Math.round(nb * simW * je / tj) : 0);
   var cImprevPeriode = tj > 0 ? Math.round(cImprev * je / tj) : 0;
-  var dep = cVeau + simT + simAs + cAlimPeriode + cGardPeriode + cVetPeriode + cImprevPeriode;
+  var cRiskPeriode = tj > 0 ? Math.round(cRiskTotal * je / tj) : 0;
+  var dep = cVeau + simT + simAs + simMat + simProspect + simFoirail + cAlimPeriode + cGardPeriode + cEauPeriode + cMdoPeriode + cTerrainPeriode + cGestionPeriode + cVetPeriode + cImprevPeriode + cRiskPeriode;
   return {
-    dep: dep, total: cTotal, veau: cVeau, trans: simT, assur: simAs, recurr: cRecurr, joursTotal: tj,
-    alim: cAlimPeriode, gard: cGardPeriode, vet: cVetPeriode, imprev: cImprevPeriode,
-    useRealAlim: useRealAlim, veauConfigured: sc.sveau !== undefined
+    dep: dep, total: cTotal, veau: cVeau, trans: simT, assur: simAs, mat:simMat, prospect:simProspect, foirail:simFoirail, risk: cRiskPeriode, riskTotal: cRiskTotal, recurr: cRecurr+cRiskTotal, joursTotal: tj,
+    alim: cAlimPeriode, gard: cGardPeriode, eau:cEauPeriode, mdo:cMdoPeriode, terrain:cTerrainPeriode, gestion:cGestionPeriode, vet: cVetPeriode, vetActual: _healthEntries.length>0, imprev: cImprevPeriode,
+    useRealAlim: useRealAlim&&_manualFeedUnpricedKg===0, manualFeedUnpricedKg:_manualFeedUnpricedKg,
+    veauConfigured: sc.sveau !== undefined || (_defaults.purchaseFromRegistry&&_defaults.purchaseEstimatedHeads===0)
   };
+}
+
+function _simulatedCashBalance(capital, sales, expenses) {
+  return (Number(capital)||0)+(Number(sales)||0)-(Number(expenses)||0);
 }
 
 function _treasuryExpenseMetrics(capital, salesTotal, balance, source, simulated) {
@@ -9422,11 +9474,13 @@ function _treasuryExpenseMetrics(capital, salesTotal, balance, source, simulated
   var kpiSurplus=source==='kpi'&&currentBalance>baseCapital;
   var hasRealTreso=source==='kpi'&&!kpiSurplus;
   var expenses=hasRealTreso?Math.max(0,baseCapital-currentBalance):(Number(simulated.dep)||0);
-  var oneShot=(Number(simulated.veau)||0)+(Number(simulated.trans)||0)+(Number(simulated.assur)||0);
+  var oneShot=(Number(simulated.veau)||0)+(Number(simulated.trans)||0)+(Number(simulated.assur)||0)
+    +(Number(simulated.mat)||0)+(Number(simulated.prospect)||0)+(Number(simulated.foirail)||0);
+  var oneShotMismatch=hasRealTreso&&expenses+1<oneShot;
   var recurringExpenses=hasRealTreso
-    ? Math.max(0,expenses-oneShot)
+    ? (oneShotMismatch?null:Math.max(0,expenses-oneShot))
     : (Number(simulated.dep)||0)-oneShot;
-  return {baseCapital:baseCapital,kpiSurplus:kpiSurplus,hasRealTreso:hasRealTreso,expenses:expenses,recurringExpenses:recurringExpenses};
+  return {baseCapital:baseCapital,kpiSurplus:kpiSurplus,hasRealTreso:hasRealTreso,expenses:expenses,oneShot:oneShot,oneShotMismatch:oneShotMismatch,recurringExpenses:recurringExpenses};
 }
 
 function _projectionConfidenceLabel(projectedMargin, score) {
@@ -9479,8 +9533,8 @@ function viewDash(){
   var _hasRealTreso=_tresoMetrics.hasRealTreso;
   var _depADate=_tresoMetrics.expenses;
   var _depRecurrADate=_tresoMetrics.recurringExpenses;
-  var _budgetJour = _joursEcoules >= 7 ? Math.round(_depRecurrADate / _joursEcoules) : null;
-  var _budgetJourCible = _simDep.joursTotal > 0 ? Math.round((_simDep.total - _simDep.veau - _simDep.trans - (_simDep.assur||0)) / _simDep.joursTotal) : null;
+  var _budgetJour = _joursEcoules >= 7 && _depRecurrADate!==null ? Math.round(_depRecurrADate / _joursEcoules) : null;
+  var _budgetJourCible = _simDep.joursTotal > 0 ? Math.round((_simDep.total - _simDep.veau - _simDep.trans - (_simDep.assur||0) - (_simDep.mat||0) - (_simDep.prospect||0) - (_simDep.foirail||0)) / _simDep.joursTotal) : null;
   // Alertes (recalculées ici pour rester dans le scope viewDash)
   var _semRest = Math.max(0, totalSemCycle - semActuelle);
   var _alertFinCycle = (S.user==='fondateur'||S.user==='rga') && _semRest <= 2 && CYCLE.dateDebut;
@@ -9835,7 +9889,9 @@ function viewDash(){
       if(_hasStockData()) return '<div class="al al-r">🔴 Stock critique — couverture inférieure à 1 semaine, réapprovisionner maintenant</div>';
       return '<div class="al al-r">🔴 Stock inconnu — saisir les stocks dans l\'onglet Stock</div>';
     })()
-    +(S.user==='commerciale'?'':(MOCK.treso>=_trSeuilHaut
+    +(S.user==='commerciale'?'':(_tresoMetrics.oneShotMismatch
+      ? '<div class="al al-o">⚠️ Le KPI indique '+fmt(_depADate)+' FCFA de dépenses, moins que les charges ponctuelles estimées ('+fmt(_tresoMetrics.oneShot)+' FCFA) ; burn rate masqué. Vérifier le capital et les achats réellement payés.</div>'
+      : MOCK.treso>=_trSeuilHaut
       ?'<div class="al al-g">Trésorerie '+Math.round(MOCK.treso/1000)+'k FCFA — OK'+(_budgetJour!==null&&_budgetJourCible?'  · '+fmt(_budgetJour)+' FCFA/j brûlés (cible : '+fmt(_budgetJourCible)+' FCFA/j)':'')+'</div>'
       :MOCK.treso>(CYCLE.alerteSeuilTreso||100000)
       ?'<div class="al al-o">⚠️ Trésorerie '+Math.round(MOCK.treso/1000)+'k — en baisse'+(_budgetJour!==null&&_budgetJourCible?' · '+fmt(_budgetJour)+' FCFA/j brûlés':'')+'</div>'
@@ -10853,7 +10909,7 @@ function viewLiv(){
       }
       if (_src === 'sim') {
         return '<div style="margin-top:6px;padding:7px 12px;border-radius:8px;background:#1a1500;border:1px solid #8a6a00;font-size:11px;color:#ff9800">'
-          +'⚡ Estimation — capital − dépenses estimées (achat des bêtes, ration, charges).'
+          +'⚡ Solde estimé — capital + ventes − dépenses estimées (achat, ration, charges et risque mortalité).'
           +(S.user==='rga'?' Le fondateur doit saisir la trésorerie réelle pour votre contrôle comptable.':' Saisir le solde réel dans KPI_Mensuels pour remplacer cette estimation.')
           +'</div>';
       }
@@ -10865,7 +10921,7 @@ function viewLiv(){
     })();
 
     view='<div class="card" style="text-align:center">'
-      +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">Solde actuel</div>'
+      +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">'+(MOCK.tresoSource==='sim'?'Solde estimé':'Solde actuel')+'</div>'
       +(function(){
         var t=MOCK.treso; var ok=t>=600000;
         var col=ok?'#4caf50':t>=400000?'#ff9800':'#f44336';
@@ -10890,8 +10946,8 @@ function viewLiv(){
         var _depReal = _tresoMetrics.hasRealTreso ? _tresoMetrics.expenses : null;
         var _dep = _tresoMetrics.expenses;
         var _depRecurr = _tresoMetrics.recurringExpenses;
-        var _budJ = _je >= 7 ? Math.round(_depRecurr / _je) : 0;
-        var _budCible = _sd.joursTotal > 0 ? Math.round((_sd.total - _sd.veau - _sd.trans - (_sd.assur||0)) / _sd.joursTotal) : 0;
+        var _budJ = _je >= 7 && _depRecurr!==null ? Math.round(_depRecurr / _je) : 0;
+        var _budCible = _sd.joursTotal > 0 ? Math.round((_sd.total - _sd.veau - _sd.trans - (_sd.assur||0) - (_sd.mat||0) - (_sd.prospect||0) - (_sd.foirail||0)) / _sd.joursTotal) : 0;
         function fRow(date, lib, sortie, srcBadge) {
           return '<tr>'
             +'<td style="font-size:10px;color:#88aa88;white-space:nowrap">'+date+'</td>'
@@ -10907,6 +10963,10 @@ function viewLiv(){
         rows.push(fRow(CYCLE.dateDebut||'—', 'Achat '+_nb+' bêtes ('+fmt(_pveau)+'/tête)', _nb*_pveau, '⚡'));
         if (_sd.trans > 0) rows.push(fRow('one-shot', 'Transport (foirail ↔ ferme + vente)', _sd.trans, '⚡'));
         if (_sd.assur > 0) rows.push(fRow('one-shot', 'Prime assurance CNAAS', _sd.assur, '⚡'));
+        if (_sd.mat > 0) rows.push(fRow('one-shot', 'Matériels / équipements', _sd.mat, '⚡'));
+        if (_sd.prospect > 0) rows.push(fRow('one-shot', 'Prospection / information marché', _sd.prospect, '⚡'));
+        if (_sd.foirail > 0) rows.push(fRow('one-shot', 'Droits foirail', _sd.foirail, '⚡'));
+        if (_sd.risk > 0) rows.push(fRow('cumul', 'Risque mortalité estimé ('+(CYCLE.tauxMortMax||3)+' %)', _sd.risk, '⚡'));
         // ── Lignes de ventes (revenus) ──
         if (LIVE.ventes && LIVE.ventes.length) {
           LIVE.ventes.forEach(function(v){
@@ -10916,7 +10976,8 @@ function viewLiv(){
               +'<td style="text-align:right;font-size:10px;color:#4caf50">🟢</td></tr>');
           });
         }
-        var _santeLines = HISTORY.filter(function(h){ return h.type==='sante' && parseFloat(h.cout)>0; })
+        var _santeEntries = HISTORY.filter(function(h){ return h.type==='sante'; });
+        var _santeLines = _santeEntries.filter(function(h){ return parseFloat(h.cout)>0; })
           .slice().sort(function(a,b){
             var pa=a.date.split('/'), pb=b.date.split('/');
             return new Date(pa[2],pa[1]-1,pa[0]) - new Date(pb[2],pb[1]-1,pb[0]);
@@ -10926,13 +10987,17 @@ function viewLiv(){
           var c = parseFloat(h.cout)||0; _santeTotal += c;
           rows.push(fRow(h.date, 'Santé'+(h.idBete?' — '+h.idBete:''), c, '🟢'));
         });
-        if (_santeTotal === 0 && _sd.vet > 0) rows.push(fRow('estimé', 'Vétérinaire & santé (estimé)', _sd.vet, '⚡'));
+        if (!_santeEntries.length && _sd.vet > 0) rows.push(fRow('estimé', 'Vétérinaire & santé (estimé)', _sd.vet, '⚡'));
         rows.push(fRow('cumul', 'Alimentation à date'+(_sd.useRealAlim?' (×'+fmt(CYCLE.prixAlim)+' FCFA/kg)':''), _sd.alim, _sd.useRealAlim?'🟢':'⚡'));
         rows.push(fRow('cumul', 'Gardien / sécurité à date', _sd.gard, '⚡'));
+        if (_sd.eau > 0) rows.push(fRow('cumul', 'Eau à date', _sd.eau, '⚡'));
+        if (_sd.mdo > 0) rows.push(fRow('cumul', 'Main d’œuvre à date', _sd.mdo, '⚡'));
+        if (_sd.terrain > 0) rows.push(fRow('cumul', 'Terrain / parc à date', _sd.terrain, '⚡'));
+        if (_sd.gestion > 0) rows.push(fRow('cumul', 'Gestion / applis à date', _sd.gestion, '⚡'));
         if (_sd.imprev > 0) rows.push(fRow('cumul', 'Imprévus à date', _sd.imprev, '⚡'));
         rows.push('<tr style="border-top:2px solid #2a5a2a">'
           +'<td style="font-size:10px;color:#88aa88">Auj.</td>'
-          +'<td><strong>Solde actuel</strong></td>'
+          +'<td><strong>'+(MOCK.tresoSource==='sim'?'Solde estimé':'Solde actuel')+'</strong></td>'
           +'<td colspan="2" style="text-align:right;font-size:18px;font-weight:800;color:'+(MOCK.treso>=600000?'#4caf50':MOCK.treso>=0?'#ff9800':'#f44336')+'">'+fmt(MOCK.treso)+' FCFA'
           +(MOCK.tresoSource==='kpi'?' <span style="font-size:9px;color:#4caf50">● KPI</span>':MOCK.tresoSource==='sim'?' <span style="font-size:9px;color:#ff9800">⚡ sim.</span>':' <span style="font-size:9px;color:#ff9800">⚠️ brut</span>')+'</td></tr>');
         return '<div style="padding:12px 14px;background:#142714;border-radius:10px;border:1px solid #2a4a2a;margin-bottom:12px">'
@@ -10944,6 +11009,7 @@ function viewLiv(){
           +'<span style="font-size:12px;color:#88aa88">Dépenses cumulées</span>'
           +'<span style="font-weight:700;color:#f44336">−'+fmt(_dep)+' FCFA'+(_depReal!==null?' 🟢':' ⚡')+'</span></div>'
           +(_kpiSurplus?'<div style="padding:5px 8px;border-radius:6px;background:#2e1a00;border:1px solid #8a5a00;font-size:10px;color:#ff9800;margin-bottom:5px">⚠️ Solde KPI ('+fmt(MOCK.treso)+' FCFA) &gt; capital déclaré + ventes ('+fmt(_baseCapital)+' FCFA) — capital réel non configuré dans Config_Cycle. Dépenses en estimation.</div>':'')
+          +(_tresoMetrics.oneShotMismatch?'<div style="padding:5px 8px;border-radius:6px;background:#2e1a00;border:1px solid #8a5a00;font-size:10px;color:#ff9800;margin-bottom:5px">⚠️ Le KPI indique '+fmt(_dep)+' FCFA de dépenses, moins que les charges ponctuelles estimées ('+fmt(_tresoMetrics.oneShot)+' FCFA) ; burn rate masqué. Vérifier capital et achats réellement payés.</div>':'')
           +(_budJ>0?'<div style="display:flex;justify-content:space-between;margin-bottom:5px">'
           +'<span style="font-size:12px;color:#88aa88">Burn rate / jour</span>'
           +'<span style="font-weight:700;color:'+(_budJ<=_budCible||!_budCible?'#ff9800':'#f44336')+'">'+fmt(_budJ)+' FCFA/j</span></div>':'')
@@ -10951,7 +11017,8 @@ function viewLiv(){
           +'<span style="font-size:12px;color:#88aa88">Budget cible / jour</span>'
           +'<span style="color:#4caf50">'+fmt(_budCible)+' FCFA/j</span></div>':'')
           +'<div style="font-size:10px;color:#7a9a7a;margin-top:8px">🟢 donnée réelle &nbsp;⚡ estimée (sim.)'
-          +(_sd.useRealAlim?'':' — <em>Saisir les prix Ripas, Maïs pilé et Koray dans Marché &gt; Prix aliments pour le calcul réel</em>')+'</div>'
+          +(_sd.manualFeedUnpricedKg>0?' — <em>Prix manquant pour '+fmt(_sd.manualFeedUnpricedKg)+' kg d’aliment consommé hors ration (coût exclu)</em>'
+            :_sd.useRealAlim?'':' — <em>Saisir les prix Ripas, Maïs pilé et Koray dans Marché &gt; Prix aliments pour le calcul réel</em>')+'</div>'
           +'</div>'
           +'<div class="tw"><table>'
           +'<tr><th>Date</th><th>Libellé</th><th style="text-align:right;color:#f44336">Sortie</th><th>Source</th></tr>'
@@ -12162,6 +12229,7 @@ function viewMarche(){
     var _nbActifSim = MOCK.betes || CYCLE.nbBetes || 4;
     var nb      = S.sn  !== null && S.sn  !== undefined ? S.sn  : _nbActifSim;
     var _simDef = _simDefaultInputs(nb, cycleMois);
+    var _simManualFeed = _simManualFeedSummary();
     var sp      = S.sp  !== null && S.sp  !== undefined ? S.sp  : _simDef.weight;
     var _lastLiveMoy = (function(){ var _e=_livePrixMax(); return _e?_e.moy:0; })();
     var px      = S.spx !== null && S.spx !== undefined ? S.spx : (_lastLiveMoy || CYCLE.objectifPrix || 2000);
@@ -12186,7 +12254,7 @@ function viewMarche(){
     // ── Calculs ──
     var ca      = nb * sp * px;
     var cVeau   = nb * pveau;
-    var cAlim   = calim * cycleMois;                  // mensuel × durée cycle
+    var cAlim   = (S.salim===undefined&&_simDef.feedTotal>0?_simDef.feedTotal:calim*cycleMois)+_simManualFeed.cost;
     var cVet    = nb * cvet;
     var cSec    = csec * cycleMois;
     var cEau    = ceau * cycleMois;                   // eau mensuelle × durée cycle
@@ -12365,11 +12433,16 @@ function viewMarche(){
       + '<div style="padding:8px;background:#0f1f0f;border-radius:7px;font-size:13px;color:#88aa88">CA estimé : <strong style="color:#eee;font-size:15px">' + fmt(ca) + ' FCFA</strong></div>', '#2d6a2d')
     + simPanel('achat', '🐄', 'Achat des veaux',
         simField("Prix d'achat / veau", 'sveau', pveau, 300000, 2000000, 10000, 'FCFA / tête', false)
-      + (S.sveau===undefined ? '<div style="font-size:11px;color:'+(_simDef.purchaseFromRegistry?'#7a9a7a':'#ff9800')+';margin:-6px 0 8px">'+(_simDef.purchaseFromRegistry?'Moyenne des prix d\'achat du registre ('+_simDef.purchasePricedHeads+' bête'+(_simDef.purchasePricedHeads>1?'s':'')+')':'Estimation : capital ÷ bêtes — saisir le prix d\'achat de chaque bête dans le registre du cycle')+'</div>' : '')
+      + (S.sveau===undefined ? '<div style="font-size:11px;color:'+(_simDef.purchaseEstimatedHeads?'#ff9800':'#7a9a7a')+';margin:-6px 0 8px">'+(_simDef.purchaseFromRegistry
+        ? (_simDef.purchaseEstimatedHeads?_simDef.purchasePricedHeads+'/'+nb+' prix saisi(s) ; '+_simDef.purchaseEstimatedHeads+' estimé(s) à '+fmt(_simDef.fallbackPurchasePerHead)+' FCFA/tête, moyenne retenue '+fmt(pveau)+' FCFA/tête':'Prix renseignés dans le registre pour '+_simDef.purchasePricedHeads+' bête'+(_simDef.purchasePricedHeads>1?'s':''))
+        : 'Estimation : capital ÷ bêtes — saisir le prix d\'achat de chaque bête dans le registre du cycle')+'</div>' : '')
       + '<div style="font-size:12px;color:#88aa88;margin-top:-6px">Total lot : <strong style="color:#eee">' + fmt(cVeau) + ' FCFA</strong> pour ' + nb + ' bête' + (nb>1?'s':'') + '</div>', '#5a6330')
     + simPanel('alim', '🌾', 'Alimentation',
         simField('Coût mensuel total (tout le troupeau)', 'salim', calim, 10000, 2000000, 5000, 'FCFA / mois', false)
       + '<div style="font-size:12px;color:#88aa88;margin-top:-6px">Sur ' + cycleMois + ' mois → <strong style="color:#eee">' + fmt(cAlim) + ' FCFA</strong></div>'
+      + (_simDef.feedPriced&&S.salim===undefined ? '<div style="font-size:11px;color:#7a9a7a;margin-top:4px">Ration du plan : '+fmt(_simDef.feedTotal)+' FCFA</div>' : '')
+      + (_simManualFeed.cost>0 ? '<div style="font-size:11px;color:#7a9a7a;margin-top:4px">Consommation hors ration déjà saisie : '+fmt(_simManualFeed.cost)+' FCFA</div>' : '')
+      + (_simManualFeed.unpricedKg>0 ? '<div style="font-size:11px;color:#ff9800;margin-top:4px">Prix manquant pour '+fmt(_simManualFeed.unpricedKg)+' kg hors ration ; coût non inclus</div>' : '')
       + (S.salim===undefined ? '<div style="font-size:11px;color:'+(_simDef.feedPriced?'#7a9a7a':'#ff9800')+';margin-top:4px">'+(_simDef.feedPriced?'Calculé : ration du plan × '+nb+' bêtes × prix aliments saisis':'Forfait par défaut — saisir les prix Ripas, Maïs pilé et Koray pour un calcul selon la ration')+'</div>' : ''), '#6a5a20')
     + simPanel('ops', '⚙️', 'Opérations (santé, sécurité, transport, eau, main d\'œuvre, assurance)',
         simField('Frais vét. / bête / cycle', 'svet', cvet, 0, 200000, 5000, 'FCFA / bête', false)
