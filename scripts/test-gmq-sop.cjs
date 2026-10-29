@@ -26,7 +26,7 @@ for (const name of [
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
-  '_feedPlanTypes'
+  '_feedPlanTypes', 'viewLiv'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -722,6 +722,34 @@ function checkDashboardStockSummary() {
   assert.equal(initial[0].consumedSince,'depuis début cycle');
 }
 
+function checkLivrablesBeteEmptyState() {
+  context.S = {user:'fondateur',sub:'betes',selectedBete:null};
+  context.CYCLE = {numCycle:7,dateDebut:'2026-10-01',nbBetes:0,betes:[],poidsDepart:270,dureeMois:8,capital:0,objectifPrix:2000,poidsCible:400,poidsVenteMin:340,gmqCible:1,gmqWarn:0.8};
+  context.LIVE = {loaded:true,beteIds:[],pesees:[],sold:[],deceased:[]};
+  context.MOCK = {betes:0,gmq:0};
+  context.STOCK_MVTS = [];
+  context.calcSemaine = () => 1;
+  context._gmqSummary = () => ({value:0});
+  context.fmt = value => String(Math.round(Number(value)||0));
+
+  const liveEmpty = context.viewLiv();
+  assert.ok(liveEmpty.includes('Aucune bête active enregistrée pour ce cycle.'));
+  for (const id of ['C1-001','C1-002','C1-003','C1-004']) {
+    assert.ok(!liveEmpty.includes(id),'Confirmed empty herd must not show demo ID '+id);
+  }
+
+  context.LIVE.beteIds = ['SIM-B01'];
+  context.MOCK.betes = 1;
+  const livePopulated = context.viewLiv();
+  assert.ok(livePopulated.includes('SIM-B01'));
+  assert.ok(!livePopulated.includes('C1-001'),'Loaded live herd must not show demo IDs');
+
+  context.LIVE.loaded = false;
+  context.LIVE.beteIds = [];
+  const loading = context.viewLiv();
+  assert.ok(loading.includes('C1-001'),'Keep demo fallback while live data is not loaded');
+}
+
 function checkFounderSheetsAccess() {
   const knownMatch=sheetsApi.match(/var KNOWN_SHEETS = \[([\s\S]*?)\];/);
   const rolesMatch=sheetsApi.match(/var ROLE_WRITABLE_SHEETS = \{([\s\S]*?)\n\};/);
@@ -741,7 +769,7 @@ function checkFounderSheetsAccess() {
   assert.ok(commerciale.has('Ventes_CNAAS'),'Commerciale must be able to create a CNAAS task after a sale');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkLivrablesBeteEmptyState).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -764,6 +792,7 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: off-plan feed manual consumption; arrivals restricted to the Founder');
     console.log('PASS: treasury projection reconciles mortality, actual health, manual feed and sales');
   console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
+  console.log('PASS: Livrables Bêtes shows an empty live herd without demo IDs and keeps the pre-load fallback');
   console.log('PASS: sidebar weighing and stock indicators at schedule boundaries');
   console.log('PASS: dashboard stock summary shows inventory, estimated consumption and daily ration');
 }).catch(error => { console.error(error); process.exitCode = 1; });

@@ -11148,7 +11148,7 @@ function viewLiv(){
 
     // Données depuis LIVE.pesees ou démo
     var betesData = [];
-    if (LIVE.loaded && LIVE.beteIds.length > 0) {
+    if (LIVE.loaded) {
       LIVE.beteIds.forEach(function(id) {
         var peseesBete = LIVE.pesees.filter(function(p){ return p.id === id; });
         peseesBete.sort(function(a,b){
@@ -11222,6 +11222,12 @@ function viewLiv(){
         return '<div onclick="S.selectedBete=\''+b.id+'\';r()" style="padding:6px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid '+bc+';background:'+bg+';color:'+(sel?'#fff':'#88aa88')+'">'+b.id+(b.rentable?' ✓':' ⚠')+'</div>';
       }).join('')
       +'</div>';
+
+    if (LIVE.loaded && !betesData.length) {
+      view += '<div class="card" style="text-align:center;padding:24px 16px">'
+        +'<div style="color:#88aa88;font-size:13px">Aucune bête active enregistrée pour ce cycle.</div>'
+        +'</div>';
+    }
 
     if (bete) {
       var gmqCol = bete.gmq>=(CYCLE.gmqCible||1)?'#4caf50':bete.gmq>=(CYCLE.gmqWarn||0.8)?'#ff9800':'#f44336';
