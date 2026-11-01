@@ -26,7 +26,7 @@ for (const name of [
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
-  '_feedPlanTypes', 'viewLiv'
+  '_feedPlanTypes', '_feedMovementSummary', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -706,6 +706,8 @@ function checkSidebarIndicators() {
 function checkDashboardStockSummary() {
   context.todayISO=()=> '2026-10-27';
   context.CYCLE={stockLines:[]};
+  context.STOCK_MVTS=[];
+  context._feedMovementSummary=()=>({ajouts:{Ripas:20,'Maïs pilé':30}});
   context._feedPlanForDate=()=>({perHead:{Ripas:2,'Maïs pilé':1}});
   const summary=context._dashboardStockSummary({heads:3,items:[
     {type:'Ripas',kg:94,consumed:6,inventoryKg:100,inventoryDate:'2026-10-27',days:15,runout:'2026-11-12',inPlan:true},
@@ -714,12 +716,104 @@ function checkDashboardStockSummary() {
   assert.equal(summary[0].perDay,6);
   assert.equal(summary[0].remaining,94);
   assert.equal(summary[0].consumed,6);
+  assert.equal(summary[0].added,20);
   assert.equal(summary[0].reference,'Inventaire');
   assert.equal(summary[1].perDay,3);
+  assert.equal(summary[1].added,30);
   context.CYCLE.stockLines=[{type:'Ripas',kg:80}];
   const initial=context._dashboardStockSummary({heads:3,items:[{type:'Ripas',kg:74,consumed:6,inventoryKg:null,inventoryDate:null,days:15,runout:'2026-11-12',inPlan:true}]});
   assert.equal(initial[0].reference,'Stock initial');
   assert.equal(initial[0].consumedSince,'depuis début cycle');
+}
+
+function checkKpiPdfUsesDashboardStockRows() {
+  const drawn=[];
+  const doc={
+    internal:{getNumberOfPages:()=>1},
+    setFillColor:()=>{},rect:()=>{},setTextColor:()=>{},setFontSize:()=>{},setFont:()=>{},
+    text:value=>drawn.push(String(value)),addPage:()=>{},setPage:()=>{},save:()=>{}
+  };
+  const status={heads:3,items:[
+    {type:'Ripas',kg:94.2,consumed:6.5,inventoryKg:100.5,inventoryDate:'2026-10-27',days:15,runout:'2026-11-12',inPlan:true},
+    {type:'Ruminant',kg:25.7,consumed:5.2,inventoryKg:null,inventoryDate:null,days:null,runout:null,inPlan:false}
+  ]};
+  context.CYCLE={dateDebut:'2026-10-01',numCycle:7,nbBetes:3,betes:[],race:'Gobra',foirail:'Thies',poidsDepart:270,dureeMois:8,capital:1000000,objectifPrix:2000,gmqCible:1,gmqWarn:0.8,tauxMortMax:3,commission:2,stockLines:[{type:'Ruminant',kg:30.9}]};
+  context.MOCK={betes:3,gmq:1.1,treso:800000};
+  context.LIVE={sold:[],deceased:[]};
+  context.STOCK_MVTS=[
+    {type:'Ripas',mode:'ajouter',kg:20.4},
+    {type:'Ruminant',mode:'ajouter',kg:30.8},
+    {type:'Ruminant',mode:'consommer',kg:5.2}
+  ];
+  context.todayISO=()=> '2026-10-27';
+  context._feedPlanForDate=()=>({totalPerHead:2.1,perHead:{Ripas:2.1}});
+  context._feedMovementSummary=()=>({ajouts:{Ripas:20.4,Ruminant:30.8}});
+  context._feedStockStatus=()=>status;
+  context._feedStockSource=()=>[];
+  context._feedActiveHeads=()=>3;
+  context._hasStockData=()=>true;
+  context._feedPlanSummary=()=> '2 kg Ripas';
+  context._nowDakar=()=>({day:29,month:10,year:2026});
+  context.calcSemaine=()=>5;
+  context.calcStockLocal=()=>5;
+  context._gmqLabel=()=> 'GMQ moyen';
+  context.isoToFr=date=>date==='2026-11-12'?'12/11/2026':'27/10/2026';
+  context.fmt=value=>String(Math.round(Number(value)||0));
+  context.S={msg:''};
+  context.r=()=>{};
+  context.window=context;
+  context.jspdf={jsPDF:function(){return doc;}};
+
+  const rows=context._dashboardStockSummary(status);
+  assert.equal(rows[0].added,20.4);
+  assert.equal(rows[1].added,30.8);
+  context.exportKpiPDF();
+  const pdfText=drawn.join(' | ');
+  assert.ok(pdfText.includes('Synthese Stock du Cycle'));
+  var kgLabel=value=>String(Math.round((Number(value)||0)*10)/10).replace(/\.0$/,'');
+  rows.forEach(function(item){
+    var coverage=!item.inPlan?'Hors ration':item.days===null?'>365 j':item.days+' j'+(item.runout?' · rupture '+context.isoToFr(item.runout):'');
+    var reference=item.inventoryDate
+      ? '100.5 kg · '+context.isoToFr(item.inventoryDate)
+      : item.reference==='Stock initial'?'Initial : 30.9 kg':'—';
+    [item.type,kgLabel(item.remaining)+' kg',coverage,'-'+kgLabel(item.consumed)+' kg',kgLabel(item.perDay)+' kg/j',reference,'+'+kgLabel(item.added)+' kg']
+      .forEach(function(value){assert.ok(pdfText.includes(value),'KPI PDF must include Dashboard stock value: '+value);});
+  });
+  var totalRemaining=rows.reduce(function(sum,item){return sum+(Number(item.remaining)||0);},0);
+  var totalConsumed=rows.reduce(function(sum,item){return sum+(Number(item.consumed)||0);},0);
+  var totalPerDay=rows.reduce(function(sum,item){return sum+(Number(item.perDay)||0);},0);
+  var totalAdded=rows.reduce(function(sum,item){return sum+(Number(item.added)||0);},0);
+  ['TOTAL',kgLabel(totalRemaining)+' kg','-'+kgLabel(totalConsumed)+' kg',kgLabel(totalPerDay)+' kg/j','+'+kgLabel(totalAdded)+' kg']
+    .forEach(function(value){assert.ok(pdfText.includes(value),'KPI PDF total must match Dashboard stock total: '+value);});
+}
+
+function checkGerantKeepsAliments() {
+  context.S={user:'gerant'};
+  assert.ok(context.getSaisieSubtabs().some(function(tab){return tab[0]==='stock';}));
+}
+
+function checkSwipeIgnoresHorizontalScroller() {
+  const listeners={};
+  const wrap={addEventListener:(name,handler)=>{listeners[name]=handler;}};
+  const scroller={overflowX:'auto',scrollWidth:700,clientWidth:400,parentElement:wrap};
+  const cell={overflowX:'visible',scrollWidth:100,clientWidth:100,parentElement:scroller};
+  const outside={overflowX:'visible',scrollWidth:100,clientWidth:100,parentElement:wrap};
+  const swipes=[];
+  context.S={user:'fondateur',tab:'dashboard'};
+  context.USERS={fondateur:{tabs:['dashboard','saisie','livrables','marche','rapports']}};
+  context.SWIPE={active:false,dir:0,x0:0,y0:0};
+  context.document={getElementById:id=>id==='tab-wrap'?wrap:null};
+  context.window=context;
+  context.getComputedStyle=element=>({overflowX:element.overflowX||'visible'});
+  context._initScrollHide=()=>{};
+  context.chTabSwipe=(tab,direction)=>swipes.push({tab,direction});
+  context.initSwipe();
+  listeners.touchstart({target:cell,touches:[{clientX:300,clientY:100}]});
+  listeners.touchend({changedTouches:[{clientX:180,clientY:104}]});
+  assert.equal(swipes.length,0,'Horizontal table scrolling must not swipe the app tab');
+  listeners.touchstart({target:outside,touches:[{clientX:300,clientY:100}]});
+  listeners.touchend({changedTouches:[{clientX:180,clientY:104}]});
+  assert.deepEqual(swipes,[{tab:'saisie',direction:'left'}],'Horizontal swipe outside a scroller must still change tabs');
 }
 
 function checkLivrablesBeteEmptyState() {
@@ -769,7 +863,7 @@ function checkFounderSheetsAccess() {
   assert.ok(commerciale.has('Ventes_CNAAS'),'Commerciale must be able to create a CNAAS task after a sale');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkLivrablesBeteEmptyState).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -793,6 +887,9 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
     console.log('PASS: treasury projection reconciles mortality, actual health, manual feed and sales');
   console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
   console.log('PASS: Livrables Bêtes shows an empty live herd without demo IDs and keeps the pre-load fallback');
+  console.log('PASS: KPI PDF stock rows use the same Dashboard stock summary data');
+  console.log('PASS: Gerant retains the Aliments tab for inventory and off-plan feed');
+  console.log('PASS: tab swipes ignore horizontal table scrollers and still work elsewhere');
   console.log('PASS: sidebar weighing and stock indicators at schedule boundaries');
   console.log('PASS: dashboard stock summary shows inventory, estimated consumption and daily ration');
 }).catch(error => { console.error(error); process.exitCode = 1; });

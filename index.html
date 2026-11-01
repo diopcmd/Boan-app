@@ -1094,6 +1094,7 @@ function _feedStockStatus(mvts, heads, asOfISO) {
 function _dashboardStockSummary(status) {
   if (!status || !Array.isArray(status.items)) return [];
   var plan=_feedPlanForDate(todayISO()).perHead;
+  var added=_feedMovementSummary(STOCK_MVTS).ajouts;
   var opening={};
   (CYCLE.stockLines||[]).forEach(function(line){
     var type=_feedCanonicalType(line.type);
@@ -1105,6 +1106,7 @@ function _dashboardStockSummary(status) {
       type:item.type,
       remaining:item.kg,
       consumed:item.consumed||0,
+      added:added[item.type]||0,
       consumedSince:item.inventoryDate?'depuis inventaire':'depuis début cycle',
       inventoryKg:hasInventory?item.inventoryKg:(Object.prototype.hasOwnProperty.call(opening,item.type)?opening[item.type]:null),
       inventoryDate:item.inventoryDate||'',
@@ -5427,6 +5429,14 @@ function initSwipe() {
   var el = document.getElementById('tab-wrap');
   if (!el) return;
   el.addEventListener('touchstart', function(e){
+    SWIPE.active = false;
+    var target = e.target;
+    while (target && target !== el) {
+      var style = window.getComputedStyle ? window.getComputedStyle(target) : null;
+      var overflowX = style && style.overflowX;
+      if ((overflowX === 'auto' || overflowX === 'scroll') && target.scrollWidth > target.clientWidth + 1) return;
+      target = target.parentElement;
+    }
     SWIPE.x0 = e.touches[0].clientX;
     SWIPE.y0 = e.touches[0].clientY;
     SWIPE.active = true;
@@ -7072,10 +7082,10 @@ function exportKpiPDF(){
     y += 8;
   });
 
-  // ── Synthèse stock ──
+  // ── Synthèse stock issue du même modèle que le Dashboard ──
   y += 8;
   // Nouvelle page si nécessaire
-  if(y > 220) { doc.addPage(); y = 20; }
+  if(y > 250) { doc.addPage(); y = 20; }
 
   doc.setFillColor(15,26,15);
   doc.rect(14,y,182,8,'F');
@@ -7085,65 +7095,79 @@ function exportKpiPDF(){
   doc.text(normalize('Synthese Stock du Cycle'), 16, y+5.5);
   y += 12;
 
-  var stockSummary=_feedMovementSummary(STOCK_MVTS);
-  var ajouts=stockSummary.ajouts, consos=stockSummary.consos, inventaires=stockSummary.inventaires;
-  var allT=stockSummary.types;
-
-  if(allT.length===0){
+  var pdfStockStatus=_feedStockStatus(_feedStockSource(),_feedActiveHeads());
+  var pdfStockRows=_dashboardStockSummary(pdfStockStatus);
+  if(!_hasStockData()||!pdfStockRows.length){
     doc.setTextColor(130,130,130);
     doc.setFont(undefined,'normal');
     doc.setFontSize(10);
-    doc.text(normalize('Aucun mouvement de stock enregistre ce cycle.'), 16, y);
+    doc.text(normalize('Aucun stock initial ou mouvement enregistre ce cycle.'), 16, y);
     y += 10;
   } else {
-    // En-tête tableau
-    doc.setFillColor(230,240,230);
-    doc.rect(14,y-4,182,8,'F');
-    doc.setTextColor(60,60,60);
-    doc.setFontSize(9);
-    doc.setFont(undefined,'bold');
-    doc.text(normalize('Aliment'),   16, y);
-    doc.text(normalize('Ajoute'),    90, y, {align:'right'});
-    doc.text(normalize('Consomme'), 125, y, {align:'right'});
-    doc.text(normalize('Inventaire'),165, y, {align:'right'});
-    doc.text(normalize('Net saisi'), 193, y, {align:'right'});
-    doc.setFont(undefined,'normal');
-    y += 9;
-    var totalA=0, totalC=0;
-    allT.forEach(function(t,i){
-      // Nouvelle page si nécessaire
-      if(y > 270) { doc.addPage(); y = 20; }
-      var a=ajouts[t]||0, c=consos[t]||0, inventory=inventaires[t], net=a-c;
-      totalA+=a; totalC+=c;
-      if(i%2===0){ doc.setFillColor(248,252,248); doc.rect(14,y-4,182,8,'F'); }
-      doc.setTextColor(30,30,30);
-      doc.setFontSize(10);
-      doc.text(t, 16, y);
-      doc.setTextColor(34,120,34);
-      doc.text('+'+(a||0)+' kg', 90, y, {align:'right'});
-      doc.setTextColor(180,50,50);
-      doc.text((c>0?'-':'')+c+' kg', 125, y, {align:'right'});
-      doc.setTextColor(90,110,170);
-      doc.text(inventory?inventory.kg+' kg':'—', 165, y, {align:'right'});
-      doc.setTextColor(net>=0?20:180, net>=0?100:50, net>=0?20:50);
+    var stockColumns=[
+      {label:'Aliment',x:16,align:'left'},
+      {label:'Restant',x:58,align:'right'},
+      {label:'Couv.',x:83,align:'right'},
+      {label:'Consomme',x:109,align:'right'},
+      {label:'Prevu/j',x:134,align:'right'},
+      {label:'Reference',x:171,align:'right'},
+      {label:'Ajoute',x:194,align:'right'}
+    ];
+    function stockKgLabel(value){return String(Math.round((Number(value)||0)*10)/10).replace(/\.0$/,'');}
+    function drawStockPdfHeader(){
+      doc.setFillColor(230,240,230);
+      doc.rect(14,y-4,182,8,'F');
+      doc.setTextColor(60,60,60);
+      doc.setFontSize(7.5);
       doc.setFont(undefined,'bold');
-      doc.text((net>=0?'+':'')+net+' kg', 193, y, {align:'right'});
+      stockColumns.forEach(function(column){doc.text(normalize(column.label),column.x,y,{align:column.align});});
       doc.setFont(undefined,'normal');
       y += 9;
+    }
+    var totalRemaining=0, totalConsumed=0, totalPerDay=0, totalAdded=0;
+    drawStockPdfHeader();
+    pdfStockRows.forEach(function(item,index){
+      if(y>270){doc.addPage();y=20;drawStockPdfHeader();}
+      var coverage=!item.inPlan?'Hors ration':item.days===null?'>365 j':item.days+' j'+(item.runout?' · rupture '+isoToFr(item.runout):'');
+      var reference=item.inventoryDate
+        ? stockKgLabel(item.inventoryKg)+' kg · '+isoToFr(item.inventoryDate)
+        : item.reference==='Stock initial'?'Initial : '+stockKgLabel(item.inventoryKg)+' kg':'—';
+      var values=[String(item.type||'').slice(0,24),stockKgLabel(item.remaining)+' kg',coverage,
+        '-'+stockKgLabel(item.consumed)+' kg',stockKgLabel(item.perDay)+' kg/j',reference,'+'+stockKgLabel(item.added)+' kg'];
+      totalRemaining+=Number(item.remaining)||0;
+      totalConsumed+=Number(item.consumed)||0;
+      totalPerDay+=Number(item.perDay)||0;
+      totalAdded+=Number(item.added)||0;
+      if(index%2===0){doc.setFillColor(248,252,248);doc.rect(14,y-4,182,8,'F');}
+      doc.setFontSize(7.5);
+      doc.setTextColor(30,30,30);
+      values.forEach(function(value,col){
+        var column=stockColumns[col];
+        if(col===1) doc.setTextColor(200,160,106);
+        else if(col===3) doc.setTextColor(180,50,50);
+        else if(col===6) doc.setTextColor(34,120,34);
+        else doc.setTextColor(50,50,50);
+        doc.text(normalize(value),column.x,y,{align:column.align});
+      });
+      y += 8;
     });
-    // Ligne total
-    if(y > 270) { doc.addPage(); y = 20; }
-    var totalNet = totalA-totalC;
+    if(y>270){doc.addPage();y=20;drawStockPdfHeader();}
     doc.setFillColor(15,26,15);
     doc.rect(14,y-4,182,8,'F');
-    doc.setTextColor(200,160,106);
+    doc.setFontSize(7.5);
     doc.setFont(undefined,'bold');
-    doc.text('TOTAL', 16, y);
-    doc.text('+'+totalA+' kg', 90, y, {align:'right'});
-    doc.text('-'+totalC+' kg', 125, y, {align:'right'});
-    doc.text('—', 165, y, {align:'right'});
-    doc.setTextColor(totalNet>=0?200:220, totalNet>=0?160:80, totalNet>=0?106:80);
-    doc.text((totalNet>=0?'+':'')+totalNet+' kg', 193, y, {align:'right'});
+    doc.setTextColor(200,160,106);
+    doc.text('TOTAL',stockColumns[0].x,y);
+    doc.text(stockKgLabel(totalRemaining)+' kg',stockColumns[1].x,y,{align:'right'});
+    doc.text('—',stockColumns[2].x,y,{align:'right'});
+    doc.setTextColor(180,50,50);
+    doc.text('-'+stockKgLabel(totalConsumed)+' kg',stockColumns[3].x,y,{align:'right'});
+    doc.setTextColor(200,160,106);
+    doc.text(stockKgLabel(totalPerDay)+' kg/j',stockColumns[4].x,y,{align:'right'});
+    doc.text('—',stockColumns[5].x,y,{align:'right'});
+    doc.setTextColor(34,120,34);
+    doc.text('+'+stockKgLabel(totalAdded)+' kg',stockColumns[6].x,y,{align:'right'});
+    doc.setFont(undefined,'normal');
     y += 12;
   }
 
@@ -9923,10 +9947,9 @@ function viewDash(){
         if(item.inventoryDate) return kgLabel(item.inventoryKg)+' kg · '+isoToFr(item.inventoryDate);
         return item.reference==='Stock initial'?'Initial : '+kgLabel(item.inventoryKg)+' kg':'—';
       }
-      var _mv=_feedMovementSummary(STOCK_MVTS);
       var totalAdded=0, totalConsumed=0, totalRemaining=0, totalPerDay=0;
       var rows=_stockRows.map(function(item){
-        var added=_mv.ajouts[item.type]||0;
+        var added=item.added||0;
         totalAdded+=added; totalConsumed+=item.consumed; totalRemaining+=item.remaining; totalPerDay+=item.perDay;
         var _cover=item.inPlan?(item.days===null?'>365 j':item.days+' j'+(item.runout?' · rupture '+isoToFr(item.runout):'')):'Hors ration';
         return '<tr style="border-bottom:1px solid #1a2e1a">'
@@ -10128,53 +10151,11 @@ function viewSaisie(){
           +'</div>'
       })()
       +(S.user==='gerant'?'':(function(){
-        var summary=_feedMovementSummary(STOCK_MVTS);
-        var ajouts=summary.ajouts, consos=summary.consos, inventaires=summary.inventaires;
-        var allTypes=summary.types;
-        var debutLabel = CYCLE.dateDebut ? ' depuis le '+isoToFr(CYCLE.dateDebut) : '';
-        var tableBody = allTypes.length === 0
-          ? '<tr><td colspan="5" style="padding:14px 8px;text-align:center;color:#88aa88;font-size:12px">Aucun mouvement enregistré pour ce cycle.<br>Utilisez les boutons d’arrivage ou de correction puis Enregistrer.</td></tr>'
-          : allTypes.map(function(t){
-              var a=ajouts[t]||0, c=consos[t]||0, inventory=inventaires[t], net=a-c;
-              return '<tr style="border-bottom:1px solid #1a2e1a">'
-                +'<td style="padding:7px 8px;font-size:13px">'+t+'</td>'
-                +'<td style="padding:7px 8px;text-align:right;color:#4caf50;font-weight:700">'+(a>0?'+'+a+' kg':'—')+'</td>'
-                +'<td style="padding:7px 8px;text-align:right;color:#f44336;font-weight:700">'+(c>0?'-'+c+' kg':'—')+'</td>'
-                +'<td style="padding:7px 8px;text-align:right;color:#88aaee;font-weight:700">'+(inventory?inventory.kg+' kg':'—')+'</td>'
-                +'<td style="padding:7px 8px;text-align:right;color:'+(net>=0?'#C8A06A':'#f44336')+';font-weight:700">'+(net>=0?'+':'')+net+' kg</td>'
-                +'</tr>';
-            }).join('');
-        var totalA = Object.keys(ajouts).reduce(function(s,k){return s+ajouts[k];},0);
-        var totalC = Object.keys(consos).reduce(function(s,k){return s+consos[k];},0);
-        var totalNet = totalA - totalC;
-        var totalRow = allTypes.length>0
-          ? '<tr style="background:#0a150a">'
-            +'<td style="padding:7px 8px;font-size:12px;font-weight:700;color:#C8A06A">TOTAL</td>'
-            +'<td style="padding:7px 8px;text-align:right;color:#4caf50;font-weight:700">+'+totalA+' kg</td>'
-            +'<td style="padding:7px 8px;text-align:right;color:#f44336;font-weight:700">-'+totalC+' kg</td>'
-            +'<td style="padding:7px 8px;text-align:right;color:#88aaee;font-weight:700">—</td>'
-            +'<td style="padding:7px 8px;text-align:right;color:'+(totalNet>=0?'#C8A06A':'#f44336')+';font-weight:700">'+(totalNet>=0?'+':'')+totalNet+' kg</td>'
-            +'</tr>'
-          : '';
-        return '<div style="margin-top:18px;background:#0a150a;border-radius:10px;padding:12px;border:1px solid #1a3a1a">'
-          +'<div style="font-size:11px;color:#88aa88;margin-bottom:10px;text-transform:uppercase;letter-spacing:.05em">📊 Synthèse du cycle'+debutLabel+'</div>'
-          +'<div style="overflow-x:auto">'
-          +'<table style="width:100%;border-collapse:collapse">'
-          +'<thead><tr style="background:#0f200f">'
-          +'<th style="padding:7px 8px;text-align:left;font-size:11px;color:#88aa88;font-weight:600">Aliment</th>'
-          +'<th style="padding:7px 8px;text-align:right;font-size:11px;color:#4caf50;font-weight:600">Ajouté</th>'
-          +'<th style="padding:7px 8px;text-align:right;font-size:11px;color:#f44336;font-weight:600">Consommé</th>'
-          +'<th style="padding:7px 8px;text-align:right;font-size:11px;color:#88aaee;font-weight:600">Inventaire</th>'
-          +'<th style="padding:7px 8px;text-align:right;font-size:11px;color:#C8A06A;font-weight:600">Net saisi</th>'
-          +'</tr></thead>'
-          +'<tbody>'+tableBody+totalRow+'</tbody>'
-          +'</table>'
-          +'</div>'
-          +'<div style="display:flex;gap:8px;margin-top:12px">'
-          +'<button type="button" onclick="exportSynthesePDF()" '+(allTypes.length===0?'disabled style="opacity:.45;cursor:not-allowed;':' style="')+'flex:1;padding:10px;border-radius:8px;background:#1a3a6a;color:#fff;font-size:13px;font-weight:700;border:none;cursor:pointer">📄 PDF</button>'
-          +'<button type="button" onclick="partagerSyntheseWhatsApp()" '+(allTypes.length===0?'disabled style="opacity:.45;cursor:not-allowed;':' style="')+'flex:1;padding:10px;border-radius:8px;background:#128C4A;color:#fff;font-size:13px;font-weight:700;border:none">💬 WhatsApp</button>'
-          +'</div>'
-            +'</div>';
+        var allTypes=_feedMovementSummary(STOCK_MVTS).types;
+        return '<div style="display:flex;gap:8px;margin-top:12px">'
+          +'<button type="button" onclick="exportSynthesePDF()" '+(allTypes.length===0?'disabled ':'')+'style="flex:1;padding:10px;border-radius:8px;background:#1a3a6a;color:#fff;font-size:13px;font-weight:700;border:none;cursor:'+(allTypes.length===0?'not-allowed':'pointer')+';opacity:'+(allTypes.length===0?'.45':'1')+'">📄 PDF</button>'
+          +'<button type="button" onclick="partagerSyntheseWhatsApp()" '+(allTypes.length===0?'disabled ':'')+'style="flex:1;padding:10px;border-radius:8px;background:#128C4A;color:#fff;font-size:13px;font-weight:700;border:none;cursor:'+(allTypes.length===0?'not-allowed':'pointer')+';opacity:'+(allTypes.length===0?'.45':'1')+'">💬 WhatsApp</button>'
+          +'</div>';
           })())
       +'<button '+(S.sending?'disabled':'')+' onclick="doSubmit(\'stock\')">Enregistrer</button>'+msgHtml()+'</div>';
   } else if(S.sub==='inc'){
