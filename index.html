@@ -61,8 +61,7 @@ input,textarea,select,button,a{touch-action:manipulation}
 .stab:hover{border-color:#3d7a3d;color:#b8ddb8}
 .stab.on{background:linear-gradient(145deg,#2d6a2d,#3a7a3a);color:#fff;border-color:#4f9150;box-shadow:0 4px 12px rgba(45,106,45,.22),inset 0 1px 0 rgba(210,240,210,.16)}
 @media (max-width:480px){
-  .subtabs{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;gap:8px;margin:0 -12px 14px;padding:2px 20px 8px 12px}
-  .subtabs::-webkit-scrollbar{display:none}
+  .subtabs{gap:6px;flex-wrap:wrap;margin-bottom:14px}
   .stab{flex:0 0 auto;min-height:36px;padding:7px 12px;font-size:13px}
   .stitle{font-size:11px;line-height:1.35}
   label{font-size:14px}
@@ -5454,28 +5453,9 @@ function chTab(t){
   r();
   _animateTabContent('tab');
 }
-function _scrollActiveSubtabIntoView(nav, active) {
-  if (!nav || !active) return;
-  var navRect = nav.getBoundingClientRect();
-  var activeRect = active.getBoundingClientRect();
-  var delta = activeRect.right > navRect.right - 10
-    ? activeRect.right - navRect.right + 10
-    : activeRect.left < navRect.left + 10
-      ? activeRect.left - navRect.left - 10
-      : 0;
-  if (delta) nav.scrollBy({left:delta,behavior:'smooth'});
-}
-
 function chSub(s){
   if (s==='protocole' && S.user !== 'fondateur') return;
   S.sub=_normalizeSubForTab(S.tab, s, S.user); S.msg=''; r(); _animateTabContent('sub');
-  if (window.matchMedia && window.matchMedia('(max-width: 480px)').matches) {
-    requestAnimationFrame(function(){
-      var nav = document.querySelector('.subtabs');
-      var active = nav && nav.querySelector('.stab.on');
-      _scrollActiveSubtabIntoView(nav, active);
-    });
-  }
   _saveNavState();
   // Auto-sync SOP_Protocol sheet à la première ouverture de l'onglet SOP Véto
   if ((s==='sopvet'||s==='protocole') && !S._sopSyncDone) {

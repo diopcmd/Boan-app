@@ -29,7 +29,7 @@ for (const name of [
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
-  '_feedPlanTypes', '_feedMovementSummary', '_scrollActiveSubtabIntoView', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe'
+  '_feedPlanTypes', '_feedMovementSummary', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -51,17 +51,7 @@ assert.equal(context._marketChartDateLabel(''), '');
 assert.ok(html.includes("'<svg viewBox=\"0 0 '+w+' '+(h+16)+'\" style=\"width:100%;height:86px;overflow:visible\">'"));
 assert.ok(html.includes('_marketChartDateLabel(pts[0].date)'));
 assert.ok(html.includes('_marketChartDateLabel(_last.date)'));
-const subtabScrolls = [];
-const subtabNav = {
-  getBoundingClientRect: () => ({left: 0, right: 400}),
-  scrollBy: options => subtabScrolls.push(options)
-};
-context._scrollActiveSubtabIntoView(subtabNav, {getBoundingClientRect: () => ({left: 370, right: 450})});
-assert.equal(subtabScrolls[0].left, 60);
-context._scrollActiveSubtabIntoView(subtabNav, {getBoundingClientRect: () => ({left: -30, right: 70})});
-assert.equal(subtabScrolls[1].left, -40);
-context._scrollActiveSubtabIntoView(subtabNav, {getBoundingClientRect: () => ({left: 100, right: 200})});
-assert.equal(subtabScrolls.length, 2);
+assert.ok(html.includes('.subtabs{gap:6px;flex-wrap:wrap;margin-bottom:14px}'));
 const readings = [
   {id: 'B01', date: '11/10/2026', poids: 280},
   {id: 'B01', date: '21/10/2026', poids: 295}
@@ -1164,7 +1154,7 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: browser-facing Google token endpoint retired');
   console.log('PASS: new password overrides use scrypt; legacy Base64 overrides remain verifiable');
   console.log('PASS: market chart labels use readable day/month dates and fit the SVG viewBox');
-  console.log('PASS: mobile subtab rail scrolls the active tab into view without moving the page');
+  console.log('PASS: mobile subtabs remain visible in wrapped rows');
   console.log('PASS: auth handler accepts a valid scrypt override and rejects an invalid password');
   console.log('PASS: Sheets read handler applies the commercial health-data projection');
   console.log('PASS: AI proxy is Founder-only and blocks provider calls from other roles');
