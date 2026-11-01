@@ -14,6 +14,14 @@
 - Simulateur : `_simDefaultInputs()` fournit les valeurs par défaut au simulateur et à `_calcDepSim()`. Poids de vente = poids d'entrée moyen du registre + GMQ (réel, sinon cible) × jours du cycle, plafonné au poids cible. Alimentation = ration du plan × bêtes × prix par aliment ; forfait 180 000 FCFA/mois signalé tant qu'un prix manque. Vétérinaire = budget santé ÷ bêtes. Prix d'achat = moyenne des `prixAchat` saisis par bête dans le registre (`CYCLE.betes`, stocké dans `Config_Cycle` colonne N) ; à défaut, capital ÷ bêtes, signalé comme estimation. Gardien = 100 000 FCFA/mois par défaut. Eau = 5 000 FCFA/mois, affiché « à confirmer ». `_calcPxSeuil()`, `_calcDepSim()` et le livrable Trésorerie utilisent les mêmes valeurs. Le simulateur reste prévisionnel : il ne reprend pas les ventes réelles. Assurance (devis CNAAS, mortalité tous risques, sans vol) : `_cnaasPremium()` = valeur assurée (prix d'achat × bêtes) × 10 % − 50 % de subvention + 5 000 FCFA d'accessoires ; c'est une dépense ponctuelle, exclue du burn rate. `_mortalityRisk()` = bêtes × taux de mortalité max × (valeur de vente − indemnité). L'indemnité vaut la valeur assurée moins la franchise CNAAS, ou 0 si la prime vaut 0. Franchise : 20 % pour une race locale (Gobra, Djakoré, Ndama, zébus) ; pour une race métisse/exotique (toute race non reconnue comme locale), 20 % au 1er sinistre puis 60 % ensuite. `_expectedIndemnityPerDeath()` calcule l'indemnité moyenne par décès attendu à partir de la part métis/exotique du registre (`_herdExoticShare()`). `_breakEvenPrice()` donne le seuil de rentabilité avec ce risque. `saveCycle()` remet les réglages du simulateur à `undefined` : avec `null`, le prix d'achat valait 0 et gonflait le bénéfice.
 - Marqueurs et formulaires : `saveCycle()` appelle `_clearCycleActivityMarkers()` et `_resetCycleForms()` **avant** d'écrire `_cycleConfigPending`, car la reprise réécrit ces marqueurs dans `Config_App`. Avant le correctif, `lastFicheDate`/`lastBilanSem`/`lastSopDate` de l'ancien cycle étaient republiés et la fiche/le bilan restaient « déjà envoyés ». Les autres appareils détectent le nouveau cycle par date **ou** numéro, et vident aussi leurs formulaires. Simulation sur des classeurs en mémoire : les onglets de saisie sont vidés, `Config_App` passe à `""`, la fiche/le bilan/la SOP sont à refaire chez le Fondateur et le Gérant, aucun appel réel.
 
+## Sécurité Google Sheets — tokens et rôles
+
+- Le navigateur ne reçoit jamais d’access token Google. `api/token.js` répond `410 Gone`; `index.html` utilise uniquement `/api/sheets` avec le session token applicatif.
+- `api/sheets.js` applique `ROLE_READABLE_SHEETS` et `ROLE_WRITABLE_SHEETS`, limite les lectures `Ventes_CNAAS` de Commerciale à la colonne A, projette les données de santé nécessaires aux rôles non-cliniques, refuse les `clear` non Fondateur (sauf la plage SOP exacte du RGA) et n’accepte que des requêtes `addSheet` simples dans `batchUpdateSpreadsheet`.
+- `Config_Passwords` est interdit dans le proxy pour toutes les lectures et écritures; seules les fonctions d’authentification et de gestion de mots de passe côté serveur l’utilisent.
+- `api/change-password.js` stocke les nouveaux overrides avec scrypt (`scrypt$v1$...`). `api/auth.js` vérifie ces hashes et garde une compatibilité temporaire avec les overrides Base64 historiques; leur migration dans la Sheet reste à autoriser et à exécuter.
+- Tests : `test-gmq-sop.cjs` couvre les scopes de lecture/écriture, les projections, les actions `clear`/batch et l’endpoint token retiré. Toute modification de rôle doit garder la simulation multi-rôles et la matrice API synchronisées.
+
 ## Onglets Gérant — suite de la revue locale
 
 - `addStockLigne()` distingue quantité vide et zéro. Inventaire avant repas : conserver la déduction de la ration du jour. Arrivages multi-aliments, inventaire zéro, date future et écritures miroir testés dans le navigateur.
@@ -258,9 +266,9 @@ var arr = [1, 2,, 3];        // fatal
 
 ```
 doLogin()
-  └─► getTok() → POST /api/auth → {ok, role, name, tabs, sid}
+  └─► POST /api/auth → {sessionToken, user, sid}
         └─► S.user = role, SID = sid
-              └─► loadLiveData()                           ← sync initiale, reconnexion, Actualiser et auto-refresh 5 min
+              └─► loadLiveData() via /api/sheets             ← sync initiale, reconnexion, Actualiser et auto-refresh 5 min
                     │
                     ├─ ÉTAPE 1 (bloquante ~500ms)
                     │   _readStep1All('Config_Cycle!A1:S1')
@@ -405,23 +413,19 @@ items.forEach(x => { ... });
 ### 2.1 Flux d'authentification
 
 ```
-Browser → POST /api/auth { role, password }
-  → auth.js: compare PWD_ROLE env var, génère SID = SID_ROLE
-  → Set-Cookie: session=HMAC(role+SID+secret) HttpOnly Secure SameSite=Strict
-  → Retourne { ok: true, role, name, tabs }
+Browser → POST /api/auth { login, password }
+  → auth.js: vérifie le compte, crée un session token HMAC et les SIDs permis
+  → Retourne { sessionToken, user, sid }
 
-Browser → GET/POST /api/sheets { range, values }
-  → sheets.js: vérifie cookie session HMAC, extrait SID
-  → Appelle Google Sheets API v4 avec Access Token
-  → Retourne données JSON
+Browser → POST /api/sheets avec X-Session-Token { action, sid, range, values }
+  → sheets.js: vérifie le rôle, le SID, la feuille et la plage autorisés
+  → Crée/garde le Google OAuth access token côté serveur uniquement
+  → Retourne les données autorisées, projetées selon le rôle
 ```
 
-### 2.2 Obtention du token Google
+### 2.2 Google OAuth côté serveur
 
-`/api/token.js` — Service Account OAuth2 :
-- Signe un JWT avec `SA_CLIENT_EMAIL` + `SA_PRIVATE_KEY` (RSA)
-- Échange le JWT contre un Access Token OAuth2 (durée 1h)
-- Mis en cache en mémoire Vercel jusqu'à l'expiration
+`api/sheets.js` signe le JWT Service Account (`SA_CLIENT_EMAIL` + `SA_PRIVATE_KEY`), échange le JWT côté serveur et met le token en cache Vercel. Le navigateur ne reçoit jamais ce token. `/api/token.js` est retiré et répond `410 Gone`.
 
 ### 2.3 Routing frontend
 
@@ -1023,7 +1027,7 @@ renderTab(tab)
 | Fonction | Ligne | Notes |
 |---|---|---|
 | `doLogin()` | L1062 | POST /api/auth → peuple `SID`, `S.user`, déclenche `loadLiveData()` |
-| `getTok()` | L1121 | GET /api/token → access_token Google OAuth2 (mis en cache côté client 55min) |
+| `_sessionReady()` | — | Garde de session locale; aucun access token Google côté navigateur |
 | `appendRow(sid, range, vals)` | L1163 | Pattern read-then-PUT — voir TABLE_RANGES L1148 |
 | `readSheet(sid, range)` | L1228 | GET Sheets avec `UNFORMATTED_VALUE` |
 

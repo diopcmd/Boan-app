@@ -2,9 +2,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const passwordHash = require('../api/password-hash.cjs');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const sheetsApi = fs.readFileSync(path.join(__dirname, '..', 'api', 'sheets.js'), 'utf8');
+const tokenApi = fs.readFileSync(path.join(__dirname, '..', 'api', 'token.js'), 'utf8');
+const aiApi = fs.readFileSync(path.join(__dirname, '..', 'api', 'ai.js'), 'utf8');
 for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
   new vm.Script(match[1]);
 }
@@ -248,21 +251,38 @@ async function checkDeviceSync() {
     assert.ok(reads.every(read=>read.sid==='canonical'),'Readable central data must not be merged with stale mirrors');
     assert.ok(reads.filter(read=>read.range.startsWith('Config_')).every(read=>read.force));
     assert.equal(context.HISTORY.some(entry=>entry.type==='sante'),false,'Confirmed empty remote table must clear stale local activity');
-    return JSON.stringify({cycle:context.CYCLE,heads:context.MOCK.betes,cash:context.MOCK.treso,price:context.CYCLE.prixAlim});
+    return {
+      cycle:JSON.stringify(context.CYCLE),
+      heads:context.MOCK.betes,
+      cash:context.MOCK.treso,
+      price:context.CYCLE.prixAlim,
+      reads:reads.map(function(read){return read.range;})
+    };
   }
   const first = await phone('2026-10-25',99,999);
   const second = await phone('2026-09-01',1,12);
-  assert.equal(first,second,'Two different phone caches must converge');
+  assert.deepEqual(first,second,'Two different phone caches must converge');
   const rga = await phone('2026-10-25',77,300,'rga');
+  const gerant = await phone('2026-10-26',88,400,'gerant');
   const commercial = await phone('2026-09-15',3,20,'commerciale');
-  assert.equal(first,rga,'RGA must read the same central cycle');
-  assert.equal(first,commercial,'Commerciale must read the same central cycle');
+  assert.deepEqual(rga,first,'RGA must read the same central cycle and KPI balance');
+  assert.equal(first.cash,0,'Founder reads the canonical empty treasury KPI as zero');
+  assert.equal(rga.cash,0,'RGA reads the canonical empty treasury KPI as zero');
+  assert.equal(gerant.cycle,first.cycle,'Gerant must read the same central cycle');
+  assert.equal(gerant.heads,first.heads);
+  assert.ok(!gerant.reads.some(function(range){return range.indexOf('KPI_Mensuels!')===0;}),'Gerant must not read founder treasury KPIs');
+  assert.ok(!gerant.reads.some(function(range){return range.indexOf('KPI_Hebdo!')===0;}),'Gerant must not scan weekly KPI data during normal load');
+  assert.ok(!gerant.reads.some(function(range){return range.indexOf('Contacts_Refs!')===0||range.indexOf('Ventes_CNAAS!')===0;}),'Gerant must not read Contacts or CNAAS task details');
+  assert.equal(commercial.cycle,first.cycle,'Commerciale must read the same central cycle');
+  assert.equal(commercial.heads,first.heads);
+  assert.equal(commercial.price,first.price);
+  assert.equal(commercial.cash,20,'Commerciale does not overwrite local treasury state from a private KPI');
+  assert.ok(!commercial.reads.some(function(range){return range.indexOf('KPI_Mensuels!')===0;}),'Commerciale must not read founder treasury KPIs');
   assert.equal(context.CYCLE.numCycle,2);
   assert.equal(context.CYCLE.dateDebut,'2026-10-01');
   assert.equal(context.CYCLE.prixAlim,0);
   assert.equal(context.CYCLE.commission,0);
   assert.equal(context.CYCLE.veterinaire,'');
-  assert.equal(context.MOCK.treso,0);
   assert.equal(writes.length,0,'Reading must never republish old local configuration');
   const empty = await context._readSharedRows('Pesees!A4:I200',['mirror']);
   assert.equal(empty.rows.length,0);
@@ -863,7 +883,244 @@ function checkFounderSheetsAccess() {
   assert.ok(commerciale.has('Ventes_CNAAS'),'Commerciale must be able to create a CNAAS task after a sale');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(() => {
+function checkSheetsAuthorization() {
+  const start=sheetsApi.indexOf('var KNOWN_SHEETS =');
+  const end=sheetsApi.indexOf('function isAllowedOrigin(',start);
+  assert.ok(start>=0&&end>start,'Sheets authorization policy must exist');
+  const policy=vm.createContext({
+    process:{env:{SID_FONDATEUR:'F',SID_GERANT:'G',SID_RGA:'R',SID_FALLOU:'C'}},
+    columnNumber:letters=>letters.split('').reduce((number,letter)=>number*26+letter.charCodeAt(0)-64,0)
+  });
+  new vm.Script(sheetsApi.slice(start,end)).runInContext(policy);
+  const authorize=(role,sid,range,action,extra)=>policy.authorizeSheetsAccess({role:role},sid,range,action,extra||{});
+  assert.equal(authorize('fondateur','F','KPI_Mensuels!A4:K50','read').ok,true);
+  assert.equal(authorize('fondateur','F','Config_Passwords!A:D','read').ok,false);
+  assert.equal(authorize('fondateur','F','Config_Passwords!A:D','append').ok,false);
+  assert.equal(authorize('rga','F','Contacts_Refs!A4:N500','read').ok,true);
+  assert.equal(authorize('gerant','F','Contacts_Refs!A4:N500','read').ok,false);
+  assert.equal(authorize('gerant','F','KPI_Mensuels!A4:K50','read').ok,false);
+  assert.equal(authorize('gerant','F','KPI_Mensuels!A4:A50','read').ok,true,'Gérant may read only KPI event/date keys needed for append');
+  assert.equal(authorize('gerant','F','KPI_Hebdo!A4:A50','read').ok,true,'Gérant may read weekly KPI keys needed for append');
+  assert.equal(authorize('gerant','F','KPI_Hebdo!A4:J50','read').ok,false,'Gérant must not read KPI amounts');
+  assert.equal(authorize('commerciale','F','Suivi_Marche!A4:J500','read').ok,true);
+  assert.equal(authorize('commerciale','F','KPI_Mensuels!A4:K50','read').ok,false);
+  assert.equal(authorize('commerciale','F','Ventes_CNAAS!A4:A500','read').ok,true);
+  assert.equal(authorize('commerciale','F','Ventes_CNAAS!A4:I500','read').ok,false);
+  assert.equal(authorize('gerant','G','Stock_Nourriture!A5:G500','clear').ok,false);
+  assert.equal(authorize('gerant','G','Stock_Nourriture!A5','write',{values:['01/10/2026','Ruminant',5,18,'','NON','CONSOMMATION']}).ok,true);
+  assert.equal(authorize('gerant','G','Stock_Nourriture!A1','write',{values:['overwrite header']}).ok,false);
+  assert.equal(authorize('gerant','G','Stock_Nourriture!A5:G500','write',{values:['bad range']}).ok,false);
+  assert.equal(authorize('gerant','G','Incidents!A5:G5','batchUpdateValues',{data:[{range:'Incidents!A5:G5',values:[['01/10/2026','SIM-B01','Fixture','1','','','OUI']]}]}).ok,true);
+  assert.equal(authorize('gerant','G','Incidents!A1:G500','batchUpdateValues',{data:[{range:'Incidents!A1:G500',values:[['overwrite headers']]}]}).ok,false);
+  assert.equal(authorize('gerant','F','KPI_Mensuels!A4','write',{values:['01/10/2026','','',40,'','','','','','','']}).ok,true,'Gérant may append an operational stock KPI');
+  assert.equal(authorize('gerant','F','KPI_Mensuels!A4','write',{values:['01/10/2026','','','','','','',9999999,'','','']}).ok,false,'Gérant cannot inject treasury into KPI_Mensuels');
+  assert.equal(authorize('gerant','F','KPI_Mensuels!A4','write',{values:['01/10/2026','VENTE_SIM-B01','1','','','','',9999999,'','','Vente']}).ok,false,'Gérant cannot inject a sale/treasury KPI row');
+  assert.equal(authorize('gerant','F','KPI_Hebdo!A4','write',{values:['S5','3','4','','','OUI','','NON','','SEMAINE OK']}).ok,true,'Gérant may append a weekly operational KPI');
+  assert.equal(authorize('fondateur','F','Stock_Nourriture!A5:G500','clear').ok,true);
+  assert.equal(authorize('rga','F','SOP_Protocol!A5:G55','clear').ok,true);
+  assert.equal(authorize('rga','F','Contacts_Refs!A4:N500','clear').ok,false);
+  assert.equal(authorize('fondateur','F','', 'batchUpdateSpreadsheet',{requests:[{addSheet:{properties:{title:'Config_App'}}}]}).ok,true);
+  assert.equal(authorize('fondateur','F','', 'batchUpdateSpreadsheet',{requests:[
+    {addSheet:{properties:{title:'Config_App'}}},
+    {updateSheetProperties:{properties:{sheetId:1},fields:'title'}}
+  ]}).ok,false);
+  assert.equal(authorize('rga','F','', 'batchUpdateValues',{data:[{range:'Contacts_Refs!A1',values:[['Contacts']]}]}).ok,true);
+  assert.equal(authorize('rga','F','', 'batchUpdateValues',{data:[{range:'Contacts_Refs!A3',values:[['headers']]}]}).ok,true);
+  assert.equal(authorize('commerciale','F','', 'batchUpdateValues',{data:[{range:'Ventes_CNAAS!A1',values:[['CNAAS']]}]}).ok,true);
+  assert.equal(authorize('commerciale','F','', 'batchUpdateValues',{data:[{range:'Ventes_CNAAS!A3',values:[['headers']]}]}).ok,true);
+  assert.equal(authorize('commerciale','F','', 'batchUpdateValues',{data:[{range:'Contacts_Refs!A3',values:[['headers']]}]}).ok,false);
+  const commercialHealth=JSON.parse(JSON.stringify(policy.projectReadValues('commerciale','Sante_Mortalite',[
+    ['01/10/2026','SIM-B01','Secret symptom','Secret treatment',50000,'Secret result','OUI','BCS','muqueuse','SOP label','SOP ID']
+  ])));
+  assert.deepEqual(commercialHealth,[['01/10/2026','SIM-B01','','','','','OUI']]);
+  const gerantSales=JSON.parse(JSON.stringify(policy.projectReadValues('gerant','Ventes_Betes',[
+    ['01/10/2026','SIM-B01','Gobra',390,2100,819000,'Buyer name','+221700000000']
+  ])));
+  assert.deepEqual(gerantSales,[['01/10/2026','SIM-B01']]);
+}
+
+async function checkTokenEndpointRetired() {
+  assert.ok(!html.includes('https://sheets.googleapis.com'),'Browser must not call Google Sheets directly');
+  assert.ok(!html.includes("fetch('/api/token'"),'Browser must not request a Google OAuth token');
+  const source=tokenApi.replace('export default function handler','async function retiredTokenHandler')
+    +'\nglobalThis.retiredTokenHandler=retiredTokenHandler;';
+  const tokenContext=vm.createContext({});
+  new vm.Script(source).runInContext(tokenContext);
+  let status=0,body=null;
+  const res={
+    setHeader:()=>{},
+    status:function(code){status=code;return this;},
+    json:function(value){body=value;return this;}
+  };
+  await tokenContext.retiredTokenHandler({method:'POST'},res);
+  assert.equal(status,410);
+  assert.ok(body&&body.error);
+  assert.equal(Object.prototype.hasOwnProperty.call(body,'access_token'),false);
+}
+
+function checkPasswordHash() {
+  const password = 'Test-Password-2026';
+  const hashed = passwordHash.hashPassword(password);
+  assert.match(hashed, /^scrypt\$v1\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
+  assert.notEqual(hashed, password);
+  assert.equal(passwordHash.verifyPassword(password, hashed, false), true);
+  assert.equal(passwordHash.verifyPassword('wrong-password', hashed, false), false);
+  assert.equal(passwordHash.verifyPassword(password, 'scrypt$v2$invalid', true), false);
+  const legacy = Buffer.from(password).toString('base64');
+  assert.equal(passwordHash.verifyPassword(password, legacy, true), true);
+  assert.equal(passwordHash.verifyPassword('wrong-password', legacy, true), false);
+}
+
+async function checkAuthPasswordIntegration() {
+  const authApi = fs.readFileSync(path.join(__dirname, '..', 'api', 'auth.js'), 'utf8');
+  const source = authApi.replace(/^import .*;\r?\n/gm, '')
+    .replace('export default async function handler', 'async function authHandler')
+    + '\nglobalThis.authHandler=authHandler;';
+  const secret = 'test-session-secret-at-least-32-characters';
+  const credential = passwordHash.hashPassword('founder-password');
+  const authContext = vm.createContext({
+    Buffer: Buffer,
+    createHmac: require('node:crypto').createHmac,
+    timingSafeEqual: require('node:crypto').timingSafeEqual,
+    createSign: () => ({ update: () => {}, sign: () => 'simulation-signature' }),
+    passwordHash: passwordHash,
+    process: { env: {
+      SESSION_SECRET: secret,
+      PWD_FONDATEUR: 'environment-password',
+      PWD_GERANT: 'gerant-password',
+      PWD_RGA: 'rga-password',
+      PWD_FALLOU: 'commercial-password',
+      SID_FONDATEUR: 'SIM-FOUNDER',
+      SA_PRIVATE_KEY: 'SIM-PRIVATE-KEY',
+      SA_CLIENT_EMAIL: 'sim@example.invalid'
+    } },
+    fetch: async (url) => ({
+      json: async () => String(url).includes('oauth2.googleapis.com')
+        ? { access_token: 'SIM-TOKEN', expires_in: 3600 }
+        : { values: [['fondateur', credential, '', '']] }
+    })
+  });
+  new vm.Script(source).runInContext(authContext);
+
+  async function login(password) {
+    let status = 0;
+    const response = {
+      setHeader: () => {},
+      status: function(code) { status = code; return this; },
+      json: function(body) { return { status: status, body: body }; }
+    };
+    const result = await authContext.authHandler({
+      method: 'POST',
+      headers: { origin: 'https://boan-app-9u5e.vercel.app' },
+      body: { login: 'fondateur', password: password }
+    }, response);
+    return result || { status: status };
+  }
+
+  const accepted = await login('founder-password');
+  assert.equal(accepted.status, 200, JSON.stringify(accepted));
+  assert.equal((await login('wrong-password')).status, 401);
+}
+
+async function checkSheetsHandlerProjection() {
+  const source = sheetsApi.replace(/^import .*;\r?\n/gm, '')
+    .replace('export default async function handler', 'async function sheetsHandler')
+    + '\nglobalThis.sheetsHandler=sheetsHandler;';
+  const secret = 'test-session-secret-at-least-32-characters';
+  const payload = JSON.stringify({ login: 'fallou', role: 'fallou', exp: Date.now() + 3600000 });
+  const sessionToken = Buffer.from(payload).toString('base64') + '.'
+    + require('node:crypto').createHmac('sha256', secret).update(payload).digest('hex');
+  const sheetRows = [['2026-10-01', 'SIM-B01', 'Private symptom', 'Private treatment', 45000,
+    'Private result', 'OUI', 'Private BCS', 'Private mucosa', 'Private SOP', 'Private ID']];
+  const sheetsContext = vm.createContext({
+    Buffer: Buffer,
+    createSign: () => ({ update: () => {}, sign: () => 'simulation-signature' }),
+    createHmac: require('node:crypto').createHmac,
+    timingSafeEqual: require('node:crypto').timingSafeEqual,
+    process: { env: {
+      SESSION_SECRET: secret,
+      SA_PRIVATE_KEY: 'SIM-PRIVATE-KEY',
+      SA_CLIENT_EMAIL: 'sim@example.invalid',
+      SID_FONDATEUR: 'SIM-FOUNDER',
+      SID_GERANT: 'SIM-GERANT',
+      SID_RGA: 'SIM-RGA',
+      SID_FALLOU: 'SIM-COMMERCIAL'
+    } },
+    fetch: async (url) => String(url).includes('oauth2.googleapis.com')
+      ? { json: async () => ({ access_token: 'SIM-TOKEN', expires_in: 3600 }) }
+      : { ok: true, json: async () => ({ values: sheetRows }) }
+  });
+  new vm.Script(source).runInContext(sheetsContext);
+  let status = 0;
+  let body = null;
+  const response = {
+    setHeader: () => {},
+    status: function(code) { status = code; return this; },
+    json: function(value) { body = value; return this; }
+  };
+  await sheetsContext.sheetsHandler({
+    method: 'POST',
+    headers: {
+      origin: 'https://boan-app-9u5e.vercel.app',
+      'x-session-token': sessionToken
+    },
+    body: {
+      action: 'read',
+      sid: 'SIM-FOUNDER',
+      range: 'Sante_Mortalite!A5:K200'
+    }
+  }, response);
+  assert.equal(status, 200);
+  assert.deepEqual(JSON.parse(JSON.stringify(body.values)), [
+    ['2026-10-01', 'SIM-B01', '', '', '', '', 'OUI']
+  ]);
+}
+
+async function checkAiFounderRoleGuard() {
+  const source=aiApi
+    .replace("import { createHmac, timingSafeEqual } from 'node:crypto';",'')
+    .replace('export default async function handler','async function aiHandler')
+    +'\nglobalThis.aiHandler=aiHandler;';
+  var outbound=0;
+  const secret='test-session-secret-at-least-32-characters';
+  const aiContext=vm.createContext({
+    Buffer:Buffer,
+    createHmac:require('node:crypto').createHmac,
+    timingSafeEqual:require('node:crypto').timingSafeEqual,
+    process:{env:{SESSION_SECRET:secret,ANTHROPIC_API_KEY:'SIM-KEY'}},
+    fetch:async()=>{outbound++;return {json:async()=>({content:[{text:'Simulation'}]})};}
+  });
+  new vm.Script(source).runInContext(aiContext);
+  function session(role){
+    const payload=JSON.stringify({login:role,role:role,exp:Date.now()+3600000});
+    const encoded=Buffer.from(payload).toString('base64');
+    const signature=require('node:crypto').createHmac('sha256',secret).update(payload).digest('hex');
+    return encoded+'.'+signature;
+  }
+  async function call(role){
+    var status=0,body=null;
+    const response={
+      setHeader:()=>{},
+      status:function(code){status=code;return this;},
+      json:function(value){body=value;return this;},
+      end:function(){return this;}
+    };
+    await aiContext.aiHandler({
+      method:'POST',
+      headers:{origin:'https://boan-app-9u5e.vercel.app','x-session-token':session(role)},
+      body:{messages:[{role:'user',content:'Fictitious test'}]}
+    },response);
+    return {status:status,body:body};
+  }
+  const commercial=await call('fallou');
+  assert.equal(commercial.status,403);
+  assert.equal(outbound,0,'Unauthorized AI request must not reach Anthropic');
+  const founder=await call('fondateur');
+  assert.equal(founder.status,200);
+  assert.equal(outbound,1,'Founder AI request should use the provider proxy');
+}
+
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -886,6 +1143,12 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: off-plan feed manual consumption; arrivals restricted to the Founder');
     console.log('PASS: treasury projection reconciles mortality, actual health, manual feed and sales');
   console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
+  console.log('PASS: Sheets role read scopes, clear/batch restrictions and sensitive data projections');
+  console.log('PASS: browser-facing Google token endpoint retired');
+  console.log('PASS: new password overrides use scrypt; legacy Base64 overrides remain verifiable');
+  console.log('PASS: auth handler accepts a valid scrypt override and rejects an invalid password');
+  console.log('PASS: Sheets read handler applies the commercial health-data projection');
+  console.log('PASS: AI proxy is Founder-only and blocks provider calls from other roles');
   console.log('PASS: Livrables Bêtes shows an empty live herd without demo IDs and keeps the pre-load fallback');
   console.log('PASS: KPI PDF stock rows use the same Dashboard stock summary data');
   console.log('PASS: Gerant retains the Aliments tab for inventory and off-plan feed');

@@ -2,6 +2,9 @@
 // Permet au fondateur de changer le mot de passe de n'importe quel acteur
 
 import { createSign, createHmac, timingSafeEqual } from 'node:crypto';
+import passwordHash from './password-hash.cjs';
+
+const { hashPassword, verifyPassword } = passwordHash;
 
 export default async function handler(req, res) {
   const reqOrigin = req.headers.origin || '';
@@ -45,6 +48,7 @@ export default async function handler(req, res) {
 
     // 3. Re-vérifier le mot de passe fondateur (env + override Config_Passwords si défini)
     var founderExpected = process.env.PWD_FONDATEUR || '';
+    var founderPasswordIsOverride = false;
     try {
       const founderReadRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}/values/${sheetEnc}!A:D`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -53,18 +57,14 @@ export default async function handler(req, res) {
       const founderRows = (founderReadData.values || []).filter(r => r[0] && r[0] !== 'role');
       const founderOverride = founderRows.find(r => r[0] === 'fondateur');
       if (founderOverride && founderOverride[1]) {
-        founderExpected = Buffer.from(founderOverride[1], 'base64').toString();
+        founderExpected = founderOverride[1];
+        founderPasswordIsOverride = true;
       }
     } catch(e) {
       // Fallback silencieux sur variable d'environnement
     }
 
-    const _fpB1 = Buffer.from(String(founderPassword));
-    const _fpB2 = Buffer.from(String(founderExpected));
-    const _fpMax = Math.max(_fpB1.length, _fpB2.length);
-    const _fpPad1 = Buffer.concat([_fpB1, Buffer.alloc(_fpMax - _fpB1.length)]);
-    const _fpPad2 = Buffer.concat([_fpB2, Buffer.alloc(_fpMax - _fpB2.length)]);
-    const _fpMatch = timingSafeEqual(_fpPad1, _fpPad2) && _fpB1.length === _fpB2.length;
+    const _fpMatch = verifyPassword(founderPassword, founderExpected, founderPasswordIsOverride);
     if (!_fpMatch) {
       return res.status(401).json({ error: 'Mot de passe fondateur incorrect' });
     }
@@ -84,7 +84,7 @@ export default async function handler(req, res) {
       await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}/values/${sheetEnc}!A1:D1?valueInputOption=USER_ENTERED`, {
         method: 'PUT',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ values: [['role', 'pwd_encoded', 'updated_at', 'login_override']] }),
+        body: JSON.stringify({ values: [['role', 'pwd_hash', 'updated_at', 'login_override']] }),
       });
     }
 
@@ -96,18 +96,18 @@ export default async function handler(req, res) {
     const rows = (readData.values || []).filter(r => r[0] !== 'role');
 
     let targetSheetRow = -1;
-    let existingPwdEncoded = '';
+    let existingPwdHash = '';
     let existingLoginOverride = '';
     rows.forEach((row, i) => {
       if (row[0] === normalizedRole) {
         targetSheetRow = i + 2; // +1 index base-1, +1 en-tête
-        existingPwdEncoded = row[1] || '';
+        existingPwdHash = row[1] || '';
         existingLoginOverride = row[3] || '';
       }
     });
 
     const timestamp = new Date().toISOString();
-    const pwdEncoded = newPassword ? Buffer.from(newPassword).toString('base64') : existingPwdEncoded;
+    const pwdEncoded = newPassword ? hashPassword(newPassword) : existingPwdHash;
     const loginOverride = newLogin !== undefined ? newLogin : existingLoginOverride;
     const rowData = [normalizedRole, pwdEncoded, timestamp, loginOverride];
 

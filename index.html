@@ -633,7 +633,7 @@ window.addEventListener('error', function(event) {
 </script>
 <script>
 // SA credentials — supprimés du code, gérés par Vercel Environment Variables
-// L'access_token est obtenu via /api/token après authentification
+// Les jetons Google restent côté serveur; le client utilise uniquement le proxy /api/sheets.
 
 // USERS — credentials gérés par /api/auth (Vercel Environment Variables)
 // Structure conservée côté client pour la navigation (sans les mots de passe)
@@ -1502,29 +1502,21 @@ function _setContactDraft(type, key, value) {
 }
 function _writeContactsHeaders(sid) {
   if (!sid) return Promise.resolve({ok:false, err:'SID absent'});
-  return getTok().then(function(tk){
-    if (!tk) return {ok:false, err:'Token invalide'};
-    var sheet = 'Contacts_Refs';
-    var title = [['REFERENTIEL CONTACTS OPERATIONNELS', '', '', '', '', 'BOAN', '', '', '', '', '', '', '', '']];
-    var headers = [[
-      'Contact_ID', 'Type_Contact', 'Reference_Code', 'Nom_Reference', 'Organisation',
-      'Telephone_1', 'Telephone_2', 'WhatsApp', 'Email', 'Zone', 'Notes',
-      'Actif', 'Updated_By', 'Updated_At'
-    ]];
-    return fetch('https://sheets.googleapis.com/v4/spreadsheets/' + sid + '/values:batchUpdate?valueInputOption=USER_ENTERED', {
-      method: 'POST',
-      headers: {Authorization:'Bearer ' + tk, 'Content-Type':'application/json'},
-      body: JSON.stringify({data:[
-        {range:sheet + '!A1', values:title},
-        {range:sheet + '!A3', values:headers}
-      ]})
-    }).then(function(res){ return res.json(); })
-    .then(function(data){
-      if (data && data.error) return {ok:false, err:data.error.message || 'Erreur headers Contacts_Refs'};
-      _clearSheetReadCache();
-      return {ok:true};
-    }).catch(function(e){ return {ok:false, err:e.message}; });
-  });
+  var sheet = 'Contacts_Refs';
+  var title = [['REFERENTIEL CONTACTS OPERATIONNELS', '', '', '', '', 'BOAN', '', '', '', '', '', '', '', '']];
+  var headers = [[
+    'Contact_ID', 'Type_Contact', 'Reference_Code', 'Nom_Reference', 'Organisation',
+    'Telephone_1', 'Telephone_2', 'WhatsApp', 'Email', 'Zone', 'Notes',
+    'Actif', 'Updated_By', 'Updated_At'
+  ]];
+  return sheetsProxyBatchUpdateValues(sid,[
+    {range:sheet + '!A1',values:title},
+    {range:sheet + '!A3',values:headers}
+  ]).then(function(result){
+    if (!result || !result.ok) return {ok:false,err:result&&result.error||'Erreur headers Contacts_Refs'};
+    _clearSheetReadCache();
+    return {ok:true};
+  }).catch(function(e){return {ok:false,err:e.message};});
 }
 function _resolveContactRowIndex(contact) {
   if (!SID.fondateur || !contact || !contact.contactId) return Promise.resolve(null);
@@ -1543,21 +1535,12 @@ function _updateContactInSheet(contact) {
   return _resolveContactRowIndex(contact).then(function(rowIndex){
     if (!rowIndex) return {ok:false, err:'Ligne Contacts_Refs introuvable'};
     contact.rowIndex = rowIndex;
-    return getTok().then(function(tk){
-      if (!tk) return {ok:false, err:'Token invalide'};
-      var enc = encodeURIComponent('Contacts_Refs');
-      var url = 'https://sheets.googleapis.com/v4/spreadsheets/' + SID.fondateur
-        + '/values/' + enc + '!A' + rowIndex + '?valueInputOption=USER_ENTERED';
-      return fetch(url, {
-        method: 'PUT',
-        headers: {Authorization:'Bearer ' + tk, 'Content-Type':'application/json'},
-        body: JSON.stringify({values:[_contactToRowVals(contact)]})
-      }).then(function(res){ return res.json(); })
-      .then(function(data){
-        if (data && data.error) return {ok:false, err:data.error.message || 'Erreur Sheets'};
-        _clearSheetReadCache();
-        return {ok:true};
-      }).catch(function(e){ return {ok:false, err:e.message}; });
+    return sheetsProxy('write',SID.fondateur,'Contacts_Refs!A'+rowIndex,_contactToRowVals(contact)).then(function(result){
+      if (!result || !result.ok) return {ok:false,err:result&&result.error||'Erreur Sheets'};
+      _clearSheetReadCache();
+      return {ok:true};
+    }).catch(function(e){
+      return {ok:false,err:e.message};
     });
   });
 }
@@ -1960,28 +1943,20 @@ function _taskToRowVals(task) {
 }
 function _writeVentesCnaasHeaders(sid) {
   if (!sid) return Promise.resolve({ok:false, err:'SID absent'});
-  return getTok().then(function(tk){
-    if (!tk) return {ok:false, err:'Token invalide'};
-    var sheet = 'Ventes_CNAAS';
-    var title = [['SUIVI CNAAS — VENTES DE BÊTES', '', '', '', '', 'BOAN', '', '', '']];
-    var headers = [[
-      'Date_Vente', 'ID_Animal', 'Race', 'Acheteur', 'Montant_FCFA',
-      'Statut_CNAAS', 'Appel_RGA_Le', 'Agent_CNAAS', 'Cycle_Debut'
-    ]];
-    return fetch('https://sheets.googleapis.com/v4/spreadsheets/' + sid + '/values:batchUpdate?valueInputOption=USER_ENTERED', {
-      method: 'POST',
-      headers: {Authorization:'Bearer ' + tk, 'Content-Type':'application/json'},
-      body: JSON.stringify({data:[
-        {range:sheet + '!A1', values:title},
-        {range:sheet + '!A3', values:headers}
-      ]})
-    }).then(function(res){ return res.json(); })
-    .then(function(data){
-      if (data && data.error) return {ok:false, err:data.error.message || 'Erreur headers Ventes_CNAAS'};
-      _clearSheetReadCache();
-      return {ok:true};
-    }).catch(function(e){ return {ok:false, err:e.message}; });
-  });
+  var sheet = 'Ventes_CNAAS';
+  var title = [['SUIVI CNAAS — VENTES DE BÊTES', '', '', '', '', 'BOAN', '', '', '']];
+  var headers = [[
+    'Date_Vente', 'ID_Animal', 'Race', 'Acheteur', 'Montant_FCFA',
+    'Statut_CNAAS', 'Appel_RGA_Le', 'Agent_CNAAS', 'Cycle_Debut'
+  ]];
+  return sheetsProxyBatchUpdateValues(sid,[
+    {range:sheet + '!A1',values:title},
+    {range:sheet + '!A3',values:headers}
+  ]).then(function(result){
+    if (!result || !result.ok) return {ok:false,err:result&&result.error||'Erreur headers Ventes_CNAAS'};
+    _clearSheetReadCache();
+    return {ok:true};
+  }).catch(function(e){return {ok:false,err:e.message};});
 }
 function _mergeVenteCnaasTasks(primary, secondary) {
   var map = {};
@@ -2068,21 +2043,12 @@ function _updateVenteCnaasTaskInSheet(task) {
   return _resolveVenteCnaasTaskRowIndex(task).then(function(rowIndex){
     if (!rowIndex) return {ok:false, err:'Ligne Ventes_CNAAS introuvable'};
     task.rowIndex = rowIndex;
-    return getTok().then(function(tk){
-      if (!tk) return {ok:false, err:'Token invalide'};
-      var enc = encodeURIComponent('Ventes_CNAAS');
-      var url = 'https://sheets.googleapis.com/v4/spreadsheets/' + SID.fondateur
-        + '/values/' + enc + '!A' + rowIndex + '?valueInputOption=USER_ENTERED';
-      return fetch(url, {
-        method: 'PUT',
-        headers: {Authorization:'Bearer ' + tk, 'Content-Type':'application/json'},
-        body: JSON.stringify({values:[_taskToRowVals(task)]})
-      }).then(function(res){ return res.json(); })
-      .then(function(data){
-        if (data && data.error) return {ok:false, err:data.error.message || 'Erreur Sheets'};
-        _clearSheetReadCache();
-        return {ok:true};
-      }).catch(function(e){ return {ok:false, err:e.message}; });
+    return sheetsProxy('write',SID.fondateur,'Ventes_CNAAS!A'+rowIndex,_taskToRowVals(task)).then(function(result){
+      if (!result || !result.ok) return {ok:false,err:result&&result.error||'Erreur Sheets'};
+      _clearSheetReadCache();
+      return {ok:true};
+    }).catch(function(e){
+      return {ok:false,err:e.message};
     });
   });
 }
@@ -2556,7 +2522,7 @@ function meteoIcon(code) {
 var S = {
   page:'login', user:null, tab:'dashboard', sub:'fiche', dd:false,
   lid:'', lpw:'', lerr:'',
-  sending:false, msg:'', tok:null, tokexp:0, sessionToken:null,
+  sending:false, msg:'', sessionToken:null,
   fi:{date:'',nb:'',nourris:'',eau:'',enclos:'',incident:'',desc:''},
   fs:{date:'',net:'',des:'',rat:'',eau:'',stk:'',san:'',prob:'',sopStep:-1},
   fst:{date:'',mvts:[],stockInput:'',stockKg:'',rat:''},
@@ -2934,30 +2900,8 @@ function _clearSheetReadCache() {
   _sheetReadInFlight = {};
 }
 
-function getTok() {
-  // Token Google obtenu via /api/token (SA cachée côté serveur)
-  return new Promise(function(resolve) {
-    if (S.tok && Date.now() < S.tokexp - 60000) { resolve(S.tok); return; }
-    fetch('/api/token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Session-Token': S.sessionToken || ''
-      }
-    })
-    .then(function(res){ return res.json(); })
-    .then(function(data){
-      if (data.access_token) {
-        S.tok    = data.access_token;
-        S.tokexp = Date.now() + (data.expires_in || 3600) * 1000;
-        resolve(S.tok);
-      } else {
-        console.error('getTok error:', data.error);
-        resolve(null);
-      }
-    })
-    .catch(function(e){ console.error('getTok fetch error:', e); resolve(null); });
-  });
+function _sessionReady() {
+  return Promise.resolve(!!(S && S.sessionToken));
 }
 
 function sheetsProxy(action, sid, range, values, extra) {
@@ -3143,8 +3087,8 @@ function appendRow(sid, range, vals) {
   var sheetName = range.split('!')[0];
   var tr = TABLE_RANGES[sheetName];
   if (!tr) {
-    return getTok().then(function(tk) {
-      if (!tk) return {ok:false, err:'Token invalide'};
+    return _sessionReady().then(function(sessionReady) {
+      if (!sessionReady) return {ok:false, err:'Session invalide'};
       return sheetsProxy('append', sid, range, vals).then(function(d){
         if (!d.ok) return {ok:false,err:d.error||'Erreur append'};
         _clearSheetReadCache();
@@ -3196,8 +3140,8 @@ function appendRow(sid, range, vals) {
     });
   }
   if (!ONLINE) return Promise.resolve(queueWithoutTarget('appareil hors ligne'));
-  return getTok().then(function(token){
-    if (!token) return queueWithoutTarget('session Google indisponible');
+  return _sessionReady().then(function(sessionReady){
+    if (!sessionReady) return queueWithoutTarget('session indisponible');
     return allocateAndWrite(false);
   }).catch(function(error){
     return queueWithoutTarget(error && error.message || error);
@@ -3433,6 +3377,8 @@ function loadLiveData() {
   var sidFondateur = SID.fondateur;
   var sidRga = SID.rga;
   var sidCommerciale = SID.commerciale;
+  var _canReadPrivateOps = ['fondateur','rga'].indexOf(S.user)!==-1;
+  var _isCommerciale = S.user==='commerciale';
 
   function _uniqSidsLocal(arr) {
     var out = [];
@@ -3701,16 +3647,16 @@ function loadLiveData() {
       // ── Wave 1 : données critiques pour le dashboard ──
       _readFromAny('Pesees!A4:I200', _sidPesees, false),
       _readFromAny('Stock_Nourriture!A5:G500', _sidStock, false),
-      _readDirect(sidFondateur, 'KPI_Mensuels!A4:K50'),
+      _canReadPrivateOps ? _readDirect(sidFondateur, 'KPI_Mensuels!A4:K50') : Promise.resolve(null),
       _readFromAny('Sante_Mortalite!A5:K200', _sidSante, false),
       _readFromAny('Ventes_Betes!A4:K200', _sidVentes, false),
-      _readDirect(sidFondateur, 'Ventes_CNAAS!A4:I500'),
-      _readDirect(sidFondateur, 'Contacts_Refs!A4:N500'),
+      _canReadPrivateOps ? _readDirect(sidFondateur, 'Ventes_CNAAS!A4:I500') : Promise.resolve(null),
+      _canReadPrivateOps ? _readDirect(sidFondateur, 'Contacts_Refs!A4:N500') : Promise.resolve(null),
       // ── Wave 2 : historique pour la sidebar (lancé en parallèle) ──
-      _readFromAny('Fiche_Quotidienne!A4:G500', _sidFiches, false),
-      _readFromAny('Incidents!A5:G200', _sidIncidents, false),
-      _readFromAny('Hebdomadaire!A4:H200', _sidHebdo, true),
-      _readFromAny('SOP_Check!A4:H200', _sidSop, false),
+      _isCommerciale ? Promise.resolve([]) : _readFromAny('Fiche_Quotidienne!A4:G500', _sidFiches, false),
+      _isCommerciale ? Promise.resolve([]) : _readFromAny('Incidents!A5:G200', _sidIncidents, false),
+      _isCommerciale ? Promise.resolve([]) : _readFromAny('Hebdomadaire!A4:H200', _sidHebdo, true),
+      _isCommerciale ? Promise.resolve([]) : _readFromAny('SOP_Check!A4:H200', _sidSop, false),
     ]).then(function(results) {
       var rowsPesees = results[0];
       var rowsStock  = results[1];
@@ -3941,7 +3887,7 @@ function loadLiveData() {
       // ── Traitement de l'historique directement (déjà chargé en parallèle) ──
       var stocks = (rowsStock || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
       if (!LIVE._readWarnings.length) {
-        buildHistoryFromSheets(fiches, incidents, rowsSante, bilans, rowsPesees, sops, stocks);
+        buildHistoryFromSheets(fiches, incidents, _isCommerciale?[]:rowsSante, bilans, rowsPesees, sops, stocks);
       }
       if (LIVE.source === 'live') _lastSyncTS = Date.now();
       _LIVE_LOADING = false;
@@ -4578,7 +4524,7 @@ function _submitActual(type) {
   }
   function kpiAppend(vals) {
     // Écrire dans KPI_Mensuels seulement si SID.fondateur est disponible
-    if (!SID.fondateur) return Promise.resolve({ok:true});
+    if (!SID.fondateur || S.user==='commerciale') return Promise.resolve({ok:true,skipped:true});
     return appendRow(SID.fondateur, 'KPI_Mensuels!A:K', vals);
   }
   function kpiHebdoAppend(vals) {
@@ -4853,8 +4799,9 @@ function _submitActual(type) {
 var _configAppSyncQueue = Promise.resolve();
 function _syncConfigAppOnce() {
   if (!SID.fondateur) return Promise.resolve({ok:false, error:'Aucun SID fondateur configuré'});
-  return getTok().then(function(tk) {
-    if (!tk) return {ok:false, error:'Session Google indisponible'};
+  if (S.user !== 'fondateur') return Promise.resolve({ok:true,skipped:true});
+  return _sessionReady().then(function(sessionReady) {
+    if (!sessionReady) return {ok:false, error:'Session invalide'};
     var sid = SID.fondateur;
     var rows = [
       ['alimentTypes',  JSON.stringify(CYCLE.alimentTypes   || [])],
@@ -4923,8 +4870,8 @@ function _syncConfigApp() {
 function _syncCycle() {
   // Protection rôle : seul fondateur + RGA peuvent écrire Config_Cycle
   if (['fondateur', 'rga'].indexOf(S.user) === -1) return Promise.resolve();
-  return getTok().then(function(tk) {
-    if (!tk) return {ok:false, error:'Session Google indisponible'};
+  return _sessionReady().then(function(sessionReady) {
+    if (!sessionReady) return {ok:false, error:'Session invalide'};
     var vals = [
       CYCLE.dateDebut, CYCLE.nbBetes, CYCLE.poidsDepart, CYCLE.race, CYCLE.ration,
       CYCLE.capital, CYCLE.objectifPrix, CYCLE.budgetSante, CYCLE.veterinaire,
@@ -5793,8 +5740,8 @@ function _syncPendingCycleSetup() {
   if(['config','clear','stock'].indexOf(setupStage)===-1) {
     return Promise.reject(new Error('Étape de reprise du cycle inconnue: '+setupStage));
   }
-  return getTok().then(function(token){
-    if(!token) throw new Error('Session Google indisponible');
+  return _sessionReady().then(function(sessionReady){
+    if(!sessionReady) throw new Error('Session invalide');
     if(!SID.fondateur) throw new Error('Classeur Fondateur non configuré');
     var uniqueSids=[];
     [SID.fondateur,SID.gerant].forEach(function(sid){
@@ -6854,7 +6801,6 @@ function pwdMgrApply() {
         S._pwdMgrOpen = false;
         S.page = 'login';
         S.user = null;
-        S.tok  = null;
         S.sessionToken = null;
         S.msg  = 'ok:Identifiant/mot de passe changé — reconnectez-vous';
         r();
@@ -7897,14 +7843,14 @@ function saveCycle(archiveConfirmed){
   lsSet('fondateur_last_visit', 0);
   // MOCK.betes et MOCK.stock déjà mis à jour plus haut dans saveCycle()
 
-  // ── ARCHIVAGE cycle sortant — effectué dans getTok().then() pour garantir le token ──
+  // ── ARCHIVAGE cycle sortant — les tokens Google restent côté serveur ──
 
   r();
 
   // ── Écriture Sheets + vidage données ancien cycle ──
-  getTok().then(function(tk){
-    if (!tk) {
-      S._cycleSaveError = 'Session Google indisponible';
+  _sessionReady().then(function(sessionReady){
+    if (!sessionReady) {
+      S._cycleSaveError = 'Session invalide';
       S.msg = 'err:Cycle conservé localement, synchronisation en attente — '+S._cycleSaveError;
       LIVE.source = 'cache';
       S._cycleSaveInProgress = false;
@@ -8026,8 +7972,8 @@ function submitCloseInc() {
   var sidHisto = SID.gerant || SID.fondateur;
   if (!sidHisto) { S.msg = '❌ SID non configuré'; r(); return; }
   S.sending = true; r();
-  getTok().then(function(tk) {
-    if (!tk) { S.sending = false; S.msg = '❌ Token invalide'; r(); return; }
+  _sessionReady().then(function(sessionReady) {
+    if (!sessionReady) { S.sending = false; S.msg = '❌ Session invalide'; r(); return; }
     readSheet(sidHisto, 'Incidents!A5:G500').then(function(rows) {
       var rowIdx = _resolveIncidentRowIdx(rows, inc, 5);
       if (rowIdx < 0) { S.sending = false; S.msg = '❌ Ligne introuvable dans Sheets'; r(); return; }

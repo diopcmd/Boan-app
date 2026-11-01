@@ -98,7 +98,7 @@ Le correctif actuel renforce la cohérence entre le flux de saisie SOP et le sui
 │          VERCEL (Serverless)             │
 │                                          │
 │  /api/auth.js      — Login + session     │
-│  /api/token.js     — Google OAuth2 token │
+│  /api/token.js     — retiré (410)        │
 │  /api/sheets.js    — Proxy Sheets API    │
 │  /api/ai.js        — Proxy Claude API    │
 │  /api/change-password.js — Gestion MDP   │
@@ -189,7 +189,7 @@ Le Guide intégré est réservé au Gérant. Dans Livrables, les sous-onglets **
 ### 3.4 Passwords
 
 - Mots de passe initiaux : variables d'environnement Vercel (`PWD_FONDATEUR`, `PWD_GERANT`, `PWD_RGA`, `PWD_FALLOU`)
-- Override possible via onglet `Config_Passwords` (base64) dans Sheet fondateur
+- Override possible via `Config_Passwords` dans la Sheet Fondateur. Les nouveaux changements sont hachés avec scrypt; les anciens overrides Base64 restent temporairement vérifiables jusqu'à migration autorisée.
 - Identifiants login modifiables (`^[a-z0-9_]{3,}$`, min 6 chars pour le mot de passe)
 - Le fondateur peut changer tous les mots de passe via le gestionnaire intégré
 
@@ -291,7 +291,7 @@ Le Fondateur peut remplacer toute la configuration. Le RGA peut lire l'onglet et
 | Col | Nom | Contenu |
 |---|---|---|
 | A | role | `fondateur` / `gerant` / `rga` / `commerciale` |
-| B | password_b64 | Mot de passe encodé base64 |
+| B | password_hash | `scrypt$v1$...` pour les nouveaux changements; les valeurs Base64 historiques restent reconnues temporairement |
 | C | updated_at | ISO timestamp |
 | D | login_override | Identifiant personnalisé (optionnel) |
 
@@ -474,29 +474,20 @@ setInterval(60s) :
 ### 7.1 Flux d'authentification
 
 ```
-Client                          Serveur (/api/auth)
+Client                          Serveur Vercel
   │                                  │
-  │  POST {login, password}          │
+  │  POST /api/auth {login,password} │
   │ ────────────────────────────────>│
-  │                                  │ 1. Trouve le rôle par login
-  │                                  │ 2. Lit Config_Passwords (overrides base64)
-  │                                  │ 3. timingSafeEqual(password)
-  │                                  │ 4. Génère token = base64(JSON).HMAC-SHA256
+  │                                  │ vérifie le compte, crée sessionToken HMAC
   │  {sessionToken, user, sid}       │
   │ <────────────────────────────────│
   │                                  │
-  │  POST /api/token                 │
-  │  Header: X-Session-Token         │
-  │ ────────────────────────────────>│
-  │                                  │ 1. Vérifie session token (HMAC)
-  │                                  │ 2. Construit JWT RS256 (SA credentials)
-  │                                  │ 3. POST oauth2.googleapis.com/token
-  │  {access_token}                  │
+  │  POST /api/sheets                │
+  │  X-Session-Token + action/range  │
+  │ ────────────────────────────────>│ vérifie session, rôle, SID et plage
+  │                                  │ obtient Google OAuth token côté serveur
+  │  {values?, ok, error?}           │
   │ <────────────────────────────────│
-  │                                  │
-  │  Direct Google Sheets API calls  │
-  │  Authorization: Bearer [token]   │
-  │ ──────────────────────────────> Google
 ```
 
 ### 7.2 Session Token
@@ -509,11 +500,9 @@ Client                          Serveur (/api/auth)
 
 ### 7.3 Google API Token
 
-- Type : OAuth2 access token (1h TTL)
-- Obtenu par échange JWT RS256 du Service Account (`SA_PRIVATE_KEY`, `SA_CLIENT_EMAIL`)
-- Scope : `https://www.googleapis.com/auth/spreadsheets`
-- Caché côté serveur en mémoire dans `sheets.js` et `auth.js`
-- Le client le demande via `/api/token` et le cache dans `S.tok` + `S.tokexp`
+- L’access token OAuth2 est créé et conservé côté serveur par `api/sheets.js`.
+- Le navigateur ne reçoit jamais le jeton Google ; il transmet seulement son `X-Session-Token` à `/api/sheets`.
+- `/api/token.js` est retiré et répond `410 Gone` pour les anciens clients.
 
 ### 7.4 Points de sécurité
 
@@ -522,11 +511,11 @@ Client                          Serveur (/api/auth)
 | Comparaison timing-safe des MDP | ✅ | `crypto.timingSafeEqual` dans auth.js |
 | CORS auth | ✅ | Restreint à `*.vercel.app` + localhost |
 | CORS autres endpoints | ✅ | Même politique que auth + `ALLOWED_ORIGINS` (CSV) |
-| Stockage MDP override | ⚠️ | Base64 dans Sheets (pas de hashing) |
+| Stockage MDP override | ⚠️ | Nouveaux changements en scrypt; overrides Base64 historiques encore présents et à migrer |
 | Session token | ✅ | HMAC-SHA256, 8h TTL, vérifié serveur |
 | Fallback SESSION_SECRET | ✅ | Supprimé: `SESSION_SECRET` requis (>=32) |
 | Rate limiting auth | ❌ | Aucun — brute-force théoriquement possible |
-| Rôle check /api/ai | ⚠️ | Aucun — tout utilisateur authentifié peut appeler Claude |
+| Rôle check /api/ai | ✅ Corrigé localement | Seul le Fondateur peut appeler Claude |
 | Rôle check change-password | ✅ | Double auth fondateur (session + re-saisie MDP) |
 | XSS | ✅ | `_escHtml()` sur les champs affichés, `safeText` côté serveur (futur) |
 | Données Sheets | ⚠️ | Les SIDs donnent accès total au spreadsheet via SA token |
@@ -542,22 +531,17 @@ Client                          Serveur (/api/auth)
 | POST | `{login, password}` | `{sessionToken, user, sid: {fondateur?, gerant?, rga?, fallou?}}` |
 
 - Matching login → rôle (fondateur, gerant, rga, fallou)
-- Lecture `Config_Passwords` pour overrides (login + MDP base64)
+- Lecture serveur de `Config_Passwords` pour les overrides de login et les mots de passe hachés; compatibilité temporaire avec les mots de passe Base64 historiques
 - Chaque rôle reçoit uniquement les SIDs nécessaires :
   - fondateur : les 4
   - gerant : gerant + fondateur
   - rga : rga + fondateur
   - commerciale : commerciale + fondateur
 
-### 8.2 `/api/token.js` (62 lignes)
+### 8.2 `/api/token.js` (retiré)
 
-| Méthode | Header | Retour |
-|---|---|---|
-| POST | `X-Session-Token` | `{access_token, expires_in}` |
-
-- Vérifie la session
-- Construit un JWT RS256 (iss, scope, aud, exp, iat) avec les credentials SA
-- Échange contre un access_token OAuth2
+- Répond `410 Gone`; aucun access token Google n’est distribué au navigateur.
+- Tous les accès Google passent par `/api/sheets`, qui vérifie la session, le SID, le rôle et la feuille/plage demandés.
 
 ### 8.3 `/api/sheets.js` (93 lignes)
 
@@ -570,9 +554,7 @@ Actions :
 - `append` : POST `:append` INSERT_ROWS
 - `write` : PUT values (USER_ENTERED)
 
-> Note : le client n'utilise PAS ce proxy pour la plupart des opérations.
-> Il fait des appels directs Google Sheets API avec le token obtenu via `/api/token`.
-> Le proxy `/api/sheets` est principalement utilisé dans `loadLiveData()` Step 1 pour la Config.
+> Les appels Sheets du client passent uniquement par ce proxy. Les lectures sont limitées par rôle; `Config_Passwords` n’est accessible à aucun rôle via le proxy.
 
 ### 8.4 `/api/ai.js` (42 lignes)
 
@@ -880,7 +862,7 @@ configuration de cycle suivent leur mécanisme distinct de reprise.
 
 | Fonction | Ligne | Description |
 |---|---|---|
-| `getTok()` | 1175 | Obtient un Google API token (cache 1h) |
+| `_sessionReady()` | — | Vérifie la session applicative; le jeton Google reste côté serveur |
 | `readSheet(sid,range)` | 1274 | Lit une plage Google Sheets |
 | `appendRow(sid,range,vals)` | 1213 | Écrit dans la prochaine ligne vide (smart append) |
 | `writeAll(sids,range,vals)` | ~1986 | Écrit vers plusieurs sheets en parallèle |
@@ -1072,7 +1054,7 @@ if (!S.fp.poids || S.fp.poids <= 0) { S.msg = 'err:Poids invalide'; r(); return;
 | `,,` double virgule | Provoque une page blanche silencieuse sur mobile | Critique |
 | `r()` sans mutation | Appeler `r()` sans changer l'état ne fait rien de visible | Confusion |
 | `_escHtml` oublié | XSS possible si champ libre affiché sans escaping | Sécurité |
-| `getTok()` expired | Si token expiré et pas re-fetché → erreur 401 Sheets | Fonctionnel |
+| Session expirée | Le proxy Sheets renvoie une erreur d'authentification; reconnexion requise | Fonctionnel |
 | `CYCLE` non sauvé | Si `lsSet('cycle', CYCLE)` oublié → perte au rechargement | Données |
 | `appendRow` row overflow | Le tableau complet est maintenant signalé explicitement; aucune ligne occupée n'est écrasée | Corrigé |
 | `fl()` corps vide | Si `inputHtml`/`label` omis dans le return → tous les champs `fl()` invisibles (regression `f7a962b`, corrigé `5bad4a0`) | Critique |
@@ -1187,10 +1169,10 @@ GitHub main → Vercel auto-deploy → https://boan-app-ur3x.vercel.app
 | # | Risque | Sévérité | Description |
 |---|---|---|---|
 | S-01 | Fallback SESSION_SECRET | ✅ Corrigé | Fallback supprimé, secret obligatoire |
-| S-02 | MDP base64 dans Sheets | ⚠️ Moyen | Pas de hashing — récupérables si accès au Sheet |
+| S-02 | Overrides Base64 historiques | ⚠️ Moyen | Les nouveaux changements sont hachés en scrypt; les anciennes valeurs restent réversibles jusqu'à migration |
 | S-03 | Pas de rate limiting | ⚠️ Moyen | Auth brute-force possible (mais sur Vercel = coût) |
 | S-04 | CORS large sur token/sheets/ai | ✅ Corrigé | CORS aligné sur allowlist stricte + origines configurables |
-| S-05 | /api/ai sans role check | ⚠️ Faible | Tout utilisateur authentifié peut appeler Claude |
+| S-05 | /api/ai sans role check | ✅ Corrigé localement | Seul le Fondateur peut appeler le proxy IA |
 
 ### 17.3 Données
 

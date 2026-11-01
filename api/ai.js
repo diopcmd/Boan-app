@@ -20,8 +20,12 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const sessionToken = req.headers['x-session-token'];
-  if (!verifySession(sessionToken)) {
+  const sessionPayload = verifySession(sessionToken);
+  if (!sessionPayload) {
     return res.status(401).json({ error: 'Session invalide' });
+  }
+  if (sessionPayload.role !== 'fondateur') {
+    return res.status(403).json({ error: 'Assistant IA réservé au Fondateur' });
   }
 
   const { model, max_tokens, system, messages } = req.body || {};
@@ -58,8 +62,12 @@ function verifySession(token) {
     if (payload.exp < Date.now()) return false;
     const expected = createHmac('sha256', secret)
       .update(JSON.stringify(payload)).digest('hex');
-    try { return timingSafeEqual(Buffer.from(hmac), Buffer.from(expected)); }
-    catch { return hmac === expected; }
+    try {
+      if (!timingSafeEqual(Buffer.from(hmac), Buffer.from(expected))) return null;
+    } catch {
+      if (hmac !== expected) return null;
+    }
+    return payload;
   } catch { return false; }
 }
 

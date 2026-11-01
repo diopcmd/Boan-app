@@ -1,7 +1,10 @@
 // api/auth.js — Vercel Serverless Function v2
 // Vérifie les credentials et retourne les infos du rôle
 
-import { createHmac, createSign, timingSafeEqual } from 'node:crypto';
+import { createHmac, createSign } from 'node:crypto';
+import passwordHash from './password-hash.cjs';
+
+const { verifyPassword } = passwordHash;
 
 export default async function handler(req, res) {
   const sessionSecret = process.env.SESSION_SECRET;
@@ -49,6 +52,7 @@ export default async function handler(req, res) {
     let role = loginKey;
     let user = USERS[loginKey];
     let expectedPwd = user ? user.pwd : null;
+    let passwordIsOverride = false;
 
     // Lire Config_Passwords (overrides login + password)
     try {
@@ -68,12 +72,16 @@ export default async function handler(req, res) {
             user = USERS[role];
             if (!user) return res.status(401).json({ ok:false, error: 'Identifiant inconnu' });
             expectedPwd = user.pwd;
-            if (overrideRow[1]) expectedPwd = Buffer.from(overrideRow[1], 'base64').toString();
+            if (overrideRow[1]) {
+              expectedPwd = overrideRow[1];
+              passwordIsOverride = true;
+            }
           }
         } else {
           const override = rows.find(row => normalizeRoleKey(row[0]) === loginKey);
           if (override && override[1]) {
-            expectedPwd = Buffer.from(override[1], 'base64').toString();
+            expectedPwd = override[1];
+            passwordIsOverride = true;
           }
         }
       }
@@ -90,14 +98,7 @@ export default async function handler(req, res) {
       return res.status(500).json({ ok:false, error: 'Config serveur manquante — variables manquantes : PWD_' + (missing.join(', PWD_') || '?') });
     }
 
-    // R-02 : comparaison en temps constant (protection timing attack)
-    const expected = expectedPwd || user.pwd;
-    const b1 = Buffer.from(String(password));
-    const b2 = Buffer.from(String(expected));
-    const maxLen = Math.max(b1.length, b2.length);
-    const padded1 = Buffer.concat([b1, Buffer.alloc(maxLen - b1.length)]);
-    const padded2 = Buffer.concat([b2, Buffer.alloc(maxLen - b2.length)]);
-    const pwdMatch = timingSafeEqual(padded1, padded2) && b1.length === b2.length;
+    const pwdMatch = verifyPassword(password, expectedPwd || user.pwd, passwordIsOverride);
     if (!pwdMatch) {
       return res.status(401).json({ ok:false, error: 'Mot de passe incorrect' });
     }

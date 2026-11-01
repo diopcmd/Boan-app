@@ -21,6 +21,8 @@ Tu travailles sur **BOANR**, une application web mobile de gestion d'élevage bo
 
 `SID.fondateur` est la source commune confirmée. Ne jamais republier un cache ancien pendant `loadLiveData()`, ni retenir arbitrairement la plus grande date/numéro de cycle. `_readSharedRows()` ne fusionne pas de miroirs si la lecture centrale réussit, même vide. Respecter les valeurs zéro et les effacements. En panne réseau : signaler le mode partiel/cache et conserver les saisies en attente. Tester les caches contradictoires et tous les rôles avec `node scripts/test-gmq-sop.cjs`.
 
+Google OAuth reste côté serveur : le navigateur ne reçoit aucun access token. Toutes les lectures/écritures passent par `/api/sheets`, qui applique les scopes par rôle; `/api/token` retourne `410`.
+
 ### Correctif Pesées / SOP du 27 Octobre 2026
 
 - `_peseeReference()` fournit le poids et la date de référence au formulaire, à la sauvegarde et au calcul. Première pesée depuis le début du cycle (ou arrivée ultérieure), suivantes depuis la dernière pesée antérieure du cycle. Garder les pertes de poids ; intervalle nul = GMQ indisponible.
@@ -63,7 +65,7 @@ Boan-app/
 ├── README.md
 ├── api/
 │   ├── auth.js             Login → session token HMAC + SID multi-sheet par rôle
-│   ├── token.js            RS256 JWT → access_token Google OAuth2
+│   ├── token.js            Endpoint retiré (410) — aucun jeton Google côté navigateur
 │   ├── sheets.js           Proxy CRUD Sheets
 │   ├── change-password.js  Override mots de passe/identifiants (fondateur)
 │   ├── ai.js               Proxy Anthropic Claude
@@ -186,7 +188,7 @@ Méthode validée avec le Fondateur (Octobre 2026) : ouvrir l'app dans un naviga
 
 **1. Ouvrir l'app en local, jamais la production en écriture**
 - Ouvrir `file:///<dossier>/index.html?simulation=reset-review` dans le navigateur intégré (Playwright).
-- Remplacer `window.fetch` par un faux backend en mémoire avant toute action : `/api/token` renvoie un faux jeton ; `/api/sheets` gère `read`, `clear`, `batchUpdateValues`, `update`/`write` et `append` sur un objet `store[sid][feuille]` (lignes/colonnes A1). Toute autre URL est refusée. Journaliser les actions pour vérifier ce qui aurait été écrit.
+- Remplacer `window.fetch` par un faux backend en mémoire avant toute action ; les opérations applicatives passent par `/api/sheets` sur un objet `store[sid][feuille]` (lignes/colonnes A1). `/api/token` est retiré; toute autre URL est refusée. Journaliser les actions pour vérifier ce qui aurait été écrit.
 - Utiliser des SID fictifs (`F`, `G`…). Aucune écriture, aucun effacement et aucune initialisation sur les classeurs réels. La production ne se consulte qu'en lecture, avec accord explicite.
 
 **2. Simuler comme un utilisateur réel**
@@ -254,7 +256,7 @@ Fusionne 7 onglets Sheets avec HISTORY local. Déduplication par clé `type|date
 | `Hebdomadaire` | Gérant + Fondateur | **A:H**, ligne 4+ : Semaine, NbBetes, Nourris, Stock (semaines), Incidents, Poids, Alerte, Msg |
 | `KPI_Mensuels` | Fondateur | **A:K**, ligne 4+ : A=date, B=événement, D=stock net kg, G=poids kg, H=trésorerie FCFA, I=incidents/décès, K=note; E:F:J réservées |
 | `KPI_Hebdo` | Fondateur | **A:J**, ligne 4+ : Semaine, NbBetes, Stock (semaines), D:E réservées, incidents, G réservée, nourris, I réservée, alerte |
-| `Config_Passwords` | Fondateur | role, pwd_base64, updated_at, login_override |
+| `Config_Passwords` | Fondateur | role, pwd_scrypt (nouveaux changements), updated_at, login_override; les anciennes valeurs Base64 restent lues jusqu'à migration autorisée |
 | `Config_Cycle` | Fondateur | **A1:S1** — A=dateDebut, B=nbBetes, C=poidsDepart, D=race, E=ration, F=capital, G=objectifPrix, H=budgetSante, I=vétérinaire, J=foirail, K=commission, L=contactUrgence, M=peseeFreq, N=betes(JSON), O=stockLines(JSON), P=dureeMois, **Q=simCharges(JSON)**, **R=prixAlim**, **S=numCycle** |
 | `Config_App` | Fondateur | A=clé, B=valeur — extensible (gmqCible, gmqWarn, poidsCible, poidsVenteMin, tauxMortMax, coutRevientMax, margeParBeteMin, alerteSeuilTreso, sopProtocol, dureeMois, lastFicheDate…) |
 | `Historique_Cycles` | Fondateur | **A:AC**, ligne 2+ : A:AB synthèse de clôture; AC snapshot JSON |
@@ -353,7 +355,7 @@ var _sbSub = _sbLt ? '#445533' : '#88aa88';
 | `calcSemaine()` | Semaine fausse dans PDF, bilan, KPI, alerte vendredi |
 | `calcStockLocal()` | Stock affiché faux sur dashboard + sidebar + alertes |
 | `appendRow()` / `readSheet()` | Toutes les lectures/écritures Sheets |
-| `doLogin()` / `getTok()` | Auth impossible — app inutilisable |
+| `doLogin()` / `_sessionReady()` / `sheetsProxy()` | Session ou accès Sheets impossible — app en erreur |
 | `saveCycle()` | Reset cycle corrompu — données cycle perdues |
 
 ### Patterns sûrs à suivre
@@ -434,7 +436,7 @@ L412   parseISO()         L471   calcSemaine()      L584  calcStockLocal()
 L663   addHistory()       L689   peseeDejaFaite()   L698  joursSince()
 L751   ficheDejaSoumise() L865   bilanDejaFaitCetteSemaine()
 _flushOfflineWrites()    L1009 r()
-L1062  doLogin()          L1121  getTok()
+L1062  doLogin()          _sessionReady() — vérifie la session, aucun jeton Google côté client
 L1163  appendRow()        L1228  readSheet()
 L1247  loadLiveData()     L1585  buildHistoryFromSheets()
 L1776  doSubmit()         L1871  _submitActual()
@@ -477,7 +479,7 @@ lectures pendant l'attente. Le badge signale toute écriture qui reste à synchr
 | Situation | Symptôme | Cause |
 |---|---|---|
 | SID non configuré | "✅ Envoyé" mais rien dans Sheets | `writeAll` ok si au moins 1 SID réussit |
-| Token Google > 1h | Données non rechargées | `getTok()` échoue → Vague 1/2 ignorée |
+| Session expirée | Lectures/écritures Sheets refusées | Reconnexion requise; OAuth Google reste côté serveur |
 | Double virgule `,,` | Page blanche | Erreur JS fatale non catchée |
 | `CYCLE.dateDebut` vide | `calcSemaine()` = 1 | Cycle non initialisé — toujours tester avant les calculs date |
 
@@ -589,13 +591,13 @@ Gérant tab today :
 ### Reset cycle — archivage garanti (fix Avril 2026)
 
 ```js
-// PROBLÈME CORRIGÉ : _archiveCycle() appelé hors getTok() → échec silencieux si token expiré
+// L'archivage est authentifié par le proxy Sheets; aucun jeton Google n'est transmis au navigateur.
 // SOLUTION : 3 couches de protection
 
 // 1. Backup localStorage AVANT tout effacement
 lsSet('_cycleToArchive', _prevCycleSnap);  // dans saveCycle(), avant CYCLE=...
 
-// 2. Archivage en 1ère opération du getTok().then() — même bloc async, token garanti
+// 2. Archivage en première opération du bloc asynchrone, avant tout nettoyage
 var _snapToArch = lsGet('_cycleToArchive');
 if (_snapToArch && _snapToArch.dateDebut) {
   _archiveCycle(_snapToArch).then(function(res){

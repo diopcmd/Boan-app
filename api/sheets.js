@@ -36,7 +36,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
 
-  var auth = authorizeSheetsAccess(sessionPayload, sid, range, action, { data: data, requests: requests, updates: updates });
+  var auth = authorizeSheetsAccess(sessionPayload, sid, range, action, { data: data, requests: requests, updates: updates, values: values });
   if (!auth.ok) {
     return res.status(403).json({ error: auth.err || 'Accès refusé' });
   }
@@ -129,7 +129,10 @@ export default async function handler(req, res) {
     } else if (action === 'read') {
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers });
       responseData = await response.json();
-      return res.status(200).json({ ok: true, values: responseData.values || [] });
+      return res.status(200).json({
+        ok: true,
+        values: projectReadValues(normalizeRole(sessionPayload.role), parts[0] || '', responseData.values || []),
+      });
 
     } else if (action === 'append') {
       response = await fetch(`${baseUrl}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
@@ -388,6 +391,12 @@ var ROLE_WRITABLE_SHEETS = {
   rga: ['SOP_Check', 'Incidents', 'Sante_Mortalite', 'Hebdomadaire', 'Config_Cycle', 'Ventes_CNAAS', 'Contacts_Refs'],
   fallou: ['Suivi_Marche', 'Suivi_Aliments', 'Ventes_Betes', 'Ventes_CNAAS']
 };
+var ROLE_READABLE_SHEETS = {
+  fondateur: ['*'],
+  gerant: ['Config_Cycle', 'Config_App', 'Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Sante_Mortalite', 'Hebdomadaire', 'Ventes_Betes', 'KPI_Mensuels', 'KPI_Hebdo'],
+  rga: ['*'],
+  fallou: ['Config_Cycle', 'Config_App', 'Pesees', 'Stock_Nourriture', 'Sante_Mortalite', 'Ventes_Betes', 'Suivi_Marche', 'Suivi_Aliments', 'Ventes_CNAAS']
+};
 
 function normalizeRole(role) {
   if (role === 'commerciale') return 'fallou';
@@ -418,10 +427,37 @@ function extractSheetName(range) {
 }
 
 function canWriteSheet(role, sheet) {
+  if (sheet === 'Config_Passwords') return false;
   var writable = ROLE_WRITABLE_SHEETS[role] || [];
   return writable.indexOf('*') >= 0 || writable.indexOf(sheet) >= 0;
 }
-
+function canReadSheet(role, sheet, range) {
+  if (sheet === 'Config_Passwords') return false;
+  var readable = ROLE_READABLE_SHEETS[role] || [];
+  if (readable.indexOf('*') < 0 && readable.indexOf(sheet) < 0) return false;
+  if (role === 'gerant' && sheet === 'KPI_Mensuels') return range === 'KPI_Mensuels!A4:A50';
+  if (role === 'gerant' && sheet === 'KPI_Hebdo') return range === 'KPI_Hebdo!A4:A50';
+  if (role === 'fallou' && sheet === 'Ventes_CNAAS') return range === 'Ventes_CNAAS!A4:A500';
+  if (role === 'fallou' && sheet === 'Sante_Mortalite') return range === 'Sante_Mortalite!A5:K200';
+  if (role === 'gerant' && sheet === 'Ventes_Betes') return range === 'Ventes_Betes!A4:K200';
+  return true;
+}
+function projectReadValues(role, sheet, values) {
+  role = normalizeRole(role);
+  if (role === 'fallou' && sheet === 'Sante_Mortalite') {
+    return (values || []).map(function(row){
+      row = row || [];
+      return [row[0] || '', row[1] || '', '', '', '', '', row[6] || ''];
+    });
+  }
+  if (role === 'gerant' && sheet === 'Ventes_Betes') {
+    return (values || []).map(function(row){
+      row = row || [];
+      return [row[0] || '', row[1] || ''];
+    });
+  }
+  return values || [];
+}
 function parseAddSheetRequests(reqs) {
   return (reqs || []).map(function(r) {
     return r && r.addSheet && r.addSheet.properties && r.addSheet.properties.title;
@@ -430,6 +466,77 @@ function parseAddSheetRequests(reqs) {
 
 function authorizeSheetsAccess(payload, sid, range, action, extra) {
   extra = extra || {};
+var DATA_ROW_RULES = {
+  Fiche_Quotidienne:{start:4,columns:7},
+  SOP_Check:{start:4,columns:8},
+  Stock_Nourriture:{start:5,columns:7},
+  Incidents:{start:5,columns:7},
+  Pesees:{start:4,columns:9},
+  Sante_Mortalite:{start:5,columns:11},
+  Hebdomadaire:{start:4,columns:8},
+  KPI_Mensuels:{start:4,columns:11},
+  KPI_Hebdo:{start:4,columns:10},
+  Ventes_Betes:{start:4,columns:11},
+  Ventes_CNAAS:{start:4,columns:9},
+  Contacts_Refs:{start:4,columns:14},
+  Suivi_Marche:{start:4,columns:5},
+  Suivi_Aliments:{start:4,columns:3},
+  Historique_Cycles:{start:2,columns:29}
+};
+function isSingleDataRowRange(sheet, range, values) {
+  var rule=DATA_ROW_RULES[sheet];
+  var escaped=String(sheet||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  var match=String(range||'').match(new RegExp('^'+escaped+'!A(\\d+)(?::([A-Z]+)(\\d+))?$'));
+  if(!rule||!match) return false;
+  var startRow=Number(match[1]);
+  var endRow=match[3]?Number(match[3]):startRow;
+  if(startRow<rule.start||endRow!==startRow) return false;
+  var rows=Array.isArray(values)&&Array.isArray(values[0])?values:[values];
+  if(rows.length!==1||!Array.isArray(rows[0])||!rows[0].length) return false;
+  var endColumn=match[2]?columnNumber(match[2]):rows[0].length;
+  return endColumn<=rule.columns&&rows[0].length<=rule.columns;
+}
+function canWriteDataValues(role, sheet, values) {
+  if(role!=='gerant'||(sheet!=='KPI_Mensuels'&&sheet!=='KPI_Hebdo')) return true;
+  var row=Array.isArray(values)&&Array.isArray(values[0])
+    ? (values.length===1?values[0]:null)
+    : values;
+  if(!Array.isArray(row)) return false;
+  function onlyColumns(columns){
+    return row.every(function(value,index){
+      return columns.indexOf(index)>=0||value===''||value===null||value===undefined;
+    });
+  }
+  if(sheet==='KPI_Mensuels') {
+    if(!/^\d{2}\/\d{2}\/\d{4}$/.test(String(row[0]||''))) return false;
+    if(row[1]==='DECES') {
+      return Number(row[8])===1&&row[10]==='APPELER FONDATEUR'&&onlyColumns([0,1,8,10]);
+    }
+    if(row[1]!==''&&row[1]!==null&&row[1]!==undefined) return false;
+    if((Number(row[8])===0||Number(row[8])===1)
+      && (row[10]===''||row[10]===null||/^Incident G[23]$/.test(String(row[10])))
+      && onlyColumns([0,8,10])) return true;
+    if(Number(row[3])>=0&&row[3]!==''&&onlyColumns([0,3])) return true;
+    return Number(row[6])>0&&onlyColumns([0,6]);
+  }
+  var isYesNo=function(value){return value===''||value===null||value==='OUI'||value==='NON';};
+  return /^S\d+$/.test(String(row[0]||''))
+    && isFinite(Number(row[1]))&&Number(row[1])>=0
+    && isFinite(Number(row[2]))&&Number(row[2])>=0
+    && isYesNo(row[5])&&isYesNo(row[7])
+    && (row[9]===''||row[9]===null||typeof row[9]==='string')
+    && onlyColumns([0,1,2,5,7,9]);
+}
+function canWriteBatchRange(role, sid, sheet, range, values) {
+  if(role==='fondateur') return true;
+  if(role==='rga'&&String(sid)===String(process.env.SID_FONDATEUR)) {
+    if(sheet==='Config_Cycle'&&range==='Config_Cycle!A1') return true;
+    if(sheet==='SOP_Protocol'&&['SOP_Protocol!A1','SOP_Protocol!A3','SOP_Protocol!A5'].indexOf(range)>=0) return true;
+    if(sheet==='Contacts_Refs'&&['Contacts_Refs!A1','Contacts_Refs!A3'].indexOf(range)>=0) return true;
+  }
+  if(role==='fallou'&&sheet==='Ventes_CNAAS'&&['Ventes_CNAAS!A1','Ventes_CNAAS!A3'].indexOf(range)>=0) return true;
+  return isSingleDataRowRange(sheet,range,values)&&canWriteDataValues(role,sheet,values);
+}
   var role = normalizeRole(payload && payload.role);
   if (!role) return { ok: false, err: 'Session sans rôle' };
 
@@ -471,6 +578,13 @@ function authorizeSheetsAccess(payload, sid, range, action, extra) {
   }
 
   if (action === 'batchUpdateSpreadsheet') {
+    if (!Array.isArray(extra.requests) || !extra.requests.length || extra.requests.some(function(request){
+      if (!request || Object.keys(request).length !== 1 || !request.addSheet) return true;
+      var addSheet = request.addSheet;
+      if (Object.keys(addSheet).length !== 1 || !addSheet.properties) return true;
+      var properties = addSheet.properties;
+      return Object.keys(properties).length !== 1 || !properties.title || typeof properties.title !== 'string';
+    })) return {ok:false,err:'Seule la création explicite d’onglets est autorisée'};
     var addTitles = parseAddSheetRequests(extra.requests);
     if (!addTitles.length) return { ok: false, err: 'batchUpdate non autorisé' };
     for (var i = 0; i < addTitles.length; i++) {
@@ -499,6 +613,7 @@ function authorizeSheetsAccess(payload, sid, range, action, extra) {
         && sh === 'SOP_Protocol'
         && ['SOP_Protocol!A1', 'SOP_Protocol!A3', 'SOP_Protocol!A5'].indexOf(rg) >= 0;
       if (!canWriteSheet(role, sh) && !rgaProtocolRange) return { ok: false, err: 'Écriture non autorisée pour ce rôle' };
+      if (!canWriteBatchRange(role,String(sid),sh,rg,arr[j].values)) return {ok:false,err:'Plage batch non autorisée pour ce rôle'};
     }
     return { ok: true };
   }
@@ -506,6 +621,24 @@ function authorizeSheetsAccess(payload, sid, range, action, extra) {
   var sheet = extractSheetName(range);
   if (!sheet || KNOWN_SHEETS.indexOf(sheet) === -1) {
     return { ok: false, err: 'Feuille non autorisée' };
+  }
+
+  if (action === 'read' && !canReadSheet(role, sheet, range)) {
+    return {ok:false,err:'Lecture non autorisée pour ce rôle ou cette plage'};
+  }
+
+  if (action === 'clear') {
+    var allowedRgaProtocolClear = role === 'rga'
+      && String(sid) === String(process.env.SID_FONDATEUR)
+      && range === 'SOP_Protocol!A5:G55';
+    if (role !== 'fondateur' && !allowedRgaProtocolClear) {
+      return {ok:false,err:'Effacement non autorisé pour ce rôle'};
+    }
+  }
+
+  if ((action === 'append' || action === 'write')
+    && (!isSingleDataRowRange(sheet,range,extra.values)||!canWriteDataValues(role,sheet,extra.values))) {
+    return {ok:false,err:'Écriture limitée à une ligne de données autorisée'};
   }
 
   if (action === 'append' || action === 'write' || action === 'clear') {
