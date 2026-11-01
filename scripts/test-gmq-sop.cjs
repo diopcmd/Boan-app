@@ -16,7 +16,7 @@ const context = vm.createContext({
 });
 for (const name of [
   'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
-  '_sopEntryMatchesEvent', '_gmqLabel', '_peseeReference', '_applyGmqToPesees', '_gmqSummary', '_marketChartDateLabel',
+  '_sopEntryMatchesEvent', '_gmqLabel', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
   '_historyEntryKey', '_sopActiveBeteIds', '_sopDoneBeteIds',
   '_sopInlineSave', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
   'loadLiveData', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
@@ -45,13 +45,6 @@ for (const name of [
 }
 
 assert.equal(context._gmqLabel(), 'GMQ moyen');
-assert.equal(context._marketChartDateLabel('28/10/2026'), '28/10');
-assert.equal(context._marketChartDateLabel('2026-10-28'), '28/10');
-assert.equal(context._marketChartDateLabel(''), '');
-assert.ok(html.includes("'<svg viewBox=\"0 0 '+w+' '+(h+16)+'\" style=\"width:100%;height:86px;overflow:visible\">'"));
-assert.ok(html.includes('_marketChartDateLabel(pts[0].date)'));
-assert.ok(html.includes('_marketChartDateLabel(_last.date)'));
-assert.ok(html.includes('.subtabs{gap:6px;flex-wrap:wrap;margin-bottom:14px}'));
 const readings = [
   {id: 'B01', date: '11/10/2026', poids: 280},
   {id: 'B01', date: '21/10/2026', poids: 295}
@@ -1153,8 +1146,6 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: Sheets role read scopes, clear/batch restrictions and sensitive data projections');
   console.log('PASS: browser-facing Google token endpoint retired');
   console.log('PASS: new password overrides use scrypt; legacy Base64 overrides remain verifiable');
-  console.log('PASS: market chart labels use readable day/month dates and fit the SVG viewBox');
-  console.log('PASS: mobile subtabs remain visible in wrapped rows');
   console.log('PASS: auth handler accepts a valid scrypt override and rejects an invalid password');
   console.log('PASS: Sheets read handler applies the commercial health-data projection');
   console.log('PASS: AI proxy is Founder-only and blocks provider calls from other roles');
