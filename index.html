@@ -60,6 +60,13 @@ input,textarea,select,button,a{touch-action:manipulation}
 .stab{padding:6px 13px;border-radius:16px;font-size:12px;cursor:pointer;border:1px solid #2a4a2a;color:#88aa88;background:linear-gradient(180deg,rgba(26,46,26,.7),rgba(13,22,13,.9));box-shadow:inset 0 1px 0 rgba(160,200,160,.06)}
 .stab:hover{border-color:#3d7a3d;color:#b8ddb8}
 .stab.on{background:linear-gradient(145deg,#2d6a2d,#3a7a3a);color:#fff;border-color:#4f9150;box-shadow:0 4px 12px rgba(45,106,45,.22),inset 0 1px 0 rgba(210,240,210,.16)}
+@media (max-width:480px){
+  .subtabs{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;gap:8px;margin:0 -12px 14px;padding:2px 20px 8px 12px}
+  .subtabs::-webkit-scrollbar{display:none}
+  .stab{flex:0 0 auto;min-height:36px;padding:7px 12px;font-size:13px}
+  .stitle{font-size:11px;line-height:1.35}
+  label{font-size:14px}
+}
 .fg{margin-bottom:13px}
 label{font-size:13px;color:#aaa;margin-bottom:5px;display:block}
 input,select,textarea{width:100%;background:#0f1a0f;border:1px solid #2a4a2a;color:#fff;padding:12px;border-radius:8px;font-size:16px;box-sizing:border-box;-webkit-appearance:none;appearance:none;font-family:inherit;transition:border-color .18s ease}
@@ -362,8 +369,8 @@ body.light [style*="background:#0a120a"] .btn-sec {background:#d8eed8 !important
 @media (max-width:480px) {.tw {max-width:calc(100vw - 32px);margin:-16px -16px 14px}}
 @media (max-width:480px) {.cnt .tw {margin:-16px -16px 14px;max-width:calc(100vw - 0px)}}
 .tw table {min-width:100%;border-collapse:collapse;font-size:13px}
-@media (max-width:480px) {.tw table {font-size:10px}}
-@media (max-width:480px) {.tw table td, .tw table th {padding:5px 5px}}
+@media (max-width:480px) {.tw table {min-width:480px;font-size:12px}}
+@media (max-width:480px) {.tw table td, .tw table th {padding:7px 8px}}
 /* Light mode — meilleure visibilité table vente */
 body.light .tw table {color:#334433}
 body.light .tw table th {background:#e8f0e8;color:#2d6a2d;font-weight:600}
@@ -5447,9 +5454,28 @@ function chTab(t){
   r();
   _animateTabContent('tab');
 }
+function _scrollActiveSubtabIntoView(nav, active) {
+  if (!nav || !active) return;
+  var navRect = nav.getBoundingClientRect();
+  var activeRect = active.getBoundingClientRect();
+  var delta = activeRect.right > navRect.right - 10
+    ? activeRect.right - navRect.right + 10
+    : activeRect.left < navRect.left + 10
+      ? activeRect.left - navRect.left - 10
+      : 0;
+  if (delta) nav.scrollBy({left:delta,behavior:'smooth'});
+}
+
 function chSub(s){
   if (s==='protocole' && S.user !== 'fondateur') return;
   S.sub=_normalizeSubForTab(S.tab, s, S.user); S.msg=''; r(); _animateTabContent('sub');
+  if (window.matchMedia && window.matchMedia('(max-width: 480px)').matches) {
+    requestAnimationFrame(function(){
+      var nav = document.querySelector('.subtabs');
+      var active = nav && nav.querySelector('.stab.on');
+      _scrollActiveSubtabIntoView(nav, active);
+    });
+  }
   _saveNavState();
   // Auto-sync SOP_Protocol sheet à la première ouverture de l'onglet SOP Véto
   if ((s==='sopvet'||s==='protocole') && !S._sopSyncDone) {
@@ -11905,6 +11931,15 @@ function shareRapport(txt, title) {
   }
 }
 
+function _marketChartDateLabel(value) {
+  var date = String(value || '');
+  var frenchDate = date.split('/');
+  if (frenchDate.length === 3) return frenchDate[0] + '/' + frenchDate[1];
+  var isoDate = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoDate) return isoDate[3] + '/' + isoDate[2];
+  return date.slice(0, 5);
+}
+
 function viewMarche(){
   var _u = S.user;
   var subs=[['prix','Prix foirail']];
@@ -11942,8 +11977,8 @@ function viewMarche(){
       var _last = pts[n-1], _lx = padX+(n-1)*xStep, _ly = yp(_last.moy||_last.bas||0);
       var _lastDot = '<circle cx="'+_lx+'" cy="'+_ly+'" r="5" fill="#C8A06A" stroke="#fff" stroke-width="1.5"/>';
       // Dates : première + dernière seulement
-      var _lbl0 = '<text x="'+padX+'" y="'+(h+9)+'" font-size="8" fill="#7a9a7a" text-anchor="middle">'+String(pts[0].date||'').slice(-5)+'</text>';
-      var _lblN = n>1 ? '<text x="'+_lx+'" y="'+(h+9)+'" font-size="8" fill="#C8A06A" text-anchor="middle">'+String(_last.date||'').slice(-5)+'</text>' : '';
+      var _lbl0 = '<text x="'+padX+'" y="'+(h+9)+'" font-size="10" fill="#a9b5a6" text-anchor="middle">'+_marketChartDateLabel(pts[0].date)+'</text>';
+      var _lblN = n>1 ? '<text x="'+_lx+'" y="'+(h+9)+'" font-size="10" fill="#C8A06A" text-anchor="middle">'+_marketChartDateLabel(_last.date)+'</text>' : '';
       // Ligne objectif à droite avec label
       var _objLine = '';
       if (CYCLE.objectifPrix) {
@@ -11954,7 +11989,7 @@ function viewMarche(){
         }
       }
       return '<div style="background:#0a150a;border-radius:10px;padding:10px 6px 16px;margin-bottom:12px">'
-        +'<svg viewBox="0 0 '+w+' '+h+'" style="width:100%;height:70px;overflow:visible">'
+        +'<svg viewBox="0 0 '+w+' '+(h+16)+'" style="width:100%;height:86px;overflow:visible">'
         +_objLine
         +'<polyline points="'+polyMoy+'" fill="none" stroke="#C8A06A" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'
         +dots+_lastDot+_lbl0+_lblN
