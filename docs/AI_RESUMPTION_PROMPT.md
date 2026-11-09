@@ -28,6 +28,8 @@ Google OAuth reste côté serveur : le navigateur ne reçoit aucun access token.
 - `_peseeReference()` fournit le poids et la date de référence au formulaire, à la sauvegarde et au calcul. Première pesée depuis le début du cycle (ou arrivée ultérieure), suivantes depuis la dernière pesée antérieure du cycle. Garder les pertes de poids ; intervalle nul = GMQ indisponible.
 - Le GMQ est en kg/j, indépendamment de la fréquence de rappel ; le gain est en kg. Conserver la pondération par jours réels introduite dans `5353512`.
 - `sopLabel` et `sopId` sont persistés en H:I de `Pesees` et J:K de `Sante_Mortalite`. Ne pas décaler les anciennes colonnes, ne pas effacer l'historique existant.
+- Le formulaire historique `Saisie > Pesée` et `Pesees!A:I` restent inchangés. Les nouvelles mesures typées sont stockées séparément dans `Pesees_Suivi!A:I`; comparer les gains seulement entre même type et même cycle. Les anciennes lignes `Pesees` sont affichées « méthode non documentée » dans le nouvel historique, mais conservent les calculs historiques inchangés.
+- `services/weight-estimation.js` isole la formule indicative `(TP × TP × LC) / 10840`; les estimations de `Pesees_Suivi` ne sont jamais ajoutées à `LIVE.pesees`, au GMQ actuel ou aux projections financières.
 - Ne pas valider une autre étape par proximité de date si l'acte a déjà un identifiant. Respecter cycle, reset et toutes les bêtes actives ; les actes distincts du même jour ne sont pas des doublons.
 - Exécuter `node scripts/test-gmq-sop.cjs` avant publication. Le test couvre la syntaxe et les scénarios métier avec Sheets simulé ; il ne remplace pas un contrôle de production authentifié.
 
@@ -252,6 +254,7 @@ Fusionne 7 onglets Sheets avec HISTORY local. Déduplication par clé `type|date
 | `Stock_Nourriture` | Gérant + Fondateur | **A:G**, ligne 5+ : Date, aliment, quantité kg, ration/jour, semaines, alerte, mouvement (`INVENTAIRE` pour correction; vide pour mouvement normal) |
 | `Incidents` | Gérant + Fondateur | **A:G**, ligne 5+ : Date, IdBete, Type, Gravite(1-3), Description, Action, Cloture |
 | `Pesees` | Gérant + Fondateur | **A:I**, ligne 4+ : Date, IdBete, Race, Poids, PoidsPrec, Gain, Statut, sopLabel, sopId |
+| `Pesees_Suivi` | Gérant + Fondateur | **A:I**, ligne 4+ : Date, Heure Dakar, IdBete, Type (`RÉELLE`/`ESTIMÉE`), Poids kg, TP cm, LC cm, Observation, Cycle début; feuille auto-créée à la première saisie typée |
 | `Sante_Mortalite` | Gérant + Fondateur | **A:K**, ligne 5+ : Date, IdBete, Symptome, Traitement, Cout, Resultat, Deces (`OUI`), BCS, muqueuse, sopLabel, sopId |
 | `Hebdomadaire` | Gérant + Fondateur | **A:H**, ligne 4+ : Semaine, NbBetes, Nourris, Stock (semaines), Incidents, Poids, Alerte, Msg |
 | `KPI_Mensuels` | Fondateur | **A:K**, ligne 4+ : A=date, B=événement, D=stock net kg, G=poids kg, H=trésorerie FCFA, I=incidents/décès, K=note; E:F:J réservées |

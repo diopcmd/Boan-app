@@ -380,20 +380,20 @@ function verifySession(token) {
 
 var KNOWN_SHEETS = [
   'Config_Cycle', 'Config_App', 'Config_Passwords',
-  'Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Sante_Mortalite',
+  'Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Pesees_Suivi', 'Sante_Mortalite',
   'Hebdomadaire', 'KPI_Mensuels', 'KPI_Hebdo', 'Historique_Cycles', 'SOP_Protocol',
   'Ventes_Betes', 'Ventes_CNAAS', 'Contacts_Refs', 'Suivi_Marche', 'Suivi_Aliments'
 ];
 
 var ROLE_WRITABLE_SHEETS = {
   fondateur: ['*'],
-  gerant: ['Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Sante_Mortalite', 'Hebdomadaire', 'KPI_Mensuels', 'KPI_Hebdo'],
+  gerant: ['Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Pesees_Suivi', 'Sante_Mortalite', 'Hebdomadaire', 'KPI_Mensuels', 'KPI_Hebdo'],
   rga: ['SOP_Check', 'Incidents', 'Sante_Mortalite', 'Hebdomadaire', 'Config_Cycle', 'Ventes_CNAAS', 'Contacts_Refs'],
   fallou: ['Suivi_Marche', 'Suivi_Aliments', 'Ventes_Betes', 'Ventes_CNAAS']
 };
 var ROLE_READABLE_SHEETS = {
   fondateur: ['*'],
-  gerant: ['Config_Cycle', 'Config_App', 'Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Sante_Mortalite', 'Hebdomadaire', 'Ventes_Betes', 'KPI_Mensuels', 'KPI_Hebdo'],
+  gerant: ['Config_Cycle', 'Config_App', 'Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Pesees_Suivi', 'Sante_Mortalite', 'Hebdomadaire', 'Ventes_Betes', 'KPI_Mensuels', 'KPI_Hebdo'],
   rga: ['*'],
   fallou: ['Config_Cycle', 'Config_App', 'Pesees', 'Stock_Nourriture', 'Sante_Mortalite', 'Ventes_Betes', 'Suivi_Marche', 'Suivi_Aliments', 'Ventes_CNAAS']
 };
@@ -472,6 +472,7 @@ var DATA_ROW_RULES = {
   Stock_Nourriture:{start:5,columns:7},
   Incidents:{start:5,columns:7},
   Pesees:{start:4,columns:9},
+  Pesees_Suivi:{start:4,columns:9},
   Sante_Mortalite:{start:5,columns:11},
   Hebdomadaire:{start:4,columns:8},
   KPI_Mensuels:{start:4,columns:11},
@@ -497,10 +498,30 @@ function isSingleDataRowRange(sheet, range, values) {
   return endColumn<=rule.columns&&rows[0].length<=rule.columns;
 }
 function canWriteDataValues(role, sheet, values) {
-  if(role!=='gerant'||(sheet!=='KPI_Mensuels'&&sheet!=='KPI_Hebdo')) return true;
   var row=Array.isArray(values)&&Array.isArray(values[0])
     ? (values.length===1?values[0]:null)
     : values;
+  if (sheet==='Pesees_Suivi') {
+    if (!Array.isArray(row)||row.length!==9
+      || !/^\d{2}\/\d{2}\/\d{4}$/.test(String(row[0]||''))
+      || typeof row[2]!=='string'||!row[2].trim()
+      || !isFinite(Number(row[4]))||Number(row[4])<=0
+      || (row[7]!==''&&typeof row[7]!=='string')
+      || (row[8]!==''&&!/^\d{4}-\d{2}-\d{2}$/.test(String(row[8])))) return false;
+    if (row[3]==='RÉELLE') {
+      return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(row[1]||''))
+        && (row[5]===''||row[5]===null||row[5]===undefined)
+        && (row[6]===''||row[6]===null||row[6]===undefined);
+    }
+    if (row[3]==='ESTIMÉE') {
+      var chestGirth=Number(row[5]),bodyLength=Number(row[6]);
+      return (row[1]===''||row[1]===null||row[1]===undefined)
+        && isFinite(chestGirth)&&chestGirth>=20&&chestGirth<=400
+        && isFinite(bodyLength)&&bodyLength>=20&&bodyLength<=400;
+    }
+    return false;
+  }
+  if(role!=='gerant'||(sheet!=='KPI_Mensuels'&&sheet!=='KPI_Hebdo')) return true;
   if(!Array.isArray(row)) return false;
   function onlyColumns(columns){
     return row.every(function(value,index){
@@ -526,6 +547,14 @@ function canWriteDataValues(role, sheet, values) {
     && isYesNo(row[5])&&isYesNo(row[7])
     && (row[9]===''||row[9]===null||typeof row[9]==='string')
     && onlyColumns([0,1,2,5,7,9]);
+}
+function isPeseesSuiviHeader(role, range, values) {
+  if ((role !== 'fondateur' && role !== 'gerant') || range !== 'Pesees_Suivi!A1') return false;
+  var row=Array.isArray(values)&&Array.isArray(values[0])
+    ? (values.length===1?values[0]:null)
+    : values;
+  return Array.isArray(row)
+    && JSON.stringify(row)===JSON.stringify(['Date','Heure','Bete ID','Type','Poids kg','TP cm','LC cm','Observation','Cycle debut']);
 }
 function canWriteBatchRange(role, sid, sheet, range, values) {
   if(role==='fondateur') return true;
@@ -637,6 +666,7 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   }
 
   if ((action === 'append' || action === 'write')
+    && !isPeseesSuiviHeader(role,range,extra.values)
     && (!isSingleDataRowRange(sheet,range,extra.values)||!canWriteDataValues(role,sheet,extra.values))) {
     return {ok:false,err:'Écriture limitée à une ligne de données autorisée'};
   }

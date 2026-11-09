@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const passwordHash = require('../api/password-hash.cjs');
+const weightEstimation = require('../services/weight-estimation.js');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const sheetsApi = fs.readFileSync(path.join(__dirname, '..', 'api', 'sheets.js'), 'utf8');
@@ -12,7 +13,8 @@ for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
   new vm.Script(match[1]);
 }
 const context = vm.createContext({
-  CYCLE: {dateDebut: '2026-10-01', poidsDepart: 270, betes: [], peseeFreq: 30}
+  CYCLE: {dateDebut: '2026-10-01', poidsDepart: 270, betes: [], peseeFreq: 30},
+  BoanWeightEstimation: weightEstimation
 });
 for (const name of [
   'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
@@ -24,6 +26,10 @@ for (const name of [
   '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue',
   '_openCycleInitModal', 'addModalStock', 'removeModalStock', '_ficheValidationError',
   '_peseeValidationError', 'addStockLigne', '_santeValidationError',
+  '_typedWeighingDateError', '_balanceWeighingValidationError', '_tapeEstimateValidationError', '_typedWeighingGain',
+  '_appendTypedWeighingRow', 'saveBalanceWeighing', 'saveTapeEstimate', 'loadTypedWeighingHistory',
+  'ensureTypedWeighingSheet',
+  '_replayOfflineWrite',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics',
@@ -45,6 +51,12 @@ for (const name of [
 }
 
 assert.equal(context._gmqLabel(), 'GMQ moyen');
+assert.equal(weightEstimation.estimateWeightFromTape(150, 120), 150 * 150 * 120 / 10840);
+assert.equal(weightEstimation.estimateWeightFromTape('150,5', '120'), 150.5 * 150.5 * 120 / 10840);
+for (const value of ['', '0', '-1', 'NaN', 'Infinity']) {
+  assert.throws(() => weightEstimation.estimateWeightFromTape(value, 120), RangeError);
+  assert.throws(() => weightEstimation.estimateWeightFromTape(150, value), RangeError);
+}
 const readings = [
   {id: 'B01', date: '11/10/2026', poids: 280},
   {id: 'B01', date: '21/10/2026', poids: 295}
@@ -444,6 +456,141 @@ function checkFieldBounds() {
   assert.equal(context.bilanDejaFaitCetteSemaine('3'),false);
   assert.equal(context.yn('','nou','fb').includes('Requis'),false);
   assert.equal(context.yn('','nourris','fi').includes('Requis'),true);
+  return checkTypedWeighing();
+}
+
+async function checkTypedWeighing() {
+  const previous={
+    cycle:context.CYCLE,live:context.LIVE,todayISO:context.todayISO,nowDakar:context._nowDakar,
+    sid:context.SID,ui:context.WEIGHING_UI,appendRow:context.appendRow,
+    loadHistory:context.loadTypedWeighingHistory,readShared:context._readSharedRows,render:context.r,
+    readSheet:context.readSheet,batchUpdate:context.sheetsProxyBatchUpdateSpreadsheet,
+    sheetsProxy:context.sheetsProxy,ready:context._typedWeighingSheetReady,
+    tableRanges:context.TABLE_RANGES,replay:context._replayOfflineWrite,
+    ensure:context.ensureTypedWeighingSheet,rowMatches:context._rowMatchesWrite,
+    removeOffline:context._removeOfflineWrite,clearReadCache:context._clearSheetReadCache,
+    columnName:context._columnName
+  };
+  const writes=[];
+  try {
+    context.CYCLE={dateDebut:'2026-10-01',nbBetes:1,poidsDepart:270,betes:[
+      {id:'B01',dateIntro:'2026-10-01',poidsEntree:270,race:'Gobra'}
+    ]};
+    context.LIVE={beteIds:['B01'],deceased:[],sold:[]};
+    context.todayISO=()=> '2026-10-27';
+    context._nowDakar=()=>({hour:12,minute:0});
+
+    const balance={id:'B01',date:'2026-10-12',time:'11:59',weight:'280'};
+    assert.equal(context._balanceWeighingValidationError(balance),'');
+    for (const weight of ['', '0', '-1', 'NaN', 'Infinity']) {
+      assert.ok(context._balanceWeighingValidationError({...balance,weight}));
+    }
+    assert.ok(context._balanceWeighingValidationError({...balance,time:'12:01',date:'2026-10-27'}));
+    assert.ok(context._balanceWeighingValidationError({...balance,id:'missing'}));
+    assert.equal(context._tapeEstimateValidationError({id:'B01',date:'2026-10-12',tp:'150',length:'120'}),'');
+    for (const tp of ['', '0', '-1', '401', 'NaN']) {
+      assert.ok(context._tapeEstimateValidationError({id:'B01',date:'2026-10-12',tp:tp,length:'120'}));
+    }
+    assert.ok(context._tapeEstimateValidationError({id:'B01',date:'2026-10-12',tp:'150',length:'401'}));
+
+    const comparable=[
+      {id:'B01',date:'11/10/2026',time:'10:00',type:'RÉELLE',weight:280,cycleStart:'2026-10-01'},
+      {id:'B01',date:'12/10/2026',time:'10:00',type:'RÉELLE',weight:291,cycleStart:'2026-10-01'},
+      {id:'B01',date:'11/10/2026',time:'',type:'ESTIMÉE',weight:250,cycleStart:'2026-10-01'},
+      {id:'B01',date:'13/10/2026',time:'',type:'ESTIMÉE',weight:270,cycleStart:'2026-10-01'},
+      {id:'B01',date:'10/10/2026',type:'INCONNUE',weight:275,cycleStart:''}
+    ];
+    assert.equal(context._typedWeighingGain(comparable[1],comparable),11);
+    assert.equal(context._typedWeighingGain(comparable[3],comparable),20);
+    assert.equal(context._typedWeighingGain(comparable[4],comparable),null);
+
+    context.SID={gerant:'SIM-G',fondateur:'SIM-F'};
+    context.r=()=>{};
+    context.loadTypedWeighingHistory=()=>Promise.resolve([]);
+    context.appendRow=async(sid,range,values)=>{writes.push({sid:sid,range:range,values:JSON.parse(JSON.stringify(values))});return{ok:true};};
+    context.WEIGHING_UI={
+      mode:'balance',saving:false,error:'',message:'',
+      balance:{id:'B01',date:'2026-10-12',time:'11:59',weight:'280',observation:'Balance fictive'},
+      tape:{id:'B01',date:'2026-10-13',tp:'150',length:'120',observation:'Ruban fictif',result:null},
+      history:{id:'',loading:false,error:'',records:[],requestId:0}
+    };
+    assert.equal((await context.saveBalanceWeighing()).ok,true);
+    context.WEIGHING_UI.mode='tape';
+    assert.equal((await context.saveTapeEstimate()).ok,true);
+    assert.equal(writes.length,4,'each typed row is mirrored to Gérant and Fondateur');
+    assert.ok(writes.every(write=>write.range==='Pesees_Suivi!A:I'));
+    assert.deepEqual(writes.slice(0,2).map(write=>write.values[3]),['RÉELLE','RÉELLE']);
+    assert.deepEqual(writes.slice(2).map(write=>write.values[3]),['ESTIMÉE','ESTIMÉE']);
+    assert.ok(html.includes("writeAll([SID.gerant,SID.fondateur],'Pesees!A:I'"),'The original weighing writer must remain intact');
+
+    context.WEIGHING_UI={mode:'',saving:false,error:'',message:'',balance:{},tape:{},history:{id:'',loading:false,error:'',records:[],requestId:0}};
+    context._readSharedRows=async range=>({confirmed:true,rows:range.indexOf('Pesees!')===0
+      ? [['10/10/2026','B01','Gobra',275,'','','OK','','']]
+      : [
+        ['11/10/2026','10:00','B01','RÉELLE',280,'','','','2026-10-01'],
+        ['12/10/2026','10:00','B01','RÉELLE',291,'','','','2026-10-01'],
+        ['11/10/2026','','B01','ESTIMÉE',250,150,120,'','2026-10-01'],
+        ['13/10/2026','','B01','ESTIMÉE',270,151,121,'','2026-10-01']
+      ]});
+    context.loadTypedWeighingHistory=previous.loadHistory;
+    const history=await context.loadTypedWeighingHistory('B01');
+    assert.deepEqual(JSON.parse(JSON.stringify(history.map(record=>record.type))),['INCONNUE','ESTIMÉE','RÉELLE','RÉELLE','ESTIMÉE']);
+    assert.equal(history.filter(record=>record.type==='RÉELLE')[1].gain,11);
+    assert.equal(history.filter(record=>record.type==='ESTIMÉE')[1].gain,20);
+    assert.equal(history[0].gain,null);
+
+    const sheetActions=[];
+    context._typedWeighingSheetReady={};
+    context.readSheet=async(sid,range)=>{sheetActions.push(['read',sid,range]);return[];};
+    context.sheetsProxyBatchUpdateSpreadsheet=async(sid,requests)=>{sheetActions.push(['create',sid,requests[0].addSheet.properties.title]);return{ok:true};};
+    context.sheetsProxy=async(action,sid,range,values)=>{sheetActions.push([action,sid,range,JSON.parse(JSON.stringify(values))]);return{ok:true};};
+    assert.equal((await context.ensureTypedWeighingSheet('SIM-F')).ok,true);
+    assert.equal((await context.ensureTypedWeighingSheet('SIM-F')).ok,true);
+    assert.equal(sheetActions.filter(action=>action[0]==='create').length,1);
+    assert.deepEqual(sheetActions.filter(action=>action[0]==='write')[0][3],['Date','Heure','Bete ID','Type','Poids kg','TP cm','LC cm','Observation','Cycle debut']);
+    context._typedWeighingSheetReady={};
+    context.readSheet=async()=>[['Existing incompatible header']];
+    const refused=await context.ensureTypedWeighingSheet('SIM-F');
+    assert.equal(refused.ok,false);
+    assert.match(refused.err,/En-tête .* incompatible/);
+
+    var ensureReplayCount=0;
+    context.TABLE_RANGES={Pesees_Suivi:{start:4,end:500}};
+    context.ensureTypedWeighingSheet=async()=>{ensureReplayCount++;return{ok:true};};
+    context._rowMatchesWrite=()=>true;
+    context._removeOfflineWrite=()=>{};
+    context._clearSheetReadCache=()=>{};
+    context._columnName=()=> 'I';
+    context.sheetsProxy=async()=>({ok:true,values:[]});
+    const replay=await context._replayOfflineWrite({
+      id:'SIM-QUEUE',sid:'SIM-F',range:'Pesees_Suivi!A:I',targetLine:4,
+      vals:['09/11/2026','','B01','ESTIMÉE',250,150,120,'','2026-10-01']
+    });
+    assert.equal(replay.ok,true);
+    assert.equal(ensureReplayCount,1);
+  } finally {
+    context.CYCLE=previous.cycle;
+    context.LIVE=previous.live;
+    context.todayISO=previous.todayISO;
+    context._nowDakar=previous.nowDakar;
+    context.SID=previous.sid;
+    context.WEIGHING_UI=previous.ui;
+    context.appendRow=previous.appendRow;
+    context.loadTypedWeighingHistory=previous.loadHistory;
+    context._readSharedRows=previous.readShared;
+    context.r=previous.render;
+    context.readSheet=previous.readSheet;
+    context.sheetsProxyBatchUpdateSpreadsheet=previous.batchUpdate;
+    context.sheetsProxy=previous.sheetsProxy;
+    context._typedWeighingSheetReady=previous.ready;
+    context.TABLE_RANGES=previous.tableRanges;
+    context._replayOfflineWrite=previous.replay;
+    context.ensureTypedWeighingSheet=previous.ensure;
+    context._rowMatchesWrite=previous.rowMatches;
+    context._removeOfflineWrite=previous.removeOffline;
+    context._clearSheetReadCache=previous.clearReadCache;
+    context._columnName=previous.columnName;
+  }
 }
 
 async function checkSopRouting() {
@@ -893,6 +1040,17 @@ function checkSheetsAuthorization() {
   });
   new vm.Script(sheetsApi.slice(start,end)).runInContext(policy);
   const authorize=(role,sid,range,action,extra)=>policy.authorizeSheetsAccess({role:role},sid,range,action,extra||{});
+  assert.equal(authorize('gerant','F','Pesees_Suivi!A4:H200','read').ok,true);
+  assert.equal(authorize('gerant','F','Pesees_Suivi!A4','write',{values:['09/11/2026','13:30','SIM-B01','RÉELLE',290,'','','Simulation','2026-10-01']}).ok,true);
+  assert.equal(authorize('gerant','F','Pesees_Suivi!A4:H200','write',{values:['bad range']}).ok,false);
+  assert.equal(authorize('gerant','F','Pesees_Suivi!A4','write',{values:['09/11/2026','','SIM-B01','RÉELLE',290,'','','','2026-10-01']}).ok,false);
+  assert.equal(authorize('gerant','F','Pesees_Suivi!A4','write',{values:['09/11/2026','13:30','SIM-B01','RÉELLE',0,'','','','2026-10-01']}).ok,false);
+  assert.equal(authorize('gerant','F','Pesees_Suivi!A4','write',{values:['09/11/2026','','SIM-B01','ESTIMÉE',290,'',120,'','2026-10-01']}).ok,false);
+  assert.equal(authorize('gerant','F','Pesees_Suivi!A4','write',{values:['09/11/2026','','SIM-B01','INCONNUE',290,150,120,'','2026-10-01']}).ok,false);
+  assert.equal(authorize('gerant','F','Pesees_Suivi!A1','write',{values:['Date','Heure','Bete ID','Type','Poids kg','TP cm','LC cm','Observation','Cycle debut']}).ok,true);
+  assert.equal(authorize('gerant','F','Pesees_Suivi!A1','write',{values:['arbitrary header']}).ok,false);
+  assert.equal(authorize('commerciale','F','Pesees_Suivi!A4:H200','read').ok,false);
+  assert.equal(authorize('commerciale','F','Pesees_Suivi!A4','append',{values:['09/11/2026','13:30','SIM-B01','ESTIMÉE',290,150,120,'Simulation','2026-10-01']}).ok,false);
   assert.equal(authorize('fondateur','F','KPI_Mensuels!A4:K50','read').ok,true);
   assert.equal(authorize('fondateur','F','Config_Passwords!A:D','read').ok,false);
   assert.equal(authorize('fondateur','F','Config_Passwords!A:D','append').ok,false);
@@ -1146,6 +1304,7 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: Sheets role read scopes, clear/batch restrictions and sensitive data projections');
   console.log('PASS: browser-facing Google token endpoint retired');
   console.log('PASS: new password overrides use scrypt; legacy Base64 overrides remain verifiable');
+  console.log('PASS: typed balance/tape validation, same-type gains, isolated writes and offline sheet bootstrap');
   console.log('PASS: auth handler accepts a valid scrypt override and rejects an invalid password');
   console.log('PASS: Sheets read handler applies the commercial health-data projection');
   console.log('PASS: AI proxy is Founder-only and blocks provider calls from other roles');

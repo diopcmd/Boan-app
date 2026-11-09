@@ -631,6 +631,7 @@ window.addEventListener('error', function(event) {
   }
 });
 </script>
+<script src="services/weight-estimation.js"></script>
 <script>
 // SA credentials — supprimés du code, gérés par Vercel Environment Variables
 // Les jetons Google restent côté serveur; le client utilise uniquement le proxy /api/sheets.
@@ -2549,6 +2550,26 @@ var S = {
   fv:{date:'',id:'',race:'',poids:'',prixKg:'',acheteur:'',tel:'',mode:'CASH',ctx:'DIRECT',notes:''}  // formulaire vente
 };
 
+var WEIGHING_UI = {
+  mode:'',
+  saving:false,
+  error:'',
+  message:'',
+  balance:{date:'',time:'',id:'',weight:'',observation:''},
+  tape:{date:'',id:'',tp:'',length:'',observation:'',result:null},
+  history:{id:'',loading:false,error:'',records:[],requestId:0}
+};
+
+var WEIGHING_UI = {
+  mode:'',
+  saving:false,
+  error:'',
+  message:'',
+  balance:{date:'',time:'',id:'',weight:'',observation:''},
+  tape:{date:'',id:'',tp:'',length:'',observation:'',result:null},
+  history:{id:'',loading:false,error:'',records:[],requestId:0}
+};
+
 function _resetCycleForms() {
   S.fi={date:'',nb:'',nourris:'',eau:'',enclos:'',incident:'',desc:''};
   S.fs={date:'',net:'',des:'',rat:'',eau:'',stk:'',san:'',prob:'',sopStep:-1};
@@ -2977,6 +2998,7 @@ var TABLE_RANGES = {
   'Stock_Nourriture':   { start: 5, end: 500 },
   'Incidents':          { start: 5, end: 200 },
   'Pesees':             { start: 4, end: 200 },
+  'Pesees_Suivi':       { start: 4, end: 500 },
   'Sante_Mortalite':    { start: 5, end: 200 },
   'Hebdomadaire':       { start: 4, end: 200 },
   'Suivi_Marche':       { start: 4, end: 200 },
@@ -3108,7 +3130,12 @@ function appendRow(sid, range, vals) {
     }
     return sheetsProxyBatchUpdateSpreadsheet(sid, [{addSheet:{properties:{title:sheetName}}}])
       .then(function(result){
-        return result && result.ok ? {created:true} : {created:false};
+        if (!result || !result.ok) return {created:false};
+        if (sheetName !== 'Pesees_Suivi') return {created:true};
+        var headers=['Date','Heure','Bete ID','Type','Poids kg','TP cm','LC cm','Observation','Cycle debut'];
+        return sheetsProxy('write',sid,'Pesees_Suivi!A1',headers).then(function(headerResult){
+          return {created:!!(headerResult&&headerResult.ok)};
+        });
       }).catch(function(){return {created:false};});
   }
   function allocateAndWrite(sheetCreated) {
@@ -3142,18 +3169,51 @@ function appendRow(sid, range, vals) {
   if (!ONLINE) return Promise.resolve(queueWithoutTarget('appareil hors ligne'));
   return _sessionReady().then(function(sessionReady){
     if (!sessionReady) return queueWithoutTarget('session indisponible');
-    return allocateAndWrite(false);
+    if (sheetName !== 'Pesees_Suivi') return allocateAndWrite(false);
+    return ensureTypedWeighingSheet(sid).then(function(ready){
+      if (!ready||!ready.ok) {
+        if (!ONLINE || /fetch|network|connexion|timeout/i.test(ready&&ready.err||'')) return queueWithoutTarget(ready&&ready.err||'initialisation hors ligne');
+        return {ok:false,err:ready&&ready.err||'Feuille de suivi des pesées indisponible'};
+      }
+      return allocateAndWrite(false);
+    });
   }).catch(function(error){
     return queueWithoutTarget(error && error.message || error);
   });
 }
 
-function _replayOfflineWrite(item, retriedMissingSheet) {
+var _typedWeighingSheetReady = {};
+function ensureTypedWeighingSheet(sid) {
+  if (_typedWeighingSheetReady[sid]) return Promise.resolve({ok:true});
+  var headers=['Date','Heure','Bete ID','Type','Poids kg','TP cm','LC cm','Observation','Cycle debut'];
+  return readSheet(sid,'Pesees_Suivi!A1:I1',{force:true}).then(function(rows){
+    if (!Array.isArray(rows)) return {ok:false,err:'Lecture de la feuille de suivi impossible'};
+    if (rows[0]&&rows[0].length) {
+      if (JSON.stringify(rows[0])!==JSON.stringify(headers)) return {ok:false,err:'En-tête Pesees_Suivi incompatible; aucune donnée n’a été modifiée'};
+      _typedWeighingSheetReady[sid]=true;
+      return {ok:true};
+    }
+    return sheetsProxyBatchUpdateSpreadsheet(sid,[{addSheet:{properties:{title:'Pesees_Suivi'}}}]).then(function(){
+      return sheetsProxy('write',sid,'Pesees_Suivi!A1',headers).then(function(result){
+        if (!result||!result.ok) return {ok:false,err:result&&result.error||'Initialisation de Pesees_Suivi échouée'};
+        _typedWeighingSheetReady[sid]=true;
+        return {ok:true};
+      });
+    });
+  }).catch(function(error){return {ok:false,err:error&&error.message||'Initialisation de Pesees_Suivi échouée'};});
+}
+
+function _replayOfflineWrite(item, retriedMissingSheet, typedSheetReady) {
   var tableName = item.range.split('!')[0];
   var tableRange = TABLE_RANGES[tableName];
   if (!tableRange || !item.sid || !Array.isArray(item.vals)) return Promise.resolve({ok:false});
   if (Object.keys(SID).every(function(key){return SID[key]!==item.sid;})) {
     return Promise.resolve({ok:false,skipped:true});
+  }
+  if (tableName==='Pesees_Suivi'&&!typedSheetReady) {
+    return ensureTypedWeighingSheet(item.sid).then(function(result){
+      return result&&result.ok?_replayOfflineWrite(item,retriedMissingSheet,true):{ok:false};
+    });
   }
 
   function persistTarget(line) {
@@ -4155,6 +4215,297 @@ function _ficheValidationError(fiche) {
     if (value!=='OUI' && value!=='NON') return 'Répondre OUI ou NON : '+checks[index][1];
   }
   return '';
+}
+
+function _typedWeighingDateError(id, dateValue) {
+  if (!id) return 'Choisir une bête';
+  if (_sopActiveBeteIds().indexOf(id)===-1) return 'Cette bête ne fait pas partie du troupeau actif';
+  var date=normalizeCycleDate(dateValue);
+  if (!date) return 'Saisir une date de mesure valide';
+  if (date>todayISO()) return 'La date de mesure ne peut pas être dans le futur';
+  var baseline=_peseeReference(id,date,[]);
+  if (!baseline.date) return 'La date de début du cycle doit être renseignée';
+  if (_peseeDateValue(date)<baseline.date) return 'La mesure ne peut pas précéder le cycle ou l’arrivée de la bête';
+  return '';
+}
+
+function _balanceWeighingValidationError(form) {
+  var dateError=_typedWeighingDateError(form.id,form.date);
+  if (dateError) return dateError;
+  var rawWeight=String(form.weight===undefined||form.weight===null?'':form.weight).trim();
+  var weight=Number(rawWeight.replace(',','.'));
+  if (!rawWeight||!isFinite(weight)||weight<=0) return 'Saisir un poids mesuré strictement positif en kg';
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(form.time||''))) return 'Saisir une heure valide';
+  if (normalizeCycleDate(form.date)===todayISO()) {
+    var now=_nowDakar();
+    var currentTime=('0'+now.hour).slice(-2)+':'+('0'+now.minute).slice(-2);
+    if (form.time>currentTime) return 'L’heure de mesure ne peut pas être dans le futur';
+  }
+  return '';
+}
+
+function _tapeEstimateValidationError(form) {
+  var dateError=_typedWeighingDateError(form.id,form.date);
+  if (dateError) return dateError;
+  var tpRaw=String(form.tp===undefined||form.tp===null?'':form.tp).trim();
+  var lengthRaw=String(form.length===undefined||form.length===null?'':form.length).trim();
+  var tp=Number(tpRaw.replace(',','.'));
+  var length=Number(lengthRaw.replace(',','.'));
+  if (!tpRaw||!isFinite(tp)||tp<=0) return 'Saisir un tour de poitrine positif en cm';
+  if (!lengthRaw||!isFinite(length)||length<=0) return 'Saisir une longueur du corps positive en cm';
+  if (tp<20||tp>400||length<20||length>400) return 'Les mesures doivent être cohérentes et saisies en centimètres';
+  try {
+    var estimate=BoanWeightEstimation.estimateWeightFromTape(tp,length);
+    if (estimate<5||estimate>2000) return 'Le poids estimé semble incohérent — vérifier les mesures en cm';
+  } catch(error) {
+    return error.message||'Vérifier les mesures saisies';
+  }
+  return '';
+}
+
+function _typedWeighingGain(record, records) {
+  if (!record || ['RÉELLE','ESTIMÉE'].indexOf(record.type)===-1) return null;
+  var date=normalizeCycleDate(record.date);
+  var currentWeight=Number(record.weight);
+  if (!date||!isFinite(currentWeight)||currentWeight<=0) return null;
+  var currentKey=date+'T'+(record.time||'00:00')+'|'+(record.cycleStart||'');
+  var previous=null;
+  var previousKey='';
+  (records||[]).forEach(function(candidate){
+    if (candidate===record||candidate.id!==record.id||candidate.type!==record.type||candidate.cycleStart!==record.cycleStart) return;
+    var candidateDate=normalizeCycleDate(candidate.date);
+    var candidateWeight=Number(candidate.weight);
+    if (!candidateDate||!isFinite(candidateWeight)||candidateWeight<=0) return;
+    var candidateKey=candidateDate+'T'+(candidate.time||'00:00')+'|'+(candidate.cycleStart||'');
+    if (candidateKey<currentKey&&candidateKey>previousKey) {
+      previous=candidate;
+      previousKey=candidateKey;
+    }
+  });
+  return previous ? Math.round((currentWeight-Number(previous.weight))*10)/10 : null;
+}
+
+function _currentDakarTime() {
+  var now=_nowDakar();
+  return ('0'+now.hour).slice(-2)+':'+('0'+now.minute).slice(-2);
+}
+
+function openTypedWeighing(mode) {
+  if (mode!=='balance'&&mode!=='tape') return;
+  if (mode==='balance') {
+    if (!WEIGHING_UI.balance.date) WEIGHING_UI.balance.date=todayISO();
+    if (!WEIGHING_UI.balance.time) WEIGHING_UI.balance.time=_currentDakarTime();
+    if (!WEIGHING_UI.balance.id) WEIGHING_UI.balance.id=S.fp.id||'';
+  } else {
+    if (!WEIGHING_UI.tape.date) WEIGHING_UI.tape.date=todayISO();
+    if (!WEIGHING_UI.tape.id) WEIGHING_UI.tape.id=S.fp.id||'';
+  }
+  WEIGHING_UI.mode=mode;
+  WEIGHING_UI.error='';
+  r();
+}
+
+function closeTypedWeighing() {
+  WEIGHING_UI.mode='';
+  WEIGHING_UI.error='';
+  r();
+}
+
+function _appendTypedWeighingRow(values) {
+  var sids=[SID.gerant,SID.fondateur].filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
+  if (!SID.fondateur||!sids.length) return Promise.resolve({ok:false,err:'Classeur Fondateur indisponible'});
+  return Promise.all(sids.map(function(sid){return appendRow(sid,'Pesees_Suivi!A:I',values);}))
+    .then(function(results){
+      var founderIndex=sids.indexOf(SID.fondateur);
+      var founderResult=results[founderIndex];
+      if (!founderResult||!founderResult.ok) return founderResult||{ok:false,err:'Écriture du suivi des pesées échouée'};
+      var failures=results.filter(function(result,index){return index!==founderIndex&&(!result||!result.ok);});
+      return {ok:true,pending:results.some(function(result){return result&&result.pending;}),err:failures.length?'Pesée conservée dans le classeur Fondateur; miroir Gérant à synchroniser':''};
+    }).catch(function(error){return{ok:false,err:error&&error.message||'Erreur de synchronisation'};});
+}
+
+function saveBalanceWeighing() {
+  if (WEIGHING_UI.saving) return Promise.resolve({ok:false,err:'Enregistrement déjà en cours'});
+  var form=WEIGHING_UI.balance;
+  var error=_balanceWeighingValidationError(form);
+  if (error) { WEIGHING_UI.error=error; r(); return Promise.resolve({ok:false,err:error}); }
+  var animal=(CYCLE.betes||[]).filter(function(b){return b.id===form.id;})[0]||{};
+  var row=[isoToFr(form.date),form.time,form.id,'RÉELLE',Number(String(form.weight).replace(',','.')),'','',String(form.observation||'').trim(),normalizeCycleDate(CYCLE.dateDebut)||''];
+  WEIGHING_UI.saving=true; WEIGHING_UI.error=''; r();
+  return _appendTypedWeighingRow(row).then(function(result){
+    WEIGHING_UI.saving=false;
+    if (!result||!result.ok) { WEIGHING_UI.error=result&&result.err||'Pesée non enregistrée'; r(); return result||{ok:false}; }
+    WEIGHING_UI.message=result.pending?'Pesée réelle conservée; synchronisation en attente':'Pesée réelle enregistrée';
+    WEIGHING_UI.mode='';
+    loadTypedWeighingHistory(form.id);
+    r();
+    return result;
+  });
+}
+
+function saveTapeEstimate() {
+  if (WEIGHING_UI.saving) return Promise.resolve({ok:false,err:'Enregistrement déjà en cours'});
+  var form=WEIGHING_UI.tape;
+  var error=_tapeEstimateValidationError(form);
+  if (error) { WEIGHING_UI.error=error; WEIGHING_UI.tape.result=null; r(); return Promise.resolve({ok:false,err:error}); }
+  var weight=BoanWeightEstimation.estimateWeightFromTape(form.tp,form.length);
+  var row=[isoToFr(form.date),'',form.id,'ESTIMÉE',weight,Number(String(form.tp).replace(',','.')),Number(String(form.length).replace(',','.')),String(form.observation||'').trim(),normalizeCycleDate(CYCLE.dateDebut)||''];
+  WEIGHING_UI.saving=true; WEIGHING_UI.error=''; r();
+  return _appendTypedWeighingRow(row).then(function(result){
+    WEIGHING_UI.saving=false;
+    if (!result||!result.ok) { WEIGHING_UI.error=result&&result.err||'Estimation non enregistrée'; r(); return result||{ok:false}; }
+    WEIGHING_UI.message=result.pending?'Estimation conservée; synchronisation en attente':'Estimation enregistrée';
+    WEIGHING_UI.mode='';
+    loadTypedWeighingHistory(form.id);
+    r();
+    return result;
+  });
+}
+
+function loadTypedWeighingHistory(id) {
+  WEIGHING_UI.history.id=id||'';
+  WEIGHING_UI.history.records=[];
+  WEIGHING_UI.history.error='';
+  if (!id) { WEIGHING_UI.history.loading=false; r(); return Promise.resolve([]); }
+  var requestId=++WEIGHING_UI.history.requestId;
+  WEIGHING_UI.history.loading=true;
+  r();
+  var sids=[SID.gerant,SID.fondateur].filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
+  return Promise.all([
+    _readSharedRows('Pesees!A4:I200',sids),
+    _readSharedRows('Pesees_Suivi!A4:I500',sids)
+  ]).then(function(results){
+    if (requestId!==WEIGHING_UI.history.requestId) return [];
+    var legacyRows=results[0]&&results[0].rows||[];
+    var typedRows=results[1]&&results[1].rows||[];
+    if (!results[1]||!results[1].rows) WEIGHING_UI.history.error='Historique typé non disponible; vérifiez la connexion ou la feuille de suivi';
+    var records=[];
+    legacyRows.forEach(function(row){
+      if (!row||row[1]!==id||!row[0]||!(Number(row[3])>0)) return;
+      records.push({date:row[0],time:'',id:id,type:'INCONNUE',weight:Number(row[3]),observation:'',cycleStart:'',source:'legacy'});
+    });
+    typedRows.forEach(function(row){
+      if (!row||row[2]!==id||!row[0]||['RÉELLE','ESTIMÉE'].indexOf(row[3])===-1||!(Number(row[4])>0)) return;
+      records.push({date:row[0],time:row[1]||'',id:id,type:row[3],weight:Number(row[4]),tp:row[5]||'',length:row[6]||'',observation:row[7]||'',cycleStart:normalizeCycleDate(row[8])||'',source:'typed'});
+    });
+    records.sort(function(a,b){
+      var da=normalizeCycleDate(a.date)||'', db=normalizeCycleDate(b.date)||'';
+      if (da!==db) return da<db?-1:1;
+      return String(a.time||'').localeCompare(String(b.time||''));
+    });
+    records.forEach(function(record){record.gain=_typedWeighingGain(record,records);});
+    WEIGHING_UI.history.records=records;
+    WEIGHING_UI.history.loading=false;
+    r();
+    return records;
+  }).catch(function(error){
+    if (requestId===WEIGHING_UI.history.requestId) {
+      WEIGHING_UI.history.loading=false;
+      WEIGHING_UI.history.error=error&&error.message||'Historique indisponible';
+      r();
+    }
+    return [];
+  });
+}
+
+function calculateTapeEstimate() {
+  var form=WEIGHING_UI.tape;
+  var error=_tapeEstimateValidationError(form);
+  if (error) { WEIGHING_UI.error=error; WEIGHING_UI.tape.result=null; r(); return; }
+  WEIGHING_UI.error='';
+  WEIGHING_UI.tape.result=BoanWeightEstimation.estimateWeightFromTape(form.tp,form.length);
+  r();
+}
+
+function _typedWeighingToolsHtml() {
+  return '<div class="card" style="padding:12px;margin-bottom:10px">'
+    +'<div class="stitle">Nouvelles options de pesée</div>'
+    +'<div class="frow">'
+    +'<button type="button" class="btn-sec" onclick="openTypedWeighing(\'balance\')">⚖️ Pesée réelle (balance)</button>'
+    +'<button type="button" class="btn-sec" onclick="openTypedWeighing(\'tape\')">📏 Estimation (ruban métrique)</button>'
+    +'</div>'
+    +'<div style="font-size:11px;color:#88aa88;margin-top:8px">Les nouvelles mesures restent séparées du calcul GMQ actuel.</div>'
+    +(WEIGHING_UI.message?'<div class="msg-ok">'+_escHtml(WEIGHING_UI.message)+'</div>':'')
+    +'</div>';
+}
+
+function _typedWeighingHistoryHtml() {
+  var ids=[];
+  function addId(id){if(id&&ids.indexOf(id)===-1)ids.push(id);}
+  (CYCLE.betes||[]).forEach(function(animal){addId(animal.id);});
+  (LIVE.beteIds||[]).forEach(addId);
+  (LIVE.pesees||[]).forEach(function(record){addId(record.id);});
+  ids.sort();
+  var options='<option value="">— Choisir une bête —</option>'+ids.map(function(id){
+    return '<option value="'+_escHtml(id)+'"'+(WEIGHING_UI.history.id===id?' selected':'')+'>'+_escHtml(id)+'</option>';
+  }).join('');
+  var history=WEIGHING_UI.history;
+  var body='';
+  if (!history.id) body='<div style="font-size:12px;color:#88aa88">Choisissez une bête pour consulter son historique.</div>';
+  else if (history.loading) body='<div style="font-size:12px;color:#88aa88">Chargement de l’historique…</div>';
+  else if (!history.records.length) body='<div style="font-size:12px;color:#88aa88">Aucune mesure trouvée pour cette bête.</div>';
+  else body=history.records.slice().reverse().map(function(record){
+    var method=record.type==='RÉELLE'?'RÉELLE · Balance':record.type==='ESTIMÉE'?'ESTIMÉE · Ruban métrique':'Historique · méthode non documentée';
+    var methodColor=record.type==='RÉELLE'?'#4caf50':record.type==='ESTIMÉE'?'#ff9800':'#88aa88';
+    var details='';
+    if (record.type==='ESTIMÉE') details='TP '+record.tp+' cm · LC '+record.length+' cm · Poids estimé — non mesuré sur balance';
+    else if (record.type==='INCONNUE') details='Ancienne ligne conservée sans supposer la méthode utilisée';
+    else details='Poids mesuré sur balance';
+    if (record.gain!==null&&record.gain!==undefined) details+=' · Gain vs '+(record.type==='RÉELLE'?'pesée réelle':'estimation')+' précédente: '+(record.gain>=0?'+':'')+record.gain+' kg';
+    if (record.observation) details+=' · '+record.observation;
+    return '<div style="padding:9px 0;border-bottom:1px solid #1a2e1a">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center">'
+      +'<span style="font-size:12px;color:#ccc">'+_escHtml(record.date)+(record.time?' · '+_escHtml(record.time):'')+'</span>'
+      +'<strong style="font-size:15px;color:#fff">'+fmt(record.weight)+' kg</strong>'
+      +'</div><div style="font-size:11px;font-weight:700;color:'+methodColor+';margin-top:3px">'+method+'</div>'
+      +'<div style="font-size:11px;color:#88aa88;margin-top:3px">'+_escHtml(details)+'</div></div>';
+  }).join('');
+  return '<div class="card" style="padding:12px;margin-top:10px">'
+    +'<div class="stitle">Historique individuel des mesures</div>'
+    +'<div class="fg"><label>Bovin</label><select onchange="loadTypedWeighingHistory(this.value)">'+options+'</select></div>'
+    +(history.error?'<div class="al al-o">'+_escHtml(history.error)+'</div>':'')
+    +body
+    +'<div style="font-size:10px;color:#88aa88;margin-top:8px">Les gains ne comparent que deux mesures du même type et du même cycle.</div>'
+    +'</div>';
+}
+
+function _typedWeighingModalHtml() {
+  var mode=WEIGHING_UI.mode;
+  if (mode!=='balance'&&mode!=='tape') return '';
+  var balance=mode==='balance';
+  var form=balance?WEIGHING_UI.balance:WEIGHING_UI.tape;
+  var title=balance?'Pesée réelle (balance)':'Estimation du poids (ruban métrique)';
+  var dateHandler=balance?'WEIGHING_UI.balance.date=this.value':'WEIGHING_UI.tape.date=this.value;WEIGHING_UI.tape.result=null;(function(){var result=document.getElementById(\'typed-tape-result\');if(result)result.hidden=true;var button=document.getElementById(\'typed-tape-save\');if(button)button.disabled=true;})()';
+  var dateField=fl('Date de mesure','<input type="date" min="'+(normalizeCycleDate(CYCLE.dateDebut)||'')+'" max="'+todayISO()+'" value="'+_escHtml(form.date||'')+'" oninput="'+dateHandler+'">',form.date);
+  var animalField=beteDropdown(form.id,balance?'WEIGHING_UI.balance.id':'WEIGHING_UI.tape.id',balance?'':'WEIGHING_UI.tape.result=null',[]);
+  var content='';
+  if (balance) {
+    content=dateField
+      +'<div class="fg"><label>Heure (Dakar)</label><input type="time" value="'+_escHtml(form.time||'')+'" onchange="WEIGHING_UI.balance.time=this.value"></div>'
+      +animalField
+      +fl('Poids mesuré (kg)','<input type="number" min="0.1" step="0.1" inputmode="decimal" placeholder=" " value="'+_escHtml(form.weight||'')+'" oninput="WEIGHING_UI.balance.weight=this.value">',form.weight)
+      +'<div class="fg"><label>Observation (facultative)</label><textarea rows="2" placeholder="Observation..." oninput="WEIGHING_UI.balance.observation=this.value">'+_escHtml(form.observation||'')+'</textarea></div>'
+      +'<div style="font-size:11px;color:#88aa88">Saisie manuelle d’un poids lu sur une balance externe. Aucune balance électronique n’est requise.</div>';
+  } else {
+    content=dateField
+      +animalField
+      +'<div class="frow">'
+      +fl('Tour de poitrine (cm)','<input type="number" min="20" max="400" step="0.1" inputmode="decimal" placeholder=" " value="'+_escHtml(form.tp||'')+'" oninput="WEIGHING_UI.tape.tp=this.value;WEIGHING_UI.tape.result=null;(function(){var result=document.getElementById(\'typed-tape-result\');if(result)result.hidden=true;var button=document.getElementById(\'typed-tape-save\');if(button)button.disabled=true;})()">',form.tp)
+      +fl('Longueur du corps (cm)','<input type="number" min="20" max="400" step="0.1" inputmode="decimal" placeholder=" " value="'+_escHtml(form.length||'')+'" oninput="WEIGHING_UI.tape.length=this.value;WEIGHING_UI.tape.result=null;(function(){var result=document.getElementById(\'typed-tape-result\');if(result)result.hidden=true;var button=document.getElementById(\'typed-tape-save\');if(button)button.disabled=true;})()">',form.length)
+      +'</div>'
+      +'<div class="fg"><label>Observation (facultative)</label><textarea rows="2" placeholder="Observation..." oninput="WEIGHING_UI.tape.observation=this.value">'+_escHtml(form.observation||'')+'</textarea></div>'
+      +'<button type="button" class="btn-sec" onclick="calculateTapeEstimate()">Calculer le poids estimé</button>'
+      +(form.result!==null?'<div id="typed-tape-result" class="al al-o" style="margin-top:10px"><strong>Poids estimé : '+fmt(Math.round(form.result))+' kg</strong><br>Date de mesure : '+_escHtml(isoToFr(form.date))+'<br>Tour de poitrine : '+_escHtml(form.tp)+' cm · Longueur du corps : '+_escHtml(form.length)+' cm<br>Méthode : RUBAN MÉTRIQUE<br><strong>Poids estimé — non mesuré sur balance</strong><br>Estimation indicative, sans garantie de précision au kilogramme.</div>':'')
+      +'<div style="font-size:11px;color:#88aa88;margin-top:8px">Contrôle de saisie large : mesures en cm de 20 à 400. La formule pourra être remplacée après validation vétérinaire.</div>';
+  }
+  var saveButton=balance
+    ? '<button type="button" '+(WEIGHING_UI.saving?'disabled':'')+' onclick="saveBalanceWeighing()">Enregistrer la pesée réelle</button>'
+    : '<button id="typed-tape-save" type="button" '+(WEIGHING_UI.saving||form.result===null?'disabled':'')+' onclick="saveTapeEstimate()">Enregistrer l’estimation</button>';
+  return '<div class="modal-overlay" onclick="if(event.target===this)closeTypedWeighing()">'
+    +'<div class="modal" role="dialog" aria-modal="true" aria-label="'+title+'" onclick="event.stopPropagation()">'
+    +'<div class="modal-head"><strong>'+title+'</strong><button type="button" class="btn-sec" style="width:auto;padding:5px 10px" onclick="closeTypedWeighing()" aria-label="Fermer">×</button></div>'
+    +'<div class="modal-body">'+content+(WEIGHING_UI.error?'<div class="msg-err">'+_escHtml(WEIGHING_UI.error)+'</div>':'')+'</div>'
+    +'<div class="modal-foot">'+saveButton+'</div></div></div>';
 }
 
 function _peseeValidationError(weighing) {
@@ -10470,6 +10821,7 @@ function viewSaisie(){
       +_pdCards
       +'</div>';
   }
+  if (S.sub==='pesee') form=_typedWeighingToolsHtml()+form+_typedWeighingHistoryHtml()+_typedWeighingModalHtml();
   return '<div class="cnt"><div class="subtabs">'+stabs+'</div>'+form+'</div>';
 }
 

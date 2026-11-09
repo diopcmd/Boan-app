@@ -295,7 +295,7 @@ Le Fondateur peut remplacer toute la configuration. Le RGA peut lire l'onglet et
 | C | updated_at | ISO timestamp |
 | D | login_override | Identifiant personnalisé (optionnel) |
 
-### 4.4 Onglets de données (13 onglets)
+### 4.4 Onglets de données (14 onglets)
 
 | Onglet | Colonnes | Plage de saisie | Contenu |
 |---|---|---|---|
@@ -304,6 +304,7 @@ Le Fondateur peut remplacer toute la configuration. Le RGA peut lire l'onglet et
 | `Stock_Nourriture` | A:G | A5:G500 (en-tête ligne 4) | Date, aliment, quantité kg (ajout ou solde réel si inventaire), ration troupeau/jour, semaines, alerte, type de mouvement (`INVENTAIRE` ou vide) |
 | `Incidents` | A:G | A5:G200 (en-tête ligne 4) | Date, ID bête, type, gravité, description, action, clôturé |
 | `Pesees` | A:I | A4:I200 (en-tête ligne 3) | Date, ID, race, poids actuel, poids précédent, gain kg, statut, sopLabel, sopId |
+| `Pesees_Suivi` | A:I | A4:I500 (en-tête ligne 1) | Date, heure Dakar, ID bête, type (`RÉELLE`/`ESTIMÉE`), poids kg, TP cm, LC cm, observation, cycle début; créé à la première sauvegarde typée |
 | `Sante_Mortalite` | A:K | A5:K200 (en-tête ligne 4) | Date, ID, symptômes, traitement, coût, résultat, décès, BCS, muqueuse, sopLabel, sopId |
 | `Hebdomadaire` | A:H | A4:H200 (en-tête ligne 3) | Semaine, nombre de bêtes, nourris, stock (semaines), incidents, poids, alerte, message |
 | `Suivi_Marche` | A:E | A4:E200 (en-tête ligne 3) | Date, foirail, prix bas, moyen et haut |

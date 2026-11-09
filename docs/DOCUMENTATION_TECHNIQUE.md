@@ -23,6 +23,16 @@
 - Tests : `test-gmq-sop.cjs` couvre les scopes de lecture/écriture, les projections, les actions `clear`/batch et l’endpoint token retiré. Toute modification de rôle doit garder la simulation multi-rôles et la matrice API synchronisées.
 
 ## Onglets Gérant — suite de la revue locale
+## Pesées typées — ajout compatible
+
+- `Saisie > Pesée` conserve son formulaire historique, `doSubmit('pesee')`, `_peseeReference()`, `_applyGmqToPesees()` et l’écriture `Pesees!A:I`.
+- Les parcours « Pesée réelle (balance) » et « Estimation (ruban métrique) » écrivent uniquement dans `Pesees_Suivi!A:I`, sur les copies Gérant et Fondateur. La feuille et son en-tête sont créés au premier append; le rejeu hors ligne assure également ce bootstrap.
+- Colonnes : Date, Heure Dakar, IdBete, Type (`RÉELLE`/`ESTIMÉE`), Poids kg, TP cm, LC cm, Observation, Cycle début. Les anciennes lignes de `Pesees` restent sans modification et sont signalées « méthode non documentée » dans le nouvel historique.
+- L’historique individuel du sous-onglet Pesée combine les deux feuilles chronologiquement. Les gains sont comparés uniquement au même animal, type et cycle. `Pesees_Suivi` n’alimente pas `LIVE.pesees`, le GMQ historique, les courbes ou les projections financières.
+- `services/weight-estimation.js` isole la formule indicative `(TP × TP × LC) / 10840`. Les contrôles imposent des dimensions positives et des bornes larges de 20–400 cm pour détecter les erreurs d’unité; ce ne sont pas des limites zootechniques validées.
+- Le service de formule est pré-caché par `sw.js` pour l’usage hors ligne. Tests Node et simulations Playwright n’utilisent que des données fictives; aucune migration de valeurs historiques n’est effectuée.
+
+## Onglets Gérant — suite de la revue locale
 
 - `addStockLigne()` distingue quantité vide et zéro. Inventaire avant repas : conserver la déduction de la ration du jour. Arrivages multi-aliments, inventaire zéro, date future et écritures miroir testés dans le navigateur.
 - Modes de stock : « Aliment arrivé » (`ajouter`) est réservé au Fondateur, contrôle fait dans `addStockLigne()` et `doSubmit()`. Le Gérant voit « Corriger le stock » et « Consommé ». « Consommé » (`consommer`) ne concerne que les aliments hors ration, par exemple le Ruminant donné ponctuellement ; Ripas, Maïs pilé et Koray sont refusés car déjà déduits par la ration. La quantité ne peut pas dépasser le stock estimé. Écriture dans `Stock_Nourriture` avec G = `CONSOMMATION`, relue en `consommer`. `_feedStockStatus()` retire ces kg du stock ; `_calcDepSim()` ajoute leur coût (prix aliment × kg) aux dépenses.
