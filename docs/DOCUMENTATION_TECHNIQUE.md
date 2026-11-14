@@ -23,6 +23,16 @@
 - `api/change-password.js` stocke les nouveaux overrides avec scrypt (`scrypt$v1$...`). `api/auth.js` vérifie ces hashes et garde une compatibilité temporaire avec les overrides Base64 historiques; leur migration dans la Sheet reste à autoriser et à exécuter.
 - Tests : `test-gmq-sop.cjs` couvre les scopes de lecture/écriture, les projections, les actions `clear`/batch et l’endpoint token retiré. Toute modification de rôle doit garder la simulation multi-rôles et la matrice API synchronisées.
 
+## Sécurité des API et du déploiement
+
+- `api/_security.js` centralise les origines CORS : production exacte, localhost 3000/5000 et origines de preview exactes via `ALLOWED_ORIGINS`. Les autres sous-domaines Vercel sont refusés. Une absence d’en-tête `Origin` n’autorise pas une requête protégée : la session ou le secret cron reste obligatoire.
+- Le cron accepte `CRON_SECRET` uniquement dans `Authorization: Bearer` ou `X-Cron-Secret`; les secrets en query string sont refusés pour éviter leur exposition dans les URLs et journaux.
+- `/api/notify-immediate` autorise uniquement `vente_bete` depuis Fondateur ou Commerciale. Les endpoints renvoient des erreurs génériques plutôt que des exceptions internes.
+- `/api/ai` est Fondateur-only, fixe le modèle et 1024 tokens, limite le contexte et les messages à 20 000 caractères/12 messages. `/api/auth` et `/api/change-password` bornent les chaînes avant vérification `scrypt`.
+- `vercel.json` ajoute `nosniff`, `DENY` pour les iframes, Referrer-Policy, Permissions-Policy, HSTS et `Cache-Control: no-store` sur `/api/*`.
+- Régression : `node scripts/test-gmq-sop.cjs` vérifie les origines, le cron header-only, les rôles notification, les limites IA et les headers Vercel.
+- Limites restantes : le rate limiting distribué doit être configuré via Vercel Firewall/WAF ou un stockage partagé avant d’augmenter l’exposition des endpoints. Aucune CSP stricte n’est activée car l’application utilise encore JavaScript inline et des CDN; migrer ces dépendances avant d’ajouter une CSP.
+
 ## Onglets Gérant — suite de la revue locale
 ## Pesée GMQ et historique complémentaire
 

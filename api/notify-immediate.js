@@ -6,6 +6,7 @@ import {
   resolveNotificationRecipients,
   sendSendGridMail
 } from './_notify.js';
+import { isAllowedOrigin, isAllowedImmediateNotification } from './_security.js';
 
 export default async function handler(req, res) {
   var reqOrigin = req.headers.origin || '';
@@ -36,6 +37,9 @@ export default async function handler(req, res) {
 
     if (!eventType) {
       return res.status(400).json({ error: 'eventType manquant' });
+    }
+    if (!isAllowedImmediateNotification(sessionPayload.role, eventType)) {
+      return res.status(403).json({ error: 'Notification réservée aux événements de vente autorisés' });
     }
 
     var message = buildMessage(eventType, payload, sessionPayload);
@@ -73,8 +77,7 @@ export default async function handler(req, res) {
     if (!sendRes.ok) {
       return res.status(502).json({
         ok: false,
-        error: 'Echec envoi SendGrid',
-        details: sendRes.error || sendRes.reason || 'unknown_error'
+        error: 'Echec envoi SendGrid'
       });
     }
 
@@ -85,7 +88,7 @@ export default async function handler(req, res) {
       providerStatus: sendRes.providerStatus || 202
     });
   } catch (e) {
-    return res.status(500).json({ error: e.message });
+    return res.status(500).json({ error: 'Erreur interne de notification' });
   }
 }
 
@@ -148,20 +151,6 @@ function verifySession(token) {
   }
 }
 
-function isAllowedOrigin(origin) {
-  if (!origin) return true;
-
-  var configured = String(process.env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map(function(x) { return x.trim(); })
-    .filter(Boolean);
-  if (configured.indexOf(origin) >= 0) return true;
-
-  return origin.endsWith('.vercel.app')
-    || origin === 'https://vercel.app'
-    || origin === 'http://localhost:3000'
-    || origin === 'http://localhost:5000';
-}
 
 function esc(s) {
   return String(s || '')

@@ -2,6 +2,7 @@
 // Proxy Google Sheets : lit et écrit via la SA sécurisée côté serveur
 
 import { createSign, createHmac, timingSafeEqual } from 'node:crypto';
+import { isAllowedOrigin } from './_security.js';
 
 export default async function handler(req, res) {
   const reqOrigin = req.headers.origin || '';
@@ -41,8 +42,13 @@ export default async function handler(req, res) {
     return res.status(403).json({ error: auth.err || 'Accès refusé' });
   }
 
-  const token = await getGoogleToken();
-  if (!token) return res.status(500).json({ error: "Impossible d'obtenir le token Google" });
+  let token;
+  try {
+    token = await getGoogleToken();
+  } catch (e) {
+    return res.status(502).json({ error: 'Service Google indisponible' });
+  }
+  if (!token) return res.status(502).json({ error: 'Service Google indisponible' });
 
   // ⚠️ Encoder UNIQUEMENT le nom de la feuille, pas la plage A1
   // encodeURIComponent(':') = '%3A' → Sheets API rejette avec "unable to parse range"
@@ -216,7 +222,7 @@ export default async function handler(req, res) {
 
     }
   } catch (e) {
-    return res.status(500).json({ error: e.message });
+    return res.status(502).json({ error: 'Service Google indisponible' });
   }
 }
 
@@ -691,19 +697,4 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   }
 
   return { ok: true };
-}
-
-function isAllowedOrigin(origin) {
-  if (!origin) return true;
-
-  var configured = String(process.env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map(function(x) { return x.trim(); })
-    .filter(Boolean);
-  if (configured.indexOf(origin) >= 0) return true;
-
-  return origin.endsWith('.vercel.app')
-    || origin === 'https://vercel.app'
-    || origin === 'http://localhost:3000'
-    || origin === 'http://localhost:5000';
 }

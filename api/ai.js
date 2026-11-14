@@ -2,6 +2,7 @@
 // Proxy Anthropic API : clé cachée côté serveur
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { isAllowedOrigin } from './_security.js';
 
 export default async function handler(req, res) {
   const reqOrigin = req.headers.origin || '';
@@ -28,8 +29,23 @@ export default async function handler(req, res) {
     return res.status(403).json({ error: 'Assistant IA réservé au Fondateur' });
   }
 
-  const { model, max_tokens, system, messages } = req.body || {};
-  if (!messages) return res.status(400).json({ error: 'Messages manquants' });
+  const { system, messages } = req.body || {};
+  if (!Array.isArray(messages) || messages.length < 1 || messages.length > 12) {
+    return res.status(400).json({ error: 'Format de messages invalide' });
+  }
+  if (system !== undefined && (typeof system !== 'string' || system.length > 20000)) {
+    return res.status(413).json({ error: 'Contexte IA trop volumineux' });
+  }
+  var totalMessageChars=0;
+  for (var i=0;i<messages.length;i++) {
+    var message=messages[i];
+    if (!message||['user','assistant'].indexOf(message.role)<0||typeof message.content!=='string') {
+      return res.status(400).json({ error: 'Format de message invalide' });
+    }
+    totalMessageChars+=message.content.length;
+  }
+  if (totalMessageChars>20000) return res.status(413).json({ error: 'Messages IA trop volumineux' });
+  if (!process.env.ANTHROPIC_API_KEY) return res.status(503).json({ error: 'Service IA non configuré' });
 
   try {
     const response = await fetch('https://api.anthropic.com/v1/messages', {
@@ -40,15 +56,15 @@ export default async function handler(req, res) {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: model || 'claude-sonnet-4-20250514',
-        max_tokens: max_tokens || 1024,
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1024,
         system, messages,
       }),
     });
     const data = await response.json();
     return res.status(200).json(data);
   } catch (e) {
-    return res.status(500).json({ error: e.message });
+    return res.status(500).json({ error: 'Erreur interne du service IA' });
   }
 }
 
@@ -69,19 +85,4 @@ function verifySession(token) {
     }
     return payload;
   } catch { return false; }
-}
-
-function isAllowedOrigin(origin) {
-  if (!origin) return true;
-
-  var configured = String(process.env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map(function(x) { return x.trim(); })
-    .filter(Boolean);
-  if (configured.indexOf(origin) >= 0) return true;
-
-  return origin.endsWith('.vercel.app')
-    || origin === 'https://vercel.app'
-    || origin === 'http://localhost:3000'
-    || origin === 'http://localhost:5000';
 }

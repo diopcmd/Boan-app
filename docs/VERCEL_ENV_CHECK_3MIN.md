@@ -17,6 +17,7 @@ But: confirmer que le pipeline notifications CNAAS est totalement operationnel e
 Coche chaque variable ci-dessous:
 
 - `CRON_SECRET` (>= 32 caracteres)
+- `ALLOWED_ORIGINS` (optionnel; previews uniquement, origines HTTPS exactes séparées par des virgules; jamais de wildcard)
 - `SESSION_SECRET` (>= 32 caracteres)
 - `SENDGRID_API_KEY`
 - `SENDGRID_FROM_EMAIL` (sender verifie SendGrid)

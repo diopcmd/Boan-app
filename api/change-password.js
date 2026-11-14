@@ -5,6 +5,7 @@ import { createSign, createHmac, timingSafeEqual } from 'node:crypto';
 import passwordHash from './password-hash.cjs';
 
 const { hashPassword, verifyPassword } = passwordHash;
+import { isAllowedOrigin } from './_security.js';
 
 export default async function handler(req, res) {
   const reqOrigin = req.headers.origin || '';
@@ -37,9 +38,9 @@ export default async function handler(req, res) {
   const validRoles = ['fondateur', 'gerant', 'rga', 'fallou'];
   if (!normalizedRole || !validRoles.includes(normalizedRole)) return res.status(400).json({ error: 'Rôle invalide' });
   if (!newPassword && !newLogin) return res.status(400).json({ error: 'Saisir un nouvel identifiant et/ou un nouveau mot de passe' });
-  if (newPassword && newPassword.length < 6) return res.status(400).json({ error: 'Nouveau mot de passe trop court (6 car. min)' });
-  if (newLogin && !/^[a-z0-9_]{3,}$/.test(newLogin)) return res.status(400).json({ error: 'Identifiant invalide (3+ caractères, minuscules/chiffres/_)' });
-  if (!founderPassword) return res.status(400).json({ error: 'Mot de passe fondateur requis' });
+  if (newPassword && (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 1024)) return res.status(400).json({ error: 'Nouveau mot de passe invalide (6 à 1024 caractères)' });
+  if (newLogin && (typeof newLogin !== 'string' || newLogin.length > 64 || !/^[a-z0-9_]{3,}$/.test(newLogin))) return res.status(400).json({ error: 'Identifiant invalide (3 à 64 caractères, minuscules/chiffres/_)' });
+  if (typeof founderPassword !== 'string' || !founderPassword || founderPassword.length > 1024) return res.status(400).json({ error: 'Mot de passe fondateur requis ou trop long' });
 
   try {
     const token = await getGoogleToken();
@@ -134,7 +135,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, message: `${normalizedRole} : ${parts.join(' + ')}` });
 
   } catch (e) {
-    return res.status(500).json({ error: 'Erreur serveur : ' + e.message });
+    return res.status(500).json({ error: 'Erreur interne de mise à jour des accès' });
   }
 }
 
@@ -176,19 +177,4 @@ function verifySession(token) {
     catch { if (hmac !== expected) return null; }
     return payload;
   } catch { return null; }
-}
-
-function isAllowedOrigin(origin) {
-  if (!origin) return true;
-
-  var configured = String(process.env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map(function(x) { return x.trim(); })
-    .filter(Boolean);
-  if (configured.indexOf(origin) >= 0) return true;
-
-  return origin.endsWith('.vercel.app')
-    || origin === 'https://vercel.app'
-    || origin === 'http://localhost:3000'
-    || origin === 'http://localhost:5000';
 }

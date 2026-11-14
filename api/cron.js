@@ -1,6 +1,7 @@
 // api/cron.js - Protected cron entrypoint for scheduled jobs
 
-import { createSign, timingSafeEqual } from 'node:crypto';
+import { createSign } from 'node:crypto';
+import { isAuthorizedCronCall } from './_security.js';
 import {
   isSendGridConfigured,
   resolveNotificationRecipients,
@@ -33,36 +34,11 @@ export default async function handler(req, res) {
   } catch (e) {
     return res.status(500).json({
       ok: false,
-      error: e.message || 'Cron failure'
+      error: 'Cron failure'
     });
   }
 }
 
-function isAuthorizedCronCall(req) {
-  const secret = String(process.env.CRON_SECRET || '');
-  if (!secret || secret.length < 32) return false;
-
-  const authHeader = String(req.headers.authorization || '');
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const customHeader = String(req.headers['x-cron-secret'] || '').trim();
-  const querySecret = String((req.query && req.query.secret) || '').trim();
-
-  return secureEquals(bearer, secret)
-    || secureEquals(customHeader, secret)
-    || secureEquals(querySecret, secret);
-}
-
-function secureEquals(a, b) {
-  if (!a || !b) return false;
-  const aa = Buffer.from(String(a));
-  const bb = Buffer.from(String(b));
-  if (aa.length !== bb.length) return false;
-  try {
-    return timingSafeEqual(aa, bb);
-  } catch {
-    return false;
-  }
-}
 
 async function runCnaasReminderJob() {
   var sid = String(process.env.SID_FONDATEUR || '');

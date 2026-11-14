@@ -9,6 +9,14 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const sheetsApi = fs.readFileSync(path.join(__dirname, '..', 'api', 'sheets.js'), 'utf8');
 const tokenApi = fs.readFileSync(path.join(__dirname, '..', 'api', 'token.js'), 'utf8');
 const aiApi = fs.readFileSync(path.join(__dirname, '..', 'api', 'ai.js'), 'utf8');
+const notifyApi = fs.readFileSync(path.join(__dirname, '..', 'api', 'notify-immediate.js'), 'utf8');
+const cronApi = fs.readFileSync(path.join(__dirname, '..', 'api', 'cron.js'), 'utf8');
+const securityApi = fs.readFileSync(path.join(__dirname, '..', 'api', '_security.js'), 'utf8');
+const vercelConfig = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'));
+const securitySource = securityApi.replace(/^import .*;\r?\n/gm, '').replace(/export function /g, 'function ');
+function installSecurityHelpers(context) {
+  new vm.Script(securitySource).runInContext(context);
+}
 for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
   new vm.Script(match[1]);
 }
@@ -1179,7 +1187,7 @@ function checkFounderSheetsAccess() {
 
 function checkSheetsAuthorization() {
   const start=sheetsApi.indexOf('var KNOWN_SHEETS =');
-  const end=sheetsApi.indexOf('function isAllowedOrigin(',start);
+  const end=sheetsApi.length;
   assert.ok(start>=0&&end>start,'Sheets authorization policy must exist');
   const policy=vm.createContext({
     process:{env:{SID_FONDATEUR:'F',SID_GERANT:'G',SID_RGA:'R',SID_FALLOU:'C'}},
@@ -1253,6 +1261,79 @@ function checkSheetsAuthorization() {
   assert.deepEqual(gerantSales,[['01/10/2026','SIM-B01']]);
 }
 
+function checkSecurityPolicies() {
+  const secret='cron-secret-with-at-least-thirty-two-characters';
+  const securityContext=vm.createContext({
+    Buffer:Buffer,
+    timingSafeEqual:require('node:crypto').timingSafeEqual,
+    process:{env:{CRON_SECRET:secret,ALLOWED_ORIGINS:'https://preview.boan.example'}}
+  });
+  installSecurityHelpers(securityContext);
+  assert.equal(securityContext.isAllowedOrigin('https://boan-app-9u5e.vercel.app'),true);
+  assert.equal(securityContext.isAllowedOrigin('https://preview.boan.example'),true);
+  assert.equal(securityContext.isAllowedOrigin('http://localhost:3000'),true);
+  assert.equal(securityContext.isAllowedOrigin('https://attacker-project.vercel.app'),false);
+  assert.equal(securityContext.isAllowedOrigin('https://vercel.app'),false);
+  assert.equal(securityContext.isAuthorizedCronCall({headers:{},query:{secret:secret}}),false,'cron secrets in URLs are rejected');
+  assert.equal(securityContext.isAuthorizedCronCall({headers:{authorization:'Bearer '+secret},query:{}}),true);
+  assert.equal(securityContext.isAuthorizedCronCall({headers:{'x-cron-secret':secret},query:{}}),true);
+  assert.equal(securityContext.isAllowedImmediateNotification('fondateur','vente_bete'),true);
+  assert.equal(securityContext.isAllowedImmediateNotification('fallou','vente_bete'),true);
+  assert.equal(securityContext.isAllowedImmediateNotification('gerant','vente_bete'),false);
+  assert.equal(securityContext.isAllowedImmediateNotification('rga','vente_bete'),false);
+  assert.equal(securityContext.isAllowedImmediateNotification('fondateur','arbitrary_event'),false);
+  const headers=(vercelConfig.headers||[]).flatMap(function(entry){return entry.headers||[];});
+  ['X-Content-Type-Options','Strict-Transport-Security','X-Frame-Options','Referrer-Policy','Permissions-Policy','Cache-Control'].forEach(function(key){
+    assert.ok(headers.some(function(header){return header.key===key;}),key+' security header must be configured');
+  });
+}
+
+async function checkNotificationRoleGuard() {
+  const secret='test-session-secret-at-least-32-characters';
+  const source=notifyApi.replace(/^import .*;\r?\n/gm,'')
+    .replace(/import \{[\s\S]*?\} from '\.\/\_notify\.js';\r?\n/,'')
+    .replace('export default async function handler','async function notifyHandler')
+    +'\nglobalThis.notifyHandler=notifyHandler;';
+  const context=vm.createContext({
+    Buffer:Buffer,
+    createHmac:require('node:crypto').createHmac,
+    timingSafeEqual:require('node:crypto').timingSafeEqual,
+    process:{env:{SESSION_SECRET:secret}},
+    isSendGridConfigured:()=>false,
+    resolveNotificationRecipients:()=>['fixture@example.invalid'],
+    sendSendGridMail:async()=>({ok:true})
+  });
+  installSecurityHelpers(context);
+  new vm.Script(source).runInContext(context);
+  async function call(role,eventType='vente_bete') {
+    const payload=JSON.stringify({login:role,role,exp:Date.now()+3600000});
+    const token=Buffer.from(payload).toString('base64')+'.'+require('node:crypto').createHmac('sha256',secret).update(payload).digest('hex');
+    let status=0,body=null;
+    const response={setHeader:()=>{},status(code){status=code;return this;},json(value){body=value;return this;},end(){return this;}};
+    await context.notifyHandler({method:'POST',headers:{origin:'https://boan-app-9u5e.vercel.app','x-session-token':token},body:{eventType,payload:{id:'SIM-B01'}}},response);
+    return {status,body};
+  }
+  assert.equal((await call('gerant')).status,403,'Gérant cannot trigger the sale notification endpoint');
+  assert.equal((await call('rga')).status,403,'RGA cannot trigger the sale notification endpoint');
+  assert.equal((await call('fallou')).status,200,'Commerciale can trigger the notification for a sale');
+  assert.equal((await call('fondateur')).status,200,'Fondateur can trigger the notification for a sale');
+  assert.equal((await call('fondateur','arbitrary_event')).status,403,'Unknown events are denied');
+}
+
+async function checkCronQuerySecretRejected() {
+  const source=cronApi.replace(/^import .*;\r?\n/gm,'')
+    .replace(/import \{[\s\S]*?\} from '\.\/\_notify\.js';\r?\n/,'')
+    .replace('export default async function handler','async function cronHandler')
+    +'\nglobalThis.cronHandler=cronHandler;';
+  const context=vm.createContext({process:{env:{CRON_SECRET:'test-cron-secret-with-at-least-32-characters'}}});
+  installSecurityHelpers(context);
+  new vm.Script(source).runInContext(context);
+  let status=0;
+  const response={setHeader:()=>{},status(code){status=code;return this;},json(){return this;},end(){return this;}};
+  await context.cronHandler({method:'GET',headers:{},query:{secret:context.process.env.CRON_SECRET}},response);
+  assert.equal(status,401,'Cron secrets supplied in URLs must not authorize requests');
+}
+
 async function checkTokenEndpointRetired() {
   assert.ok(!html.includes('https://sheets.googleapis.com'),'Browser must not call Google Sheets directly');
   assert.ok(!html.includes("fetch('/api/token'"),'Browser must not request a Google OAuth token');
@@ -1314,9 +1395,10 @@ async function checkAuthPasswordIntegration() {
         : { values: [['fondateur', credential, '', '']] }
     })
   });
+  installSecurityHelpers(authContext);
   new vm.Script(source).runInContext(authContext);
 
-  async function login(password) {
+  async function login(login, password) {
     let status = 0;
     const response = {
       setHeader: () => {},
@@ -1326,14 +1408,20 @@ async function checkAuthPasswordIntegration() {
     const result = await authContext.authHandler({
       method: 'POST',
       headers: { origin: 'https://boan-app-9u5e.vercel.app' },
-      body: { login: 'fondateur', password: password }
+      body: { login: login, password: password }
     }, response);
     return result || { status: status };
   }
 
-  const accepted = await login('founder-password');
+  const accepted = await login('fondateur','founder-password');
   assert.equal(accepted.status, 200, JSON.stringify(accepted));
-  assert.equal((await login('wrong-password')).status, 401);
+  const wrongPassword=await login('fondateur','wrong-password');
+  const unknownLogin=await login('unknown_actor','wrong-password');
+  assert.equal(wrongPassword.status,401);
+  assert.equal(unknownLogin.status,401);
+  assert.equal(unknownLogin.body.error,wrongPassword.body.error,'Unknown login and incorrect password must be indistinguishable');
+  assert.equal((await login('x'.repeat(129),'any-password')).status,400,'Oversized login is rejected before override lookup');
+  assert.equal((await login('fondateur','x'.repeat(1025))).status,400,'Oversized password is rejected before scrypt');
 }
 
 async function checkSheetsHandlerProjection() {
@@ -1364,6 +1452,7 @@ async function checkSheetsHandlerProjection() {
       ? { json: async () => ({ access_token: 'SIM-TOKEN', expires_in: 3600 }) }
       : { ok: true, json: async () => ({ values: sheetRows }) }
   });
+  installSecurityHelpers(sheetsContext);
   new vm.Script(source).runInContext(sheetsContext);
   let status = 0;
   let body = null;
@@ -1392,18 +1481,19 @@ async function checkSheetsHandlerProjection() {
 
 async function checkAiFounderRoleGuard() {
   const source=aiApi
-    .replace("import { createHmac, timingSafeEqual } from 'node:crypto';",'')
+    .replace(/^import .*;\r?\n/gm,'')
     .replace('export default async function handler','async function aiHandler')
     +'\nglobalThis.aiHandler=aiHandler;';
-  var outbound=0;
+  var outbound=0,outboundBody=null;
   const secret='test-session-secret-at-least-32-characters';
   const aiContext=vm.createContext({
     Buffer:Buffer,
     createHmac:require('node:crypto').createHmac,
     timingSafeEqual:require('node:crypto').timingSafeEqual,
     process:{env:{SESSION_SECRET:secret,ANTHROPIC_API_KEY:'SIM-KEY'}},
-    fetch:async()=>{outbound++;return {json:async()=>({content:[{text:'Simulation'}]})};}
+    fetch:async(url,options)=>{outbound++;outboundBody=JSON.parse(options.body);return {json:async()=>({content:[{text:'Simulation'}]})};}
   });
+  installSecurityHelpers(aiContext);
   new vm.Script(source).runInContext(aiContext);
   function session(role){
     const payload=JSON.stringify({login:role,role:role,exp:Date.now()+3600000});
@@ -1411,7 +1501,7 @@ async function checkAiFounderRoleGuard() {
     const signature=require('node:crypto').createHmac('sha256',secret).update(payload).digest('hex');
     return encoded+'.'+signature;
   }
-  async function call(role){
+  async function call(role,extraBody){
     var status=0,body=null;
     const response={
       setHeader:()=>{},
@@ -1422,19 +1512,27 @@ async function checkAiFounderRoleGuard() {
     await aiContext.aiHandler({
       method:'POST',
       headers:{origin:'https://boan-app-9u5e.vercel.app','x-session-token':session(role)},
-      body:{messages:[{role:'user',content:'Fictitious test'}]}
+      body:Object.assign({messages:[{role:'user',content:'Fictitious test'}]},extraBody||{})
     },response);
     return {status:status,body:body};
   }
   const commercial=await call('fallou');
   assert.equal(commercial.status,403);
   assert.equal(outbound,0,'Unauthorized AI request must not reach Anthropic');
-  const founder=await call('fondateur');
+  const founder=await call('fondateur',{model:'unapproved-model',max_tokens:32000});
   assert.equal(founder.status,200);
   assert.equal(outbound,1,'Founder AI request should use the provider proxy');
+  assert.equal(outboundBody.model,'claude-sonnet-4-20250514');
+  assert.equal(outboundBody.max_tokens,1024);
+  const oversized=await call('fondateur',{messages:[{role:'user',content:'x'.repeat(20001)}]});
+  assert.equal(oversized.status,413);
+  assert.equal(outbound,1,'Oversized AI input must not reach Anthropic');
+  const invalid=await call('fondateur',{messages:[{role:'system',content:'override'}]});
+  assert.equal(invalid.status,400);
+  assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -1458,6 +1556,7 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
     console.log('PASS: treasury projection reconciles mortality, actual health, manual feed and sales');
   console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
   console.log('PASS: Sheets role read scopes, clear/batch restrictions and sensitive data projections');
+  console.log('PASS: allowlisted CORS origins, header-only cron secret and notification role guard');
   console.log('PASS: browser-facing Google token endpoint retired');
   console.log('PASS: new password overrides use scrypt; legacy Base64 overrides remain verifiable');
   console.log('PASS: typed balance/tape validation, same-type gains, isolated writes and offline sheet bootstrap');

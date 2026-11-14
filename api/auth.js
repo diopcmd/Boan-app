@@ -3,6 +3,7 @@
 
 import { createHmac, createSign } from 'node:crypto';
 import passwordHash from './password-hash.cjs';
+import { isAllowedOrigin } from './_security.js';
 
 const { verifyPassword } = passwordHash;
 
@@ -44,8 +45,11 @@ export default async function handler(req, res) {
 
   try {
     const { login, password } = req.body || {};
-    if (!login || !password) {
+    if (typeof login !== 'string' || typeof password !== 'string' || !login.trim() || !password) {
       return res.status(400).json({ ok:false, error: 'Identifiants manquants' });
+    }
+    if (login.length > 128 || password.length > 1024) {
+      return res.status(400).json({ ok:false, error: 'Identifiants trop longs' });
     }
 
     const loginKey = normalizeRoleKey(login);
@@ -70,7 +74,7 @@ export default async function handler(req, res) {
           if (overrideRow) {
             role = normalizeRoleKey(overrideRow[0]);
             user = USERS[role];
-            if (!user) return res.status(401).json({ ok:false, error: 'Identifiant inconnu' });
+            if (!user) return res.status(401).json({ ok:false, error: 'Identifiant ou mot de passe incorrect' });
             expectedPwd = user.pwd;
             if (overrideRow[1]) {
               expectedPwd = overrideRow[1];
@@ -90,7 +94,7 @@ export default async function handler(req, res) {
     }
 
     if (!user) {
-      return res.status(401).json({ ok:false, error: 'Identifiant inconnu' });
+      return res.status(401).json({ ok:false, error: 'Identifiant ou mot de passe incorrect' });
     }
 
     if (!user.pwd && !expectedPwd) {
@@ -100,7 +104,7 @@ export default async function handler(req, res) {
 
     const pwdMatch = verifyPassword(password, expectedPwd || user.pwd, passwordIsOverride);
     if (!pwdMatch) {
-      return res.status(401).json({ ok:false, error: 'Mot de passe incorrect' });
+      return res.status(401).json({ ok:false, error: 'Identifiant ou mot de passe incorrect' });
     }
 
     // Générer session token
@@ -147,7 +151,7 @@ export default async function handler(req, res) {
     });
 
   } catch(e) {
-    return res.status(500).json({ ok:false, error: 'Erreur serveur : ' + e.message });
+    return res.status(500).json({ ok:false, error: 'Erreur serveur' });
   }
 }
 
@@ -172,19 +176,4 @@ async function getGoogleToken() {
   const d = await r.json();
   if (d.access_token) { _tokenCache = { token:d.access_token, exp:Date.now()+(d.expires_in*1000) }; return d.access_token; }
   return null;
-}
-
-function isAllowedOrigin(origin) {
-  if (!origin) return true;
-
-  var configured = String(process.env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map(function(x) { return x.trim(); })
-    .filter(Boolean);
-  if (configured.indexOf(origin) >= 0) return true;
-
-  return origin.endsWith('.vercel.app')
-    || origin === 'https://vercel.app'
-    || origin === 'http://localhost:3000'
-    || origin === 'http://localhost:5000';
 }

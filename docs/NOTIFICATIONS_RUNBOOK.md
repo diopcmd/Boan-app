@@ -22,9 +22,10 @@ Ce runbook permet de:
 - API immediate: `api/notify-immediate.js`
   - exige `X-Session-Token` valide;
   - construit le message CNAAS;
+  - limite `vente_bete` aux sessions Fondateur/Commerciale;
   - envoie via SendGrid (ou simulation si non configure).
 - API cron: `api/cron.js`
-  - exige `CRON_SECRET` (Bearer, `x-cron-secret`, ou query `secret`);
+  - exige `CRON_SECRET` dans `Authorization: Bearer` ou `X-Cron-Secret`; aucune query string n’est acceptée.
   - lit `Ventes_CNAAS` et relance si age >= 24h et statut != DONE.
 - Helpers: `api/_notify.js`
   - resolution des destinataires et envoi SendGrid.
@@ -47,6 +48,9 @@ Obligatoires pour envoi reel:
 Obligatoires pour cron securise:
 - `CRON_SECRET` (32+ caracteres)
 
+Optionnel pour les previews Vercel:
+- `ALLOWED_ORIGINS` : origines exactes séparées par des virgules; ne pas autoriser `*.vercel.app`.
+
 Obligatoires pour lecture Google Sheets (job cron):
 - `SA_PRIVATE_KEY`
 - `SA_CLIENT_EMAIL`
@@ -61,31 +65,38 @@ Obligatoires pour endpoint immediate (auth session):
 
 ### Etape A - garde-fous API
 
-Attendu: les appels non autorises retournent `401`.
+Attendu: session/secret absent ou invalide = `401`; origine ou rôle interdit = `403`.
 
 1. Test cron sans secret
 ```powershell
 Invoke-WebRequest -Uri "https://boan-app-9u5e.vercel.app/api/cron" -Method GET
 ```
 
-2. Test cron avec mauvais secret
+2. Test cron avec mauvais secret dans le header
+```powershell
+Invoke-WebRequest -Uri "https://boan-app-9u5e.vercel.app/api/cron" -Headers @{ Authorization = "Bearer badsecret" } -Method GET
+```
+3. Vérifier qu’un secret fictif en query string est refusé (ne jamais mettre le vrai secret dans une URL)
 ```powershell
 Invoke-WebRequest -Uri "https://boan-app-9u5e.vercel.app/api/cron?secret=badsecret" -Method GET
 ```
 
-3. Test notify sans session token
+4. Test notify sans session token
 ```powershell
 Invoke-WebRequest -Uri "https://boan-app-9u5e.vercel.app/api/notify-immediate" -Method POST -ContentType "application/json" -Body '{"eventType":"vente_bete","payload":{"id":"TEST-001"}}'
 ```
 
 Resultat attendu:
-- tous ces appels doivent etre rejetes (401).
+Resultat attendu:
+- cron sans/mauvais secret et notification sans session : `401`;
+- origine non allowlistée et notification `vente_bete` depuis Gérant/RGA : `403`;
+- la suite `node scripts/test-gmq-sop.cjs` couvre les rôles et les secrets en query sans appel externe.
 
 ### Etape B - flux metier vente -> notification
 
 Attendu: apres une vraie vente en session authentifiee, `notify-immediate` repond `ok:true`.
 
-1. Se connecter avec un role autorise a saisir une vente.
+1. Une vraie vente déclenche un courriel si SendGrid est configuré. Ne pas utiliser une vente de production comme test; utiliser une configuration de test avec destinataires contrôlés.
 2. Enregistrer une vente test (ID explicite).
 3. Verifier la reponse reseau de `/api/notify-immediate`:
 - `ok:true`
@@ -105,7 +116,7 @@ Attendu: la vente apparait dans les taches CNAAS puis disparait apres action `Fa
 
 Attendu: si ventes en retard, cron retourne `sent:true` (ou `simulated:true` selon config mail).
 
-1. Appeler `/api/cron` avec secret valide depuis un canal securise.
+1. Appeler `/api/cron` avec `Authorization: Bearer <CRON_SECRET>` ou `X-Cron-Secret: <CRON_SECRET>` depuis un canal securise. Ne jamais placer le secret dans l’URL, qui peut être journalisée.
 2. Verifier la payload de retour:
 - `ok:true`
 - `job.overdueCount`
