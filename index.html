@@ -65,6 +65,8 @@ label{font-size:13px;color:#aaa;margin-bottom:5px;display:block}
 input,select,textarea{width:100%;background:#0f1a0f;border:1px solid #2a4a2a;color:#fff;padding:12px;border-radius:8px;font-size:16px;box-sizing:border-box;-webkit-appearance:none;appearance:none;font-family:inherit;transition:border-color .18s ease}
 input:focus,select:focus,textarea:focus{outline:none;border-color:#4caf50;box-shadow:0 0 0 3px rgba(76,175,80,0.12)}
 .frow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.contact-card .frow{min-width:0}
+@media(max-width:560px){.contact-card .frow{grid-template-columns:minmax(0,1fr)}}
 .rg{display:flex;gap:8px;flex-wrap:wrap}
 .rb{padding:8px 16px;border-radius:8px;border:1px solid #2a4a2a;color:#88aa88;cursor:pointer;font-size:14px;background:linear-gradient(180deg,rgba(30,46,30,.65),rgba(16,26,16,.8));box-shadow:inset 0 1px 0 rgba(160,200,160,.06);transition:background .18s ease,transform .12s ease,border-color .18s ease,box-shadow .18s ease}
 .rb:hover{border-color:#3d7a3d;box-shadow:0 2px 10px rgba(45,106,45,.16),inset 0 1px 0 rgba(180,220,180,.1)}
@@ -1502,6 +1504,10 @@ function _escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 var CONTACT_TYPES = ['CNAAS', 'VETERINAIRE', 'GENDARMERIE', 'URGENCE'];
+var CONTACT_DRAFTS = (function(){
+  var saved=lsGet('contacts_drafts');
+  return saved&&typeof saved==='object'&&!Array.isArray(saved)?saved:{};
+})();
 function _contactsNowLabel() {
   var n = _nowDakar();
   return today() + ' ' + (n.hour<10?'0':'') + n.hour + ':' + (n.minute<10?'0':'') + n.minute;
@@ -12055,7 +12061,7 @@ function viewLiv(){
         var statusCol = isActive ? '#4caf50' : (latest ? '#ff9800' : '#7a9a7a');
         var statusTxt = isActive ? 'Active' : (latest ? 'Inactive' : 'Non renseignée');
         var updatedTxt = latest && latest.updatedAt ? ('Mise à jour: ' + _escHtml(latest.updatedAt) + (latest.updatedBy ? (' · par ' + _escHtml(latest.updatedBy)) : '')) : 'Aucune fiche enregistrée';
-        return '<div class="card" style="margin-bottom:12px;padding:0;overflow:hidden;border-color:'+statusCol+'22">'
+        return '<div class="card contact-card" style="margin-bottom:12px;padding:0;overflow:hidden;border-color:'+statusCol+'22">'
           +'<button type="button" onclick="_toggleContactSection(\''+type+'\')" style="width:100%;background:linear-gradient(135deg,#0c170c,#111f11);border:none;color:inherit;padding:14px 14px 12px;cursor:pointer;text-align:left">'
             +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">'
               +'<div style="min-width:0">'
