@@ -574,20 +574,39 @@ body.light [style*="background:rgba(90,180,255,0.08)"]{background:rgba(26,58,122
 @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 .ai-pulse{animation:spin 1.2s linear infinite;display:inline-block}
 /* RAPPORTS — Hub centralisé */
-.rapports-container{display:flex;flex-direction:column;gap:16px;padding:14px 0}
-.rapports-section{background:#1a2e1a;border:1px solid #2a4a2a;border-radius:10px;padding:14px;margin-bottom:8px}
-.rapports-section-title{font-size:13px;font-weight:600;color:#88bb88;text-transform:uppercase;margin-bottom:10px;letter-spacing:.05em}
-.rapport-card{background:rgba(30,46,30,.5);border:1px solid #2d4a2d;border-radius:8px;padding:12px;margin-bottom:8px;display:flex;flex-direction:column;gap:8px}
-.rapport-title{font-weight:600;color:#fff;font-size:14px}
-.rapport-meta{display:flex;gap:12px;font-size:11px;flex-wrap:wrap}
-.rapport-meta span{color:#88aa88}
-.rapport-status{font-size:11px;font-weight:600}
-.rapport-note{font-size:11px;color:#7a9a7a}
-.rapport-actions{display:flex;gap:8px;flex-wrap:wrap}
-.rapport-actions button{padding:8px 14px;font-size:12px;width:auto;flex:1;min-width:90px}
-body.light .rapports-section{background:#fff;border-color:#c8dcc8}
-body.light .rapports-section-title{color:#2d6a2d}
-body.light .rapport-card{background:#f8faf8;border-color:#d8ead8}
+.cnt.rapports-page{width:100%;max-width:1080px;box-sizing:border-box;padding:20px 24px 24px}
+.rapports-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:4px 0 16px;border-bottom:1px solid #29432c}
+.rapports-heading h2{margin:0 0 4px;font-size:22px;color:#edf3ec}
+.rapports-heading p{margin:0;font-size:12px;color:#91a993}
+.rapports-overview{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.rapports-overview span{padding:5px 8px;border:1px solid #355039;border-radius:4px;color:#b9c9b9;font-size:10px;white-space:nowrap}
+.rapports-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:24px;padding-top:16px}
+.rapports-group{min-width:0}
+.rapports-section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 0 10px;border-bottom:1px solid #29432c}
+.rapports-section-title h3{margin:0;color:#d9e5d7;font-size:14px}
+.rapports-overline{margin-bottom:3px;color:#91a993;font-size:9px;font-weight:700;text-transform:uppercase}
+.rapport-count{min-width:24px;padding:4px 6px;border-radius:4px;background:#1c3020;color:#b9c9b9;font-size:11px;text-align:center}
+.rapport-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid #1d3321}
+.rapport-main{min-width:0}
+.rapport-title{margin:0 0 5px;color:#edf3ec;font-size:14px;font-weight:650}
+.rapport-meta{display:flex;gap:6px 12px;flex-wrap:wrap;color:#91a993;font-size:10px}
+.rapport-status{display:flex;align-items:center;gap:5px;margin-top:7px;font-size:11px;font-weight:650}
+.rapport-note{margin-top:3px;color:#91a993;font-size:10px;line-height:1.4}
+.rapport-actions{display:flex;align-items:center;gap:6px}
+.rapport-actions button{width:auto;min-width:0;padding:8px 10px;border-radius:4px;font-size:11px;white-space:nowrap}
+.rapport-actions .rapport-open{background:#2d6a2d;color:#fff}
+.rapport-actions .rapport-preview{width:36px;height:36px;padding:0;border:1px solid #355039;background:transparent;color:#b9c9b9}
+.rapports-empty{padding:14px 0;color:#91a993;font-size:12px}
+body.light .rapports-head{border-color:#d4e0d4}
+body.light .rapports-heading h2{color:#1a2e1a}
+body.light .rapports-overview span{border-color:#c8dcc8;color:#446044}
+body.light .rapports-section-title{border-color:#d4e0d4}
+body.light .rapports-section-title h3,body.light .rapport-title{color:#1a2e1a}
+body.light .rapport-count{background:#e8f1e8;color:#355035}
+body.light .rapport-card{border-color:#e0e8e0}
+body.light .rapport-meta,body.light .rapport-note{color:#557755}
+body.light .rapport-actions .rapport-preview{border-color:#c8dcc8;color:#355035}
+@media(max-width:560px){.cnt.rapports-page{max-width:100%;padding:14px 12px 20px}.rapports-head{align-items:flex-start;flex-direction:column}.rapports-overview{justify-content:flex-start}.rapport-card{grid-template-columns:minmax(0,1fr) auto;gap:8px}.rapport-actions{flex-direction:column;align-items:stretch}.rapport-actions .rapport-open{padding:8px 9px}}
 body.light .rapport-title{color:#1a2e1a}
 body.light .rapport-meta span{color:#557755}
 body.light .rapport-note{color:#557755}
@@ -733,19 +752,16 @@ function todayISO() {
   return n.year+'-'+(n.month<10?'0':'')+n.month+'-'+(n.day<10?'0':'')+n.day;
 }
 function nowHeure() { return _nowDakar().hour; }   // remplace nowHeure()
-function nowJour()  { return _nowDakar().weekday; } // remplace nowJour()
 function isoToFr(iso) { if(!iso) return today(); var p=iso.split('-'); return p[2]+'/'+p[1]+'/'+p[0]; }
-// Normalise les dates cycle en ISO (YYYY-MM-DD) pour éviter les mismatches FR/ISO.
 function normalizeCycleDate(v) {
   if (!v) return '';
   var s = String(v).trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  // Support formats FR souples: d/m/yyyy, dd/mm/yyyy, séparateurs / . -
   var m = s.match(/^(\d{1,2})[\/\.\-](\d{1,2})[\/\.\-](\d{4})$/);
   if (m) {
     var d = parseInt(m[1], 10), mo = parseInt(m[2], 10), y = parseInt(m[3], 10);
     if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) {
-      return y + '-' + (mo<10?'0':'') + mo + '-' + (d<10?'0':'') + d;
+      return y+'-'+(mo<10?'0':'')+mo+'-'+(d<10?'0':'')+d;
     }
   }
   // Support format US éventuel: mm/dd/yyyy (si ambiguïtés tranchables)
@@ -1435,7 +1451,9 @@ function _sopDoneBeteIds(evt, targetDate, ids, windowDays) {
 // Calcul semaine depuis date début
 // Libellé adaptatif GMQ : "Gain inter-pesée moyen" si peseeFreq > 7 jours, sinon "GMQ moyen"
 function _gmqLabel() {
-  return 'GMQ moyen';
+  if (typeof MOCK==='undefined'||!MOCK.gmqIncludesTape) return 'GMQ moyen';
+  var readings=typeof LIVE!=='undefined'&&LIVE.pesees||[];
+  return readings.some(function(p){return p.method!=='ESTIMÉE'&&(parseFloat(p.gmqDays)||0)>0;})?'GMQ mixte':'GMQ estimé';
 }
 function calcSemaine() {
   if (!CYCLE.dateDebut) return MOCK.sem;
@@ -1483,10 +1501,7 @@ function rebuildBeteList() {
 function _escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
-
 var CONTACT_TYPES = ['CNAAS', 'VETERINAIRE', 'GENDARMERIE', 'URGENCE'];
-var CONTACT_DRAFTS = lsGet('contacts_drafts') || {};
-
 function _contactsNowLabel() {
   var n = _nowDakar();
   return today() + ' ' + (n.hour<10?'0':'') + n.hour + ':' + (n.minute<10?'0':'') + n.minute;
@@ -3898,6 +3913,11 @@ function loadLiveData() {
         return _includePendingWrites(result.rows,range);
       });
     }
+    function _readOptionalFromAny(range,sids) {
+      return _readSharedRows(range,sids).then(function(result){
+        return _includePendingWrites(result.rows,range);
+      });
+    }
     function _readDirect(sid, range) {
       if (!sid) {
         LIVE._readWarnings.push(range);
@@ -3931,6 +3951,7 @@ function loadLiveData() {
       _isCommerciale ? Promise.resolve([]) : _readFromAny('Incidents!A5:G200', _sidIncidents, false),
       _isCommerciale ? Promise.resolve([]) : _readFromAny('Hebdomadaire!A4:H200', _sidHebdo, true),
       _isCommerciale ? Promise.resolve([]) : _readFromAny('SOP_Check!A4:H200', _sidSop, false),
+      _readOptionalFromAny('Pesees_Suivi!A4:I500',_sidPesees)
     ]).then(function(results) {
       var rowsPesees = results[0];
       var rowsStock  = results[1];
@@ -3943,6 +3964,7 @@ function loadLiveData() {
       var incidents  = (results[8] || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
       var bilans     = (results[9] || []).filter(function(r){ return r[0]; });
       var sops       = (results[10] || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
+      var rowsTypedPesees=results[11];
 
       // Sante_Mortalite → MOCK.betes + SPARK.betes (filtré par début de cycle)
       if (rowsSante !== null) {
@@ -4060,22 +4082,9 @@ function loadLiveData() {
       if (_urgLoaded && _urgLoaded.name) CYCLE.contactUrgence = _urgLoaded.name;
 
       // Pesées → MOCK.gmq + SPARK.gmq + LIVE.pesees (mis à jour à chaque refresh)
-      if (rowsPesees !== null) {
+      if (rowsPesees !== null || rowsTypedPesees !== null) {
         // Construire LIVE.pesees avec GMQ réel par bête (disponible dès Vague 1)
-        var _rawPv1 = rowsPesees.filter(function(r){ return r[0]&&r[1]&&parseFloat(r[3])>0; })
-          .map(function(r){
-            return {date:r[0]||'', id:r[1]||'', race:r[2]||'',
-              poids:parseFloat(r[3])||0, prev:parseFloat(r[4])||0,
-              gain:parseFloat(r[5])||0, gmq:0};
-          });
-        if (LIVE._readWarnings.indexOf('Pesees!A4:I200') !== -1) {
-          (LIVE.pesees || []).forEach(function(existing){
-            var exists = _rawPv1.some(function(p){
-              return p.id===existing.id && p.date===existing.date && p.poids===existing.poids;
-            });
-            if (!exists) _rawPv1.push(Object.assign({}, existing));
-          });
-        }
+        var _rawPv1 = _mergeGmqPesees(rowsPesees,rowsTypedPesees);
         _applyGmqToPesees(_rawPv1);
         LIVE.pesees = _rawPv1;
         _refreshGmqFromPesees(_rawPv1);
@@ -4551,9 +4560,10 @@ function saveBalanceWeighing() {
     if (!result||!result.ok) { WEIGHING_UI.error=result&&result.err||'Pesée non enregistrée'; r(); return result||{ok:false}; }
     WEIGHING_UI.message=result.pending?'Pesée réelle conservée; synchronisation en attente':'Pesée réelle enregistrée';
     WEIGHING_UI.mode='';
-    loadTypedWeighingHistory(form.id);
-    r();
-    return result;
+    return loadPesees().then(function(){return loadTypedWeighingHistory(form.id);}).then(function(){
+      r();
+      return result;
+    });
   });
 }
 
@@ -4570,9 +4580,10 @@ function saveTapeEstimate() {
     if (!result||!result.ok) { WEIGHING_UI.error=result&&result.err||'Estimation non enregistrée'; r(); return result||{ok:false}; }
     WEIGHING_UI.message=result.pending?'Estimation conservée; synchronisation en attente':'Estimation enregistrée';
     WEIGHING_UI.mode='';
-    loadTypedWeighingHistory(form.id);
-    r();
-    return result;
+    return loadPesees().then(function(){return loadTypedWeighingHistory(form.id);}).then(function(){
+      r();
+      return result;
+    });
   });
 }
 
@@ -4632,13 +4643,11 @@ function calculateTapeEstimate() {
 }
 
 function _typedWeighingToolsHtml() {
-  return '<div class="card" style="padding:12px;margin-bottom:10px">'
-    +'<div class="stitle">Nouvelles options de pesée</div>'
-    +'<div class="frow">'
-    +'<button type="button" class="btn-sec" onclick="openTypedWeighing(\'balance\')">⚖️ Pesée réelle (balance)</button>'
-    +'<button type="button" class="btn-sec" onclick="openTypedWeighing(\'tape\')">📏 Estimation (ruban métrique)</button>'
-    +'</div>'
-    +'<div style="font-size:11px;color:#88aa88;margin-top:8px">Les nouvelles mesures restent séparées du calcul GMQ actuel.</div>'
+  return '<div style="margin:12px 0;padding:12px;border:1px solid #594d30;border-left:4px solid #d2a653;border-radius:4px;background:#182018">'
+    +'<div style="font-size:14px;font-weight:700;color:#f0d48b">Pas de balance ?</div>'
+    +'<div style="font-size:12px;color:#c3d0c3;margin-top:3px">Estimez le poids avec le ruban métrique.</div>'
+    +'<button type="button" style="width:100%;margin-top:10px;padding:12px;background:#c99b45;color:#182018;border:0;border-radius:4px;font-size:14px;font-weight:700;cursor:pointer" onclick="openTypedWeighing(\'tape\')">📏 Estimer le poids au ruban</button>'
+    +'<div style="font-size:10px;color:#aab8aa;margin-top:7px">Estimation indicative · intégrée au GMQ mixte et aux autres vues</div>'
     +(WEIGHING_UI.message?'<div class="msg-ok">'+_escHtml(WEIGHING_UI.message)+'</div>':'')
     +'</div>';
 }
@@ -5674,7 +5683,8 @@ function _peseeReference(id, date, rows) {
     poids: parseFloat(animal.poidsEntree) || parseFloat(CYCLE.poidsDepart) || 270,
     date: entryDate,
     race: animal.race || '',
-    baseline: true
+    baseline: true,
+    method: 'ENTRÉE'
   };
   (rows || []).forEach(function(reading){
     var readingDate = _peseeDateValue(reading.date);
@@ -5682,10 +5692,54 @@ function _peseeReference(id, date, rows) {
     if (reading.id !== id || !readingDate || !currentDate || !isFinite(weight) || weight <= 0) return;
     if (readingDate >= currentDate || (entryDate && readingDate < entryDate)) return;
     if (!reference.date || readingDate >= reference.date) {
-      reference = {poids:weight, date:readingDate, race:reading.race || reference.race, baseline:false};
+      reference = {poids:weight, date:readingDate, race:reading.race || reference.race, baseline:false, method:reading.method||'INCONNUE'};
     }
   });
   return reference;
+}
+
+function _mergeGmqPesees(legacyRows, typedRows) {
+  var selected={};
+  var cycleStart=normalizeCycleDate(CYCLE.dateDebut);
+  if (!Array.isArray(legacyRows)) {
+    legacyRows=(LIVE.pesees||[]).filter(function(p){return p&&p.method!=='RÉELLE'&&p.method!=='ESTIMÉE';})
+      .map(function(p){return [p.date,p.id,p.race,p.poids];});
+  }
+  if (!Array.isArray(typedRows)) {
+    typedRows=(LIVE.pesees||[]).filter(function(p){return p&&['RÉELLE','ESTIMÉE'].indexOf(p.method)>=0;})
+      .map(function(p){return [p.date,p.time||'',p.id,p.method,p.poids,p.tp||'',p.length||'',p.observation||'',p.cycleStart||cycleStart||''];});
+  }
+  if (typeof _offlineWrites==='function') {
+    _offlineWrites().forEach(function(item){
+      if (item&&item.range&&item.range.split('!')[0]==='Pesees_Suivi'&&Array.isArray(item.vals)) typedRows.push(item.vals);
+    });
+  }
+  function add(record) {
+    var date=normalizeCycleDate(record.date);
+    var weight=parseFloat(record.poids);
+    if (!date||!record.id||!isFinite(weight)||weight<=0||(cycleStart&&date<cycleStart)) return;
+    if (record.cycleStart&&cycleStart&&normalizeCycleDate(record.cycleStart)!==cycleStart) return;
+    var method=record.method||'INCONNUE';
+    var priority=method==='RÉELLE'?3:method==='INCONNUE'?2:method==='ESTIMÉE'?1:0;
+    var key=record.id+'|'+date;
+    var current=selected[key];
+    if (current&&(current.priority>priority||(current.priority===priority&&String(current.record.time||'')>=String(record.time||'')))) return;
+    selected[key]={priority:priority,record:{date:record.date,id:record.id,race:record.race||'',poids:weight,time:record.time||'',method:method,cycleStart:record.cycleStart||'',source:record.source||''}};
+  }
+  (legacyRows||[]).forEach(function(row){
+    if (!row) return;
+    add({date:row[0],id:String(row[1]||'').trim(),race:row[2]||'',poids:row[3],method:'INCONNUE',source:'Pesees'});
+  });
+  (typedRows||[]).forEach(function(row){
+    if (!row||['RÉELLE','ESTIMÉE'].indexOf(row[3])<0) return;
+    add({date:row[0],time:row[1]||'',id:String(row[2]||'').trim(),poids:row[4],method:row[3],cycleStart:normalizeCycleDate(row[8])||'',source:'Pesees_Suivi'});
+  });
+  return Object.keys(selected).map(function(key){return selected[key].record;}).sort(function(a,b){
+    var da=normalizeCycleDate(a.date)||'',db=normalizeCycleDate(b.date)||'';
+    if (da!==db) return da<db?-1:1;
+    if (a.id!==b.id) return a.id<b.id?-1:1;
+    return String(a.time||'').localeCompare(String(b.time||''));
+  });
 }
 
 function _applyGmqToPesees(raw) {
@@ -5750,39 +5804,32 @@ function _refreshGmqFromPesees(pesees) {
   });
   var summary = _gmqSummary(cyclePesees);
   MOCK.gmq = summary.value;
+  MOCK.gmqIncludesTape = cyclePesees.some(function(p){return p.method==='ESTIMÉE'&&(parseFloat(p.gmqDays)||0)>0;});
   SPARK.gmq = cyclePesees.filter(function(p){return (parseFloat(p.gmqDays)||0)>0;})
     .slice(-7).map(function(p){return p.gmq;});
   return summary;
 }
 
-// Charge les pesées depuis Sheets pour les courbes de croissance
-// Seuls fondateur, gerant, rga ont accès aux pesées (pas commerciale)
+// Charge les pesées depuis Sheets pour le GMQ et les courbes de croissance
+// Commerciale reçoit une projection limitée des mesures typées pour le GMQ partagé.
 function loadPesees() {
   if (!S.user) return;
-  if (['fondateur', 'gerant', 'rga'].indexOf(S.user) === -1) return; // ✓ validation rôle
+  if (['fondateur', 'gerant', 'rga', 'commerciale'].indexOf(S.user) === -1) return;
   var sids = [SID.gerant, SID.fondateur].filter(function(sid,index,all){
     return sid && all.indexOf(sid)===index;
   });
   if (!sids.length) return;
-  return _readSharedRows('Pesees!A4:I200',sids).then(function(result) {
-    if (!result.rows) return;
-    if (!result.confirmed) LIVE.source = 'partial';
-    var rows = result.rows;
-    var raw = rows.filter(function(r){ return r[0] && r[1] && parseFloat(r[3])>0; })
-      .map(function(r){
-        return {
-          date:  r[0]||'',
-          id:    r[1]||'',
-          race:  r[2]||'',
-          poids: parseFloat(r[3])||0,
-          prev:  parseFloat(r[4])||0,
-          gain:  parseFloat(r[5])||0,
-          gmq:   null
-        };
-      });
-
+  return Promise.all([
+    _readSharedRows('Pesees!A4:I200',sids),
+    _readSharedRows('Pesees_Suivi!A4:I500',sids)
+  ]).then(function(results) {
+    var legacyResult=results[0],typedResult=results[1];
+    var pendingTyped=typeof _offlineWrites==='function'&&_offlineWrites().some(function(item){return item&&item.range&&item.range.split('!')[0]==='Pesees_Suivi'&&Array.isArray(item.vals);});
+    if (!legacyResult.rows&&!typedResult.rows&&!pendingTyped) return;
+    if (!legacyResult.confirmed) LIVE.source='partial';
+    var raw=_mergeGmqPesees(legacyResult.rows,typedResult.rows);
     _applyGmqToPesees(raw);
-    LIVE.pesees = raw;
+    LIVE.pesees=raw;
     _refreshGmqFromPesees(raw);
 
     // IDs uniques — seed avec CYCLE.betes ou fallback B01..BNN pour ne jamais perdre les bêtes non encore pesées
@@ -7042,7 +7089,7 @@ function buildAIContext() {
     'Poids départ moyen: ' + (CYCLE.poidsDepart||270) + ' kg',
     'Poids cible fin de cycle: ' + (CYCLE.poidsCible||400) + ' kg/bête',
     'Poids vente minimum: ' + (CYCLE.poidsVenteMin||340) + ' kg/bête',
-    'GMQ moyen actuel: ' + _gmqLiveAI + ' kg/j (cible >= ' + (CYCLE.gmqCible||1) + ' kg/j, warn < ' + (CYCLE.gmqWarn||0.8) + ' kg/j)' + (LIVE.loaded&&LIVE.pesees&&LIVE.pesees.length?' [donnée live]':' [estimation]'),
+    _gmqLabel()+' actuel: ' + _gmqLiveAI + ' kg/j (cible >= ' + (CYCLE.gmqCible||1) + ' kg/j, warn < ' + (CYCLE.gmqWarn||0.8) + ' kg/j)' + (LIVE.loaded&&LIVE.pesees&&LIVE.pesees.length?' [donnée live]':' [estimation]'),
     'Score santé troupeau: ' + _scoreSante + '/100',
     'Incidents ouverts: ' + _incOuvertsAI.length + (_incOuvertsAI.length ? ' — ' + _incResume : ''),
     'Ration du mois '+_feedPlanForDate(todayISO()).month+': '+_feedPlanSummary(todayISO())+' = '+_feedPlanForDate(todayISO()).totalPerHead+' kg/tête/jour; fourrage grossier à volonté non chiffré.',
@@ -7794,7 +7841,7 @@ function partagerKpiWhatsApp(){
     '📍 Cycle depuis le : '+debut,
     '─────────────────────',
     '🐮 Bêtes actives : *'+MOCK.betes+' / '+(CYCLE.nbBetes||4)+'*',
-    '📈 GMQ moyen : *'+gmqL+' kg/j*'+(gmqL>=(CYCLE.gmqCible||1)?' ✅':' ⚠️'),
+    '📈 '+_gmqLabel()+' : *'+gmqL+' kg/j*'+(gmqL>=(CYCLE.gmqCible||1)?' ✅':' ⚠️'),
     '🌾 Stock aliments : *'+(_hasStockData()?stockWeeks+' sem.':'inconnu')+'*'+(!_hasStockData()?' ⚠️':stockWeeks>=4?' ✅':stockWeeks>=2?' ⚠️':' 🔴'),
     '💰 Trésorerie : *'+Math.round(MOCK.treso/1000)+'k FCFA*'+(MOCK.treso>=600000?' ✅':' 🔴'),
     '─────────────────────',
@@ -8416,6 +8463,7 @@ function saveCycle(archiveConfirmed){
   LIVE.source    = 'loading';
   LIVE._histCycles = null;     // [fix] cache périmé — forcé à recharger depuis Sheets
   MOCK.gmq       = 0;   // 0 = pas de pesée encore — mis à jour par loadPesees
+  MOCK.gmqIncludesTape = false;
   MOCK.incidents = 0;
   MOCK.kpiDate   = null;
   MOCK.treso     = CYCLE.capital || 0;
@@ -8626,7 +8674,7 @@ function exportPDF() {
     doc.line(14, 42, 196, 42);
     var kpis = [
       ['Bêtes actives', MOCK.betes+' / '+(CYCLE.nbBetes||4)+' têtes', (function(){var mort=CYCLE.nbBetes>0?Math.round((LIVE.deceased||[]).length/(CYCLE.nbBetes||4)*100):0;return mort+'% mortalité'+(mort===0?' ✓':' ⚠');}())],
-      ['GMQ moyen', (function(){return MOCK.gmq;})()+' kg/j', 'Cible \u2265 '+(CYCLE.gmqCible||1)+' kg/j'],
+      [_gmqLabel(), (function(){return MOCK.gmq;})()+' kg/j', 'Cible \u2265 '+(CYCLE.gmqCible||1)+' kg/j'],
       ['Stock aliments', _hasStockData()?calcStockLocal()+' semaines':'Inconnu', !_hasStockData()?'Inventaire à saisir':calcStockLocal()>=4?'Suffisant ✓':calcStockLocal()>=2?'Attention ⚠':'Critique 🔴'],
       ['Trésorerie', fmt(MOCK.treso)+' FCFA', MOCK.treso>=600000?'Seuil OK':'Surveiller']
     ];
@@ -8888,25 +8936,27 @@ function renderRapports(){
   function navBtn(r){
     var nav=rapNav[r.id];
     var _idEsc = String(r.id||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
-    var act = '<button onclick="_openRapportPreview(\''+_idEsc+'\')">👁 Aperçu</button>';
+    var preview = '<button type="button" class="rapport-preview" title="Aperçu" aria-label="Aperçu" onclick="_openRapportPreview(\''+_idEsc+'\')">👁</button>';
     if(r.id==='rapport_wa'){
-      return act + '<button onclick="_sendRapportWA()">📤 Envoyer</button>';
+      return '<button type="button" class="rapport-open" onclick="_sendRapportWA()">Envoyer</button>' + preview;
     }
     if(nav){
       var _tabEsc = String(nav.tab||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
       var _subEsc = String(nav.sub||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
       var onclick='chTab(\''+_tabEsc+'\');'+(nav.sub?'chSub(\''+_subEsc+'\');':'')+'r()';
-      return act + '<button onclick="'+onclick+'">📂 Ouvrir le module</button>';
+      return '<button type="button" class="rapport-open" onclick="'+onclick+'">Ouvrir</button>' + preview;
     }
-    return act;
+    return preview;
   }
 
-  var html='<div class="cnt"><h2 style="margin-bottom:4px">📊 Rapports</h2>'
-    +'<div style="font-size:12px;color:#88aa88;margin-bottom:14px">Vue consolidée des rapports entrants et sortants</div>';
+  var html='<div class="cnt rapports-page"><header class="rapports-head">'
+    +'<div class="rapports-heading"><h2>📊 Rapports</h2><p>Suivi des informations reçues et des rapports à transmettre</p></div>'
+    +'<div class="rapports-overview"><span>'+entrants.length+' à recevoir</span><span>'+sortants.length+' à envoyer</span></div>'
+    +'</header><div class="rapports-grid">';
 
-  html+='<div class="rapports-section"><div class="rapports-section-title">📥 À Recevoir</div>';
+  html+='<section class="rapports-group"><div class="rapports-section-title"><div><div class="rapports-overline">Entrants</div><h3>À recevoir</h3></div><span class="rapport-count">'+entrants.length+'</span></div>';
   if(entrants.length===0){
-    html+='<div style="color:#88aa88;padding:12px">Aucun rapport entrant</div>';
+    html+='<div class="rapports-empty">Aucun rapport entrant pour ce rôle.</div>';
   }else{
     entrants.forEach(function(r){
       var _rtIn=_reportRuntime(r);
@@ -8916,18 +8966,16 @@ function renderRapports(){
         statusText:_rtIn.statusText||'', metaText:_rtIn.metaText||'',
         nav: rapNav[r.id] || null
       };
-      html+='<div class="rapport-card"><div class="rapport-title">'+r.titre+'</div>'
-        +'<div class="rapport-meta"><span>'+r.frequence+'</span><span>De: '+r.source+'</span></div>'
-        +_rtIn.status
-        +_rtIn.meta
-        +'<div class="rapport-actions">'+navBtn(r)+'</div></div>';
+      html+='<article class="rapport-card"><div class="rapport-main"><h4 class="rapport-title">'+_escHtml(r.titre||'Rapport')+'</h4>'
+        +'<div class="rapport-meta"><span>'+_escHtml(r.frequence||'Fréquence non définie')+'</span><span>De : '+_escHtml(r.source||'—')+'</span></div>'
+        +_rtIn.status+_rtIn.meta+'</div><div class="rapport-actions">'+navBtn(r)+'</div></article>';
     });
   }
-  html+='</div>';
+  html+='</section>';
 
-  html+='<div class="rapports-section"><div class="rapports-section-title">📤 À Envoyer</div>';
+  html+='<section class="rapports-group"><div class="rapports-section-title"><div><div class="rapports-overline">Sortants</div><h3>À envoyer</h3></div><span class="rapport-count">'+sortants.length+'</span></div>';
   if(sortants.length===0){
-    html+='<div style="color:#88aa88;padding:12px">Aucun rapport à envoyer</div>';
+    html+='<div class="rapports-empty">Aucun rapport à envoyer pour ce rôle.</div>';
   }else{
     sortants.forEach(function(r){
       var _rtOut=_reportRuntime(r);
@@ -8937,14 +8985,12 @@ function renderRapports(){
         statusText:_rtOut.statusText||'', metaText:_rtOut.metaText||'',
         nav: rapNav[r.id] || null
       };
-      html+='<div class="rapport-card"><div class="rapport-title">'+r.titre+'</div>'
-        +'<div class="rapport-meta"><span>'+r.frequence+'</span><span>Vers: '+r.cible+'</span></div>'
-        +_rtOut.status
-        +_rtOut.meta
-        +'<div class="rapport-actions">'+navBtn(r)+'</div></div>';
+      html+='<article class="rapport-card"><div class="rapport-main"><h4 class="rapport-title">'+_escHtml(r.titre||'Rapport')+'</h4>'
+        +'<div class="rapport-meta"><span>'+_escHtml(r.frequence||'Fréquence non définie')+'</span><span>Vers : '+_escHtml(r.cible||'—')+'</span></div>'
+        +_rtOut.status+_rtOut.meta+'</div><div class="rapport-actions">'+navBtn(r)+'</div></article>';
     });
   }
-  html+='</div></div>';
+  html+='</section></div></div>';
   return html;
 }
 
@@ -9445,7 +9491,7 @@ function buildSidebar(){
         +'<div class="sb-section-title">Fiches cette semaine</div>'
         +daysHtml+'</div>'
         +'<div class="sb-card">'
-        +'<div class="sb-row"><span class="sb-lbl">GMQ semaine</span><span class="sb-val '+(MOCK.gmq>=(CYCLE.gmqCible||1)?'kval-ok':MOCK.gmq>0?'kval-warn':'kval-warn')+'">'+( MOCK.gmq>0 ? MOCK.gmq : '—')+' kg/j'+(LIVE.loaded&&LIVE.pesees&&LIVE.pesees.length?' <span style="font-size:10px;color:#4caf50">🟢 live</span>':'')+'</span></div>'
+        +'<div class="sb-row"><span class="sb-lbl">'+_gmqLabel()+' semaine</span><span class="sb-val '+(MOCK.gmq>=(CYCLE.gmqCible||1)?'kval-ok':MOCK.gmq>0?'kval-warn':'kval-warn')+'">'+( MOCK.gmq>0 ? MOCK.gmq : '—')+' kg/j'+(LIVE.loaded&&LIVE.pesees&&LIVE.pesees.length?' <span style="font-size:10px;color:#4caf50">🟢 live</span>':'')+'</span></div>'
         +'<div class="sb-row"><span class="sb-lbl">Objectif</span><span style="font-size:12px;color:'+_calSub+'">&ge; '+(CYCLE.gmqCible||1)+' kg/j</span></div>'
         +'<div class="sb-row"><span class="sb-lbl">Incidents</span><span class="sb-val '+(HISTORY.filter(function(h){var d=new Date(_monday.getTime());var end=new Date(_monday.getTime()+6*86400000);var p=h.date.split('/');if(p.length!==3)return false;var hd=new Date(p[2],p[1]-1,p[0]);return h.type==='inc'&&hd>=d&&hd<=end;}).length>0?'kval-warn':'kval-ok')+'">'+(HISTORY.filter(function(h){var d=new Date(_monday.getTime());var end=new Date(_monday.getTime()+6*86400000);var p=h.date.split('/');if(p.length!==3)return false;var hd=new Date(p[2],p[1]-1,p[0]);return h.type==='inc'&&hd>=d&&hd<=end;}).length)+' cette sem.</span></div>'
         +(function(){
@@ -9601,7 +9647,7 @@ function buildSidebar(){
           }).length;
           return '<div class="sb-row"><span class="sb-lbl">Incidents cette semaine</span><span class="sb-val '+(nbInc>0?'kval-crit':'kval-ok')+'">'+nbInc+'</span></div>';
         })()
-        +'<div class="sb-row"><span class="sb-lbl">GMQ semaine</span><span class="sb-val '+(MOCK.gmq>=(CYCLE.gmqCible||1)?'kval-ok':MOCK.gmq>0?'kval-warn':'kval-warn')+'">'+(MOCK.gmq>0?MOCK.gmq:'—')+' kg/j</span></div>'
+        +'<div class="sb-row"><span class="sb-lbl">'+_gmqLabel()+' semaine</span><span class="sb-val '+(MOCK.gmq>=(CYCLE.gmqCible||1)?'kval-ok':MOCK.gmq>0?'kval-warn':'kval-warn')+'">'+(MOCK.gmq>0?MOCK.gmq:'—')+' kg/j</span></div>'
         +(function(){var _pFw=CYCLE.peseeFreq||30;var _pJw=joursSince('pesee');var _pClw=_pJw>=999?'kval-crit':_pJw>_pFw?'kval-crit':_pJw>_pFw-3?'kval-warn':'kval-ok';var _remw=_pFw-_pJw;var _pTxw=_pJw>=999?'\u2717 Aucune':_pJw>_pFw?'\u2717 Retard '+(_pJw-_pFw)+'j':_pJw>_pFw-3?(_remw===0?'\u26a0 Aujourd\'hui !':_remw===1?'\u26a0 Demain !':'\u26a0 Dans '+_remw+'j'):'\u2713 '+_pJw+'j / '+_pFw+'j';return '<div class="sb-row"><span class="sb-lbl">Pes\u00e9e (/'+_pFw+'j)</span><span class="sb-val '+_pClw+'">'+_pTxw+'</span></div>';})()
         +(function(){
           var _n3=_nowDakar();
@@ -9688,11 +9734,16 @@ function buildSidebar(){
       body='<div class="sb-card">'
         +(function(){ var td2=today(); var _nd48h=_nowDakar();var _y48h=new Date(_nd48h.year,_nd48h.month-1,_nd48h.day-1);var _yest48=(_y48h.getDate()<10?'0':'')+_y48h.getDate()+'/'+((_y48h.getMonth()+1)<10?'0':'')+(_y48h.getMonth()+1)+'/'+_y48h.getFullYear(); var ok=HISTORY.some(function(h){return (h.type==='fiche'||h.type==='pesee'||h.type==='sante'||h.type==='inc')&&(h.date===td2||h.date===_yest48);}); return '<div class="sb-row"><span class="sb-lbl">Données reçues</span><span class="'+(ok?'sb-ok':'sb-ko')+'">'+(ok?'reçues ✓':'en attente ✗')+'</span></div>'; })()
         +(function(){ var gmqOk=MOCK.gmq>=(CYCLE.gmqCible||1); var stkOk=_hasStockData()&&calcStockLocal()>=4; var ok=gmqOk&&stkOk; return '<div class="sb-row"><span class="sb-lbl">KPI cycle</span><span class="sb-val '+(ok?'kval-ok':'kval-crit')+'">'+(ok?'conforme ✓':'à revoir ✗')+'</span></div>'; })()
+        +(function(){ var _incRga=(LIVE.incidents||[]).filter(function(i){return i.clos!=='OUI';}).length; return _incRga>0?'<div class="sb-row" onclick="chTab(\'livrables\');chSub(\'incidents\');closeSB()" style="cursor:pointer"><span class="sb-lbl">⚠️ Incidents ouverts</span><span class="sb-val sb-ko">'+_incRga+' à traiter →</span></div>':''; })()
         +(function(){ var _pv=_getVenteCnaasPendingTasks().length; return '<div class="sb-row" onclick="chTab(\'livrables\');chSub(\'ventes\');closeSB()" style="cursor:pointer"><span class="sb-lbl">📞 Ventes CNAAS</span><span class="sb-val '+(_pv>0?'sb-ko':'sb-ok')+'">'+(_pv>0?_pv+' à traiter →':'aucune ✓')+'</span></div>'; })()
         +'</div>'
         +'<div class="sb-shortcut" onclick="chTab(\'livrables\');chSub(\'kpi\');closeSB()">'
         +'<div class="sb-shortcut-ico" style="background:#1a3a1a">📊</div>'
         +'<div><div style="font-size:13px;font-weight:600">KPI Mensuels</div><div style="font-size:11px;color:#88aa88">Suivi performance</div></div>'
+        +'</div>'
+        +'<div class="sb-shortcut" onclick="chTab(\'livrables\');chSub(\'incidents\');closeSB()">'
+        +'<div class="sb-shortcut-ico" style="background:#2a1a0a">⚠️</div>'
+        +'<div><div style="font-size:13px;font-weight:600">Incidents</div><div style="font-size:11px;color:#88aa88">Consulter & traiter</div></div>'
         +'</div>';
     } else {
       body='<div class="sb-card">'
@@ -10759,6 +10810,7 @@ function viewSaisie(){
       f.datePrev = ''; S.fp.datePrev = '';
       f.race = ''; S.fp.race = '';
       f._autoFilledBaseline = false; S.fp._autoFilledBaseline = false;
+      f._autoFilledMethod = ''; S.fp._autoFilledMethod = '';
       f._autoFilled = false; S.fp._autoFilled = false;
       f._autoFilledId = f.id; S.fp._autoFilledId = f.id;
     }
@@ -10771,12 +10823,14 @@ function viewSaisie(){
         f.prev = String(reference.poids);
         f.datePrev = _feedIso(reference.date);
         f._autoFilledBaseline = reference.baseline;
+        f._autoFilledMethod = reference.method||'';
         if (reference.race) f.race = reference.race;
       }
       f._autoFilled = true; S.fp._autoFilled = true;
     }
 
     // Calculs GMQ temps réel
+    var referenceLabel=f._autoFilledBaseline?'poids d’entrée':f._autoFilledMethod==='ESTIMÉE'?'estimation au ruban':f._autoFilledMethod==='RÉELLE'?'pesée balance':f._autoFilledMethod==='INCONNUE'?'pesée historique':'mesure précédente';
     var gain2 = f.poids && f.prev ? parseFloat((parseFloat(f.poids)-parseFloat(f.prev)).toFixed(1)) : null;
     var gmqRT = null, gmqJours = null;
     if (gain2 !== null && f.datePrev && f.date) {
@@ -10795,7 +10849,7 @@ function viewSaisie(){
       +'<div class="fg"><label>Race</label><select onchange="S.fp.race=this.value;r()"><option'+((!f.race||f.race==='Djakoré')?' selected':'')+'>Djakoré</option><option'+(f.race==='Gobra'?' selected':'')+'>Gobra</option><option'+(f.race==='Autre'||(f.race&&f.race!=='Djakoré'&&f.race!=='Gobra')?' selected':'')+'>Autre</option></select></div>'  +((f.race==='Autre'||(f.race&&f.race!=='Djakoré'&&f.race!=='Gobra'))?fl('Préciser la race','<input placeholder=" " value="'+(f.raceCustom||'')+'" oninput="S.fp.raceCustom=this.value">',f.raceCustom):'')
       +'<div class="frow">'
       +fl('Poids actuel (kg)','<input type="number" inputmode="decimal" placeholder=" " value="'+f.poids+'" oninput="S.fp.poids=this.value" onchange="r()">',f.poids)
-      +(f._autoFilled&&f.prev?'<div style="font-size:10px;color:#4caf50;margin-bottom:4px">✓ '+(f._autoFilledBaseline?'Référence : poids d’entrée du cycle':'Référence : dernière pesée du cycle')+'</div>':'')+fl('Poids précédent (kg)','<input type="number" inputmode="decimal" placeholder=" " value="'+f.prev+'" readonly>',f.prev)
+      +(f._autoFilled&&f.prev?'<div style="font-size:10px;color:#4caf50;margin-bottom:4px">✓ Référence : '+referenceLabel+'</div>':'')+fl('Poids précédent (kg)','<input type="number" inputmode="decimal" placeholder=" " value="'+f.prev+'" readonly>',f.prev)
       +'</div>'
       +fl('Date pesée précédente','<input type="date" value="'+(f.datePrev||'')+'" readonly>',f.datePrev)
       +(gain2 !== null ? '<div class="al '+(gain2>=0?'al-g':'al-r')+'" style="margin-bottom:8px">'
@@ -11064,7 +11118,11 @@ function viewSaisie(){
       +_pdCards
       +'</div>';
   }
-  if (S.sub==='pesee') form=_typedWeighingToolsHtml()+form+_typedWeighingHistoryHtml()+_typedWeighingModalHtml();
+  if (S.sub==='pesee') form=_typedWeighingToolsHtml()+form
+    +'<details style="margin-top:12px;border:1px solid #2a4a2a;border-radius:6px;padding:0 12px">'
+    +'<summary style="padding:12px 0;color:#a8bca9;font-size:13px;font-weight:600;cursor:pointer">Historique complémentaire — hors GMQ</summary>'
+    +_typedWeighingHistoryHtml()
+    +'</details>'+_typedWeighingModalHtml();
   return '<div class="cnt"><div class="subtabs">'+stabs+'</div>'+form+'</div>';
 }
 
@@ -11596,7 +11654,7 @@ function viewLiv(){
       +'</div></div>'
       +'<div class="card">'
       +'<div class="stitle">📊 Actuel vs Objectifs</div>'
-      + kpiBar('GMQ moyen',          actGMQ,    objGMQ,          ' kg/j', true)
+      + kpiBar(_gmqLabel(),          actGMQ,    objGMQ,          ' kg/j', true)
       +(function(){
         var _m = new Date().getMonth()+1;
         var _saison = (_m >= 6 && _m <= 10);

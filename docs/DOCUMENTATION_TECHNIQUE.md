@@ -24,12 +24,14 @@
 - Tests : `test-gmq-sop.cjs` couvre les scopes de lecture/écriture, les projections, les actions `clear`/batch et l’endpoint token retiré. Toute modification de rôle doit garder la simulation multi-rôles et la matrice API synchronisées.
 
 ## Onglets Gérant — suite de la revue locale
-## Pesées typées — ajout compatible
+## Pesée GMQ et historique complémentaire
 
 - `Saisie > Pesée` conserve son formulaire historique, `doSubmit('pesee')`, `_peseeReference()`, `_applyGmqToPesees()` et l’écriture `Pesees!A:I`.
-- Les parcours « Pesée réelle (balance) » et « Estimation (ruban métrique) » écrivent uniquement dans `Pesees_Suivi!A:I`, sur les copies Gérant et Fondateur. La feuille et son en-tête sont créés au premier append; le rejeu hors ligne assure également ce bootstrap.
+- `Saisie > Pesée` garde le formulaire GMQ historique (`doSubmit('pesee')`, `_peseeReference()`, `_applyGmqToPesees()`, `Pesees!A:I`). « Estimer avec le ruban » écrit dans `Pesees_Suivi!A:I`; les deux sources sont fusionnées en une série par `_mergeGmqPesees()` avant calcul dans `_refreshGmqFromPesees()`.
+- En absence de balance, une estimation valide contribue au GMQ et est conservée avec la méthode `ESTIMÉE`; la cible et les autres vues utilisent le `MOCK.gmq` commun, étiqueté « GMQ mixte » si une estimation contribue. Pour un même animal/date, la priorité est `RÉELLE` > historique `INCONNUE` > `ESTIMÉE`, sans double comptage. Le cycle est filtré via `cycleStart`; une ancienne estimation ne migre pas au cycle courant.
 - Colonnes : Date, Heure Dakar, IdBete, Type (`RÉELLE`/`ESTIMÉE`), Poids kg, TP cm, LC cm, Observation, Cycle début. Les anciennes lignes de `Pesees` restent sans modification et sont signalées « méthode non documentée » dans le nouvel historique.
 - L’historique individuel du sous-onglet Pesée combine les deux feuilles chronologiquement. Les gains sont comparés uniquement au même animal, type et cycle. `Pesees_Suivi` n’alimente pas `LIVE.pesees`, le GMQ historique, les courbes ou les projections financières.
+- L’historique individuel combine les deux feuilles chronologiquement et garde leur méthode. Le GMQ, les courbes et les projections utilisent les observations fusionnées, sans perdre l’étiquette de provenance; les détails de poitrine/longueur restent propres à l’historique ruban.
 - `services/weight-estimation.js` isole la formule indicative `(TP × TP × LC) / 10840`. Les contrôles imposent des dimensions positives et des bornes larges de 20–400 cm pour détecter les erreurs d’unité; ce ne sont pas des limites zootechniques validées.
 - Le service de formule est pré-caché par `sw.js` pour l’usage hors ligne. Tests Node et simulations Playwright n’utilisent que des données fictives; aucune migration de valeurs historiques n’est effectuée.
 

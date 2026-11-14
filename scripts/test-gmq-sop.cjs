@@ -18,10 +18,10 @@ const context = vm.createContext({
 });
 for (const name of [
   'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
-  '_sopEntryMatchesEvent', '_gmqLabel', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
+  '_sopEntryMatchesEvent', '_gmqLabel', '_mergeGmqPesees', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
   '_historyEntryKey', '_sopActiveBeteIds', '_sopDoneBeteIds',
   '_sopInlineSave', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
-  'loadLiveData', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
+  'loadLiveData', 'loadPesees', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
   'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError',
   '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue',
   '_openCycleInitModal', 'addModalStock', 'removeModalStock', '_ficheValidationError',
@@ -52,6 +52,23 @@ for (const name of [
 }
 
 assert.equal(context._gmqLabel(), 'GMQ moyen');
+assert.equal(context._gmqLabel(), 'GMQ moyen');
+context.CYCLE.dateDebut='2026-10-01';
+context.CYCLE.betes=[{id:'B01',poidsEntree:240,dateIntro:'2026-10-01'}];
+const mergedReadings=context._mergeGmqPesees([
+  ['11/10/2026','B01','Gobra',265],
+  ['15/10/2026','B01','Gobra',280]
+],[
+  ['13/10/2026','','B01','ESTIMÉE',275,150,120,'','2026-10-01'],
+  ['15/10/2026','','B01','ESTIMÉE',290,151,121,'','2026-10-01'],
+  ['15/10/2026','10:00','B01','RÉELLE',285,'','','','2026-10-01'],
+  ['18/10/2026','','B01','ESTIMÉE',300,152,122,'','2026-09-01']
+]);
+context._applyGmqToPesees(mergedReadings);
+assert.deepEqual(JSON.parse(JSON.stringify(mergedReadings.map(function(p){return p.method;}))),['INCONNUE','ESTIMÉE','RÉELLE']);
+assert.equal(mergedReadings[2].poids,285,'real weigh-in wins over a tape estimate on the same day');
+assert.equal(context._gmqSummary(mergedReadings).value,3.21,'the cycle GMQ includes valid tape estimates');
+context.CYCLE.betes=[];
 assert.equal(context._stockCoverageStatus(0,false),'unknown');
 assert.equal(context._stockCoverageStatus(0,true),'crit');
 assert.equal(context._stockCoverageStatus(1.9,true),'crit');
@@ -484,7 +501,7 @@ async function checkFieldBounds() {
 async function checkTypedWeighing() {
   const previous={
     cycle:context.CYCLE,live:context.LIVE,todayISO:context.todayISO,nowDakar:context._nowDakar,
-    sid:context.SID,ui:context.WEIGHING_UI,appendRow:context.appendRow,
+    sid:context.SID,user:context.S,mock:context.MOCK,spark:context.SPARK,offline:context._offlineWrites,ui:context.WEIGHING_UI,appendRow:context.appendRow,
     loadHistory:context.loadTypedWeighingHistory,readShared:context._readSharedRows,render:context.r,
     readSheet:context.readSheet,batchUpdate:context.sheetsProxyBatchUpdateSpreadsheet,
     sheetsProxy:context.sheetsProxy,ready:context._typedWeighingSheetReady,
@@ -498,7 +515,7 @@ async function checkTypedWeighing() {
     context.CYCLE={dateDebut:'2026-10-01',nbBetes:1,poidsDepart:270,betes:[
       {id:'B01',dateIntro:'2026-10-01',poidsEntree:270,race:'Gobra'}
     ]};
-    context.LIVE={beteIds:['B01'],deceased:[],sold:[]};
+    context.LIVE={beteIds:['B01'],deceased:[],sold:[],loaded:false};
     context.todayISO=()=> '2026-10-27';
     context._nowDakar=()=>({hour:12,minute:0});
 
@@ -527,7 +544,12 @@ async function checkTypedWeighing() {
     assert.equal(context._typedWeighingGain(comparable[4],comparable),null);
 
     context.SID={gerant:'SIM-G',fondateur:'SIM-F'};
+    context.SID={gerant:'SIM-G',fondateur:'SIM-F'};
+    context.S={user:'gerant'};
+    context.MOCK={gmq:0,betes:1};
+    context.SPARK={gmq:[]};
     context.r=()=>{};
+    context._readSharedRows=async range=>({confirmed:true,rows:range.indexOf('Pesees!')===0?[]:writes.filter(write=>write.range==='Pesees_Suivi!A:I').map(write=>write.values)});
     context.loadTypedWeighingHistory=()=>Promise.resolve([]);
     context.appendRow=async(sid,range,values)=>{writes.push({sid:sid,range:range,values:JSON.parse(JSON.stringify(values))});return{ok:true};};
     context.WEIGHING_UI={
@@ -543,6 +565,23 @@ async function checkTypedWeighing() {
     assert.ok(writes.every(write=>write.range==='Pesees_Suivi!A:I'));
     assert.deepEqual(writes.slice(0,2).map(write=>write.values[3]),['RÉELLE','RÉELLE']);
     assert.deepEqual(writes.slice(2).map(write=>write.values[3]),['ESTIMÉE','ESTIMÉE']);
+    assert.equal(context.LIVE.pesees.length,2,'measured and tape records both enter the shared GMQ series');
+    assert.ok(context.LIVE.pesees.some(function(reading){return reading.method==='ESTIMÉE';}));
+    assert.equal(context.MOCK.gmq,context._gmqSummary(context.LIVE.pesees).value);
+    assert.equal(context.MOCK.gmqIncludesTape,true);
+    assert.equal(context._gmqLabel(),'GMQ mixte');
+    context.LIVE.pesees=[{date:'13/10/2026',id:'B01',poids:290,method:'ESTIMÉE',gain:20,gmqDays:12,gmq:1.67}];
+    context._refreshGmqFromPesees(context.LIVE.pesees);
+    assert.equal(context._gmqLabel(),'GMQ estimé');
+    context.LIVE.pesees.push({date:'12/10/2026',id:'B01',poids:280,method:'INCONNUE',gain:10,gmqDays:11,gmq:0.91});
+    context._refreshGmqFromPesees(context.LIVE.pesees);
+    assert.equal(context._gmqLabel(),'GMQ mixte');
+    assert.equal(context._gmqLabel(),'GMQ mixte');
+    context._offlineWrites=()=>[{range:'Pesees_Suivi!A:I',sid:'SIM-G',vals:writes[2].values}];
+    context._readSharedRows=async()=>({confirmed:false,rows:null});
+    await context.loadPesees();
+    assert.equal(context.LIVE.pesees.length,2,'offline typed rows remain in the merged series without duplication');
+    assert.equal(context.MOCK.gmq,1.67);
     assert.ok(html.includes("writeAll([SID.gerant,SID.fondateur],'Pesees!A:I'"),'The original weighing writer must remain intact');
 
     context.WEIGHING_UI={mode:'',saving:false,error:'',message:'',balance:{},tape:{},history:{id:'',loading:false,error:'',records:[],requestId:0}};
@@ -596,6 +635,10 @@ async function checkTypedWeighing() {
     context.todayISO=previous.todayISO;
     context._nowDakar=previous.nowDakar;
     context.SID=previous.sid;
+    context.S=previous.user;
+    context.MOCK=previous.mock;
+    context.SPARK=previous.spark;
+    context._offlineWrites=previous.offline;
     context.WEIGHING_UI=previous.ui;
     context.appendRow=previous.appendRow;
     context.loadTypedWeighingHistory=previous.loadHistory;
@@ -1153,7 +1196,8 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('gerant','F','Pesees_Suivi!A4','write',{values:['09/11/2026','','SIM-B01','INCONNUE',290,150,120,'','2026-10-01']}).ok,false);
   assert.equal(authorize('gerant','F','Pesees_Suivi!A1','write',{values:['Date','Heure','Bete ID','Type','Poids kg','TP cm','LC cm','Observation','Cycle debut']}).ok,true);
   assert.equal(authorize('gerant','F','Pesees_Suivi!A1','write',{values:['arbitrary header']}).ok,false);
-  assert.equal(authorize('commerciale','F','Pesees_Suivi!A4:H200','read').ok,false);
+  assert.equal(authorize('commerciale','F','Pesees_Suivi!A4:I500','read').ok,true,'Commerciale can read the typed weights needed for shared GMQ');
+  assert.equal(authorize('commerciale','F','Pesees_Suivi!A4','append',{values:['09/11/2026','13:30','SIM-B01','ESTIMÉE',290,150,120,'Simulation','2026-10-01']}).ok,false);
   assert.equal(authorize('commerciale','F','Pesees_Suivi!A4','append',{values:['09/11/2026','13:30','SIM-B01','ESTIMÉE',290,150,120,'Simulation','2026-10-01']}).ok,false);
   assert.equal(authorize('fondateur','F','KPI_Mensuels!A4:K50','read').ok,true);
   assert.equal(authorize('fondateur','F','Config_Passwords!A:D','read').ok,false);
@@ -1199,6 +1243,10 @@ function checkSheetsAuthorization() {
     ['01/10/2026','SIM-B01','Secret symptom','Secret treatment',50000,'Secret result','OUI','BCS','muqueuse','SOP label','SOP ID']
   ])));
   assert.deepEqual(commercialHealth,[['01/10/2026','SIM-B01','','','','','OUI']]);
+  const commercialTypedWeight=JSON.parse(JSON.stringify(policy.projectReadValues('commerciale','Pesees_Suivi',[
+    ['09/11/2026','','SIM-B01','ESTIMÉE',290,150,120,'Private observation','2026-10-01']
+  ])));
+  assert.deepEqual(commercialTypedWeight,[['09/11/2026','','SIM-B01','ESTIMÉE',290,'','','','2026-10-01']],'Commerciale GMQ projection omits tape dimensions and observation but retains cycle start');
   const gerantSales=JSON.parse(JSON.stringify(policy.projectReadValues('gerant','Ventes_Betes',[
     ['01/10/2026','SIM-B01','Gobra',390,2100,819000,'Buyer name','+221700000000']
   ])));

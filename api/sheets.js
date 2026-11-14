@@ -395,7 +395,7 @@ var ROLE_READABLE_SHEETS = {
   fondateur: ['*'],
   gerant: ['Config_Cycle', 'Config_App', 'Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Pesees_Suivi', 'Sante_Mortalite', 'Hebdomadaire', 'Ventes_Betes', 'KPI_Mensuels', 'KPI_Hebdo'],
   rga: ['*'],
-  fallou: ['Config_Cycle', 'Config_App', 'Pesees', 'Stock_Nourriture', 'Sante_Mortalite', 'Ventes_Betes', 'Suivi_Marche', 'Suivi_Aliments', 'Ventes_CNAAS']
+  fallou: ['Config_Cycle', 'Config_App', 'Pesees', 'Pesees_Suivi', 'Stock_Nourriture', 'Sante_Mortalite', 'Ventes_Betes', 'Suivi_Marche', 'Suivi_Aliments', 'Ventes_CNAAS']
 };
 
 function normalizeRole(role) {
@@ -448,6 +448,12 @@ function projectReadValues(role, sheet, values) {
     return (values || []).map(function(row){
       row = row || [];
       return [row[0] || '', row[1] || '', '', '', '', '', row[6] || ''];
+    });
+  }
+  if (role === 'fallou' && sheet === 'Pesees_Suivi') {
+    return (values || []).map(function(row){
+      row = row || [];
+      return [row[0] || '', row[1] || '', row[2] || '', row[3] || '', row[4] || '', '', '', '', row[8] || ''];
     });
   }
   if (role === 'gerant' && sheet === 'Ventes_Betes') {
