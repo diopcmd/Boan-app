@@ -38,7 +38,8 @@ Google OAuth reste côté serveur : le navigateur ne reçoit aucun access token.
 - Cycles : cycle actif visible et cycles clôturés archivés.
 - Rapports : aucun chargement Marché dans le rendu ; `chTab()` ferme `_rapportOpen` et `_rapportData`.
 - Cycle : aucune suppression opérationnelle avant confirmation de l’archive précédente.
-- Aliments du plan : Maïs pilé, Ripas et Koray (ration déduite automatiquement). Ruminant : hors ration, consommation saisie à la main (« Consommé »). Seul le Fondateur enregistre les arrivages. Ne pas renommer Ripas en une catégorie générique sans confirmation fournisseur.
+- Plan alimentaire : le Fondateur configure dans `Saisie > Aliments` les quantités quotidiennes par tête des phases M1 et M2+, avec une date d’effet future. Les versions sont stockées dans `Config_App` (`feedPlanVersions`) et `_feedPlanForDate()` sélectionne le plan applicable sans recalcul rétroactif. Ripas, Maïs pilé, Koray et Ruminant sont configurables ; Ruminant reste une ligne quotidienne distincte dans l’affichage. Le Gérant consulte la prescription en lecture seule et n’a qu’un signalement « Signaler une difficulté » ; il ne modifie ni ration ni stock et ne peut pas substituer d’aliment. Les arrivages restent Fondateur uniquement. Ne pas renommer Ripas en catégorie générique sans confirmation fournisseur.
+- Couverture de stock : objectif vert à partir de **4 semaines** ; orange de **2 à moins de 4 semaines** (préparer le réapprovisionnement) ; rouge sous **2 semaines** (appeler la Direction). Distinguer « stock inconnu » d’un zéro confirmé. Le drapeau `Stock_Nourriture` signale sous l’objectif (`<4`). L’alerte de fraîcheur d’inventaire (>14 jours) reste indépendante de la couverture.
 
 ---
 

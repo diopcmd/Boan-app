@@ -387,7 +387,7 @@ var KNOWN_SHEETS = [
 
 var ROLE_WRITABLE_SHEETS = {
   fondateur: ['*'],
-  gerant: ['Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Pesees_Suivi', 'Sante_Mortalite', 'Hebdomadaire', 'KPI_Mensuels', 'KPI_Hebdo'],
+  gerant: ['Fiche_Quotidienne', 'SOP_Check', 'Incidents', 'Pesees', 'Pesees_Suivi', 'Sante_Mortalite', 'Hebdomadaire', 'KPI_Mensuels', 'KPI_Hebdo'],
   rga: ['SOP_Check', 'Incidents', 'Sante_Mortalite', 'Hebdomadaire', 'Config_Cycle', 'Ventes_CNAAS', 'Contacts_Refs'],
   fallou: ['Suivi_Marche', 'Suivi_Aliments', 'Ventes_Betes', 'Ventes_CNAAS']
 };
@@ -521,13 +521,25 @@ function canWriteDataValues(role, sheet, values) {
     }
     return false;
   }
-  if(role!=='gerant'||(sheet!=='KPI_Mensuels'&&sheet!=='KPI_Hebdo')) return true;
+  if(role!=='gerant') return true;
   if(!Array.isArray(row)) return false;
   function onlyColumns(columns){
     return row.every(function(value,index){
       return columns.indexOf(index)>=0||value===''||value===null||value===undefined;
     });
   }
+  if(sheet==='Hebdomadaire') return row[3]===''||row[3]===null||row[3]===undefined
+    ? onlyColumns([0,1,2,4,5,6,7]) : false;
+  if(sheet==='KPI_Hebdo') {
+    var isYesNoValue=function(value){return value===''||value===null||value==='OUI'||value==='NON';};
+    return /^S\d+$/.test(String(row[0]||''))
+      && isFinite(Number(row[1]))&&Number(row[1])>=0
+      && (row[2]===''||row[2]===null||row[2]===undefined)
+      && isYesNoValue(row[5])&&isYesNoValue(row[7])
+      && (row[9]===''||row[9]===null||typeof row[9]==='string')
+      && onlyColumns([0,1,5,7,9]);
+  }
+  if(sheet!=='KPI_Mensuels') return true;
   if(sheet==='KPI_Mensuels') {
     if(!/^\d{2}\/\d{2}\/\d{4}$/.test(String(row[0]||''))) return false;
     if(row[1]==='DECES') {
@@ -537,16 +549,9 @@ function canWriteDataValues(role, sheet, values) {
     if((Number(row[8])===0||Number(row[8])===1)
       && (row[10]===''||row[10]===null||/^Incident G[23]$/.test(String(row[10])))
       && onlyColumns([0,8,10])) return true;
-    if(Number(row[3])>=0&&row[3]!==''&&onlyColumns([0,3])) return true;
     return Number(row[6])>0&&onlyColumns([0,6]);
   }
-  var isYesNo=function(value){return value===''||value===null||value==='OUI'||value==='NON';};
-  return /^S\d+$/.test(String(row[0]||''))
-    && isFinite(Number(row[1]))&&Number(row[1])>=0
-    && isFinite(Number(row[2]))&&Number(row[2])>=0
-    && isYesNo(row[5])&&isYesNo(row[7])
-    && (row[9]===''||row[9]===null||typeof row[9]==='string')
-    && onlyColumns([0,1,2,5,7,9]);
+  return false;
 }
 function isPeseesSuiviHeader(role, range, values) {
   if ((role !== 'fondateur' && role !== 'gerant') || range !== 'Pesees_Suivi!A1') return false;

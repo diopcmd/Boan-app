@@ -30,12 +30,13 @@ for (const name of [
   '_appendTypedWeighingRow', 'saveBalanceWeighing', 'saveTapeEstimate', 'loadTypedWeighingHistory',
   'ensureTypedWeighingSheet',
   '_replayOfflineWrite',
-  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_sidebarStockStatus',
+  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
-  '_feedPlanTypes', '_feedMovementSummary', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe'
+  '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe',
+  '_feedPlanEditorBase', '_nextFeedPlanDate', '_feedPlanEditorValidationError', 'openFeedPlanEditor', 'saveFeedPlanVersion'
 ]) {
   const start = html.indexOf('function ' + name + '(');
   assert.ok(start >= 0, name + ' must exist');
@@ -51,6 +52,17 @@ for (const name of [
 }
 
 assert.equal(context._gmqLabel(), 'GMQ moyen');
+assert.equal(context._stockCoverageStatus(0,false),'unknown');
+assert.equal(context._stockCoverageStatus(0,true),'crit');
+assert.equal(context._stockCoverageStatus(1.9,true),'crit');
+assert.equal(context._stockCoverageStatus(2,true),'warn');
+assert.equal(context._stockCoverageStatus(3.9,true),'warn');
+assert.equal(context._stockCoverageStatus(4,true),'ok');
+assert.equal(context._stockCoverageStatus(null,true),'unknown');
+assert.equal(context._stockCoverageAlert(1.9,true,'NON','Direction'),'APPELER DIRECTION');
+assert.equal(context._stockCoverageAlert(2,true,'NON','Direction'),'PRÉPARER LE RÉAPPROVISIONNEMENT');
+assert.equal(context._stockCoverageAlert(3.9,true,'OUI','Direction'),'APPELER DIRECTION');
+assert.equal(context._stockCoverageAlert(4,true,'NON','Direction'),'SEMAINE OK');
 assert.equal(weightEstimation.estimateWeightFromTape(150, 120), 150 * 150 * 120 / 10840);
 assert.equal(weightEstimation.estimateWeightFromTape('150,5', '120'), 150.5 * 150.5 * 120 / 10840);
 for (const value of ['', '0', '-1', 'NaN', 'Infinity']) {
@@ -401,7 +413,7 @@ function checkFiche() {
   assert.equal(context._ficheValidationError({...complete,nourris:'NON',incident:'OUI'}),'');
 }
 
-function checkFieldBounds() {
+async function checkFieldBounds() {
   context.CYCLE = {dateDebut:'2026-10-01',nbBetes:2,poidsDepart:270,alimentTypes:['Ripas'],betes:[
     {id:'B01',dateIntro:'2026-10-01',poidsEntree:270},
     {id:'B02',dateIntro:'2026-10-10',poidsEntree:280}
@@ -425,7 +437,7 @@ function checkFieldBounds() {
     assert.ok(context._santeValidationError({...health,...invalid}));
   }
   assert.equal(context._santeValidationError({...health,dec:'OUI'}),'');
-  context.S = {fst:{stockInput:'Ripas',mvts:[]}};
+  context.S = {user:'fondateur',fst:{stockInput:'Ripas',mvts:[]}};
   context._feedCanonicalType = value => value;
   const input = {value:''};
   context.document = {getElementById:id=>id==='stk-kg-inp'?input:null};
@@ -446,6 +458,16 @@ function checkFieldBounds() {
   assert.equal(context._sopValidationError(sop),'');
   for (const field of ['net','des','rat','eau','stk','san']) assert.ok(context._sopValidationError({...sop,[field]:''}));
   assert.ok(context._sopValidationError({...sop,date:'2027-01-01'}));
+  context.S={user:'gerant'};
+  assert.equal(context._bilanValidationError({nb:2,stk:'',sem:'2'}),'','Gerant may submit a weekly report without entering stock');
+  assert.match(context._bilanValidationError({nb:2,stk:'3.5',sem:'2'}),/ne peut pas être modifié/,'Gerant cannot enter stock in the weekly report');
+  context.S={user:'gerant',fst:{stockInput:'Ripas',stockKg:'15',mvts:[]}};
+  context.r=()=>{};
+  assert.equal((await context.doSubmit('stock')).ok,false,'Gérant direct stock submission must be refused');
+  assert.equal(context.S.fst.mvts.length,0);
+  context.addStockLigne('corriger');
+  assert.equal(context.S.fst.mvts.length,0,'Gérant direct addStockLigne call must not change stock');
+  context.S={user:'fondateur'};
   assert.equal(context._bilanValidationError({nb:0,stk:0,sem:'2',nou:'',inc:'',poi:''}),'');
   for (const summary of [{nb:'',stk:'0',sem:'2'},{nb:'1',stk:'-1',sem:'2'},{nb:'1',stk:'0',sem:'0'}]) assert.ok(context._bilanValidationError(summary));
   context.calcSemaine=()=>4;
@@ -590,6 +612,86 @@ async function checkTypedWeighing() {
     context._removeOfflineWrite=previous.removeOffline;
     context._clearSheetReadCache=previous.clearReadCache;
     context._columnName=previous.columnName;
+  }
+  return checkFeedPlanVersions();
+}
+
+async function checkFeedPlanVersions() {
+  const previous={cycle:context.CYCLE,todayISO:context.todayISO,user:context.S,sync:context._syncConfigApp,render:context.r,editor:context.FEED_PLAN_EDITOR,m1:context.FEED_PLAN_MONTH_1,m2:context.FEED_PLAN_MONTH_2,feeds:context.FEED_PLAN_FEEDS,version:context.FEED_PLAN_VERSION};
+  try {
+    context.FEED_PLAN_MONTH_1=[{name:'Matin',items:[{type:'Ripas',kg:2},{type:'Maïs pilé',kg:1}]},{name:'Après-midi',roughage:true,items:[]},{name:'Soir',items:[{type:'Ripas',kg:2},{type:'Maïs pilé',kg:1}]}];
+    context.FEED_PLAN_MONTH_2=[{name:'Matin',items:[{type:'Ripas',kg:2},{type:'Maïs pilé',kg:1},{type:'Koray',kg:2}]},{name:'Après-midi',roughage:true,items:[]},{name:'Soir',items:[{type:'Ripas',kg:1},{type:'Maïs pilé',kg:2},{type:'Koray',kg:1}]}];
+    context.FEED_PLAN_FEEDS=['Ripas','Maïs pilé','Koray','Ruminant'];
+    context.FEED_PLAN_VERSION='boan-meals-v1';
+    context.CYCLE={dateDebut:'2026-11-01',nbBetes:2,feedPlanVersions:[]};
+    context.todayISO=()=> '2026-11-14';
+    context.FEED_PLAN_EDITOR={open:false,effectiveFrom:'',phases:{M1:{},'M2+':{}},error:'',saving:false};
+    const defaultsMonth1=context._feedPlanForDate('2026-11-14');
+    const defaultsMonth2=context._feedPlanForDate('2026-12-01');
+    assert.deepEqual(JSON.parse(JSON.stringify(defaultsMonth1.perHead)),{'Ripas':4,'Maïs pilé':2,'Koray':0,'Ruminant':0});
+    assert.equal(defaultsMonth1.totalPerHead,6);
+    assert.equal(defaultsMonth2.totalPerHead,9);
+    context.CYCLE.feedPlanVersions=[
+      {id:'plan-2026-11-15',effectiveFrom:'2026-11-15',phases:{
+        M1:{'Ripas':3,'Maïs pilé':2,'Koray':0,'Ruminant':1},
+        'M2+':{'Ripas':4,'Maïs pilé':3,'Koray':2,'Ruminant':1}
+      }},
+      {id:'plan-2026-12-20',effectiveFrom:'2026-12-20',phases:{
+        M1:{'Ripas':2,'Maïs pilé':2,'Koray':0,'Ruminant':1},
+        'M2+':{'Ripas':3,'Maïs pilé':3,'Koray':2,'Ruminant':3}
+      }}
+    ];
+    const before=context._feedPlanForDate('2026-11-14');
+    const firstPhase=context._feedPlanForDate('2026-11-15');
+    const secondPhase=context._feedPlanForDate('2026-12-15');
+    const nextVersion=context._feedPlanForDate('2026-12-20');
+    assert.equal(before.totalPerHead,6,'A future version must not change today’s legacy ration');
+    assert.equal(firstPhase.totalPerHead,6);
+    assert.equal(firstPhase.version,'plan-2026-11-15');
+    assert.equal(firstPhase.dailyItems.length,1);
+    assert.equal(firstPhase.dailyItems[0].type,'Ruminant');
+    assert.equal(firstPhase.perHead.Ruminant,1);
+    assert.equal(secondPhase.totalPerHead,10,'M2+ uses its configured daily quantities');
+    assert.equal(secondPhase.month,2);
+    assert.equal(nextVersion.version,'plan-2026-12-20');
+    assert.equal(nextVersion.totalPerHead,11);
+
+    context.S={user:'fondateur'};
+    context.r=()=>{};
+    context._syncConfigApp=async()=>({ok:true});
+    context.openFeedPlanEditor();
+    assert.equal(context.FEED_PLAN_EDITOR.effectiveFrom,'2026-11-15');
+    assert.equal(context.FEED_PLAN_EDITOR.phases.M1.Ruminant,1,'Editor starts from the plan active on its effective date');
+    assert.equal(context.FEED_PLAN_EDITOR.phases['M2+'].Ruminant,1,'Future plans do not seed earlier edits');
+    context.FEED_PLAN_EDITOR.phases.M1.Ruminant='1';
+    context.FEED_PLAN_EDITOR.phases['M2+'].Ruminant='1';
+    assert.equal(await context.saveFeedPlanVersion().then(function(result){return result.ok;}),true);
+    assert.equal(context.CYCLE.feedPlanVersions.length,3);
+    assert.equal(context._feedPlanForDate('2026-11-14').totalPerHead,6);
+    assert.equal(context._feedPlanForDate('2026-11-15').perHead.Ruminant,1);
+
+    context.S={user:'gerant'};
+    context.FEED_PLAN_EDITOR={open:true,saving:false,error:'',effectiveFrom:'2026-11-20',phases:{M1:{'Ripas':3},'M2+':{'Ripas':3}}};
+    assert.equal((await context.saveFeedPlanVersion()).ok,false,'Gérant cannot publish a ration');
+    assert.equal(context.CYCLE.feedPlanVersions.length,3);
+
+    context.S={user:'fondateur'};
+    context.FEED_PLAN_EDITOR={open:true,saving:false,error:'',effectiveFrom:'2026-11-20',phases:{M1:{'Ripas':3},'M2+':{'Ripas':3}}};
+    context._syncConfigApp=async()=>({ok:false,err:'fixture failure'});
+    const failed=await context.saveFeedPlanVersion();
+    assert.equal(failed.ok,false);
+    assert.equal(context.CYCLE.feedPlanVersions.length,3,'Failed sync rolls back the unpublished plan');
+  } finally {
+    context.CYCLE=previous.cycle;
+    context.todayISO=previous.todayISO;
+    context.S=previous.user;
+    context._syncConfigApp=previous.sync;
+    context.r=previous.render;
+    context.FEED_PLAN_EDITOR=previous.editor;
+    context.FEED_PLAN_MONTH_1=previous.m1;
+    context.FEED_PLAN_MONTH_2=previous.m2;
+    context.FEED_PLAN_FEEDS=previous.feeds;
+    context.FEED_PLAN_VERSION=previous.version;
   }
 }
 
@@ -866,7 +968,9 @@ function checkSidebarIndicators() {
   }
   assert.equal(context._sidebarStockStatus(0,false),'inconnu ✗');
   assert.equal(context._sidebarStockStatus(0,true),'0 sem. ✗');
-  assert.equal(context._sidebarStockStatus(5.6,true),'5.6 sem. ⚠');
+  assert.equal(context._sidebarStockStatus(5.6,true),'5.6 sem. ✓');
+  assert.equal(context._sidebarStockStatus(3.9,true),'3.9 sem. ⚠');
+  assert.equal(context._sidebarStockStatus(1.9,true),'1.9 sem. ✗');
   checkDashboardStockSummary();
 }
 
@@ -1065,15 +1169,19 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('commerciale','F','Ventes_CNAAS!A4:A500','read').ok,true);
   assert.equal(authorize('commerciale','F','Ventes_CNAAS!A4:I500','read').ok,false);
   assert.equal(authorize('gerant','G','Stock_Nourriture!A5:G500','clear').ok,false);
-  assert.equal(authorize('gerant','G','Stock_Nourriture!A5','write',{values:['01/10/2026','Ruminant',5,18,'','NON','CONSOMMATION']}).ok,true);
+  assert.equal(authorize('gerant','G','Stock_Nourriture!A5','write',{values:['01/10/2026','Ruminant',5,18,'','NON','CONSOMMATION']}).ok,false,'Gérant cannot add, correct or consume stock');
+  assert.equal(authorize('fondateur','F','Stock_Nourriture!A5','write',{values:['01/10/2026','Ruminant',5,18,'','NON','CONSOMMATION']}).ok,true,'Founder retains stock control');
   assert.equal(authorize('gerant','G','Stock_Nourriture!A1','write',{values:['overwrite header']}).ok,false);
   assert.equal(authorize('gerant','G','Stock_Nourriture!A5:G500','write',{values:['bad range']}).ok,false);
   assert.equal(authorize('gerant','G','Incidents!A5:G5','batchUpdateValues',{data:[{range:'Incidents!A5:G5',values:[['01/10/2026','SIM-B01','Fixture','1','','','OUI']]}]}).ok,true);
   assert.equal(authorize('gerant','G','Incidents!A1:G500','batchUpdateValues',{data:[{range:'Incidents!A1:G500',values:[['overwrite headers']]}]}).ok,false);
-  assert.equal(authorize('gerant','F','KPI_Mensuels!A4','write',{values:['01/10/2026','','',40,'','','','','','','']}).ok,true,'Gérant may append an operational stock KPI');
+  assert.equal(authorize('gerant','F','KPI_Mensuels!A4','write',{values:['01/10/2026','','',40,'','','','','','','']}).ok,false,'Gérant cannot write a stock KPI');
   assert.equal(authorize('gerant','F','KPI_Mensuels!A4','write',{values:['01/10/2026','','','','','','',9999999,'','','']}).ok,false,'Gérant cannot inject treasury into KPI_Mensuels');
   assert.equal(authorize('gerant','F','KPI_Mensuels!A4','write',{values:['01/10/2026','VENTE_SIM-B01','1','','','','',9999999,'','','Vente']}).ok,false,'Gérant cannot inject a sale/treasury KPI row');
-  assert.equal(authorize('gerant','F','KPI_Hebdo!A4','write',{values:['S5','3','4','','','OUI','','NON','','SEMAINE OK']}).ok,true,'Gérant may append a weekly operational KPI');
+  assert.equal(authorize('gerant','F','KPI_Hebdo!A4','write',{values:['S5','3','','','','OUI','','NON','','SEMAINE OK']}).ok,true,'Gérant may append a weekly operational KPI without editing stock');
+  assert.equal(authorize('gerant','F','KPI_Hebdo!A4','write',{values:['S5','3','4','','','OUI','','NON','','SEMAINE OK']}).ok,false,'Gérant cannot edit weekly stock values');
+  assert.equal(authorize('gerant','G','Hebdomadaire!A4:H4','append',{values:[['Semaine 5','3','OUI','','NON','270','SEMAINE OK','']]}).ok,true,'Gérant may submit a weekly report with read-only stock blank');
+  assert.equal(authorize('gerant','G','Hebdomadaire!A4:H4','append',{values:[['Semaine 5','3','OUI','2.1','NON','270','SEMAINE OK','']]}).ok,false,'Gérant cannot submit a changed stock quantity');
   assert.equal(authorize('fondateur','F','Stock_Nourriture!A5:G500','clear').ok,true);
   assert.equal(authorize('rga','F','SOP_Protocol!A5:G55','clear').ok,true);
   assert.equal(authorize('rga','F','Contacts_Refs!A4:N500','clear').ok,false);
