@@ -40,7 +40,7 @@ for (const name of [
   '_replayOfflineWrite',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError',
-  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics',
+  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
   '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe',
@@ -59,6 +59,17 @@ for (const name of [
   script.runInContext(context);
 }
 
+for (const configured of [undefined,0,100000,150000]) {
+  context.CYCLE.alerteSeuilTreso=configured;
+  assert.equal(context._treasuryFloor(),150000);
+  assert.equal(context.gc('tr',149999),'#f44336');
+  assert.equal(context.gc('tr',150000),'#4caf50');
+}
+context.CYCLE.alerteSeuilTreso=250000;
+assert.equal(context._treasuryFloor(),250000);
+assert.equal(context.gc('tr',249999),'#f44336');
+assert.equal(context.gc('tr',250000),'#4caf50');
+delete context.CYCLE.alerteSeuilTreso;
 assert.equal(context._gmqLabel(), 'GMQ moyen');
 assert.equal(context._gmqLabel(), 'GMQ moyen');
 context.CYCLE.dateDebut='2026-10-01';
@@ -535,10 +546,16 @@ async function checkTypedWeighing() {
     assert.ok(context._balanceWeighingValidationError({...balance,time:'12:01',date:'2026-10-27'}));
     assert.ok(context._balanceWeighingValidationError({...balance,id:'missing'}));
     assert.equal(context._tapeEstimateValidationError({id:'B01',date:'2026-10-12',tp:'150',length:'120'}),'');
-    for (const tp of ['', '0', '-1', '401', 'NaN']) {
+    assert.equal(context._tapeEstimateValidationError({id:'B01',date:'2026-10-12',tp:'100',length:'108.4'}),'');
+    assert.equal(context._tapeEstimateValidationError({id:'B01',date:'2026-10-12',tp:'200',length:'271'}),'');
+    assert.ok(context._tapeEstimateValidationError({id:'B01',date:'2026-10-12',tp:'100',length:'108.3'}));
+    assert.ok(context._tapeEstimateValidationError({id:'B01',date:'2026-10-12',tp:'200',length:'271.1'}));
+    for (const tp of ['', '0', '-1', '69.9', '300.1', 'NaN']) {
       assert.ok(context._tapeEstimateValidationError({id:'B01',date:'2026-10-12',tp:tp,length:'120'}));
     }
-    assert.ok(context._tapeEstimateValidationError({id:'B01',date:'2026-10-12',tp:'150',length:'401'}));
+    for (const length of ['69.9','300.1']) {
+      assert.ok(context._tapeEstimateValidationError({id:'B01',date:'2026-10-12',tp:'150',length:length}));
+    }
 
     const comparable=[
       {id:'B01',date:'11/10/2026',time:'10:00',type:'RÉELLE',weight:280,cycleStart:'2026-10-01'},
@@ -1010,7 +1027,46 @@ function checkTreasuryProjectionAccuracy() {
   assert.equal(withExtras.total,3077190,'One-shot, monthly extras and both manual feed entries enter the full-cycle cost');
   assert.ok(html.includes('_simulatedCashBalance(CYCLE.capital,_salesForSim,_simFallback.dep)'),'Fallback balance must retain cycle sales');
 }
+function checkSidebarNavigation() {
+  let renders=0;
+  const sidebar={innerHTML:''};
+  const navigation=vm.createContext({SB:{tab:'today',open:true},Date:Date,
+    document:{querySelector:()=>sidebar},buildSidebar:()=>{renders++;return 'sidebar';},r:()=>{throw new Error('sidebar should not rerender the page');}});
+  const start=html.indexOf('function sbSetTab(');
+  let source='';
+  let script;
+  for (const line of html.slice(start).split('\n')) {
+    source+=line+'\n';
+    try { script=new vm.Script(source); break; } catch {}
+  }
+  assert.ok(script,'sidebar navigation function must parse');
+  script.runInContext(navigation);
+  navigation.sbSetTab('week');
+  assert.equal(navigation.SB.tab,'week','sidebar selection changes synchronously');
+  navigation.sbSetTab('month');
+  navigation.sbSetTab('today');
+  assert.equal(navigation.SB.tab,'today','rapid selections keep the latest tab');
+  assert.equal(renders,3,'each change renders the sidebar only once');
+  navigation.sbSetTab('today');
+  assert.equal(renders,3,'selecting the active tab does not rerender');
+  const dateHelpers=html.slice(html.indexOf('var _dakarDateFormatter = null;'),html.indexOf('function isoToFr('));
+  let formatters=0;
+  const dates=vm.createContext({Date:Date,Intl:{DateTimeFormat:function(locale,options){
+    formatters++;
+    return new Intl.DateTimeFormat(locale,options);
+  }}});
+  new vm.Script(dateHelpers).runInContext(dates);
+  const first=dates._nowDakar();
+  assert.equal(dates.nowJour(),first.weekday);
+  dates.today();
+  dates.todayISO();
+  assert.equal(formatters,1,'Dakar formatter is reused across renders');
+  const fallback=vm.createContext({Date:Date,Intl:{DateTimeFormat:function(){throw new Error('unsupported');}}});
+  new vm.Script(dateHelpers).runInContext(fallback);
+  assert.equal(fallback.nowJour(),new Date().getUTCDay(),'Dakar date falls back to UTC');
+}
 function checkSidebarIndicators() {
+  checkSidebarNavigation();
   for (const [age,cycleAge,expected] of [[13,56,'il y a 13j ✓'],[18,56,'il y a 18j ✓'],[19,56,'dans 2j ⚠'],[21,56,'aujourd’hui ⚠'],[22,56,'retard 1j ✗'],[999,5,'dans 16j ✓']]) {
     const status=context._sidebarPeseeStatus(age,21,cycleAge);
     assert.equal(status.label,expected);
@@ -1568,5 +1624,6 @@ checkPersistence().then(checkDeviceSync).then(checkResetEntry).then(checkFiche).
   console.log('PASS: Gerant retains the Aliments tab for inventory and off-plan feed');
   console.log('PASS: tab swipes ignore horizontal table scrollers and still work elsewhere');
   console.log('PASS: sidebar weighing and stock indicators at schedule boundaries');
+  console.log('PASS: immediate sidebar navigation and cached Dakar date formatting');
   console.log('PASS: dashboard stock summary shows inventory, estimated consumption and daily ration');
 }).catch(error => { console.error(error); process.exitCode = 1; });

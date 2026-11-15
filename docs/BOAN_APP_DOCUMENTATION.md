@@ -269,7 +269,7 @@ Le Fondateur peut remplacer toute la configuration. Le RGA peut lire l'onglet et
 | `tauxMortMax` | nombre | Taux mortalité max % |
 | `coutRevientMax` | nombre | Coût revient max FCFA/kg |
 | `margeParBeteMin` | nombre | Marge min par bête FCFA |
-| `alerteSeuilTreso` | nombre | Seuil alerte trésorerie FCFA |
+| `alerteSeuilTreso` | nombre | Plancher de trésorerie en FCFA, 150 000 minimum et par défaut ; alerte si le solde est inférieur |
 | `feedPlanVersion` | texte | Identifiant du plan de repas appliqué à tous les rôles |
 | `sopProtocol` | JSON | Protocole SOP véto `[{j,ico,label,type,note}]` |
 | `sopResetAt` | texte ISO | Date du dernier reset SOP (`CYCLE._sopResetAt` côté application) |

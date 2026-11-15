@@ -175,10 +175,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
 @keyframes sbSwapInSoft{from{opacity:.08;transform:translateY(7px) scale(.992);filter:blur(.9px)}to{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}}
 @keyframes sbItemInSoft{from{opacity:0;transform:translateY(6px) scale(.995)}to{opacity:1;transform:translateY(0) scale(1)}}
 .sb-body.sb-swap-out{animation:sbSwapOutSoft .28s cubic-bezier(.16,.84,.22,1) both}
-.sb-body.sb-swap-in{animation:sbSwapInSoft .52s cubic-bezier(.16,.84,.22,1) both}
-.sb-body.sb-swap-fade{animation:sbSwapInSoft .56s cubic-bezier(.16,.84,.22,1) both}
-.sb-body.sb-swap-in .sb-card,.sb-body.sb-swap-fade .sb-card{animation:sbItemInSoft .42s cubic-bezier(.16,.84,.22,1) both}
-.sb-body.sb-swap-in .sb-shortcut,.sb-body.sb-swap-fade .sb-shortcut{animation:sbItemInSoft .46s cubic-bezier(.16,.84,.22,1) both}
+.sb-body.sb-swap-in{animation:sbSwapInSoft .16s ease-out both}
+.sb-body.sb-swap-fade{animation:sbSwapInSoft .16s ease-out both}
+.sb-body.sb-swap-in .sb-card,.sb-body.sb-swap-fade .sb-card{animation:sbItemInSoft .16s ease-out both}
+.sb-body.sb-swap-in .sb-shortcut,.sb-body.sb-swap-fade .sb-shortcut{animation:sbItemInSoft .16s ease-out both}
 @media (prefers-reduced-motion: reduce){
   .sb-tab,.sb-body,.sb-body.sb-swap-out,.sb-body.sb-swap-in,.sb-body.sb-swap-fade{animation:none !important;transition:none !important}
 }
@@ -713,16 +713,17 @@ var _lastFondVisitTS = lsGet('fondateur_last_visit') || 0;  // dernière visite 
 // Date helpers
 // ── Source de vérité : fuseau Africa/Dakar (UTC+0 toute l'année)
 // Le gérant est à Dakar — toutes les dates/heures sont en heure de Dakar
+var _dakarDateFormatter = null;
 function _nowDakar() {
   // Dakar est UTC+0 toute l’année — fallback direct si Intl ne supporte pas Africa/Dakar
   try {
-    var fmt = new Intl.DateTimeFormat('fr-FR', {
+    if (!_dakarDateFormatter) _dakarDateFormatter = new Intl.DateTimeFormat('fr-FR', {
       timeZone: 'Africa/Dakar',
       year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit', second: '2-digit',
       hour12: false
     });
-    var parts = fmt.formatToParts(new Date());
+    var parts = _dakarDateFormatter.formatToParts(new Date());
     var get = function(t){ return parts.find(function(p){return p.type===t;}).value; };
     return {
       year:  parseInt(get('year')),
@@ -754,6 +755,7 @@ function todayISO() {
   return n.year+'-'+(n.month<10?'0':'')+n.month+'-'+(n.day<10?'0':'')+n.day;
 }
 function nowHeure() { return _nowDakar().hour; }   // remplace nowHeure()
+function nowJour() { return _nowDakar().weekday; }
 function isoToFr(iso) { if(!iso) return today(); var p=iso.split('-'); return p[2]+'/'+p[1]+'/'+p[0]; }
 function normalizeCycleDate(v) {
   if (!v) return '';
@@ -820,7 +822,7 @@ var CYCLE = lsGet('cycle') || {
   tauxMortMax:     3,     // % mortalité max acceptable sur le cycle
   coutRevientMax:  1100,  // coût de production max /kg de gain (FCFA)
   margeParBeteMin: 80000, // marge brute minimale /bête (FCFA)
-  alerteSeuilTreso:100000,// plancher trésorerie — alerte si solde < X (FCFA)
+  alerteSeuilTreso:150000,// plancher trésorerie — alerte si solde < X (FCFA)
   sopProtocol:     null,  // protocole SOP personnalisé (null = utilise SOP_PROTOCOL_DEFAULT)
   _sopResetAt:     null   // date ISO du dernier reset — filtre les actes SOP antérieurs
 };
@@ -2825,11 +2827,15 @@ function _clearCycleActivityMarkers() {
 }
 
 function fmt(n) { return new Intl.NumberFormat('fr-FR').format(Math.round(n)); }
+function _treasuryFloor() {
+  var floor = Number(CYCLE.alerteSeuilTreso);
+  return isFinite(floor) ? Math.max(150000, floor) : 150000;
+}
 function gc(t,v) {
   var _gc = CYCLE.gmqCible||1, _gw = CYCLE.gmqWarn||0.8;
   if(t==='gmq') return v>=_gc?'#4caf50':v>=_gw?'#ff9800':'#f44336';
   if(t==='stk') return v>=4?'#4caf50':v>=2?'#ff9800':'#f44336';
-  if(t==='tr')  return v>=600000?'#4caf50':v>=400000?'#ff9800':'#f44336';
+  if(t==='tr')  return v>=_treasuryFloor()?'#4caf50':'#f44336';
   return '#4caf50';
 }
 
@@ -2840,22 +2846,14 @@ function _sbAnimClass() {
 function sbSetTab(tab) {
   if (!SB || !tab) return;
   if (SB.tab === tab) return;
-  if (SB._switchTimer) {
-    clearTimeout(SB._switchTimer);
-    SB._switchTimer = null;
-  }
-  SB._animClass = 'sb-swap-out';
-  SB._animUntil = Date.now() + 340;
-  r();
-  SB._switchTimer = setTimeout(function(){
-    SB.tab = tab;
-    SB._animClass = 'sb-swap-in';
-    SB._animUntil = Date.now() + 560;
-    SB._switchTimer = null;
-    r();
-  }, 240);
+  SB.tab = tab;
+  SB._animClass = 'sb-swap-in';
+  SB._animUntil = Date.now() + 160;
+  var sidebar = document.querySelector('.sb');
+  if (SB.open && sidebar) sidebar.innerHTML = buildSidebar();
+  else r();
 }
-function openSB() { SB.open=true; SB.closing=false; SB.tab='today'; SB._animClass='sb-swap-fade'; SB._animUntil=Date.now()+560; METEO.loaded=false; r(); }
+function openSB() { SB.open=true; SB.closing=false; SB.tab='today'; SB._animClass='sb-swap-fade'; SB._animUntil=Date.now()+160; METEO.loaded=false; r(); }
 function closeSB() {
   SB.closing=true; r();
   setTimeout(function(){ SB.open=false; SB.closing=false; r(); }, 200);
@@ -4482,10 +4480,10 @@ function _tapeEstimateValidationError(form) {
   var length=Number(lengthRaw.replace(',','.'));
   if (!tpRaw||!isFinite(tp)||tp<=0) return 'Saisir un tour de poitrine positif en cm';
   if (!lengthRaw||!isFinite(length)||length<=0) return 'Saisir une longueur du corps positive en cm';
-  if (tp<20||tp>400||length<20||length>400) return 'Les mesures doivent être cohérentes et saisies en centimètres';
+  if (tp<70||tp>300||length<70||length>300) return 'Le tour de poitrine et la longueur doivent être compris entre 70 et 300 cm';
   try {
     var estimate=BoanWeightEstimation.estimateWeightFromTape(tp,length);
-    if (estimate<5||estimate>2000) return 'Le poids estimé semble incohérent — vérifier les mesures en cm';
+    if (estimate<100||estimate>1000) return 'Le poids estimé doit être compris entre 100 et 1 000 kg — vérifier les mesures en cm';
   } catch(error) {
     return error.message||'Vérifier les mesures saisies';
   }
@@ -4719,13 +4717,14 @@ function _typedWeighingModalHtml() {
     content=dateField
       +animalField
       +'<div class="frow">'
-      +fl('Tour de poitrine (cm)','<input type="number" min="20" max="400" step="0.1" inputmode="decimal" placeholder=" " value="'+_escHtml(form.tp||'')+'" oninput="WEIGHING_UI.tape.tp=this.value;WEIGHING_UI.tape.result=null;(function(){var result=document.getElementById(\'typed-tape-result\');if(result)result.hidden=true;var button=document.getElementById(\'typed-tape-save\');if(button)button.disabled=true;})()">',form.tp)
-      +fl('Longueur du corps (cm)','<input type="number" min="20" max="400" step="0.1" inputmode="decimal" placeholder=" " value="'+_escHtml(form.length||'')+'" oninput="WEIGHING_UI.tape.length=this.value;WEIGHING_UI.tape.result=null;(function(){var result=document.getElementById(\'typed-tape-result\');if(result)result.hidden=true;var button=document.getElementById(\'typed-tape-save\');if(button)button.disabled=true;})()">',form.length)
+      +fl('Tour de poitrine (cm)','<input type="number" min="70" max="300" step="0.1" inputmode="decimal" placeholder=" " value="'+_escHtml(form.tp||'')+'" oninput="WEIGHING_UI.tape.tp=this.value;WEIGHING_UI.tape.result=null;(function(){var result=document.getElementById(\'typed-tape-result\');if(result)result.hidden=true;var button=document.getElementById(\'typed-tape-save\');if(button)button.disabled=true;})()">',form.tp)
+      +fl('Longueur du corps (cm)','<input type="number" min="70" max="300" step="0.1" inputmode="decimal" placeholder=" " value="'+_escHtml(form.length||'')+'" oninput="WEIGHING_UI.tape.length=this.value;WEIGHING_UI.tape.result=null;(function(){var result=document.getElementById(\'typed-tape-result\');if(result)result.hidden=true;var button=document.getElementById(\'typed-tape-save\');if(button)button.disabled=true;})()">',form.length)
       +'</div>'
+      +'<div style="font-size:11px;color:#aab8aa;line-height:1.5;margin:-2px 0 12px">Poitrine : ruban derrière les pattes avant et la bosse, ajusté sans comprimer. Longueur : de la pointe de l’épaule à la pointe de la fesse. Mesurer debout, aux mêmes points et dans des conditions similaires.</div>'
       +'<div class="fg"><label>Observation (facultative)</label><textarea rows="2" placeholder="Observation..." oninput="WEIGHING_UI.tape.observation=this.value">'+_escHtml(form.observation||'')+'</textarea></div>'
       +'<button type="button" class="btn-sec" onclick="calculateTapeEstimate()">Calculer le poids estimé</button>'
       +(form.result!==null?'<div id="typed-tape-result" class="al al-o" style="margin-top:10px"><strong>Poids estimé : '+fmt(Math.round(form.result))+' kg</strong><br>Date de mesure : '+_escHtml(isoToFr(form.date))+'<br>Tour de poitrine : '+_escHtml(form.tp)+' cm · Longueur du corps : '+_escHtml(form.length)+' cm<br>Méthode : RUBAN MÉTRIQUE<br><strong>Poids estimé — non mesuré sur balance</strong><br>Estimation indicative, sans garantie de précision au kilogramme.</div>':'')
-      +'<div style="font-size:11px;color:#88aa88;margin-top:8px">Contrôle de saisie large : mesures en cm de 20 à 400. La formule pourra être remplacée après validation vétérinaire.</div>';
+      +'<div style="font-size:11px;color:#88aa88;margin-top:8px">Mesures : 70 à 300 cm chacune ; poids estimé accepté : 100 à 1 000 kg. Estimation à confirmer par une pesée.</div>';
   }
   var saveButton=balance
     ? '<button type="button" '+(WEIGHING_UI.saving?'disabled':'')+' onclick="saveBalanceWeighing()">Enregistrer la pesée réelle</button>'
@@ -5417,7 +5416,7 @@ function _syncConfigAppOnce() {
       ['tauxMortMax',      JSON.stringify(CYCLE.tauxMortMax        || 3)],
       ['coutRevientMax',   JSON.stringify(CYCLE.coutRevientMax     || 1100)],
       ['margeParBeteMin',  JSON.stringify(CYCLE.margeParBeteMin    || 80000)],
-      ['alerteSeuilTreso', JSON.stringify(CYCLE.alerteSeuilTreso   || 100000)],
+      ['alerteSeuilTreso', JSON.stringify(_treasuryFloor())],
       ['numCycle',         JSON.stringify(CYCLE.numCycle           || 1)],
       ['numCnaas',         JSON.stringify(CYCLE.numCnaas           || '')],
       ['gonogo',           JSON.stringify(CYCLE.gonogo             || {})],
@@ -7112,7 +7111,7 @@ function buildAIContext() {
     'Budget santé: ' + fmt(CYCLE.budgetSante||0) + ' FCFA',
     'Coût revient max acceptable: ' + fmt(CYCLE.coutRevientMax||1100) + ' FCFA/kg de gain',
     'Marge min par bête: ' + fmt(CYCLE.margeParBeteMin||80000) + ' FCFA',
-    'Seuil alerte trésorerie: ' + fmt(CYCLE.alerteSeuilTreso||100000) + ' FCFA',
+    'Seuil alerte trésorerie: ' + fmt(_treasuryFloor()) + ' FCFA',
     'Charges simulées: ' + _chargesSim,
     'Foirail principal: ' + (CYCLE.foirail||'Thiès'),
     '',
@@ -7647,7 +7646,7 @@ function exportKpiPDF(){
     [normalize('Betes actives'), MOCK.betes+' / '+(CYCLE.nbBetes||4)+((LIVE.sold||[]).length>0?' ('+LIVE.sold.length+' vendue'+(LIVE.sold.length>1?'s':'')+')'  :''), MOCK.betes>=(CYCLE.nbBetes||4)-(LIVE.sold||[]).length],
     [normalize(_gmqLabel()), gmqL+' kg/j', gmqL>=(CYCLE.gmqCible||1)],
     [normalize('Stock aliments'), _hasStockData()?calcStockLocal()+' semaines':'Inconnu', _hasStockData()&&calcStockLocal()>=4],
-    [normalize('Tresorerie'), Math.round(MOCK.treso/1000)+'k FCFA', MOCK.treso>=600000],
+    [normalize('Tresorerie'), Math.round(MOCK.treso/1000)+'k FCFA', MOCK.treso>=_treasuryFloor()],
     [normalize('Avancement cycle'), pct+'% (Sem. '+sem+'/'+totalSemCycle+')', pct>=0],
   ];
   kpis.forEach(function(k,i){
@@ -7849,7 +7848,7 @@ function partagerKpiWhatsApp(){
     '🐮 Bêtes actives : *'+MOCK.betes+' / '+(CYCLE.nbBetes||4)+'*',
     '📈 '+_gmqLabel()+' : *'+gmqL+' kg/j*'+(gmqL>=(CYCLE.gmqCible||1)?' ✅':' ⚠️'),
     '🌾 Stock aliments : *'+(_hasStockData()?stockWeeks+' sem.':'inconnu')+'*'+(!_hasStockData()?' ⚠️':stockWeeks>=4?' ✅':stockWeeks>=2?' ⚠️':' 🔴'),
-    '💰 Trésorerie : *'+Math.round(MOCK.treso/1000)+'k FCFA*'+(MOCK.treso>=600000?' ✅':' 🔴'),
+    '💰 Trésorerie : *'+Math.round(MOCK.treso/1000)+'k FCFA*'+(MOCK.treso>=_treasuryFloor()?' ✅':' 🔴'),
     '─────────────────────',
   ];
 
@@ -8682,7 +8681,7 @@ function exportPDF() {
       ['Bêtes actives', MOCK.betes+' / '+(CYCLE.nbBetes||4)+' têtes', (function(){var mort=CYCLE.nbBetes>0?Math.round((LIVE.deceased||[]).length/(CYCLE.nbBetes||4)*100):0;return mort+'% mortalité'+(mort===0?' ✓':' ⚠');}())],
       [_gmqLabel(), (function(){return MOCK.gmq;})()+' kg/j', 'Cible \u2265 '+(CYCLE.gmqCible||1)+' kg/j'],
       ['Stock aliments', _hasStockData()?calcStockLocal()+' semaines':'Inconnu', !_hasStockData()?'Inventaire à saisir':calcStockLocal()>=4?'Suffisant ✓':calcStockLocal()>=2?'Attention ⚠':'Critique 🔴'],
-      ['Trésorerie', fmt(MOCK.treso)+' FCFA', MOCK.treso>=600000?'Seuil OK':'Surveiller']
+      ['Trésorerie', fmt(MOCK.treso)+' FCFA', MOCK.treso>=_treasuryFloor()?'Seuil OK':'Surveiller']
     ];
     doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(40,40,40);
     kpis.forEach(function(k, i) {
@@ -9591,7 +9590,7 @@ function buildSidebar(){
   } else if(u==='fondateur'){
     if(SB.tab==='today'){
       body='<div class="sb-card">'
-        +'<div class="sb-row"><span class="sb-lbl">Trésorerie</span><span class="sb-val '+(MOCK.treso>=Math.max(600000,(CYCLE.alerteSeuilTreso||100000)*3)?'kval-ok':MOCK.treso>(CYCLE.alerteSeuilTreso||100000)?'kval-warn':'kval-crit')+'">'+Math.round(MOCK.treso/1000)+'k FCFA</span></div>'
+        +'<div class="sb-row"><span class="sb-lbl">Trésorerie</span><span class="sb-val '+(MOCK.treso>=_treasuryFloor()?'kval-ok':'kval-crit')+'">'+Math.round(MOCK.treso/1000)+'k FCFA</span></div>'
         +'<div class="sb-row"><span class="sb-lbl">Bêtes actives</span><span class="sb-val '+(MOCK.betes>=(CYCLE.nbBetes||4)?'kval-ok':MOCK.betes>0?'kval-warn':'kval-crit')+'">'+MOCK.betes+' / '+(CYCLE.nbBetes||4)+'</span></div>'
         +'<div class="sb-row"><span class="sb-lbl">GMQ</span><span class="sb-val '+(MOCK.gmq>=(CYCLE.gmqCible||1)?'kval-ok':MOCK.gmq>0?'kval-warn':'kval-warn')+'">'+(MOCK.gmq>0?MOCK.gmq:'—')+' kg/j</span></div>'
         +(function(){
@@ -9689,7 +9688,7 @@ function buildSidebar(){
           var src=_hasReal?' (réel)':' (sim.)';
           return '<div class="sb-row"><span class="sb-lbl">Dépenses cumulées<span style="font-size:10px;color:#7a9a7a">'+src+'</span></span><span style="font-size:12px;color:#f44336">-'+dep+'k FCFA</span></div>';
         })()
-        +'<div class="sb-row"><span class="sb-lbl">Solde actuel</span><span class="sb-val '+(MOCK.treso>=Math.max(600000,(CYCLE.alerteSeuilTreso||100000)*3)?'kval-ok':MOCK.treso>(CYCLE.alerteSeuilTreso||100000)?'kval-warn':'kval-crit')+'">'+Math.round(MOCK.treso/1000)+'k FCFA</span></div>'
+        +'<div class="sb-row"><span class="sb-lbl">Solde actuel</span><span class="sb-val '+(MOCK.treso>=_treasuryFloor()?'kval-ok':'kval-crit')+'">'+Math.round(MOCK.treso/1000)+'k FCFA</span></div>'
         +(function(){ var gmqL=MOCK.gmq; var sem=calcSemaine(); var totalSem=Math.round((CYCLE.dureeMois||8)*4.33); var joursR=(totalSem-sem)*7; var poidsF=Math.round((CYCLE.poidsDepart||270)+gmqL*sem*7+gmqL*joursR); var _vtCA2=(LIVE.ventes||[]).reduce(function(s,v){return s+(v.total||0);},0); var caProj=Math.round((_vtCA2+(MOCK.betes||1)*poidsF*(CYCLE.objectifPrix||2000))/1000000*10)/10; return '<div class="sb-row"><span class="sb-lbl">Projection vente</span><span style="font-size:12px;color:#C8A06A">~'+caProj+'M FCFA</span></div>'; })()
         +(function(){
           var _ndM2=_nowDakar();
@@ -10118,11 +10117,10 @@ function viewDash(){
   var gmqC  = _gmqDisplay > 0 ? (_gmqDisplay>=_gc?'kval-ok':_gmqDisplay>=_gw?'kval-warn':'kval-crit') : 'kval-warn';
   var gmqBg = _gmqDisplay > 0 ? (_gmqDisplay>=_gc?'kcard-ok':_gmqDisplay>=_gw?'kcard-warn':'kcard-crit') : 'kcard-warn';
   var stkC=MOCK.stock>=4?'kval-ok':MOCK.stock>=2?'kval-warn':'kval-crit';
-  var _trSeuil=CYCLE.alerteSeuilTreso||100000;
-  var _trSeuilHaut=Math.max(600000,_trSeuil*3);
-  var trC =MOCK.treso>=_trSeuilHaut?'kval-ok':MOCK.treso>_trSeuil?'kval-warn':'kval-crit';
+  var _trSeuil=_treasuryFloor();
+  var trC =MOCK.treso>=_trSeuil?'kval-ok':'kval-crit';
   var stkBg=MOCK.stock>=4?'kcard-ok':MOCK.stock>=2?'kcard-warn':'kcard-crit';
-  var trBg =MOCK.treso>=_trSeuilHaut?'kcard-ok':MOCK.treso>_trSeuil?'kcard-warn':'kcard-crit';
+  var trBg =MOCK.treso>=_trSeuil?'kcard-ok':'kcard-crit';
   var _joursEcoules = _joursDepuisDebut();
   var _tresoNette = Math.max(0, MOCK.treso);
   var _dernPeseeJours = (function(){
@@ -10196,7 +10194,7 @@ function viewDash(){
     var _confScore = 0;
     if (_gmqDisplay >= _gc2) _confScore += 2; else if (_gmqDisplay >= _gw2) _confScore += 1;
     if (_mortPct === 0) _confScore += 1;
-    if (MOCK.treso >= (CYCLE.alerteSeuilTreso||100000)*2) _confScore += 1;
+    if (MOCK.treso >= _treasuryFloor()*2) _confScore += 1;
     var _confLabel = _projectionConfidenceLabel(_marge,_confScore);
     var _margeBg   = _marge > 0 ? 'linear-gradient(135deg,#0d2a0d,#132813)' : _marge > -50000 ? 'linear-gradient(135deg,#2a1800,#1f1200)' : 'linear-gradient(135deg,#2a0808,#1f0505)';
     var _margeBdr  = _marge > 0 ? '#2a6a2a' : _marge > -50000 ? '#6a3a00' : '#6a1010';
@@ -10408,7 +10406,7 @@ function viewDash(){
       }
           if (S.user==='commerciale') return '';
       return '<div class="kcard '+trBg+'">'
-        +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">Trésorerie</div><div class="'+trC+'" style="font-size:26px;font-weight:700" data-count="'+Math.round(MOCK.treso/1000)+'">'+Math.round(MOCK.treso/1000)+'</div>'+(_budgetJour!==null?'<div style="font-size:11px;margin-top:4px;color:'+(_budgetJour<=(_budgetJourCible||9999)?'#4caf50':'#f44336')+'">'+fmt(_budgetJour)+' FCFA/j'+(_budgetJourCible?' (cible '+fmt(_budgetJourCible)+'FCFA/j)':'')+'</div>':'<div style="font-size:11px;margin-top:4px;color:'+gc('tr',MOCK.treso)+'">k FCFA — Min. '+Math.round(_trSeuilHaut/1000)+'k</div>')+'<div class="sparkline-wrap">'+sparkline(SPARK.treso.map(function(v){return v/1000;}),gc('tr',MOCK.treso))+'</div>'
+        +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">Trésorerie</div><div class="'+trC+'" style="font-size:26px;font-weight:700" data-count="'+Math.round(MOCK.treso/1000)+'">'+Math.round(MOCK.treso/1000)+'</div>'+(_budgetJour!==null?'<div style="font-size:11px;margin-top:4px;color:'+(_budgetJour<=(_budgetJourCible||9999)?'#4caf50':'#f44336')+'">'+fmt(_budgetJour)+' FCFA/j'+(_budgetJourCible?' (cible '+fmt(_budgetJourCible)+'FCFA/j)':'')+'</div>':'<div style="font-size:11px;margin-top:4px;color:'+gc('tr',MOCK.treso)+'">k FCFA — Min. '+Math.round(_trSeuil/1000)+'k</div>')+'<div class="sparkline-wrap">'+sparkline(SPARK.treso.map(function(v){return v/1000;}),gc('tr',MOCK.treso))+'</div>'
         +'</div>';
     })()
     +'</div>'
@@ -10501,11 +10499,9 @@ function viewDash(){
     })()
     +(S.user==='commerciale'?'':(_tresoMetrics.oneShotMismatch
       ? '<div class="al al-o">⚠️ Le KPI indique '+fmt(_depADate)+' FCFA de dépenses, moins que les charges ponctuelles estimées ('+fmt(_tresoMetrics.oneShot)+' FCFA) ; burn rate masqué. Vérifier le capital et les achats réellement payés.</div>'
-      : MOCK.treso>=_trSeuilHaut
+      : '')+(MOCK.treso>=_trSeuil
       ?'<div class="al al-g">Trésorerie '+Math.round(MOCK.treso/1000)+'k FCFA — OK'+(_budgetJour!==null&&_budgetJourCible?'  · '+fmt(_budgetJour)+' FCFA/j brûlés (cible : '+fmt(_budgetJourCible)+' FCFA/j)':'')+'</div>'
-      :MOCK.treso>(CYCLE.alerteSeuilTreso||100000)
-      ?'<div class="al al-o">⚠️ Trésorerie '+Math.round(MOCK.treso/1000)+'k — en baisse'+(_budgetJour!==null&&_budgetJourCible?' · '+fmt(_budgetJour)+' FCFA/j brûlés':'')+'</div>'
-      :'<div class="al al-r">🔴 Trésorerie '+Math.round(MOCK.treso/1000)+'k — SOUS LE PLANCHER ('+Math.round((CYCLE.alerteSeuilTreso||100000)/1000)+'k)'+(_budgetJour!==null&&_budgetJourCible?' · '+fmt(_budgetJour)+' FCFA/j brûlés':'')+'</div>'))
+      :'<div class="al al-r">🔴 Trésorerie '+Math.round(MOCK.treso/1000)+'k — SOUS LE PLANCHER ('+Math.round(_trSeuil/1000)+'k)'+(_budgetJour!==null&&_budgetJourCible?' · '+fmt(_budgetJour)+' FCFA/j brûlés':'')+'</div>'))
     +_venteCnaasBannerHtml()
     +(_alertGmqChute ? '<div class="al al-r">📉 Alerte : GMQ en chute 2 semaines consécutives — vérifier alimentation et état de santé.</div>' : '')
     +(_alertFinCycle ? '<div class="al al-o">⏰ Fin de cycle dans '+_semRest+' sem. — préparer la vente dès maintenant.</div>' : '')
@@ -11126,7 +11122,7 @@ function viewSaisie(){
   }
   if (S.sub==='pesee') form=_typedWeighingToolsHtml()+form
     +'<details style="margin-top:12px;border:1px solid #2a4a2a;border-radius:6px;padding:0 12px">'
-    +'<summary style="padding:12px 0;color:#a8bca9;font-size:13px;font-weight:600;cursor:pointer">Historique complémentaire — hors GMQ</summary>'
+    +'<summary style="padding:12px 0;color:#a8bca9;font-size:13px;font-weight:600;cursor:pointer">Historique des pesées et estimations</summary>'
     +_typedWeighingHistoryHtml()
     +'</details>'+_typedWeighingModalHtml();
   return '<div class="cnt"><div class="subtabs">'+stabs+'</div>'+form+'</div>';
@@ -11431,6 +11427,7 @@ function saveObjectifs(){
     setStatusMsg('err:Classeur Google requis non configuré',4000);
     return;
   }
+  CYCLE.alerteSeuilTreso=_treasuryFloor();
   lsSet('cycle', CYCLE);
   var objectiveUpdates={
     gmqCible:CYCLE.gmqCible,
@@ -11509,9 +11506,9 @@ function viewLiv(){
     view='<div class="card" style="text-align:center">'
       +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">'+(MOCK.tresoSource==='sim'?'Solde estimé':'Solde actuel')+'</div>'
       +(function(){
-        var t=MOCK.treso; var ok=t>=600000;
-        var col=ok?'#4caf50':t>=400000?'#ff9800':'#f44336';
-        var statut=ok?'✅ Cash Min OK — Min. 600k':t>=400000?'⚠️ Tréso basse — Min. 600k':'🔴 Tréso critique';
+        var t=MOCK.treso; var ok=t>=_treasuryFloor();
+        var col=ok?'#4caf50':'#f44336';
+        var statut=ok?'✅ Cash Min OK — Min. '+Math.round(_treasuryFloor()/1000)+'k':'🔴 Tréso sous le minimum de '+Math.round(_treasuryFloor()/1000)+'k';
         return '<div style="font-size:34px;font-weight:bold;color:'+col+'">'+fmt(t)+' FCFA</div>'
           +'<div style="font-size:11px;color:'+col+';margin-top:4px">'+statut+'</div>';
       })()
@@ -11584,7 +11581,7 @@ function viewLiv(){
         rows.push('<tr style="border-top:2px solid #2a5a2a">'
           +'<td style="font-size:10px;color:#88aa88">Auj.</td>'
           +'<td><strong>'+(MOCK.tresoSource==='sim'?'Solde estimé':'Solde actuel')+'</strong></td>'
-          +'<td colspan="2" style="text-align:right;font-size:18px;font-weight:800;color:'+(MOCK.treso>=600000?'#4caf50':MOCK.treso>=0?'#ff9800':'#f44336')+'">'+fmt(MOCK.treso)+' FCFA'
+          +'<td colspan="2" style="text-align:right;font-size:18px;font-weight:800;color:'+(MOCK.treso>=_treasuryFloor()?'#4caf50':'#f44336')+'">'+fmt(MOCK.treso)+' FCFA'
           +(MOCK.tresoSource==='kpi'?' <span style="font-size:9px;color:#4caf50">● KPI</span>':MOCK.tresoSource==='sim'?' <span style="font-size:9px;color:#ff9800">⚡ sim.</span>':' <span style="font-size:9px;color:#ff9800">⚠️ brut</span>')+'</td></tr>');
         return '<div style="padding:12px 14px;background:#142714;border-radius:10px;border:1px solid #2a4a2a;margin-bottom:12px">'
           +'<div style="font-size:11px;color:#88aa88;margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em">Résumé à date</div>'
@@ -12174,7 +12171,7 @@ function viewLiv(){
   if(S.sub==='objectifs'){
     var _ro=S.user!=='fondateur'&&S.user!=='rga';
     function _objField(label,key,defVal,step,unit,hint){
-      var v=CYCLE[key]!==undefined?CYCLE[key]:defVal;
+      var v=key==='alerteSeuilTreso'?_treasuryFloor():(CYCLE[key]!==undefined?CYCLE[key]:defVal);
       return '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid #0f1f0f">'
         +'<div style="flex:1;padding-right:8px">'
         +'<div style="font-size:13px;color:#ccc">'+label+'</div>'
@@ -12183,9 +12180,9 @@ function viewLiv(){
         +(_ro
           ?'<span style="font-size:14px;font-weight:700;color:#C8A06A;min-width:70px;text-align:right">'+v+(unit?' '+unit:'')+'</span>'
           :'<span style="display:flex;align-items:center;gap:5px">'
-            +'<input type="number" inputmode="decimal" step="'+step+'" value="'+v+'"'
+            +'<input type="number" inputmode="decimal" step="'+step+'" value="'+v+'"'+(key==='alerteSeuilTreso'?' min="150000"':'')
             +' style="width:80px;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#C8A06A;font-size:13px;font-weight:700;padding:5px 7px;text-align:right"'
-            +' onchange="CYCLE.'+key+'=parseFloat(this.value)||'+defVal+';r()">'
+            +' onchange="CYCLE.'+key+'='+(key==='alerteSeuilTreso'?'Math.max(150000,parseFloat(this.value)||150000)':'parseFloat(this.value)||'+defVal)+';r()">'
             +(unit?'<span style="font-size:11px;color:#66aa66;min-width:26px">'+unit+'</span>':'')
             +'</span>')
         +'</div>';
@@ -12194,8 +12191,8 @@ function viewLiv(){
     var _gmqBadge=MOCK.gmq<=0?'⏳ Aucune pesée':(MOCK.gmq>=_gc?'✅ Actuel '+MOCK.gmq+' ≥ cible':MOCK.gmq>=_gw?'⚠️ Actuel '+MOCK.gmq+' < cible':'🔴 Actuel '+MOCK.gmq+' — sous seuil');
     var _betesMort=CYCLE.nbBetes>0?Math.round((LIVE.deceased||[]).length/(CYCLE.nbBetes||4)*100):0;
     var _mortBadge=_betesMort<=(CYCLE.tauxMortMax||3)?'✅ '+_betesMort+'% ≤ seuil alerte':'🔴 '+_betesMort+'% > seuil';
-    var _tresoSeuil=CYCLE.alerteSeuilTreso||100000;
-    var _tresoBadge=MOCK.treso>=_tresoSeuil?'✅ '+Math.round(MOCK.treso/1000)+'k FCFA > plancher':'🔴 '+Math.round(MOCK.treso/1000)+'k FCFA — sous plancher';
+    var _tresoSeuil=_treasuryFloor();
+    var _tresoBadge=MOCK.treso>=_tresoSeuil?'✅ '+Math.round(MOCK.treso/1000)+'k FCFA ≥ plancher':'🔴 '+Math.round(MOCK.treso/1000)+'k FCFA — sous plancher';
     view='<div class="card">'
       +'<div class="stitle">� Identification du cycle</div>'
       +(function(){
@@ -12220,7 +12217,7 @@ function viewLiv(){
       +'<div class="stitle">💰 Objectifs financiers</div>'
       +_objField('Coût de revient max / kg gain', 'coutRevientMax',  1100,  50,    'F/kg',  'Coût production max par kg de prise de poids')
       +_objField('Marge brute min / bête',        'margeParBeteMin', 80000, 5000,  'FCFA',  'Marge brute minimale acceptable par tête')
-      +_objField('Plancher trésorerie',           'alerteSeuilTreso',100000,10000, 'FCFA',  _tresoBadge)
+      +_objField('Plancher trésorerie',           'alerteSeuilTreso',150000,10000, 'FCFA',  _tresoBadge)
       +'</div>'
       +'<div class="card">'
       +'<div class="stitle">📦 Marché & Ration</div>'
@@ -13691,7 +13688,7 @@ function viewGuide(){
       + '<div style="font-size:11px;color:#C8A06A;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px;font-weight:700">📍 Santé du cycle en ce moment</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:8px">'
       + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:'+(MOCK.gmq>=(CYCLE.gmqCible||1)?'#4caf50':MOCK.gmq>0?'#ff9800':'#88aa88')+'">GMQ '+(MOCK.gmq>0?MOCK.gmq:'—')+' kg/j</div>'
-      + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:'+(MOCK.treso>=(CYCLE.alerteSeuilTreso||100000)*2?'#4caf50':MOCK.treso>=(CYCLE.alerteSeuilTreso||100000)?'#ff9800':'#f44336')+'">Tréso '+Math.round(MOCK.treso/1000)+'k FCFA</div>'
+      + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:'+(MOCK.treso>=_treasuryFloor()?'#4caf50':'#f44336')+'">Tréso '+Math.round(MOCK.treso/1000)+'k FCFA</div>'
       + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:#88aa88">'+_semRestFond+' sem. restantes</div>'
       + (_dpjG !== null && _dpjG > (CYCLE.peseeFreq||30) ? '<div style="background:#2e1a0a;border-radius:8px;padding:7px 12px;font-size:12px;color:#ff9800">⚖️ Pesée overdue ('+_dpjG+' j)</div>' : '')
       + '</div>'

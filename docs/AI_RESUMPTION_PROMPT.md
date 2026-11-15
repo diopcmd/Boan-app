@@ -29,7 +29,7 @@ Google OAuth reste côté serveur : le navigateur ne reçoit aucun access token.
 - Le GMQ est en kg/j, indépendamment de la fréquence de rappel ; le gain est en kg. Conserver la pondération par jours réels introduite dans `5353512`.
 - `sopLabel` et `sopId` sont persistés en H:I de `Pesees` et J:K de `Sante_Mortalite`. Ne pas décaler les anciennes colonnes, ne pas effacer l'historique existant.
 - Le formulaire principal `Saisie > Pesée` écrit dans `Pesees!A:I`; « Estimer avec le ruban » écrit dans `Pesees_Suivi!A:I`. Les deux sources alimentent `LIVE.pesees`, `MOCK.gmq` et les vues qui les consomment. Une mesure balance prime sur une estimation ou une ligne historique le même jour; une estimation valide entre dans le GMQ jusqu’à une pesée plus fiable. L’étiquette devient « GMQ mixte » si une estimation contribue. Conserver la méthode, filtrer le cycle et ne pas supprimer ni migrer les anciennes lignes.
-- `services/weight-estimation.js` isole la formule indicative `(TP × TP × LC) / 10840`; les estimations de `Pesees_Suivi` ne sont jamais ajoutées à `LIVE.pesees`, au GMQ actuel ou aux projections financières.
+- `services/weight-estimation.js` isole la formule indicative `(TP × TP × LC) / 10840`; les estimations valides de `Pesees_Suivi` contribuent au GMQ et aux projections, avec leur méthode conservée.
 - Ne pas valider une autre étape par proximité de date si l'acte a déjà un identifiant. Respecter cycle, reset et toutes les bêtes actives ; les actes distincts du même jour ne sont pas des doublons.
 - Exécuter `node scripts/test-gmq-sop.cjs` avant publication. Le test couvre la syntaxe et les scénarios métier avec Sheets simulé ; il ne remplace pas un contrôle de production authentifié.
 
@@ -136,7 +136,7 @@ var MOCK  = {betes:4, gmq:1.1, stock:6, treso:680000, incidents:0, sem:1, _treso
 var CYCLE = lsGet('cycle') || {
   nbBetes:4, dateDebut:'', dureeMois:8, peseeFreq:30,
   gmqCible:1.0, gmqWarn:0.8, poidsCible:400, poidsVenteMin:340, tauxMortMax:3,
-  coutRevientMax:1100, margeParBeteMin:80000, alerteSeuilTreso:100000,
+  coutRevientMax:1100, margeParBeteMin:80000, alerteSeuilTreso:150000,
   simCharges:{}, prixAlim:0, sopProtocol:null, ...
 };
 var SID   = {};  // {fondateur, gerant, rga, fallou} — peuplé au login
