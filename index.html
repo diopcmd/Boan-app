@@ -4576,7 +4576,7 @@ function saveTapeEstimate() {
   var form=WEIGHING_UI.tape;
   var error=_tapeEstimateValidationError(form);
   if (error) { WEIGHING_UI.error=error; WEIGHING_UI.tape.result=null; r(); return Promise.resolve({ok:false,err:error}); }
-  var weight=BoanWeightEstimation.estimateWeightFromTape(form.tp,form.length);
+  var weight=Math.round(BoanWeightEstimation.estimateWeightFromTape(form.tp,form.length));
   var row=[isoToFr(form.date),'',form.id,'ESTIMÉE',weight,Number(String(form.tp).replace(',','.')),Number(String(form.length).replace(',','.')),String(form.observation||'').trim(),normalizeCycleDate(CYCLE.dateDebut)||''];
   WEIGHING_UI.saving=true; WEIGHING_UI.error=''; r();
   return _appendTypedWeighingRow(row).then(function(result){

@@ -590,6 +590,8 @@ async function checkTypedWeighing() {
     assert.ok(writes.every(write=>write.range==='Pesees_Suivi!A:I'));
     assert.deepEqual(writes.slice(0,2).map(write=>write.values[3]),['RÉELLE','RÉELLE']);
     assert.deepEqual(writes.slice(2).map(write=>write.values[3]),['ESTIMÉE','ESTIMÉE']);
+    assert.equal(writes[2].values[4],249,'tape estimates are saved rounded to the displayed kilogram');
+    assert.equal(writes[3].values[4],249,'the mirrored tape estimate uses the same rounded weight');
     assert.equal(context.LIVE.pesees.length,2,'measured and tape records both enter the shared GMQ series');
     assert.ok(context.LIVE.pesees.some(function(reading){return reading.method==='ESTIMÉE';}));
     assert.equal(context.MOCK.gmq,context._gmqSummary(context.LIVE.pesees).value);
