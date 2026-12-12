@@ -276,6 +276,11 @@ body.light div[style*="background:#0a150a"] [style*="color:#88aaee"],body.light 
 body.light div[style*="background:#0a150a"] [style*="color:#C8A06A"],body.light div[style*="background:#0a1a0a"] [style*="color:#C8A06A"]{color:#7a5010 !important}
 body.light div[style*="background:#0a150a"] [style*="color:#ff9800"],body.light div[style*="background:#0a1a0a"] [style*="color:#ff9800"],body.light div[style*="background:#0f1f0f"] [style*="color:#ff9800"]{color:#b86a00 !important}
 body.light .stitle{color:#2d6a2d}body.light label{color:#557755}
+body.light .weighing-details summary{color:#334e38 !important}
+body.light .typed-weighing-history strong{color:#1a2e1a !important}
+body.light .typed-weighing-history [style*="color:#ccc"],body.light .typed-weighing-history [style*="color:#88aa88"]{color:#405a43 !important}
+body.light .typed-weighing-history [style*="color:#4caf50"]{color:#176920 !important}
+body.light .typed-weighing-history [style*="color:#ff9800"]{color:#955000 !important}
 body.light .lbg{background:#f0f5f0}
 body.light .lcard{background:#fff;border-color:#c8dcc8}
 body.light .al-g{background:#e8f5e8;border-color:#2d6a2d;color:#1a4a1a}
@@ -653,6 +658,7 @@ window.addEventListener('error', function(event) {
 });
 </script>
 <script src="services/weight-estimation.js"></script>
+<script src="services/gerant-parcours.js"></script>
 <script>
 // SA credentials — supprimés du code, gérés par Vercel Environment Variables
 // Les jetons Google restent côté serveur; le client utilise uniquement le proxy /api/sheets.
@@ -1505,7 +1511,7 @@ function rebuildBeteList() {
 function _escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
-var CONTACT_TYPES = ['CNAAS', 'VETERINAIRE', 'GENDARMERIE', 'URGENCE'];
+var CONTACT_TYPES = ['CNAAS', 'VETERINAIRE', 'GENDARMERIE', 'URGENCE', 'RGA'];
 var CONTACT_DRAFTS = (function(){
   var saved=lsGet('contacts_drafts');
   return saved&&typeof saved==='object'&&!Array.isArray(saved)?saved:{};
@@ -1519,6 +1525,7 @@ function _contactTypeLabel(type) {
   if (type === 'CNAAS') return 'Assurance CNAAS';
   if (type === 'VETERINAIRE') return 'Veterinaire';
   if (type === 'GENDARMERIE') return 'Gendarmerie';
+  if (type === 'RGA') return 'RGA';
   return 'Urgence interne';
 }
 function _contactReferenceLabel(type) {
@@ -1815,7 +1822,7 @@ function _saveContactType(type) {
   if (!_isContactEditable()) return;
   type = String(type || '').toUpperCase();
   var d = _ensureContactDraft(type);
-  if (!d.name && !d.organisation && !d.tel1 && !d.referenceCode) {
+  if (!d.name && !d.organisation && !d.tel1 && !d.tel2 && !d.whatsapp && !d.referenceCode) {
     setStatusMsg('err:Renseigner au moins un nom, une organisation, un telephone ou une reference', 4000);
     return;
   }
@@ -2133,6 +2140,10 @@ function _venteCnaasTaskKey(t) {
   if (!t) return '';
   return [String(t.id||''), String(t.dateVente||''), String(t.cycleDebut||'')].join('||');
 }
+function _venteCnaasMatches(t, id, dateVente, cycleDebut) {
+  return !!t && t.id === id && t.dateVente === dateVente
+    && (cycleDebut === undefined || String(t.cycleDebut||'') === String(cycleDebut||''));
+}
 function _taskBelongsToCurrentCycle(t) {
   if (!t) return false;
   var cycleDebut = CYCLE.dateDebut || '';
@@ -2187,11 +2198,11 @@ function _writeVentesCnaasHeaders(sid) {
 function _mergeVenteCnaasTasks(primary, secondary) {
   var map = {};
   (secondary || []).forEach(function(t){
-    if (!t || !_taskBelongsToCurrentCycle(t)) return;
+    if (!t || !t.id) return;
     map[_venteCnaasTaskKey(t)] = _cloneVenteCnaasTask(t);
   });
   (primary || []).forEach(function(t){
-    if (!t || !_taskBelongsToCurrentCycle(t)) return;
+    if (!t || !t.id) return;
     map[_venteCnaasTaskKey(t)] = _cloneVenteCnaasTask(t);
   });
   return Object.keys(map).map(function(k){ return map[k]; }).sort(function(a,b){
@@ -2200,25 +2211,24 @@ function _mergeVenteCnaasTasks(primary, secondary) {
 }
 
 function _getVenteCnaasTasks() {
-  var localTasks = (lsGet('vente_cnaas_tasks') || []).filter(_taskBelongsToCurrentCycle);
-  var liveTasks = (LIVE.venteCnaas || []).filter(_taskBelongsToCurrentCycle);
+  var localTasks = lsGet('vente_cnaas_tasks') || [];
+  var liveTasks = LIVE.venteCnaas || [];
   return _mergeVenteCnaasTasks(liveTasks, localTasks);
 }
 function _getVenteCnaasPendingTasks() {
   var tasks = _getVenteCnaasTasks();
   var pending = tasks.filter(function(t){ return t.status !== 'DONE'; });
-  if (pending.length) return pending;
 
   var ventes = (LIVE.ventes || []).filter(function(v){ return !!(v && v.id && v.date); });
-  if (!ventes.length) return [];
+  if (!ventes.length) return pending;
 
-  var doneMap = {};
-  tasks.filter(function(t){ return t.status === 'DONE'; }).forEach(function(t){
-    doneMap[(t.id||'') + '|' + (t.dateVente||'')] = 1;
+  var taskMap = {};
+  tasks.forEach(function(t){
+    if (_taskBelongsToCurrentCycle(t)) taskMap[(t.id||'') + '|' + (t.dateVente||'')] = 1;
   });
 
   var synth = ventes.filter(function(v){
-    return !doneMap[(v.id||'') + '|' + (v.date||'')];
+    return !taskMap[(v.id||'') + '|' + (v.date||'')];
   }).map(function(v){
     return _cloneVenteCnaasTask({
       dateVente: v.date || '',
@@ -2234,7 +2244,7 @@ function _getVenteCnaasPendingTasks() {
       _fallback: true
     });
   });
-  return synth;
+  return pending.concat(synth);
 }
 function _saveVenteCnaasTasks(tasks) {
   lsSet('vente_cnaas_tasks', tasks || []);
@@ -2280,9 +2290,9 @@ function _updateVenteCnaasTaskInSheet(task) {
 }
 function _queueVenteCnaasTask(data) {
   if (!data || !data.id) return;
-  var tasks = (lsGet('vente_cnaas_tasks') || []).filter(_taskBelongsToCurrentCycle);
+  var tasks = lsGet('vente_cnaas_tasks') || [];
   var existing = tasks.filter(function(t){
-    return t.id === data.id && t.dateVente === data.dateVente;
+    return _venteCnaasMatches(t,data.id,data.dateVente,CYCLE.dateDebut||'');
   })[0];
   if (existing) return;
   var task = _cloneVenteCnaasTask({
@@ -2298,17 +2308,21 @@ function _queueVenteCnaasTask(data) {
     cnaasAgent: ''
   });
   tasks.unshift(task);
-  if (tasks.length > 50) tasks = tasks.slice(0, 50);
+  if (tasks.length > 50) {
+    var pendingTasks = tasks.filter(function(item){ return item.status !== 'DONE'; });
+    var completedTasks = tasks.filter(function(item){ return item.status === 'DONE'; });
+    tasks = pendingTasks.concat(completedTasks.slice(0, Math.max(0,50-pendingTasks.length)));
+  }
   _saveVenteCnaasTasks(tasks);
   _persistVenteCnaasTask(task).then(function(res){
     if (!res || !res.ok) console.warn('[vente_cnaas] persist non bloquant', res && res.err);
   });
 }
-function _markVenteCnaasDone(id, dateVente) {
+function _markVenteCnaasDone(id, dateVente, cycleDebut) {
   var tasks = _getVenteCnaasTasks();
-  var task = tasks.filter(function(t){ return t.id === id && t.dateVente === dateVente; })[0];
+  var task = tasks.filter(function(t){ return _venteCnaasMatches(t,id,dateVente,cycleDebut); })[0];
   if (!task) {
-    var fb = _getVenteCnaasPendingTasks().filter(function(t){ return t.id === id && t.dateVente === dateVente; })[0];
+    var fb = _getVenteCnaasPendingTasks().filter(function(t){ return _venteCnaasMatches(t,id,dateVente,cycleDebut); })[0];
     if (!fb) return;
     task = _cloneVenteCnaasTask(fb);
     tasks.unshift(task);
@@ -2378,7 +2392,7 @@ function _venteCnaasBannerHtml() {
       + '</div>'
         + '<div style="display:flex;flex-direction:column;gap:6px;min-width:118px">'
       + (cnaasTel ? '<a href="tel:' + cnaasTel + '" style="background:#7a3a10;color:#fff;text-decoration:none;padding:6px 8px;border-radius:6px;font-size:11px;text-align:center">Appeler CNAAS</a>' : '')
-      + '<button type="button" onclick="_markVenteCnaasDone(\'' + t.id.replace(/'/g,"\\'") + '\',\'' + t.dateVente.replace(/'/g,"\\'") + '\')" style="background:#1a3a1a;color:#88dd88;border:1px solid #2d6a2d;padding:6px 8px;border-radius:6px;font-size:11px;cursor:pointer">✓ Appel fait</button>'
+      + '<button type="button" onclick="_markVenteCnaasDone(\'' + t.id.replace(/'/g,"\\'") + '\',\'' + t.dateVente.replace(/'/g,"\\'") + '\',\'' + String(t.cycleDebut||'').replace(/[^0-9-]/g,'') + '\')" style="background:#1a3a1a;color:#88dd88;border:1px solid #2d6a2d;padding:6px 8px;border-radius:6px;font-size:11px;cursor:pointer">✓ Appel fait</button>'
       + '</div>'
       + '</div>'
       + (t._fallback ? '<div style="font-size:10px;color:#ffb74d;margin-top:6px">Suivi CNAAS non synchronisé: alerte basée sur les ventes enregistrées.</div>' : '')
@@ -2662,6 +2676,7 @@ window.addEventListener('online', function() {
     console.log('[offline] Connexion rétablie');
     ONLINE = true;
     _flushOfflineWrites().then(function(){ refreshActorData(true); });
+    if (GERANT_PARCOURS_ENABLED && S.user === 'gerant') _parcoursScreenSync(GERANT_PARCOURS_SCREEN);
   }
 });
 window.addEventListener('offline', function() {
@@ -2710,13 +2725,13 @@ function doConfirm(ok) { var cb=CONFIRM.cb; CONFIRM={open:false,msg:'',cb:null,v
 
 var SB = { open:false, tab:'today', closing:false, _freqDone:false };
 
-// ── MÉTÉO (Open-Meteo, Thiès Sénégal ~14.79°N, -16.93°E) ──
+// ── MÉTÉO (Open-Meteo, site de l'élevage) ──
 var METEO = { temp:null, rain:null, wind:null, code:null, loaded:false, error:false, week:[], showWeek:false };
 function fetchMeteo() {
   if (METEO.loaded) return;
   METEO.error = false;
   // Récupère météo actuelle + prévisions 7 jours en une seule requête
-  fetch('https://api.open-meteo.com/v1/forecast?latitude=14.79&longitude=-16.93&current=temperature_2m,precipitation,windspeed_10m,weathercode&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weathercode&timezone=Africa%2FDakar&forecast_days=7')
+  return fetch('https://api.open-meteo.com/v1/forecast?latitude=14.745704&longitude=-16.774002&current=temperature_2m,precipitation,windspeed_10m,weathercode&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weathercode,wind_speed_10m_max&timezone=Africa%2FDakar&forecast_days=7')
   .then(function(res){ return res.json(); })
   .then(function(d){
     if (!d.current) throw new Error('Pas de données');
@@ -2733,7 +2748,9 @@ function fetchMeteo() {
           tmax: Math.round(d.daily.temperature_2m_max[i]),
           tmin: Math.round(d.daily.temperature_2m_min[i]),
           rain: Math.round(d.daily.precipitation_sum[i] * 10) / 10,
-          code: d.daily.weathercode[i]
+          code: d.daily.weathercode[i],
+          wind: d.daily.wind_speed_10m_max && typeof d.daily.wind_speed_10m_max[i] === 'number'
+            && isFinite(d.daily.wind_speed_10m_max[i]) ? Math.round(d.daily.wind_speed_10m_max[i]) : null
         };
       });
     }
@@ -2807,6 +2824,14 @@ var WEIGHING_UI = {
 };
 
 function _resetCycleForms() {
+  var weighingRequestId = typeof WEIGHING_UI !== 'undefined' && WEIGHING_UI.history
+    ? (WEIGHING_UI.history.requestId || 0) + 1 : 1;
+  WEIGHING_UI = {
+    mode:'',saving:false,error:'',message:'',
+    balance:{date:'',time:'',id:'',weight:'',observation:''},
+    tape:{date:'',id:'',tp:'',length:'',observation:'',result:null},
+    history:{id:'',loading:false,error:'',records:[],requestId:weighingRequestId}
+  };
   S.fi={date:'',nb:'',nourris:'',eau:'',enclos:'',incident:'',desc:''};
   S.fs={date:'',net:'',des:'',rat:'',eau:'',stk:'',san:'',prob:'',sopStep:-1};
   S.fst={date:'',mvts:[],stockInput:'',stockKg:'',rat:''};
@@ -3177,6 +3202,595 @@ function sheetsProxy(action, sid, range, values, extra) {
     return data;
   })
   .catch(function(e){ return { ok:false, error:e.message }; });
+}
+
+var GERANT_PARCOURS_ENABLED = false;
+var GERANT_PARCOURS = {controller:null,sid:''};
+function _parcoursCreateId() {
+  if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') throw new Error('Sécurité du parcours indisponible');
+  var bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  return 'p_' + Array.prototype.map.call(bytes,function(value){return ('0'+value.toString(16)).slice(-2);}).join('');
+}
+function _parcoursController() {
+  if (!GERANT_PARCOURS_ENABLED || !S || S.user !== 'gerant' || !S.sessionToken || !SID.fondateur
+    || typeof BoanGerantParcours === 'undefined') return null;
+  if (!GERANT_PARCOURS.controller || GERANT_PARCOURS.sid !== SID.fondateur) {
+    var sid = SID.fondateur;
+    GERANT_PARCOURS.controller = BoanGerantParcours.createController({
+      storage:localStorage,
+      namespace:sid,
+      createId:_parcoursCreateId,
+      append:function(row){
+        if (!ONLINE) return Promise.resolve({ok:false,error:'Hors ligne'});
+        return sheetsProxy('appendParcoursJournal',sid,'Parcours_Gerant!A:E',row);
+      },
+      readRemote:function(){
+        if (!ONLINE) return Promise.resolve({ok:false,error:'Hors ligne'});
+        return sheetsProxy('read',sid,'Parcours_Gerant!A1:E50000');
+      }
+    });
+    GERANT_PARCOURS.sid = sid;
+  }
+  return GERANT_PARCOURS.controller;
+}
+function _parcoursRead() {
+  var controller = _parcoursController();
+  if (!controller) return Promise.resolve({ok:false,error:'Parcours indisponible'});
+  return controller.load().then(function(result){return {ok:true,data:result};})
+    .catch(function(error){return {ok:false,error:error && error.message || 'Lecture du parcours impossible'};});
+}
+function _parcoursSaveDraft(day, answers) {
+  var controller = _parcoursController();
+  if (!controller) return Promise.resolve({ok:false,error:'Parcours indisponible'});
+  try {
+    var start = normalizeCycleDate(CYCLE.dateDebut);
+    if (!CYCLE.initialized || !start || normalizeCycleDate(day) !== day || day > todayISO()) throw new Error('Cycle ou date invalide');
+    controller.saveDraft(BoanGerantParcours.cycleKey(start,CYCLE.numCycle),day,answers);
+  } catch (error) {
+    return Promise.resolve({ok:false,error:error && error.message || 'Enregistrement local impossible'});
+  }
+  return _parcoursRead();
+}
+function _parcoursSaveFinished(day, answers, animals, weighings, protocols, late) {
+  var controller=_parcoursController();
+  if (!controller) return Promise.resolve({ok:false,error:'Parcours indisponible'});
+  try {
+    var start=normalizeCycleDate(CYCLE.dateDebut);
+    if (!CYCLE.initialized || !start || normalizeCycleDate(day)!==day || day>todayISO()) throw new Error('Cycle ou date invalide');
+    var cycle=BoanGerantParcours.cycleKey(start,CYCLE.numCycle);
+    return controller.saveFinished(cycle,day,answers,{animals:animals,dueWeighings:weighings,dueProtocols:protocols},late).then(function(saved){
+      if (!saved || !saved.ok) return saved||{ok:false,error:'Finalisation impossible'};
+      return _parcoursRead().then(function(result){
+        return result&&result.ok?{ok:true,data:result.data}:{ok:false,error:result&&result.error||'Fin à vérifier'};
+      });
+    });
+  } catch (error) {
+    return Promise.resolve({ok:false,error:error&&error.message||'Finalisation impossible'});
+  }
+}
+function _parcoursSaveUnknown(day, answers, question, animalId, eventId) {
+  var controller = _parcoursController();
+  if (!controller) return Promise.resolve({ok:false,error:'Parcours indisponible'});
+  try {
+    var start = normalizeCycleDate(CYCLE.dateDebut);
+    if (!CYCLE.initialized || !start || normalizeCycleDate(day) !== day || day >= todayISO()) throw new Error('Cycle ou date invalide');
+    controller.saveUnknown(BoanGerantParcours.cycleKey(start,CYCLE.numCycle),day,answers,question,animalId,eventId);
+  } catch (error) {
+    return Promise.resolve({ok:false,error:error && error.message || 'Enregistrement local impossible'});
+  }
+  return _parcoursRead();
+}
+function _parcoursFlush() {
+  var controller = _parcoursController();
+  if (!controller) return Promise.resolve({ok:false,error:'Parcours indisponible'});
+  try {
+    return controller.flush(BoanGerantParcours.cycleKey(normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle));
+  } catch (error) {
+    return Promise.resolve({ok:false,error:error && error.message || 'Synchronisation impossible'});
+  }
+}
+
+var GERANT_PARCOURS_MONITOR = null;
+function _parcoursMonitorOpen() {
+  if (!GERANT_PARCOURS_ENABLED || !S || ['fondateur','rga'].indexOf(S.user) < 0 || !S.sessionToken
+    || !SID.fondateur || !CYCLE.initialized || typeof BoanGerantParcours === 'undefined') return null;
+  if (!LIVE.loaded || LIVE.source === 'loading' || (LIVE._readWarnings||[]).some(function(range){
+    return String(range).indexOf('Config_Cycle!')===0 || String(range).indexOf('Config_App!')===0;
+  })) return {loading:false,error:'Cycle non confirmé; réponses du gérant indisponibles',journal:null};
+  var start=normalizeCycleDate(CYCLE.dateDebut), day=BoanGerantParcours.questionnaireDay(Date.now())||todayISO();
+  if (!start || !day) return null;
+  var cycle;
+  try { cycle=BoanGerantParcours.cycleKey(start,CYCLE.numCycle); } catch (error) { return null; }
+  var role=S.user, sid=SID.fondateur, key=role+'|'+sid+'|'+cycle+'|'+day;
+  if (!GERANT_PARCOURS_MONITOR || GERANT_PARCOURS_MONITOR.key !== key) {
+    GERANT_PARCOURS_MONITOR={key:key,loading:false,started:false,error:'',journal:null,cycle:cycle,day:day};
+  }
+  var monitor=GERANT_PARCOURS_MONITOR;
+  if (!monitor.started) {
+    monitor.started=true; monitor.loading=true;
+    sheetsProxy('read',sid,'Parcours_Gerant!A1:E50000').then(function(result){
+      if (GERANT_PARCOURS_MONITOR!==monitor) return;
+      if (S.user!==role || SID.fondateur!==sid) { monitor.started=false; monitor.loading=false; return; }
+      if (!result || !result.ok || !Array.isArray(result.values)) throw new Error('Journal partagé indisponible');
+      monitor.journal=BoanGerantParcours.readJournal(result.values);
+      monitor.loading=false; monitor.error=''; r();
+    }).catch(function(){
+      if (GERANT_PARCOURS_MONITOR!==monitor) return;
+      if (S.user!==role || SID.fondateur!==sid) { monitor.started=false; monitor.loading=false; return; }
+      monitor.loading=false; monitor.error='Réponses du gérant indisponibles'; r();
+    });
+  }
+  return monitor;
+}
+function _parcoursMonitorReload() {
+  GERANT_PARCOURS_MONITOR=null;
+  r();
+}
+function _parcoursMonitorHtml() {
+  var monitor=_parcoursMonitorOpen();
+  if (!monitor) return '';
+  if (monitor.loading) return '<div class="al al-o">Chargement des réponses du gérant…</div>';
+  if (monitor.error) return '<div class="al al-o">'+_escHtml(monitor.error)+' <button type="button" class="btn-sec" onclick="_parcoursMonitorReload()">Réessayer</button></div>';
+  if (!monitor.journal) return '';
+  var date=new Date(monitor.day+'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate()-1);
+  var previous=date.toISOString().slice(0,10);
+  var entries=[monitor.day,previous].map(function(day){ return monitor.journal.days[monitor.cycle+'|'+day]; }).filter(Boolean);
+  if (!entries.length) return '<div class="al al-o">Aucune réponse du gérant synchronisée pour aujourd’hui ou hier.</div>';
+  var labels={headcount:'Bêtes comptées',morning:'Repas matin',afternoon:'Fourrage après-midi',evening:'Repas soir',water:'Eau',enclosure:'Enclos',incident:'Incident',
+    incidentType:'Type de problème',incidentAnimal:'Bête concernée',weeklyFeed:'Repas de la semaine',weeklyIncidents:'Incidents de la semaine',weeklyWeight:'Poids vérifié cette semaine',
+    facility_fence:'Clôture et enclos',facility_waterers:'Abreuvoirs',facility_feeders:'Mangeoires',facility_shelters:'Abris',facility_equipment:'Matériel de travail',
+    facility_fence_severity:'Gravité clôture et enclos',facility_waterers_severity:'Gravité abreuvoirs',facility_feeders_severity:'Gravité mangeoires',
+    facility_shelters_severity:'Gravité abris',facility_equipment_severity:'Gravité matériel'};
+  var incidentLabels={sante:'Bête malade ou blessée',absente:'Bête absente',deces:'Bête morte',eau:'Eau',aliment:'Alimentation',materiel:'Enclos ou matériel',autre:'Autre problème'};
+  var conflicts=monitor.journal.conflicts.some(function(conflict){
+    var event=conflict.event;
+    var cycle=Array.isArray(event)?event[1]:event&&event.cycle;
+    var day=Array.isArray(event)?event[2]:event&&event.day;
+    return cycle===monitor.cycle && (day===monitor.day || day===previous);
+  });
+  return '<div class="al al-o"><strong>Réponses du gérant</strong>'
+    +(conflicts && S.user==='fondateur'?'<div>Une réponse doit être vérifiée par la direction.</div>':'')
+    +entries.map(function(entry){
+      var answers=entry.payload&&entry.payload.answers;
+      if (!answers || typeof answers!=='object' || Array.isArray(answers)) return '<div>Données de fiche invalides.</div>';
+      var status=entry.status==='termine'?'Terminée':entry.status==='incertain'?'Incomplète · réponse inconnue':'En cours';
+      return '<div style="margin-top:8px"><strong>'+_escHtml(isoToFr(entry.day))+' · '+status+'</strong>'
+        +Object.keys(labels).filter(function(key){return Object.prototype.hasOwnProperty.call(answers,key);}).map(function(key){
+          var value=answers[key];
+          if (key==='headcount') value=/^\d+$/.test(String(value))?value:'—';
+          else if (key==='incidentType') value=incidentLabels[value]||'—';
+          else if (key==='incidentAnimal') value=value==='aucune'?'Pas de bête précise':typeof value==='string'?value:'—';
+          else if (/_severity$/.test(key)) value=value==='1'?'Mineur':value==='2'?'Important':value==='3'?'Urgent':'—';
+          else value=value==='OUI'?'Oui':(value==='NON'||value==='NON_VERIFIE')?'Non':'—';
+          return '<div>'+_escHtml(labels[key])+': '+_escHtml(value)+'</div>';
+        }).join('')
+        +(answers.resolutions && typeof answers.resolutions==='object' && !Array.isArray(answers.resolutions)
+          ? Object.keys(answers.resolutions).filter(function(key){return !!labels[key] && ['done','third_party'].indexOf(answers.resolutions[key])>=0;}).map(function(key){
+              return '<div>'+_escHtml(labels[key])+' : '+(answers.resolutions[key]==='done'?'Fait':'En attente d’un tiers')+'</div>';
+            }).join('') : '')
+        +(Array.isArray(answers.weighings)?answers.weighings.filter(function(item){return item && typeof item.id==='string' && ['OUI','NON','NON_VERIFIE'].indexOf(item.value)>=0;}).map(function(item){
+          var status=item.value==='OUI'||item.resolution==='reported_done'?'Oui · mesure à vérifier':item.resolution==='third_party'?'Non · en attente d’un tiers':'Non';
+          return '<div>Pesée déclarée '+_escHtml(item.id)+' : '+status+'</div>';
+        }).join(''):'')
+        +(Array.isArray(answers.protocols)?answers.protocols.filter(function(item){return item && typeof item.animalId==='string' && typeof item.label==='string' && ['OUI','NON','NON_VERIFIE'].indexOf(item.value)>=0;}).map(function(item){
+          var status=item.value==='OUI'||item.resolution==='reported_done'?'Oui · déclaration à vérifier':item.resolution==='third_party'?'Non · en attente d’un tiers':'Non';
+          return '<div>Acte déclaré '+_escHtml(item.label)+' · '+_escHtml(item.animalId)+' : '+status+'</div>';
+        }).join(''):'')+'</div>';
+    }).join('')+'</div>';
+}
+
+var GERANT_PARCOURS_SCREEN = null;
+var GERANT_PARCOURS_EMERGENCY = false;
+var GERANT_PARCOURS_RGA = {sid:'',loading:false,contact:null,cached:false,error:''};
+function _parcoursPhone(value) {
+  var raw = String(value || '').trim();
+  if (!raw || !/^\+?[0-9\s().-]+$/.test(raw)) return '';
+  var digits = raw.replace(/\D/g,'');
+  if (digits.indexOf('00') === 0) digits=digits.slice(2);
+  if (digits.length === 9 && /^[37]/.test(digits)) digits='221'+digits;
+  return /^[1-9]\d{7,14}$/.test(digits) ? digits : '';
+}
+function _parcoursEmergencyOpen() {
+  GERANT_PARCOURS_EMERGENCY=true;
+  var sid=SID.fondateur;
+  GERANT_PARCOURS_RGA={sid:sid||'',loading:false,contact:null,cached:false,error:''};
+  if (!sid || S.user!=='gerant') { GERANT_PARCOURS_RGA.error='Contact RGA indisponible'; r(); return; }
+  var stored=lsGet('parcours_rga_'+sid);
+  if (stored && typeof stored==='object') { GERANT_PARCOURS_RGA.contact=stored; GERANT_PARCOURS_RGA.cached=true; }
+  if (!ONLINE) { GERANT_PARCOURS_RGA.error='Connexion indisponible'; r(); return; }
+  GERANT_PARCOURS_RGA.loading=true;
+  r();
+  sheetsProxy('readRgaContact',sid,'Contacts_Refs!A4:N500').then(function(result){
+    if (S.user!=='gerant' || SID.fondateur!==sid || GERANT_PARCOURS_RGA.sid!==sid) return;
+    GERANT_PARCOURS_RGA.loading=false;
+    if (!result || !result.ok) { GERANT_PARCOURS_RGA.error='Contact RGA indisponible'; r(); return; }
+    GERANT_PARCOURS_RGA.contact=result.contact||null;
+    GERANT_PARCOURS_RGA.cached=false;
+    lsSet('parcours_rga_'+sid,GERANT_PARCOURS_RGA.contact);
+    r();
+  }).catch(function(){
+    if (S.user==='gerant' && SID.fondateur===sid && GERANT_PARCOURS_RGA.sid===sid) {
+      GERANT_PARCOURS_RGA.loading=false; GERANT_PARCOURS_RGA.error='Contact RGA indisponible'; r();
+    }
+  });
+}
+function _parcoursScreenContext(day) {
+  if (!_parcoursController() || !CYCLE.initialized || !LIVE.loaded || !Array.isArray(LIVE.beteIds)) return null;
+  var start = normalizeCycleDate(CYCLE.dateDebut);
+  if (!start || normalizeCycleDate(day) !== day || day < start || day > todayISO()) return null;
+  try {
+    var cycle = BoanGerantParcours.cycleKey(start,CYCLE.numCycle);
+    var animals=LIVE.beteIds.slice(), weighings=null, protocols=null;
+    if (LIVE.source==='live' && Array.isArray(LIVE.pesees)) {
+      try { weighings=BoanGerantParcours.weighingStatus(day,start,CYCLE.peseeFreq||30,animals,LIVE.pesees).due; }
+      catch (weighingError) { weighings=null; }
+      try { protocols=BoanGerantParcours.protocolTasks(day,start,animals,_getSopProtocol(),HISTORY,CYCLE._sopResetAt); }
+      catch (protocolError) { protocols=null; }
+    }
+    return {key:SID.fondateur+'|'+cycle+'|'+day,cycle:cycle,day:day,animals:animals,weighings:weighings,protocols:protocols};
+  } catch (error) { return null; }
+}
+function _parcoursScreenCurrent(screen) {
+  var current = screen && _parcoursScreenContext(screen.day);
+  return !!current && GERANT_PARCOURS_SCREEN === screen && current.key === screen.context
+    && JSON.stringify(current.animals) === JSON.stringify(screen.animals)
+    && JSON.stringify(current.weighings) === JSON.stringify(screen.weighings)
+    && JSON.stringify(current.protocols) === JSON.stringify(screen.protocols);
+}
+function _parcoursScreenNext(answers, animals, day, weighings, protocols) {
+  var questions = BoanGerantParcours.questionsForDay(answers,animals,day,weighings,protocols);
+  for (var index=0; index<questions.length; index++) {
+    var question = questions[index];
+    if (!question.choices.some(function(choice){ return choice[0] === BoanGerantParcours.answerForQuestion(answers,question); })) return index;
+  }
+  return questions.length;
+}
+function _parcoursScreenApply(screen, data) {
+  if (!data || !data.journal || !data.journal.days || !Array.isArray(data.journal.conflicts)) throw new Error('Journal du parcours invalide');
+  var entry = data.journal.days[screen.cycle+'|'+screen.day];
+  if (entry && (!entry.payload || !entry.payload.answers || typeof entry.payload.answers !== 'object'
+    || Array.isArray(entry.payload.answers))) throw new Error('Réponses du parcours invalides');
+  screen.answers = entry ? entry.payload.answers : {};
+  screen.uncertain = !!entry && entry.status === 'incertain';
+  screen.finished = !!entry && (entry.status === 'termine' || screen.uncertain);
+  screen.reward = BoanGerantParcours.completionReward(entry);
+  screen.conflict = data.journal.conflicts.some(function(conflict){
+    var event = conflict.event;
+    return Array.isArray(event) ? event[1] === screen.cycle && event[2] === screen.day
+      : !!event && event.cycle === screen.cycle && event.day === screen.day;
+  });
+  screen.confirmed = !!data.confirmed;
+  screen.pending = data.pending || 0;
+  screen.step = _parcoursScreenNext(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols);
+}
+function _parcoursScreenOpen(day) {
+  var info = _parcoursScreenContext(day);
+  if (!info) return Promise.resolve({ok:false,error:'Parcours indisponible'});
+  var screen = {context:info.key,cycle:info.cycle,day:day,requestedDay:day,animals:info.animals,weighings:info.weighings,protocols:info.protocols,answers:{},step:0,
+    loading:true,busy:false,syncing:false,syncAgain:false,revision:0,confirmed:false,pending:0,finished:false,uncertain:false,reward:null,conflict:false,confirmUnknown:false,unknownQuestion:'',error:''};
+  GERANT_PARCOURS_SCREEN = screen;
+  return _parcoursRead().then(function(result){
+    if (!_parcoursScreenCurrent(screen)) return {ok:false,stale:true};
+    screen.loading = false;
+    if (!result || !result.ok) {
+      screen.error = result && result.error || 'Lecture du parcours impossible';
+      r();
+      return result || {ok:false};
+    }
+    var previousDay=BoanGerantParcours.previousDraftDay(screen.cycle,screen.requestedDay,result.data.journal);
+    if (previousDay) {
+      var previousInfo=_parcoursScreenContext(previousDay);
+      if (previousInfo) { screen.context=previousInfo.key; screen.day=previousDay; screen.animals=previousInfo.animals; screen.weighings=previousInfo.weighings; screen.protocols=previousInfo.protocols; }
+    }
+    _parcoursScreenApply(screen,result.data);
+    if (screen.pending && ONLINE && !screen.finished && !screen.conflict) _parcoursScreenSync(screen);
+    r();
+    return {ok:true};
+  }).catch(function(error){
+    if (_parcoursScreenCurrent(screen)) { screen.loading=false; screen.error=error&&error.message||'Lecture du parcours impossible'; r(); }
+    return {ok:false,error:error&&error.message||'Lecture du parcours impossible'};
+  });
+}
+function _parcoursScreenSave(screen, answers) {
+  screen.busy=true; screen.error=''; r();
+  return _parcoursSaveDraft(screen.day,answers).then(function(result){
+    if (!_parcoursScreenCurrent(screen)) return {ok:false,stale:true};
+    screen.busy=false;
+    if (!result || !result.ok) {
+      screen.error=result&&result.error||'Enregistrement local impossible'; r();
+      return result||{ok:false};
+    }
+    _parcoursScreenApply(screen,result.data);
+    screen.revision++;
+    if (ONLINE && !screen.finished && !screen.conflict) _parcoursScreenSync(screen);
+    r();
+    return {ok:true};
+  }).catch(function(error){
+    if (_parcoursScreenCurrent(screen)) {screen.busy=false;screen.error=error&&error.message||'Enregistrement impossible';r();}
+    return {ok:false,error:error&&error.message||'Enregistrement impossible'};
+  });
+}
+function _parcoursScreenFinish() {
+  var screen=GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict
+    || screen.weighings===null || screen.protocols===null) return Promise.resolve({ok:false,error:'Fin indisponible'});
+  var result=BoanGerantParcours.completionResult(screen.answers,{day:screen.day,animals:screen.animals,
+    dueWeighings:screen.weighings,dueProtocols:screen.protocols,late:screen.day!==screen.requestedDay});
+  if (!result) return Promise.resolve({ok:false,error:'Fiche incomplète'});
+  screen.busy=true; screen.error=''; r();
+  return _parcoursSaveFinished(screen.day,screen.answers,screen.animals,screen.weighings,screen.protocols,screen.day!==screen.requestedDay).then(function(saved){
+    if (!_parcoursScreenCurrent(screen)) return {ok:false,stale:true};
+    screen.busy=false;
+    if (!saved || !saved.ok) {screen.error=saved&&saved.error||'Fin à vérifier';r();return saved||{ok:false};}
+    _parcoursScreenApply(screen,saved.data);
+    screen.revision++;
+    if (ONLINE && !screen.conflict) _parcoursScreenSync(screen);
+    r();
+    return {ok:true};
+  }).catch(function(error){
+    if (_parcoursScreenCurrent(screen)) {screen.busy=false;screen.error=error&&error.message||'Fin à vérifier';r();}
+    return {ok:false,error:error&&error.message||'Fin à vérifier'};
+  });
+}
+function _parcoursScreenAnswer(key, value) {
+  var screen = GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict) {
+    return Promise.resolve({ok:false,error:'Réponse indisponible'});
+  }
+  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  if (!question || question.key !== key || !question.choices.some(function(choice){ return choice[0] === value; })) {
+    return Promise.resolve({ok:false,error:'Réponse invalide'});
+  }
+  var answers = JSON.parse(JSON.stringify(screen.answers));
+  if (key === 'weighing') {
+    answers.weighings=(Array.isArray(answers.weighings)?answers.weighings:[]).filter(function(item){return item && item.id!==question.animalId;});
+    answers.weighings.push({id:question.animalId,value:value});
+  } else if (key === 'protocol') {
+    answers.protocols=(Array.isArray(answers.protocols)?answers.protocols:[]).filter(function(item){return item && (item.eventId!==question.eventId || item.animalId!==question.animalId);});
+    answers.protocols.push({eventId:question.eventId,animalId:question.animalId,label:question.eventLabel,note:question.eventNote,value:value});
+  } else answers[key] = value;
+  if (key === 'incident' && value !== 'OUI') {
+    delete answers.incidentType; delete answers.incidentAnimal; delete answers.incidentId;
+  }
+  if (key === 'incidentType' && screen.answers.incidentType !== value) {
+    delete answers.incidentAnimal; delete answers.incidentId;
+  }
+  if (answers.resolutions) delete answers.resolutions[key];
+  return _parcoursScreenSave(screen,answers).then(function(result){
+    if (((value === '3' && /^facility_[a-z]+_severity$/.test(key)) || (key === 'incidentType' && value === 'deces'))
+      && _parcoursScreenCurrent(screen)) {
+      _parcoursEmergencyOpen();
+    }
+    return result;
+  });
+}
+function _parcoursScreenResolve(field, value) {
+  var screen = GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict) {
+    return Promise.resolve({ok:false,error:'Réponse indisponible'});
+  }
+  var questions = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols);
+  var assessment = BoanGerantParcours.assessDaily(screen.answers,{activeCount:screen.animals.length});
+  if (screen.step < questions.length || assessment.outstanding[0] !== field
+    || ['done','third_party'].indexOf(value) === -1) return Promise.resolve({ok:false,error:'Réponse invalide'});
+  var answers = JSON.parse(JSON.stringify(screen.answers));
+  answers.resolutions = answers.resolutions || {};
+  answers.resolutions[field] = value;
+  return _parcoursScreenSave(screen,answers);
+}
+function _parcoursScreenResolveWeighing(index, value) {
+  var screen = GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict
+    || !Array.isArray(screen.weighings) || !screen.weighings[index]) return Promise.resolve({ok:false,error:'Réponse indisponible'});
+  var questions=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols);
+  var assessment=BoanGerantParcours.assessDaily(screen.answers,{activeCount:screen.animals.length});
+  var id=screen.weighings[index];
+  if (screen.step < questions.length || assessment.outstanding.length || assessment.outstandingWeighings[0]!==id
+    || ['reported_done','third_party'].indexOf(value)<0) return Promise.resolve({ok:false,error:'Réponse invalide'});
+  var answers=JSON.parse(JSON.stringify(screen.answers));
+  answers.weighings=answers.weighings.map(function(item){
+    if (item && item.id===id) item.resolution=value;
+    return item;
+  });
+  return _parcoursScreenSave(screen,answers);
+}
+function _parcoursScreenResolveProtocol(taskIndex, animalIndex, value) {
+  var screen=GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict
+    || !Array.isArray(screen.protocols) || !screen.protocols[taskIndex] || !screen.protocols[taskIndex].animals[animalIndex]) {
+    return Promise.resolve({ok:false,error:'Réponse indisponible'});
+  }
+  var task=screen.protocols[taskIndex], animalId=task.animals[animalIndex];
+  var questions=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols);
+  var assessment=BoanGerantParcours.assessDaily(screen.answers,{activeCount:screen.animals.length});
+  var pending=assessment.outstandingProtocols[0];
+  if (screen.step<questions.length || assessment.outstanding.length || assessment.outstandingWeighings.length || !pending
+    || pending.eventId!==task.id || pending.animalId!==animalId || ['reported_done','third_party'].indexOf(value)<0) {
+    return Promise.resolve({ok:false,error:'Réponse invalide'});
+  }
+  var answers=JSON.parse(JSON.stringify(screen.answers));
+  answers.protocols=answers.protocols.map(function(item){
+    if (item && item.eventId===task.id && item.animalId===animalId) item.resolution=value;
+    return item;
+  });
+  return _parcoursScreenSave(screen,answers);
+}
+function _parcoursScreenAskUnknown() {
+  var screen = GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict
+    || screen.day >= screen.requestedDay) return;
+  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  if (!question) return;
+  screen.unknownQuestion=question.key;
+  screen.confirmUnknown=true;
+  r();
+}
+function _parcoursScreenConfirmUnknown() {
+  var screen = GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || !screen.confirmUnknown || screen.busy || screen.finished || screen.conflict
+    || screen.day >= screen.requestedDay) return Promise.resolve({ok:false,error:'Réponse indisponible'});
+  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  if (!question || question.key !== screen.unknownQuestion) return Promise.resolve({ok:false,error:'Réponse invalide'});
+  screen.busy=true; screen.error=''; r();
+  return _parcoursSaveUnknown(screen.day,screen.answers,question.key,question.animalId,question.eventId).then(function(result){
+    if (!_parcoursScreenCurrent(screen)) return {ok:false,stale:true};
+    screen.busy=false;
+    if (!result || !result.ok) {
+      screen.error=result&&result.error||'Enregistrement local impossible'; r();
+      return result||{ok:false};
+    }
+    _parcoursScreenApply(screen,result.data);
+    if (screen.conflict || !screen.uncertain) { r(); return {ok:false,error:'Fiche à vérifier'}; }
+    return _parcoursScreenOpen(screen.requestedDay);
+  }).catch(function(error){
+    if (_parcoursScreenCurrent(screen)) {screen.busy=false;screen.error=error&&error.message||'Enregistrement impossible';r();}
+    return {ok:false,error:error&&error.message||'Enregistrement impossible'};
+  });
+}
+function _parcoursScreenSync(screen) {
+  if (!_parcoursScreenCurrent(screen) || !ONLINE || screen.finished || screen.conflict) return Promise.resolve({ok:false});
+  if (screen.syncing) { screen.syncAgain=true; return Promise.resolve({ok:true,pending:true}); }
+  screen.syncing=true;
+  screen.syncAgain=false;
+  var revision=screen.revision;
+  function finish(result) {
+    if (!_parcoursScreenCurrent(screen)) return result;
+    screen.syncing=false;
+    var retry=screen.syncAgain;
+    screen.syncAgain=false;
+    r();
+    if (retry && ONLINE && !screen.finished && !screen.conflict) _parcoursScreenSync(screen);
+    return result;
+  }
+  return _parcoursFlush().then(function(result){
+    if (!_parcoursScreenCurrent(screen)) return result;
+    if (!result || result.error) return finish(result||{ok:false});
+    return _parcoursRead().then(function(read){
+      if (_parcoursScreenCurrent(screen) && read && read.ok) {
+        if (!screen.busy && screen.revision===revision) _parcoursScreenApply(screen,read.data);
+        else {screen.pending=read.data.pending||0;screen.confirmed=!!read.data.confirmed;}
+      }
+      return finish(result);
+    });
+  }).catch(function(error){ return finish({ok:false,error:error&&error.message||'Synchronisation en attente'}); });
+}
+function _parcoursScreenPick(index) {
+  var screen = GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen)) return;
+  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  if (!question || !question.choices[index]) return;
+  return _parcoursScreenAnswer(question.key,question.choices[index][0]);
+}
+function _parcoursScreenBack() {
+  var screen = GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.busy || screen.finished || screen.conflict) return;
+  screen.step=Math.max(0,screen.step-1);
+  r();
+}
+function _parcoursScreenRetry() {
+  var screen = GERANT_PARCOURS_SCREEN;
+  if (screen) return _parcoursScreenOpen(screen.requestedDay||screen.day);
+}
+function _parcoursScreenPage() {
+  var themeLabel = LIGHT_MODE ? 'Passer au thème sombre' : 'Passer au thème clair';
+  var header = '<div class="hdr"><div class="logo"><div class="logo-b">B</div><div class="hdr-title">BOANR</div></div>'
+    +'<button type="button" class="btn-sec" aria-label="'+themeLabel+'" title="'+themeLabel+'" onclick="toggleLight()" style="width:44px;min-width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:20px"><span aria-hidden="true">'+(LIGHT_MODE?'&#9789;':'&#9728;')+'</span></button></div>';
+  var emergencyButton = '<button type="button" class="btn-sec" style="width:100%;margin-top:14px;min-height:54px" onclick="_parcoursEmergencyOpen()">Urgence · contacter la RGA</button>';
+  if (GERANT_PARCOURS_EMERGENCY) {
+    var contact = GERANT_PARCOURS_RGA.sid===SID.fondateur ? GERANT_PARCOURS_RGA.contact : null;
+    var phone = contact ? _parcoursPhone(contact.phone) : '';
+    var whatsapp = contact ? (_parcoursPhone(contact.whatsapp) || phone) : '';
+    return header+'<main class="cnt"><div class="card"><div class="stitle">Urgence</div>'
+      +(GERANT_PARCOURS_RGA.loading ? '<div>Recherche du numéro…</div>' : '')
+      +(GERANT_PARCOURS_RGA.cached ? '<div class="al al-o">Numéro enregistré sur ce téléphone. Vérifie-le.</div>' : '')
+      +((phone || whatsapp) ? '<div style="font-size:16px">'+_escHtml(contact.name||'RGA')+'</div>'
+        +(phone?'<a class="btn-sec" href="tel:+'+phone+'" style="display:block;text-align:center;padding:14px;margin-top:12px">Appeler la RGA</a>':'')
+        +(whatsapp?'<a class="btn-sec" href="https://wa.me/'+whatsapp+'" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;padding:14px;margin-top:12px">Écrire sur WhatsApp</a>':'')
+        : (!GERANT_PARCOURS_RGA.loading ? '<div>Numéro RGA indisponible. Appelle la direction.</div>' : ''))
+      +'<button type="button" class="btn-sec" style="width:100%;margin-top:14px;min-height:54px" onclick="GERANT_PARCOURS_EMERGENCY=false;r()">Retour</button></div></main>';
+  }
+  if (typeof BoanGerantParcours === 'undefined') return header+'<main class="cnt"><div class="al al-r">Impossible de continuer. Appelle la direction.</div>'+emergencyButton+'</main>';
+  var day = BoanGerantParcours.questionnaireDay(Date.now());
+  if (!day) return header+'<main class="cnt"><div class="card"><div class="stitle">Aujourd’hui</div><div>Reviens à 18 h.</div></div>'+emergencyButton+'</main>';
+  var info = _parcoursScreenContext(day);
+  if (!info) return header+'<main class="cnt"><div class="card">Chargement…</div>'+emergencyButton+'</main>';
+  if (!info.animals.length) return header+'<main class="cnt"><div class="card">Aucune bête active dans le troupeau.</div>'+emergencyButton+'</main>';
+  var screen = GERANT_PARCOURS_SCREEN;
+  if (!screen || screen.requestedDay!==day || !_parcoursScreenCurrent(screen)) {
+    _parcoursScreenOpen(day);
+    screen = GERANT_PARCOURS_SCREEN;
+  }
+  var body = '';
+  if (!screen || screen.loading) body='<div>Chargement…</div>';
+  else if (screen.error) body='<div class="al al-r">Impossible de continuer. Réessaie ou appelle la RGA.</div><button type="button" class="btn-sec" onclick="_parcoursScreenRetry()">Réessayer</button>';
+  else if (screen.conflict) body='<div class="al al-o">La direction doit vérifier ta fiche.</div>';
+  else if (screen.finished) {
+    if (screen.uncertain) body='<div class="stitle">Fiche incomplète</div><div>Une réponse était inconnue.</div>';
+    else {
+      body='<div class="stitle">Fiche terminée</div><div style="font-size:20px;font-weight:700">Merci pour ton travail.</div>';
+      if (screen.reward) body+='<div style="font-size:22px;font-weight:700;margin-top:12px">+'+screen.reward.points+' points</div>'
+        +((!screen.confirmed||screen.pending)?'<div style="font-size:12px;margin-top:6px">Points à confirmer.</div>':'');
+      var weatherNotice=METEO.loaded&&!METEO.error?BoanGerantParcours.weatherNotice(todayISO(),METEO.week):null;
+      if (weatherNotice) body+='<div class="al al-o" style="margin-top:14px">'+_escHtml(weatherNotice.text)+'</div>';
+    }
+  }
+  else if (screen.confirmUnknown) body='<div class="stitle">Fiche de la veille</div><div>Tu ne connais plus cette réponse ?</div>'
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenConfirmUnknown()">Oui, passer à aujourd’hui</button>'
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="GERANT_PARCOURS_SCREEN.confirmUnknown=false;r()">Retour</button>';
+  else {
+    var questions = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols);
+    var current = questions[screen.step];
+    if (!current) {
+      var assessment = BoanGerantParcours.assessDaily(screen.answers,{activeCount:screen.animals.length});
+      if (assessment.outstanding.length) {
+        var field=assessment.outstanding[0];
+        var labels={morning:'Le repas du matin',afternoon:'Le fourrage de l’après-midi',evening:'Le repas du soir',water:'L’eau',enclosure:'Le nettoyage de l’enclos',
+          facility_fence:'La clôture et l’enclos',facility_waterers:'Les abreuvoirs',facility_feeders:'Les mangeoires',facility_shelters:'Les abris',facility_equipment:'Le matériel de travail',
+          weeklyFeed:'L’alimentation de la semaine',weeklyIncidents:'Le problème de la semaine',weeklyWeight:'La pesée de la semaine'};
+        body='<div class="stitle">À suivre</div><h2 style="font-size:22px;line-height:1.3;margin:0 0 16px">'+_escHtml(labels[field])+' : où en est-on ?</h2>'
+          +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenResolve(\''+field+'\',\'done\')">C’est fait</button>'
+          +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenResolve(\''+field+'\',\'third_party\')">J’attends une autre personne</button>';
+      } else if (assessment.outstandingWeighings.length) {
+        var animalId=assessment.outstandingWeighings[0], animalIndex=Array.isArray(screen.weighings)?screen.weighings.indexOf(animalId):-1;
+        body=animalIndex<0?'<div class="al al-o">Pesée à vérifier quand le réseau revient.</div>'
+          :'<div class="stitle">À suivre</div><h2 style="font-size:22px;line-height:1.3;margin:0 0 16px">La pesée de '+_escHtml(animalId)+' : où en est-on ?</h2>'
+            +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenResolveWeighing('+animalIndex+',\'reported_done\')">Pesée faite · mesures à transmettre</button>'
+            +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenResolveWeighing('+animalIndex+',\'third_party\')">J’attends une autre personne</button>';
+      } else if (assessment.outstandingProtocols.length) {
+        var pendingAct=assessment.outstandingProtocols[0];
+        var taskIndex=Array.isArray(screen.protocols)?screen.protocols.findIndex(function(task){return task.id===pendingAct.eventId;}):-1;
+        var task=taskIndex>=0?screen.protocols[taskIndex]:null, protocolAnimalIndex=task?task.animals.indexOf(pendingAct.animalId):-1;
+        body=!task||protocolAnimalIndex<0?'<div class="al al-o">Soin à vérifier quand le réseau revient.</div>'
+          :'<div class="stitle">À suivre</div><h2 style="font-size:22px;line-height:1.3;margin:0 0 16px">'+_escHtml(pendingAct.animalId)+' : « '+_escHtml(task.label)+' », c’est fait ?</h2>'
+            +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenResolveProtocol('+taskIndex+','+protocolAnimalIndex+',\'reported_done\')">C’est fait</button>'
+            +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenResolveProtocol('+taskIndex+','+protocolAnimalIndex+',\'third_party\')">J’attends une autre personne</button>';
+      } else if (assessment.missing.indexOf('incidentId')>=0) {
+        body='<div class="stitle">Problème signalé</div><div>Appelle la RGA.</div>';
+      } else if (assessment.missing.length) {
+        body='<div class="stitle">Fiche incomplète</div><div>Il manque une réponse.</div>'
+          +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursScreenBack()">Retour</button>';
+      } else {
+        var reward=screen.weighings!==null&&screen.protocols!==null?BoanGerantParcours.completionResult(screen.answers,{day:screen.day,animals:screen.animals,
+          dueWeighings:screen.weighings,dueProtocols:screen.protocols,late:screen.day!==screen.requestedDay}):null;
+        body='<div class="stitle">Fiche du jour</div><div>Tes réponses sont enregistrées.</div>'
+          +(screen.weighings===null?'<div class="al al-o">Pesées à vérifier quand le réseau revient.</div>':'')
+          +(screen.protocols===null?'<div class="al al-o">Soins à vérifier quand le réseau revient.</div>':'')
+          +(reward?'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenFinish()">Terminer</button>'
+            :'<div class="al al-o">Vérifie chaque réponse pour terminer.</div>');
+      }
+    } else {
+      body=(screen.day!==screen.requestedDay?'<div class="al al-o">Fiche du '+_escHtml(isoToFr(screen.day))+' à terminer.</div>':'')
+        +'<div class="stitle">Question '+(screen.step+1)+' / '+questions.length+'</div>'
+        +'<h2 style="font-size:22px;line-height:1.3;margin:0 0 16px">'+_escHtml(current.label)+'</h2>'
+        +current.choices.map(function(choice,index){return '<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenPick('+index+')">'+_escHtml(choice[1])+'</button>';}).join('')
+        +(screen.day!==screen.requestedDay?'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenAskUnknown()">Je ne sais plus</button>':'')
+        +(screen.step>0?'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenBack()">Retour</button>':'');
+    }
+    body+='<div style="margin-top:12px;font-size:12px">'+(screen.pending?'Gardé sur ce téléphone. Envoi en attente.':screen.confirmed?'Envoyé':'Envoi à vérifier')+'</div>';
+  }
+  return header+'<main class="cnt"><div class="card">'+body+'</div>'+emergencyButton+'</main>';
 }
 
 function sheetsProxyClear(sid, range) {
@@ -4063,7 +4677,7 @@ function loadLiveData() {
             rowIndex: idx + 4,
             createdAt: Date.now() - ((rowsVentesCnaas.length - idx) * 1000)
           });
-        }).filter(_taskBelongsToCurrentCycle);
+        }).filter(function(task){ return !!task.id; });
         _saveVenteCnaasTasks(LIVE.venteCnaas);
       }
       _maybeNotifyRgaVenteMessage();
@@ -4553,6 +5167,7 @@ function _appendTypedWeighingRow(values) {
 
 function saveBalanceWeighing() {
   if (WEIGHING_UI.saving) return Promise.resolve({ok:false,err:'Enregistrement déjà en cours'});
+  var weighingState=WEIGHING_UI;
   var form=WEIGHING_UI.balance;
   var error=_balanceWeighingValidationError(form);
   if (error) { WEIGHING_UI.error=error; r(); return Promise.resolve({ok:false,err:error}); }
@@ -4560,12 +5175,13 @@ function saveBalanceWeighing() {
   var row=[isoToFr(form.date),form.time,form.id,'RÉELLE',Number(String(form.weight).replace(',','.')),'','',String(form.observation||'').trim(),normalizeCycleDate(CYCLE.dateDebut)||''];
   WEIGHING_UI.saving=true; WEIGHING_UI.error=''; r();
   return _appendTypedWeighingRow(row).then(function(result){
+    if (WEIGHING_UI!==weighingState) return result;
     WEIGHING_UI.saving=false;
     if (!result||!result.ok) { WEIGHING_UI.error=result&&result.err||'Pesée non enregistrée'; r(); return result||{ok:false}; }
     WEIGHING_UI.message=result.pending?'Pesée réelle conservée; synchronisation en attente':'Pesée réelle enregistrée';
     WEIGHING_UI.mode='';
-    return loadPesees().then(function(){return loadTypedWeighingHistory(form.id);}).then(function(){
-      r();
+    return loadPesees().then(function(){if(WEIGHING_UI===weighingState)return loadTypedWeighingHistory(form.id);}).then(function(){
+      if(WEIGHING_UI===weighingState)r();
       return result;
     });
   });
@@ -4573,6 +5189,7 @@ function saveBalanceWeighing() {
 
 function saveTapeEstimate() {
   if (WEIGHING_UI.saving) return Promise.resolve({ok:false,err:'Enregistrement déjà en cours'});
+  var weighingState=WEIGHING_UI;
   var form=WEIGHING_UI.tape;
   var error=_tapeEstimateValidationError(form);
   if (error) { WEIGHING_UI.error=error; WEIGHING_UI.tape.result=null; r(); return Promise.resolve({ok:false,err:error}); }
@@ -4580,12 +5197,13 @@ function saveTapeEstimate() {
   var row=[isoToFr(form.date),'',form.id,'ESTIMÉE',weight,Number(String(form.tp).replace(',','.')),Number(String(form.length).replace(',','.')),String(form.observation||'').trim(),normalizeCycleDate(CYCLE.dateDebut)||''];
   WEIGHING_UI.saving=true; WEIGHING_UI.error=''; r();
   return _appendTypedWeighingRow(row).then(function(result){
+    if (WEIGHING_UI!==weighingState) return result;
     WEIGHING_UI.saving=false;
     if (!result||!result.ok) { WEIGHING_UI.error=result&&result.err||'Estimation non enregistrée'; r(); return result||{ok:false}; }
     WEIGHING_UI.message=result.pending?'Estimation conservée; synchronisation en attente':'Estimation enregistrée';
     WEIGHING_UI.mode='';
-    return loadPesees().then(function(){return loadTypedWeighingHistory(form.id);}).then(function(){
-      r();
+    return loadPesees().then(function(){if(WEIGHING_UI===weighingState)return loadTypedWeighingHistory(form.id);}).then(function(){
+      if(WEIGHING_UI===weighingState)r();
       return result;
     });
   });
@@ -4687,7 +5305,7 @@ function _typedWeighingHistoryHtml() {
       +'</div><div style="font-size:11px;font-weight:700;color:'+methodColor+';margin-top:3px">'+method+'</div>'
       +'<div style="font-size:11px;color:#88aa88;margin-top:3px">'+_escHtml(details)+'</div></div>';
   }).join('');
-  return '<div class="card" style="padding:12px;margin-top:10px">'
+  return '<div class="card typed-weighing-history" style="padding:12px;margin-top:10px">'
     +'<div class="stitle">Historique individuel des mesures</div>'
     +'<div class="fg"><label>Bovin</label><select onchange="loadTypedWeighingHistory(this.value)">'+options+'</select></div>'
     +(history.error?'<div class="al al-o">'+_escHtml(history.error)+'</div>':'')
@@ -5831,7 +6449,7 @@ function loadPesees() {
     var legacyResult=results[0],typedResult=results[1];
     var pendingTyped=typeof _offlineWrites==='function'&&_offlineWrites().some(function(item){return item&&item.range&&item.range.split('!')[0]==='Pesees_Suivi'&&Array.isArray(item.vals);});
     if (!legacyResult.rows&&!typedResult.rows&&!pendingTyped) return;
-    if (!legacyResult.confirmed) LIVE.source='partial';
+    if (!legacyResult.confirmed || !typedResult.confirmed) LIVE.source='partial';
     var raw=_mergeGmqPesees(legacyResult.rows,typedResult.rows);
     _applyGmqToPesees(raw);
     LIVE.pesees=raw;
@@ -9105,6 +9723,7 @@ function _renderTabSafely(name, renderer) {
 }
 
 function pageApp(){
+  if (GERANT_PARCOURS_ENABLED && S.user === 'gerant') return _parcoursScreenPage();
   var tnames={dashboard:'Dashboard',saisie:'Saisie',livrables:'Livrables',marche:'Marché',rapports:'Rapports',guide:'❓ Guide'};
   var utabs=USERS[S.user].tabs;
   if (utabs.indexOf(S.tab) === -1) {
@@ -10249,6 +10868,7 @@ function viewDash(){
     var _top = _pending[0] || {};
     var _idEsc = String(_top.id || '').replace(/'/g, "\\'");
     var _dEsc = String(_top.dateVente || '').replace(/'/g, "\\'");
+    var _cycleEsc = String(_top.cycleDebut || '').replace(/[^0-9-]/g, '');
     var _tel = _getCnaasDialTel();
     return '<div style="background:linear-gradient(135deg,#3a1010,#2e0707);border:2px solid #f44336;border-radius:12px;padding:14px 14px 12px;margin-bottom:12px;box-shadow:0 6px 18px rgba(244,67,54,.22)">'
       +'<div style="font-size:12px;color:#ffb3b3;text-transform:uppercase;letter-spacing:.06em;font-weight:800">🚨 Action immédiate RGA</div>'
@@ -10259,7 +10879,7 @@ function viewDash(){
       +(_tel
         ? '<a href="tel:'+_tel+'" style="text-decoration:none;background:#7a3a10;border:1px solid #9a5a20;border-radius:8px;color:#fff;font-size:13px;padding:8px 10px;font-weight:700">📞 Appeler CNAAS</a>'
         : '<button onclick="_callCnaasNow()" style="background:#7a3a10;border-color:#9a5a20;color:#fff;font-size:13px;padding:8px 10px;width:auto">📞 Appeler CNAAS</button>')
-      +(_top.id ? '<button onclick="_markVenteCnaasDone(\''+_idEsc+'\',\''+_dEsc+'\')" style="background:#1a3a1a;border-color:#2d6a2d;color:#88dd88;font-size:13px;padding:8px 10px;width:auto">✓ Fait</button>' : '')
+      +(_top.id ? '<button onclick="_markVenteCnaasDone(\''+_idEsc+'\',\''+_dEsc+'\',\''+_cycleEsc+'\')" style="background:#1a3a1a;border-color:#2d6a2d;color:#88dd88;font-size:13px;padding:8px 10px;width:auto">✓ Fait</button>' : '')
       +'<button onclick="chTab(\'livrables\');chSub(\'ventes\');r()" style="background:#f44336;border-color:#f44336;color:#fff;font-size:13px;padding:8px 10px;width:auto">Ouvrir les ventes</button>'
       +'</div>'
       +'</div>';
@@ -10277,6 +10897,7 @@ function viewDash(){
     +'<div style="background:rgba(90,180,255,0.08);border:1px solid rgba(90,180,255,0.2);border-radius:20px;padding:5px 13px;font-size:12px;color:#5ab4ff;font-weight:600">'+pct+'% avancement</div>'
     +'</div>'
     +'</div>'
+    +((S.user==='fondateur'||S.user==='rga')?_parcoursMonitorHtml():'')
     +(S.user==='gerant'?(function(){
       var _tFichOk=ficheDejaSoumise();
       var _tSopJ=joursSince('sop');
@@ -11121,7 +11742,7 @@ function viewSaisie(){
       +'</div>';
   }
   if (S.sub==='pesee') form=_typedWeighingToolsHtml()+form
-    +'<details style="margin-top:12px;border:1px solid #2a4a2a;border-radius:6px;padding:0 12px">'
+    +'<details class="weighing-details" style="margin-top:12px;border:1px solid #2a4a2a;border-radius:6px;padding:0 12px">'
     +'<summary style="padding:12px 0;color:#a8bca9;font-size:13px;font-weight:600;cursor:pointer">Historique des pesées et estimations</summary>'
     +_typedWeighingHistoryHtml()
     +'</details>'+_typedWeighingModalHtml();
@@ -12025,7 +12646,8 @@ function viewLiv(){
         {type:'CNAAS', ico:'🛡️', hint:'Clôture de garantie après vente et suivi contrat.'},
         {type:'VETERINAIRE', ico:'🩺', hint:'Contact clinique et suivi sanitaire du troupeau.'},
         {type:'GENDARMERIE', ico:'👮', hint:'Référence sécurité pour vol/sinistre/urgence terrain.'},
-        {type:'URGENCE', ico:'🚨', hint:'Point focal interne pour escalade rapide.'}
+        {type:'URGENCE', ico:'🚨', hint:'Point focal interne pour escalade rapide.'},
+        {type:'RGA', ico:'📞', hint:'Contact RGA pour les urgences du gérant.'}
       ];
 
       function _inputField(type, label, key, placeholder) {

@@ -33,7 +33,7 @@ export default async function handler(req, res) {
     }
   }
 
-  if (['read', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid'].indexOf(action) === -1) {
+  if (['read', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid', 'appendParcoursJournal', 'readRgaContact'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
 
@@ -132,9 +132,31 @@ export default async function handler(req, res) {
         error:responseData.error?.message,
       });
 
+    } else if (action === 'readRgaContact') {
+      response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE', {headers});
+      responseData = await response.json();
+      if (!response.ok || !responseData || responseData.error) {
+        return res.status(502).json({ok:false,error:'Contact RGA indisponible'});
+      }
+      return res.status(200).json({ok:true,contact:selectRgaContact(responseData.values || [])});
+
+    } else if (action === 'appendParcoursJournal') {
+      response = await fetch(`${baseUrl}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+        method:'POST', headers,
+        body:JSON.stringify({values:[values]}),
+      });
+      responseData = await response.json();
+      if (!response.ok || !responseData || responseData.error || !responseData.updates || responseData.updates.updatedRows !== 1) {
+        return res.status(502).json({ok:false,error:'Enregistrement du parcours impossible'});
+      }
+      return res.status(200).json({ok:true});
+
     } else if (action === 'read') {
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers });
       responseData = await response.json();
+      if (!response.ok || !responseData || responseData.error) {
+        return res.status(502).json({ ok:false, error:'Lecture Google Sheets impossible' });
+      }
       return res.status(200).json({
         ok: true,
         values: projectReadValues(normalizeRole(sessionPayload.role), parts[0] || '', responseData.values || []),
@@ -224,6 +246,22 @@ export default async function handler(req, res) {
   } catch (e) {
     return res.status(502).json({ error: 'Service Google indisponible' });
   }
+}
+
+function selectRgaContact(rows) {
+  function timestamp(value) {
+    var match = /^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}))?$/.exec(String(value || ''));
+    return match ? Date.UTC(Number(match[3]),Number(match[2])-1,Number(match[1]),Number(match[4]||0),Number(match[5]||0)) : 0;
+  }
+  var latest = null;
+  var latestTime = -1;
+  (rows || []).forEach(function(row){
+    if (!Array.isArray(row) || String(row[1]||'').trim().toUpperCase() !== 'RGA'
+      || String(row[11]||'OUI').trim().toUpperCase() === 'NON') return;
+    var updated = timestamp(row[13]);
+    if (updated >= latestTime) { latest=row; latestTime=updated; }
+  });
+  return latest ? {name:String(latest[3]||''),phone:String(latest[5]||latest[6]||''),whatsapp:String(latest[7]||'')} : null;
 }
 
 function isMissingConfigCycleRange(responseData) {
@@ -388,7 +426,7 @@ var KNOWN_SHEETS = [
   'Config_Cycle', 'Config_App', 'Config_Passwords',
   'Fiche_Quotidienne', 'SOP_Check', 'Stock_Nourriture', 'Incidents', 'Pesees', 'Pesees_Suivi', 'Sante_Mortalite',
   'Hebdomadaire', 'KPI_Mensuels', 'KPI_Hebdo', 'Historique_Cycles', 'SOP_Protocol',
-  'Ventes_Betes', 'Ventes_CNAAS', 'Contacts_Refs', 'Suivi_Marche', 'Suivi_Aliments'
+  'Ventes_Betes', 'Ventes_CNAAS', 'Contacts_Refs', 'Suivi_Marche', 'Suivi_Aliments', 'Parcours_Gerant'
 ];
 
 var ROLE_WRITABLE_SHEETS = {
@@ -591,6 +629,51 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
     return { ok: false, err: 'SID non autorisé pour ce rôle' };
   }
 
+  if (action === 'readRgaContact') {
+    return role === 'gerant' && String(sid) === String(process.env.SID_FONDATEUR)
+      && range === 'Contacts_Refs!A4:N500'
+      ? {ok:true} : {ok:false,err:'Accès au contact RGA non autorisé'};
+  }
+
+  if (action === 'appendParcoursJournal') {
+    var entry = extra.values;
+    var cycleParts = Array.isArray(entry) && typeof entry[1] === 'string'
+      ? /^(\d{4}-\d{2}-\d{2})#([1-9]\d{0,5})$/.exec(entry[1]) : null;
+    function validJournalDay(value) {
+      var text = String(value || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+      if (Number(text.slice(0,4)) < 100) return false;
+      var date = new Date(text + 'T00:00:00Z');
+      return isFinite(date.getTime()) && date.toISOString().slice(0,10) === text;
+    }
+    if (role !== 'gerant' || String(sid) !== String(process.env.SID_FONDATEUR)
+      || range !== 'Parcours_Gerant!A:E' || !Array.isArray(entry) || entry.length !== 5
+      || typeof entry[0] !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(entry[0])
+      || !cycleParts || !validJournalDay(cycleParts[1]) || !validJournalDay(entry[2])
+      || String(entry[2]) < cycleParts[1]
+      || ['brouillon','termine','incertain'].indexOf(entry[3]) === -1
+      || typeof entry[4] !== 'string' || entry[4].length > 12000) {
+      return {ok:false,err:'Événement de parcours invalide ou non autorisé'};
+    }
+    try {
+      var payloadData = JSON.parse(entry[4]);
+      if (!payloadData || typeof payloadData !== 'object' || Array.isArray(payloadData)) throw new Error('Invalid payload');
+      if (entry[3] === 'termine' && payloadData.reward) {
+        var reward=payloadData.reward;
+        var expectedPoints=reward.status==='complete'?4:reward.status==='complete_late'?2:null;
+        if (!payloadData.answers || typeof payloadData.answers !== 'object' || Array.isArray(payloadData.answers)
+          || expectedPoints===null || reward.points!==expectedPoints) throw new Error('Invalid reward');
+      }
+      if (entry[3] === 'incertain' && (!payloadData.answers || typeof payloadData.answers !== 'object' || Array.isArray(payloadData.answers)
+        || typeof payloadData.unknownQuestion !== 'string' || !/^[a-zA-Z_]{1,80}$/.test(payloadData.unknownQuestion)
+        || (['weighing','protocol'].indexOf(payloadData.unknownQuestion)>=0 && (typeof payloadData.unknownAnimal!=='string' || !payloadData.unknownAnimal.trim() || payloadData.unknownAnimal.length>128))
+        || (payloadData.unknownQuestion==='protocol' && (typeof payloadData.unknownAct!=='string' || !payloadData.unknownAct.trim() || payloadData.unknownAct.length>128)))) throw new Error('Invalid unknown question');
+    } catch (error) {
+      return {ok:false,err:'Données de parcours invalides'};
+    }
+    return {ok:true};
+  }
+
   if (action === 'updateObjectives') {
     if (['fondateur', 'rga'].indexOf(role) === -1 || String(sid) !== String(process.env.SID_FONDATEUR)) {
       return { ok:false, err:'Mise à jour des objectifs non autorisée pour ce rôle ou ce classeur' };
@@ -654,6 +737,7 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
       var rg = arr[j] && arr[j].range;
       var sh = extractSheetName(rg);
       if (!sh || KNOWN_SHEETS.indexOf(sh) === -1) return { ok: false, err: 'Feuille non autorisée' };
+      if (sh === 'Parcours_Gerant') return { ok:false,err:'Journal du parcours en lecture seule' };
       var rgaProtocolRange = role === 'rga'
         && String(sid) === String(process.env.SID_FONDATEUR)
         && sh === 'SOP_Protocol'
@@ -667,6 +751,12 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   var sheet = extractSheetName(range);
   if (!sheet || KNOWN_SHEETS.indexOf(sheet) === -1) {
     return { ok: false, err: 'Feuille non autorisée' };
+  }
+
+  if (sheet === 'Parcours_Gerant') {
+    return action === 'read' && ['fondateur','gerant','rga'].indexOf(role) >= 0
+      && String(sid) === String(process.env.SID_FONDATEUR) && range === 'Parcours_Gerant!A1:E50000'
+      ? {ok:true} : {ok:false,err:'Accès au journal du parcours non autorisé'};
   }
 
   if (action === 'read' && !canReadSheet(role, sheet, range)) {

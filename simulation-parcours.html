@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file: 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data: file:; worker-src 'none'">
+<title>BOANR — Simulation locale</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0f1a0f;color:#fff;font-family:system-ui,sans-serif}.hdr{background:#1e4a1e;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;font-weight:700}.logo-b{width:32px;height:32px;display:grid;place-items:center;background:#2d6a2d;border-radius:6px}.theme-toggle{width:44px;height:44px;padding:0;border:1px solid #486b48;border-radius:6px;background:#204423;color:#c5e8c5;font-size:20px;cursor:pointer}.notice{padding:8px 16px;background:#fff3d4;color:#49380b;font-size:12px}.cnt{padding:12px;max-width:600px;margin:auto}.card{padding:20px;background:#1a2e1a;border:1px solid #2a4a2a;border-radius:6px}.btn-sec{display:block;width:100%;min-height:54px;margin-top:10px;border:1px solid #486b48;border-radius:6px;background:#204423;color:#c5e8c5;font-size:16px;font-weight:700;cursor:pointer}.emergency{color:#ffaaaa}.msg-err{margin-top:12px;padding:10px;background:#481919;color:#ffbbbb;border-left:3px solid #e45b5b}.progress{font-size:13px;color:#b1cdb1;margin-bottom:12px}h2{font-size:22px;line-height:1.3;margin:0 0 18px}body.preview-light{background:#f0f5f0;color:#1a2e1a}body.preview-light .hdr{background:#e8f0e8}body.preview-light .card{background:#fff;border-color:#c8dcc8}body.preview-light .btn-sec,body.preview-light .theme-toggle{background:#e8f0e8;color:#1a2e1a;border-color:#c8dcc8}body.preview-light .emergency{color:#9e2525}body.preview-light .progress{color:#48634b}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="services/gerant-parcours.js"></script>
+<script>
+var _gerantPreview = null;
+var _gerantPreviewKey = 'boanr_simulation_isolee_parcours_v1';
+var _boanrPreviewStorageReady = false;
+function _gerantPreviewEnabled() { return location.protocol === 'file:'; }
+function _escHtml(value) {
+  return String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function r() { document.getElementById('app').innerHTML = _gerantPreviewPage(); }
+function _gerantPreviewLoad() {
+  try {
+    var saved = JSON.parse(localStorage.getItem(_gerantPreviewKey) || 'null');
+    if (saved && typeof saved.step === 'number' && saved.step >= 0 && saved.step <= 9
+      && saved.answers && typeof saved.answers === 'object' && !Array.isArray(saved.answers)) return saved;
+  } catch (error) {}
+  return {step:0,answers:{},emergency:false};
+}
+function _gerantPreviewSave(next) {
+  try {
+    var serialized = JSON.stringify(next);
+    localStorage.setItem(_gerantPreviewKey, serialized);
+    if (localStorage.getItem(_gerantPreviewKey) !== serialized) throw new Error('Enregistrement impossible');
+    _gerantPreview = next;
+    return true;
+  } catch (error) {
+    _gerantPreview.error = 'Impossible de conserver cette réponse sur cet appareil.';
+    return false;
+  }
+}
+function _gerantPreviewBack() {
+  var next = JSON.parse(JSON.stringify(_gerantPreview));
+  next.step = Math.max(0, next.step-1);
+  next.error = '';
+  _gerantPreviewSave(next);
+  r();
+}
+function _gerantPreviewRestart() {
+  _gerantPreviewSave({step:0,answers:{},emergency:false,light:!!_gerantPreview.light});
+  r();
+}
+function _gerantPreviewApplyTheme() {
+  document.body.classList.toggle('preview-light',!!(_gerantPreview && _gerantPreview.light));
+}
+function _gerantPreviewToggleTheme() {
+  var next = JSON.parse(JSON.stringify(_gerantPreview));
+  next.light = !next.light;
+  next.error = '';
+  if (_gerantPreviewSave(next)) _gerantPreviewApplyTheme();
+  r();
+}
+function _gerantPreviewQuestions() {
+  return BoanGerantParcours.dailyQuestions(_gerantPreview.answers,['SIM01','SIM02','SIM03']);
+}
+function _gerantPreviewAnswer(key, value) {
+  var next = JSON.parse(JSON.stringify(_gerantPreview));
+  next.error = '';
+  next.answers[key] = value;
+  if (next.answers.resolutions) delete next.answers.resolutions[key];
+  if (key === 'incident' && value !== 'OUI') {
+    delete next.answers.incidentType;
+    delete next.answers.incidentAnimal;
+    delete next.answers.incidentId;
+  }
+  if (key === 'incidentType' && _gerantPreview.answers.incidentType !== value) {
+    delete next.answers.incidentAnimal;
+    delete next.answers.incidentId;
+  }
+  if (key === 'incidentAnimal') next.answers.incidentId = 'SIM-INCIDENT';
+  next.step++;
+  _gerantPreviewSave(next);
+  r();
+}
+function _gerantPreviewResolve(key, value) {
+  var next = JSON.parse(JSON.stringify(_gerantPreview));
+  next.error = '';
+  next.answers.resolutions = next.answers.resolutions || {};
+  next.answers.resolutions[key] = value;
+  _gerantPreviewSave(next);
+  r();
+}
+function _gerantPreviewPage() {
+  if (!_gerantPreviewEnabled()) return '<div class="notice">Simulation disponible uniquement en fichier local.</div>';
+  if (!_boanrPreviewStorageReady) return '<div class="notice">Simulation indisponible : stockage local non accessible.</div>';
+  if (typeof BoanGerantParcours === 'undefined') return '<div class="notice">Simulation indisponible : module du parcours non chargé.</div>';
+  if (!_gerantPreview) _gerantPreview = _gerantPreviewLoad();
+  var themeLabel = _gerantPreview.light ? 'Passer au thème sombre' : 'Passer au thème clair';
+  var header = '<div class="hdr"><div class="logo-b">B</div><div>BOANR</div>'
+    +'<button type="button" class="theme-toggle" aria-label="'+themeLabel+'" title="'+themeLabel+'" onclick="_gerantPreviewToggleTheme()"><span aria-hidden="true">'+(_gerantPreview.light?'&#9789;':'&#9728;')+'</span></button></div>'
+    +'<div class="notice">Simulation locale · aucune donnée transmise</div>';
+  var body = '';
+  if (_gerantPreview.emergency) {
+    body = '<h2>Contacter la RGA</h2><div>Appel et WhatsApp ne sont pas déclenchés dans cette simulation.</div>'
+      +'<button type="button" class="btn-sec" onclick="_gerantPreview.emergency=false;r()">Retour</button>';
+  } else {
+    var questions = _gerantPreviewQuestions();
+    var current = questions[_gerantPreview.step];
+    if (current) {
+      var choices = current.choices || [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Non vérifié']];
+      body = '<div class="progress">Question '+(_gerantPreview.step+1)+' / '+questions.length+'</div><h2>'+current.label+'</h2>'
+        +choices.map(function(choice){return '<button type="button" class="btn-sec" onclick="_gerantPreviewAnswer(\''+current.key+'\',\''+choice[0]+'\')">'+choice[1]+'</button>';}).join('')
+        +(_gerantPreview.step>0?'<button type="button" class="btn-sec" onclick="_gerantPreviewBack()">Retour</button>':'');
+    } else if (typeof BoanGerantParcours === 'undefined') {
+      body = '<div>Chargement…</div>';
+    } else {
+      var result = BoanGerantParcours.assessDaily(_gerantPreview.answers,{activeCount:3});
+      if (result.outstanding.length) {
+        var field = result.outstanding[0];
+        var labels = {morning:'Le repas du matin',afternoon:'Le fourrage de l’après-midi',evening:'Le repas du soir',water:'L’eau',enclosure:'Le nettoyage de l’enclos'};
+        body = '<h2>'+labels[field]+' : où en est-on ?</h2>'
+          +'<button type="button" class="btn-sec" onclick="_gerantPreviewResolve(\''+field+'\',\'done\')">C’est fait</button>'
+          +'<button type="button" class="btn-sec" onclick="_gerantPreviewResolve(\''+field+'\',\'third_party\')">J’attends une autre personne</button>';
+      } else if (result.missing.length) {
+        body = '<h2>Réponses incomplètes</h2><button type="button" class="btn-sec" onclick="_gerantPreviewBack()">Retour</button>';
+      } else {
+        body = '<h2>Fiche terminée</h2><div style="font-size:20px;font-weight:700">Merci pour ton travail.</div>'
+          +'<div style="font-size:22px;font-weight:700;margin-top:12px">+4 points</div><div class="progress" style="margin-top:6px">Points simulés</div>'
+          +'<button type="button" class="btn-sec" onclick="_gerantPreviewRestart()">Recommencer</button>';
+      }
+    }
+  }
+  return header + '<main class="cnt"><div class="card">'+body+(_gerantPreview.error?'<div class="msg-err">'+_escHtml(_gerantPreview.error)+'</div>':'')+'</div>'
+    +(!_gerantPreview.emergency?'<button type="button" class="btn-sec emergency" onclick="_gerantPreview.emergency=true;r()">Urgence · contacter la RGA</button>':'')+'</main>';
+}
+if (_gerantPreviewEnabled()) {
+  try { localStorage.getItem(_gerantPreviewKey); _boanrPreviewStorageReady=true; _gerantPreview=_gerantPreviewLoad(); _gerantPreviewApplyTheme(); } catch (error) {}
+}
+r();
+</script>
+</body>
+</html>

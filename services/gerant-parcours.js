@@ -1,0 +1,572 @@
+(function(root, factory) {
+  var service = factory();
+  if (typeof module === 'object' && module.exports) {
+    module.exports = service;
+  } else {
+    root.BoanGerantParcours = service;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function() {
+  function parseDay(value) {
+    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+    if (!match) throw new RangeError('Date du questionnaire invalide');
+    var year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+    var date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+      throw new RangeError('Date du questionnaire invalide');
+    }
+    return date;
+  }
+
+  function formatDay(date) {
+    return date.getUTCFullYear() + '-' + ('0' + (date.getUTCMonth() + 1)).slice(-2)
+      + '-' + ('0' + date.getUTCDate()).slice(-2);
+  }
+
+  function cycleKey(day, number) {
+    parseDay(day);
+    var cycleNumber = Number(number);
+    if (!isFinite(cycleNumber) || cycleNumber < 1 || cycleNumber > 999999 || Math.floor(cycleNumber) !== cycleNumber) {
+      throw new RangeError('Numéro de cycle invalide');
+    }
+    return day + '#' + cycleNumber;
+  }
+
+  function cycleStart(key) {
+    var match = /^(\d{4}-\d{2}-\d{2})#([1-9]\d{0,5})$/.exec(String(key || ''));
+    if (!match) throw new RangeError('Identité du cycle invalide');
+    parseDay(match[1]);
+    return match[1];
+  }
+
+  function questionnaireDay(value) {
+    if (value === null || value === undefined || value === '') throw new RangeError('Heure du questionnaire invalide');
+    var now = new Date(value);
+    if (!isFinite(now.getTime())) throw new RangeError('Heure du questionnaire invalide');
+    var hour = now.getUTCHours();
+    if (hour >= 18) return formatDay(now);
+    if (hour < 2) {
+      now.setUTCDate(now.getUTCDate() - 1);
+      return formatDay(now);
+    }
+    return null;
+  }
+
+  function scheduledChecks(day) {
+    var date = parseDay(day);
+    return {
+      weekly: date.getUTCDay() === 5,
+      veterinaryFollowUp: date.getUTCDay() === 0,
+      facilities: date.getUTCDate() === 1
+    };
+  }
+
+  function previousDraftDay(cycle, day, journal) {
+    var start = cycleStart(cycle);
+    var previous = parseDay(day);
+    previous.setUTCDate(previous.getUTCDate() - 1);
+    var previousDay = formatDay(previous);
+    if (previousDay < start) return null;
+    if (!journal || !journal.days || typeof journal.days !== 'object') throw new TypeError('Journal du parcours invalide');
+    var entry = journal.days[cycle + '|' + previousDay];
+    return entry && entry.status === 'brouillon' ? previousDay : null;
+  }
+
+  function dailyQuestions(answers, animalIds) {
+    answers = answers || {};
+    if (!Array.isArray(animalIds) || animalIds.some(function(id){ return typeof id !== 'string' || !id.trim(); })) {
+      throw new TypeError('Troupeau du parcours invalide');
+    }
+    var counts = animalIds.map(function(id,index){ return [String(index+1),String(index+1)]; });
+    var yesNo = [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Pas vérifié']];
+    var questions = [
+      {key:'headcount',label:'Combien de bêtes as-tu comptées ?',choices:counts},
+      {key:'morning',label:'Le repas du matin est donné ?',choices:yesNo},
+      {key:'afternoon',label:'Le fourrage de l’après-midi est donné ?',choices:yesNo},
+      {key:'evening',label:'Le repas du soir est donné ?',choices:yesNo},
+      {key:'water',label:'Les bêtes ont de l’eau ?',choices:yesNo},
+      {key:'enclosure',label:'L’enclos est propre ?',choices:yesNo},
+      {key:'incident',label:'Il y a un problème ?',choices:yesNo}
+    ];
+    if (answers.incident === 'OUI') {
+      questions.push({key:'incidentType',label:'Quel est le problème ?',choices:[
+        ['sante','Bête malade ou blessée'],['absente','Bête absente'],['deces','Bête morte'],['eau','Eau'],
+        ['aliment','Alimentation'],['materiel','Enclos ou matériel'],['autre','Autre problème']
+      ]});
+      var incidentAnimals=animalIds.map(function(id){
+        return [id,id];
+      });
+      if (answers.incidentType!=='deces') incidentAnimals.push(['aucune','Pas de bête précise']);
+      questions.push({key:'incidentAnimal',label:'Quelle bête ?',choices:incidentAnimals});
+    }
+    return questions;
+  }
+
+  function questionsForDay(answers, animalIds, day, dueWeighings, dueProtocols) {
+    answers = answers || {};
+    var questions = dailyQuestions(answers,animalIds);
+    var checks = scheduledChecks(day);
+    var choices = [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Pas vérifié']];
+    if (checks.weekly) {
+      questions.push({key:'weeklyFeed',label:'Les bêtes ont été nourries toute la semaine ?',choices:choices});
+      questions.push({key:'weeklyIncidents',label:'Il y a eu un problème cette semaine ?',choices:choices});
+      questions.push({key:'weeklyWeight',label:'Les bêtes ont été pesées cette semaine ?',choices:choices});
+    }
+    if (checks.facilities) {
+      [
+        ['fence','La clôture et l’enclos sont en bon état ?'],
+        ['waterers','Les abreuvoirs sont en bon état ?'],
+        ['feeders','Les mangeoires sont en bon état ?'],
+        ['shelters','Les abris sont en bon état ?'],
+        ['equipment','Le matériel est en bon état ?']
+      ].forEach(function(item){
+        var key='facility_'+item[0];
+        questions.push({key:key,label:item[1],choices:choices});
+        if (answers[key] === 'NON') questions.push({key:key+'_severity',label:'Le problème est grave ?',choices:[
+          ['1','Petit problème'],['2','Problème important'],['3','Urgence']
+        ]});
+      });
+    }
+    if (dueWeighings !== undefined && dueWeighings !== null) {
+      if (!Array.isArray(dueWeighings) || dueWeighings.some(function(id,index){
+        return animalIds.indexOf(id)<0 || dueWeighings.indexOf(id)!==index;
+      })) throw new TypeError('Échéances de pesée invalides');
+      dueWeighings.forEach(function(id){
+        questions.push({key:'weighing',animalId:id,label:id+' a été pesée ?',choices:choices});
+      });
+    }
+    if (dueProtocols !== undefined && dueProtocols !== null) {
+      if (!Array.isArray(dueProtocols)) throw new TypeError('Échéances vétérinaires invalides');
+      var seenProtocols=Object.create(null);
+      dueProtocols.forEach(function(task){
+        if (!task || typeof task.id!=='string' || !task.id.trim() || typeof task.label!=='string' || !task.label.trim()
+          || !Array.isArray(task.animals)) throw new TypeError('Échéance vétérinaire invalide');
+        task.animals.forEach(function(id){
+          var key=JSON.stringify([task.id,id]);
+          if (animalIds.indexOf(id)<0 || seenProtocols[key]) throw new TypeError('Bête du protocole invalide');
+          seenProtocols[key]=true;
+          questions.push({key:'protocol',eventId:task.id,animalId:id,eventLabel:task.label,eventNote:String(task.note||''),
+            label:id+' : « '+task.label+' », c’est fait ?',choices:choices});
+        });
+      });
+    }
+    return questions;
+  }
+
+  function answerForQuestion(answers, question) {
+    answers=answers||{};
+    if (question && question.key==='weighing') {
+      var entries=Array.isArray(answers.weighings)?answers.weighings:[];
+      var entry=entries.filter(function(item){return item && item.id===question.animalId;})[0];
+      return entry && entry.value;
+    }
+    if (question && question.key==='protocol') {
+      var acts=Array.isArray(answers.protocols)?answers.protocols:[];
+      var act=acts.filter(function(item){return item && item.eventId===question.eventId && item.animalId===question.animalId;})[0];
+      return act && act.value;
+    }
+    return question ? answers[question.key] : undefined;
+  }
+
+  function weighingStatus(day, startDay, frequency, animalIds, readings) {
+    var current = parseDay(day), start = parseDay(startDay), days = Number(frequency);
+    if (current < start || !isFinite(days) || days < 1 || Math.floor(days) !== days) throw new RangeError('Échéance de pesée invalide');
+    if (!Array.isArray(animalIds) || animalIds.some(function(id,index){
+      return typeof id !== 'string' || !id.trim() || animalIds.indexOf(id)!==index;
+    }) || !Array.isArray(readings)) throw new TypeError('Pesées du troupeau invalides');
+    var latest = Object.create(null);
+    animalIds.forEach(function(id){ latest[id]=start.getTime(); });
+    readings.forEach(function(reading){
+      if (!reading || animalIds.indexOf(reading.id) < 0 || (reading.cycleStart && reading.cycleStart !== startDay)) return;
+      var weight=Number(String(reading.poids === undefined ? reading.weight : reading.poids).replace(',','.'));
+      if (!isFinite(weight) || weight <= 0) return;
+      var raw=String(reading.date||''), match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(raw);
+      var iso=match ? match[3]+'-'+match[2]+'-'+match[1] : raw;
+      var date;
+      try { date=parseDay(iso); } catch (error) { return; }
+      var time=date.getTime();
+      if (time>=start.getTime() && time<=current.getTime() && time>latest[reading.id]) latest[reading.id]=time;
+    });
+    var due=animalIds.filter(function(id){ return (current.getTime()-latest[id])/86400000 >= days; });
+    return {due:due,total:animalIds.length};
+  }
+
+  function protocolTasks(day, startDay, animalIds, protocol, records, resetDay) {
+    var current=parseDay(day), start=parseDay(startDay);
+    if (current<start || !Array.isArray(animalIds) || !Array.isArray(protocol) || !Array.isArray(records)
+      || animalIds.some(function(id,index){return typeof id!=='string' || !id.trim() || animalIds.indexOf(id)!==index;})) {
+      throw new TypeError('Protocole du troupeau invalide');
+    }
+    var earliest=start.getTime();
+    if (resetDay) earliest=Math.max(earliest,parseDay(resetDay).getTime());
+    var tasks=[];
+    protocol.forEach(function(event){
+      if (!event || event.type!=='sante') return;
+      var offset=Number(event.j), id=String(event.id||''), label=String(event.label||'');
+      if (!id || !label || !isFinite(offset) || offset<1 || Math.floor(offset)!==offset) throw new RangeError('Étape du protocole invalide');
+      var dueTime=start.getTime()+offset*86400000;
+      if (dueTime>current.getTime()) return;
+      var remaining=animalIds.filter(function(animalId){
+        return !records.some(function(record){
+          if (!record || record.type!=='sante' || (record.id!==animalId && record._id!==animalId
+            && record.id!=='__tous__' && record._id!=='__tous__')) return false;
+          var raw=String(record.date||''), match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(raw);
+          var iso=match ? match[3]+'-'+match[2]+'-'+match[1] : raw;
+          var performed;
+          try { performed=parseDay(iso).getTime(); } catch (error) { return false; }
+          if (performed<earliest || performed>current.getTime()) return false;
+          var recordedId=String(record.sopId||'').trim();
+          if (recordedId) return recordedId===id;
+          return !!record.sopLabel && String(record.sopLabel).trim()===label;
+        });
+      });
+      if (remaining.length) tasks.push({id:id,label:label,note:String(event.note||''),day:formatDay(new Date(dueTime)),animals:remaining});
+    });
+    return tasks;
+  }
+
+  function assessDaily(answers, options) {
+    answers = answers || {};
+    options = options || {};
+    var count = Number(options.activeCount);
+    if ((typeof options.activeCount !== 'number' && (typeof options.activeCount !== 'string' || !/^\d+$/.test(options.activeCount)))
+      || !isFinite(count) || count < 0 || Math.floor(count) !== count) {
+      throw new RangeError('Effectif actif invalide');
+    }
+    if (count === 0 && options.lastDeathPending !== true) {
+      return {state:'suspended',canScore:false,legacy:null,missing:[],outstanding:[],outstandingWeighings:[],outstandingProtocols:[]};
+    }
+    var missing = [], outstanding = [];
+    var waitingForDirection = count === 0 && options.lastDeathPending === true;
+    var headcount = Number(answers.headcount);
+    if (!waitingForDirection && (!/^\d+$/.test(String(answers.headcount || ''))
+      || headcount < 1 || headcount > count)) missing.push('headcount');
+    var fields = waitingForDirection ? ['enclosure','incident'] : ['morning','afternoon','evening','water','enclosure','incident'];
+    fields.forEach(function(field) {
+      if (['OUI','NON','NON_VERIFIE'].indexOf(answers[field]) === -1) missing.push(field);
+    });
+    if (answers.incident === 'OUI' && (typeof answers.incidentId !== 'string' || !answers.incidentId.trim())) missing.push('incidentId');
+    if (!waitingForDirection) {
+      ['morning','afternoon','evening','water','enclosure'].forEach(function(field) {
+        var resolution = answers.resolutions && answers.resolutions[field];
+        if (answers[field] === 'NON' && resolution !== 'done' && resolution !== 'third_party') outstanding.push(field);
+      });
+    }
+    ['facility_fence','facility_waterers','facility_feeders','facility_shelters','facility_equipment'].forEach(function(field) {
+      var resolution = answers.resolutions && answers.resolutions[field];
+      if (answers[field] === 'NON' && resolution !== 'done' && resolution !== 'third_party') outstanding.push(field);
+    });
+    ['weeklyFeed','weeklyWeight'].forEach(function(field) {
+      var resolution=answers.resolutions && answers.resolutions[field];
+      if (answers[field]==='NON' && resolution!=='done' && resolution!=='third_party') outstanding.push(field);
+    });
+    var weeklyIncidentResolution=answers.resolutions && answers.resolutions.weeklyIncidents;
+    if (answers.weeklyIncidents==='OUI' && weeklyIncidentResolution!=='done' && weeklyIncidentResolution!=='third_party') {
+      outstanding.push('weeklyIncidents');
+    }
+    var outstandingWeighings=(Array.isArray(answers.weighings)?answers.weighings:[]).filter(function(item){
+      return item && typeof item.id==='string' && item.value==='NON'
+        && item.resolution!=='reported_done' && item.resolution!=='third_party';
+    }).map(function(item){return item.id;});
+    var outstandingProtocols=(Array.isArray(answers.protocols)?answers.protocols:[]).filter(function(item){
+      return item && typeof item.eventId==='string' && typeof item.animalId==='string' && item.value==='NON'
+        && item.resolution!=='reported_done' && item.resolution!=='third_party';
+    }).map(function(item){return {eventId:item.eventId,animalId:item.animalId};});
+    var legacy = null;
+    if (!waitingForDirection && !missing.length) {
+      legacy = {
+        nb:String(headcount),
+        nourris:['morning','afternoon','evening'].every(function(field){ return answers[field] === 'OUI'; }) ? 'OUI' : 'NON',
+        eau:answers.water === 'OUI' ? 'OUI' : 'NON',
+        enclos:answers.enclosure === 'OUI' ? 'OUI' : 'NON',
+        incident:answers.incident === 'OUI' ? 'OUI' : 'NON'
+      };
+    }
+    return {
+      state:missing.length ? 'incomplete' : (outstanding.length || outstandingWeighings.length || outstandingProtocols.length) ? 'actions_pending' : waitingForDirection ? 'awaiting_direction' : 'complete',
+      canScore:!missing.length && !outstanding.length && !outstandingWeighings.length && !outstandingProtocols.length,
+      legacy:legacy,
+      missing:missing,
+      outstanding:outstanding,
+      outstandingWeighings:outstandingWeighings,
+      outstandingProtocols:outstandingProtocols
+    };
+  }
+
+  function dayPoints(status) {
+    if (status === 'complete') return 4;
+    if (status === 'complete_late') return 2;
+    if (status === 'missed' || status === 'unknown') return -2;
+    if (status === 'pending' || status === 'exempt') return 0;
+    throw new RangeError('Statut de la journée invalide');
+  }
+
+  function completionReward(entry) {
+    if (!entry || entry.status !== 'termine' || !entry.payload || !entry.payload.reward) return null;
+    var reward=entry.payload.reward;
+    if ((reward.status !== 'complete' && reward.status !== 'complete_late')
+      || typeof reward.points !== 'number' || reward.points !== dayPoints(reward.status)) return null;
+    return {points:reward.points,message:'Merci pour ton travail.'};
+  }
+
+  function completionResult(answers, options) {
+    options=options||{};
+    if (typeof options.day!=='string' || !Array.isArray(options.animals)) throw new TypeError('Contexte de fin invalide');
+    var questions=questionsForDay(answers,options.animals,options.day,options.dueWeighings,options.dueProtocols);
+    var assessment=assessDaily(answers,{activeCount:options.animals.length,lastDeathPending:options.lastDeathPending===true});
+    var unanswered=questions.some(function(question){
+      var value=answerForQuestion(answers,question);
+      return !question.choices.some(function(choice){return choice[0]===value;}) || value==='NON_VERIFIE';
+    });
+    if (unanswered || !assessment.canScore || assessment.state!=='complete') return null;
+    var status=options.late===true?'complete_late':'complete';
+    return {status:status,points:dayPoints(status)};
+  }
+
+  function weatherNotice(day, forecasts) {
+    parseDay(day);
+    if (!Array.isArray(forecasts)) return null;
+    var forecast=forecasts.filter(function(item){return item && item.date===day;})[0];
+    if (!forecast) return null;
+    var notices=[];
+    var rain=Number(forecast.rain), temperature=Number(forecast.tmax), wind=Number(forecast.wind);
+    if (isFinite(rain) && rain>0) notices.push('pluie prévue : '+rain+' mm');
+    if (isFinite(temperature) && temperature>=38) notices.push('chaleur à surveiller : jusqu’à '+temperature+' °C');
+    if (forecast.wind!==null && forecast.wind!==undefined && isFinite(wind) && wind>=30) notices.push('vent soutenu : '+wind+' km/h');
+    if (!notices.length) return null;
+    return {day:day,text:'À surveiller : '+notices.join(' · ')+'. Vérifie l’eau et les abris.'};
+  }
+
+  function cycleScore(days) {
+    if (!Array.isArray(days)) throw new TypeError('Liste des journées invalide');
+    var seen = {};
+    return days.slice().sort(function(left, right) {
+      return String(left.day).localeCompare(String(right.day));
+    }).reduce(function(total, item) {
+      if (!item || !item.day) throw new RangeError('Date du questionnaire invalide');
+      parseDay(item.day);
+      if (seen[item.day]) throw new RangeError('Journée déjà comptabilisée');
+      seen[item.day] = true;
+      return Math.max(0, total + dayPoints(item.status));
+    }, 0);
+  }
+
+  function readJournal(rows) {
+    if (!Array.isArray(rows)) throw new TypeError('Journal du parcours invalide');
+    var days = {}, seen = {}, conflicts = [], duplicates = 0;
+    rows.forEach(function(row) {
+      if (!row || !row.length || row.every(function(value){ return value === '' || value === null; })) return;
+      if (row.length !== 5 || typeof row[0] !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(row[0])
+        || ['brouillon','termine','incertain'].indexOf(row[3]) === -1 || typeof row[4] !== 'string') {
+        throw new RangeError('Événement du parcours invalide');
+      }
+      var start = cycleStart(row[1]);
+      parseDay(row[2]);
+      if (row[2] < start) throw new RangeError('Journée antérieure au cycle');
+      var payload = JSON.parse(row[4]);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new RangeError('Réponses invalides');
+      if (row[3] === 'incertain' && (!payload.answers || typeof payload.answers !== 'object' || Array.isArray(payload.answers)
+        || typeof payload.unknownQuestion !== 'string' || !/^[a-zA-Z_]{1,80}$/.test(payload.unknownQuestion)
+        || (['weighing','protocol'].indexOf(payload.unknownQuestion)>=0 && (typeof payload.unknownAnimal!=='string' || !payload.unknownAnimal.trim() || payload.unknownAnimal.length>128))
+        || (payload.unknownQuestion==='protocol' && (typeof payload.unknownAct!=='string' || !payload.unknownAct.trim() || payload.unknownAct.length>128)))) {
+        throw new RangeError('Question oubliée invalide');
+      }
+      var signature = JSON.stringify(row);
+      if (Object.prototype.hasOwnProperty.call(seen, row[0])) {
+        if (seen[row[0]] === signature) duplicates++;
+        else conflicts.push({reason:'duplicate_id',event:row.slice()});
+        return;
+      }
+      seen[row[0]] = signature;
+      var key = row[1] + '|' + row[2];
+      var previous = days[key];
+      var event = {id:row[0],cycle:row[1],day:row[2],status:row[3],payload:payload};
+      if (previous && (previous.status === 'termine' || previous.status === 'incertain')) {
+        conflicts.push({reason:'completed',event:event});
+        return;
+      }
+      event.history = previous ? previous.history.concat([{id:previous.id,status:previous.status,payload:previous.payload}]) : [];
+      days[key] = event;
+    });
+    return {days:days,conflicts:conflicts,duplicates:duplicates};
+  }
+
+  function createQueue(storage, append, namespace) {
+    if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function'
+      || typeof append !== 'function') throw new TypeError('Stockage du parcours invalide');
+    if (namespace !== undefined && (typeof namespace !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(namespace))) {
+      throw new TypeError('Classeur du parcours invalide');
+    }
+    var key = 'boanr_parcours_queue_v1' + (namespace === undefined ? '' : '_' + namespace);
+    var flushing = null;
+
+    function readState() {
+      var raw = storage.getItem(key);
+      if (raw === null) return {pending:[],events:[]};
+      var state = JSON.parse(raw);
+      if (Array.isArray(state)) state = {pending:state,events:state.slice()};
+      if (!state || !Array.isArray(state.pending) || !Array.isArray(state.events)
+        || state.events.some(function(entry){ return !Array.isArray(entry) || entry.length !== 5; })
+        || state.pending.some(function(entry){ return !Array.isArray(entry) || entry.length !== 5; })) {
+        throw new Error('File du parcours invalide');
+      }
+      if (readJournal(state.events).conflicts.some(function(conflict){ return conflict.reason === 'duplicate_id'; })) {
+        throw new Error('Identifiants contradictoires dans la file du parcours');
+      }
+      var pendingIds = {};
+      state.pending.forEach(function(entry){
+        var stored = state.events.filter(function(item){ return item[0] === entry[0]; })[0];
+        if (!stored || JSON.stringify(stored) !== JSON.stringify(entry) || pendingIds[entry[0]]) {
+          throw new Error('File du parcours incohérente');
+        }
+        pendingIds[entry[0]] = true;
+      });
+      return state;
+    }
+
+    function writeState(state) {
+      var raw = JSON.stringify(state);
+      storage.setItem(key, raw);
+      if (storage.getItem(key) !== raw) throw new Error('Enregistrement local du parcours impossible');
+    }
+
+    function read() { return readState().pending; }
+    function events() { return readState().events; }
+
+    function enqueue(entry) {
+      if (!Array.isArray(entry) || entry.length !== 5) throw new Error('Événement du parcours invalide');
+      readJournal([entry]);
+      var state = readState();
+      var existing = state.events.filter(function(item){ return item[0] === entry[0]; })[0];
+      if (existing) {
+        if (JSON.stringify(existing) !== JSON.stringify(entry)) throw new Error('Identifiant de parcours déjà utilisé');
+        return;
+      }
+      state.events.push(entry.slice());
+      state.pending.push(entry.slice());
+      writeState(state);
+    }
+
+    function flush(activeCycle) {
+      if (activeCycle !== undefined) cycleStart(activeCycle);
+      if (flushing) return flushing;
+      var sent = 0;
+      function next() {
+        var entries = read();
+        var entry = entries.filter(function(item){ return activeCycle === undefined || item[1] === activeCycle; })[0];
+        if (!entry) return {sent:sent,pending:entries.length,blocked:entries.length};
+        return Promise.resolve().then(function(){ return append(entry.slice()); }).then(function(result){
+          if (!result || result.ok !== true) return {sent:sent,pending:read().length,error:result && result.error || 'Synchronisation en attente'};
+          var current = readState();
+          current.pending = current.pending.filter(function(item){ return item[0] !== entry[0]; });
+          writeState(current);
+          sent++;
+          return next();
+        });
+      }
+      flushing = Promise.resolve().then(next).then(function(result){ flushing=null; return result; }, function(error){
+        flushing=null;
+        return {sent:sent,error:error && error.message || 'Synchronisation en attente'};
+      });
+      return flushing;
+    }
+
+    return {read:read,events:events,enqueue:enqueue,flush:flush};
+  }
+
+  function createController(options) {
+    options = options || {};
+    if (typeof options.readRemote !== 'function' || typeof options.createId !== 'function') {
+      throw new TypeError('Configuration du parcours invalide');
+    }
+    var queue = createQueue(options.storage, options.append, options.namespace);
+
+    function saveDraft(cycle, day, answers) {
+      if (!answers || typeof answers !== 'object' || Array.isArray(answers)) throw new TypeError('Réponses invalides');
+      var payload = JSON.stringify({answers:answers});
+      if (payload.length > 12000) throw new RangeError('Réponses trop volumineuses');
+      var row = [options.createId(),cycle,day,'brouillon',payload];
+      readJournal([row]);
+      queue.enqueue(row);
+      return row.slice();
+    }
+
+    function saveUnknown(cycle, day, answers, question, animalId, eventId) {
+      if (!answers || typeof answers !== 'object' || Array.isArray(answers)
+        || typeof question !== 'string' || !/^[a-zA-Z_]{1,80}$/.test(question)
+        || (['weighing','protocol'].indexOf(question)>=0 && (typeof animalId!=='string' || !animalId.trim() || animalId.length>128))
+        || (question==='protocol' && (typeof eventId!=='string' || !eventId.trim() || eventId.length>128))) throw new TypeError('Réponses invalides');
+      var payloadData={answers:answers,unknownQuestion:question};
+      if (['weighing','protocol'].indexOf(question)>=0) payloadData.unknownAnimal=animalId;
+      if (question==='protocol') payloadData.unknownAct=eventId;
+      var payload = JSON.stringify(payloadData);
+      if (payload.length > 12000) throw new RangeError('Réponses trop volumineuses');
+      var row = [options.createId(),cycle,day,'incertain',payload];
+      readJournal([row]);
+      queue.enqueue(row);
+      return row.slice();
+    }
+
+    function saveFinished(cycle, day, answers, assessmentOptions, late) {
+      var result=completionResult(answers,Object.assign({},assessmentOptions,{day:day,late:late}));
+      if (!result) return Promise.resolve({ok:false,error:'Fiche incomplète'});
+      return load().then(function(loaded){
+        var key=cycle+'|'+day;
+        var existing=loaded.journal.days[key];
+        if (existing && existing.status==='termine') return {ok:true,row:[existing.id,existing.cycle,existing.day,existing.status,JSON.stringify(existing.payload)],existing:true};
+        if (existing && existing.status==='incertain') return {ok:false,error:'Fiche déjà déclarée incomplète'};
+        var payload={answers:answers,reward:result};
+        var serialized=JSON.stringify(payload);
+        if (serialized.length>12000) return {ok:false,error:'Réponses trop volumineuses'};
+        var row=[options.createId(),cycle,day,'termine',serialized];
+        readJournal([row]);
+        queue.enqueue(row);
+        return {ok:true,row:row.slice(),existing:false};
+      }).catch(function(error){return {ok:false,error:error&&error.message||'Finalisation impossible'};});
+    }
+
+    function load() {
+      return Promise.resolve().then(function(){ return options.readRemote(); }).then(function(result){
+        if (!result || result.ok !== true || !Array.isArray(result.values)) throw new Error('Journal partagé indisponible');
+        var remote = result.values;
+        var pending = queue.read();
+        var pendingIds = {};
+        var remoteEvents = {};
+        pending.forEach(function(entry){ pendingIds[entry[0]] = true; });
+        remote.forEach(function(entry){
+          if (Array.isArray(entry) && entry.length) remoteEvents[entry[0]] = JSON.stringify(entry);
+        });
+        var missing = queue.events().filter(function(entry){
+          return !pendingIds[entry[0]] && remoteEvents[entry[0]] !== JSON.stringify(entry);
+        });
+        return {journal:readJournal(remote.concat(missing,pending)),confirmed:missing.length===0,
+          pending:pending.length,error:missing.length?'Réponses locales absentes du journal partagé':''};
+      }).catch(function(error){
+        return {journal:readJournal(queue.events()),confirmed:false,pending:queue.read().length,
+          error:error && error.message || 'Journal partagé indisponible'};
+      });
+    }
+
+    return {saveDraft:saveDraft,saveUnknown:saveUnknown,saveFinished:saveFinished,load:load,flush:function(cycle){ cycleStart(cycle); return queue.flush(cycle); }};
+  }
+
+  return {
+    cycleKey: cycleKey,
+    questionnaireDay: questionnaireDay,
+    scheduledChecks: scheduledChecks,
+    previousDraftDay: previousDraftDay,
+    questionsForDay: questionsForDay,
+    answerForQuestion: answerForQuestion,
+    weighingStatus: weighingStatus,
+    protocolTasks: protocolTasks,
+    dailyQuestions: dailyQuestions,
+    assessDaily: assessDaily,
+    dayPoints: dayPoints,
+    completionReward: completionReward,
+    completionResult: completionResult,
+    weatherNotice: weatherNotice,
+    cycleScore: cycleScore,
+    readJournal: readJournal,
+    createQueue: createQueue,
+    createController: createController
+  };
+});
