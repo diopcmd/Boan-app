@@ -6,8 +6,45 @@ import { isAllowedOrigin } from './_security.js';
 import projectionModule from './parcours-projection.cjs';
 import sheetWriterModule from './parcours-sheet-writer.cjs';
 
-const {parseEntry:parseParcoursEntry}=projectionModule;
+const {parseEntry:parseParcoursEntry,parsePendingDeathEntry:parsePendingDeathEntry}=projectionModule;
 const {writeProjections:writeParcoursProjections}=sheetWriterModule;
+
+function isMissingParcoursJournal(responseData, range) {
+  const message=responseData&&responseData.error&&responseData.error.message;
+  return range==='Parcours_Gerant!A1:E50000'&&typeof message==='string'
+    && /Unable to parse range:\s*'?Parcours_Gerant'?!/i.test(message);
+}
+
+async function readInternalSheetRows(sid, range, headers) {
+  const parts=String(range||'').split('!');
+  if (parts.length!==2) throw new Error('Plage interne invalide');
+  const encoded=encodeURIComponent(parts[0])+'!'+parts[1];
+  const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${encoded}?valueRenderOption=UNFORMATTED_VALUE`,{headers:headers});
+  const result=await response.json();
+  if (!response.ok||!result||result.error) throw new Error('Lecture interne impossible');
+  return Array.isArray(result.values)?result.values:[];
+}
+
+async function ensureParcoursJournalSheet(sid, headers) {
+  const spreadsheetUrl=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}?fields=sheets.properties(sheetId,title)`;
+  try {
+    const metadataResponse=await fetch(spreadsheetUrl,{headers});
+    const metadata=await metadataResponse.json();
+    if (!metadataResponse.ok||!metadata||metadata.error) return {ok:false,error:'Vérification du classeur impossible'};
+    if ((metadata.sheets||[]).some(function(sheet){return sheet.properties&&sheet.properties.title==='Parcours_Gerant';})) {
+      return {ok:false,error:'L’onglet du parcours existe mais reste illisible'};
+    }
+    const addResponse=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}:batchUpdate`,{
+      method:'POST',headers,body:JSON.stringify({requests:[{addSheet:{properties:{title:'Parcours_Gerant'}}}]})
+    });
+    const addResult=await addResponse.json();
+    if (addResponse.ok&&!addResult.error) return {ok:true};
+    const verifyResponse=await fetch(spreadsheetUrl,{headers});
+    const verify=await verifyResponse.json();
+    if (verifyResponse.ok&&!verify.error&&(verify.sheets||[]).some(function(sheet){return sheet.properties&&sheet.properties.title==='Parcours_Gerant';})) return {ok:true};
+    return {ok:false,error:'Création de l’onglet du parcours impossible'};
+  } catch (error) { return {ok:false,error:'Création de l’onglet du parcours impossible'}; }
+}
 
 export default async function handler(req, res) {
   const reqOrigin = req.headers.origin || '';
@@ -151,6 +188,9 @@ export default async function handler(req, res) {
       if (event[3]==='termine') {
         try { projections=parseParcoursEntry(event); }
         catch (error) { return res.status(400).json({ok:false,error:error.message||'Fiche terminée incomplète'}); }
+      } else if (event[3]==='brouillon') {
+        try { projections=parsePendingDeathEntry(event); }
+        catch (error) { return res.status(400).json({ok:false,error:error.message||'Signalement incomplet'}); }
       }
       const serializedRow=JSON.stringify(event);
       const journalReadUrl=`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Parcours_Gerant!A1:E50000?valueRenderOption=UNFORMATTED_VALUE`;
@@ -158,8 +198,12 @@ export default async function handler(req, res) {
       try {
         const journalResponse=await fetch(journalReadUrl,{headers});
         const journalData=await journalResponse.json();
-        if (!journalResponse.ok||!journalData||journalData.error) return res.status(502).json({ok:false,error:'Lecture du journal impossible'});
-        journalRows=journalData.values||[];
+        if (!journalResponse.ok||!journalData||journalData.error) {
+          if (!isMissingParcoursJournal(journalData,range)) return res.status(502).json({ok:false,error:'Lecture du journal impossible'});
+          const setup=await ensureParcoursJournalSheet(sid,headers);
+          if (!setup.ok) return res.status(502).json({ok:false,error:setup.error||'Création du journal impossible'});
+          journalRows=[];
+        } else journalRows=journalData.values||[];
       } catch (error) { return res.status(502).json({ok:false,error:'Lecture du journal impossible'}); }
       const sameId=journalRows.filter(function(row){return row&&row[0]===event[0];});
       if (sameId.some(function(row){return JSON.stringify(row.slice(0,5))!==serializedRow;})) {
@@ -170,6 +214,44 @@ export default async function handler(req, res) {
         return row&&row[1]===event[1]&&row[2]===event[2]&&row[3]==='termine';
       });
       if (completedDay&&!journalAlreadyHasEvent) return res.status(409).json({ok:false,error:'Cette journée est déjà terminée'});
+      if (event[3]==='termine') {
+        try {
+          const payloadData=JSON.parse(event[4]);
+          if (payloadData.reward&&payloadData.reward.cycleTotal!==undefined) {
+            const reward=payloadData.reward,submittedRanges=reward.scoreExemptRanges||[];
+            projectionModule.expectedCycleTotal(event,journalRows,projectionModule.scoreActivationDay,submittedRanges);
+            const hasDeathIncident=journalRows.concat([event]).some(function(row){
+              if (!row||row[1]!==event[1]||typeof row[4]!=='string') return false;
+              try {var answers=JSON.parse(row[4]).answers;return !!answers&&answers.incident==='OUI'&&answers.incidentType==='deces';}
+              catch (error) {return false;}
+            });
+            let authoritativeRanges=[];
+            if (hasDeathIncident||submittedRanges.length) {
+              let sources;
+              try {
+                sources=await Promise.all([
+                  readInternalSheetRows(sid,'Config_Cycle!A1:S1',headers),
+                  readInternalSheetRows(sid,'Incidents!A5:G200',headers),
+                  readInternalSheetRows(sid,'Sante_Mortalite!A5:K200',headers),
+                  readInternalSheetRows(sid,'Ventes_Betes!A4:K200',headers)
+                ]);
+              } catch (error) {return res.status(502).json({ok:false,error:'Données du troupeau indisponibles pour vérifier le score'});}
+              const cycleParts=/^(\d{4}-\d{2}-\d{2})#([1-9]\d{0,5})$/.exec(event[1]);
+              const cycleRow=sources[0][0];
+              if (!cycleParts||!cycleRow||projectionModule.normalizeSheetDay(cycleRow[0])!==cycleParts[1]||Number(cycleRow[18]||1)!==Number(cycleParts[2])) {
+                return res.status(409).json({ok:false,error:'Configuration du cycle différente; score non confirmé'});
+              }
+              authoritativeRanges=projectionModule.noHerdExemptRanges({cycleStart:cycleParts[1],endDay:event[2],cycleRow:cycleRow,
+                incidentRows:sources[1],healthRows:sources[2],saleRows:sources[3]});
+            }
+            if (JSON.stringify(submittedRanges)!==JSON.stringify(authoritativeRanges)) {
+              return res.status(409).json({ok:false,error:'Les exemptions de score ne correspondent pas aux feuilles du cycle'});
+            }
+            const expected=projectionModule.expectedCycleTotal(event,journalRows,projectionModule.scoreActivationDay,authoritativeRanges);
+            if (payloadData.reward.cycleTotal!==expected) return res.status(409).json({ok:false,error:'Le total de points du cycle ne correspond pas au journal'});
+          }
+        } catch (error) { return res.status(400).json({ok:false,error:'Total de points du cycle invalide'}); }
+      }
       if (!journalAlreadyHasEvent) {
         response = await fetch(`${baseUrl}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
           method:'POST', headers,
@@ -194,13 +276,16 @@ export default async function handler(req, res) {
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers });
       responseData = await response.json();
       if (!response.ok || !responseData || responseData.error) {
+        if (range==='Parcours_Gerant!A1:E50000'&&isMissingParcoursJournal(responseData,range)) {
+          const setup=await ensureParcoursJournalSheet(sid,headers);
+          if (setup.ok) return res.status(200).json({ok:true,values:[]});
+        }
         return res.status(502).json({ ok:false, error:'Lecture Google Sheets impossible' });
       }
       return res.status(200).json({
         ok: true,
         values: projectReadValues(normalizeRole(sessionPayload.role), parts[0] || '', responseData.values || []),
       });
-
     } else if (action === 'append') {
       response = await fetch(`${baseUrl}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
         method: 'POST', headers,
@@ -701,7 +786,9 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
         var reward=payloadData.reward;
         var expectedPoints=reward.status==='complete'?4:reward.status==='complete_late'?2:null;
         if (!payloadData.answers || typeof payloadData.answers !== 'object' || Array.isArray(payloadData.answers)
-          || expectedPoints===null || reward.points!==expectedPoints) throw new Error('Invalid reward');
+          || expectedPoints===null || reward.points!==expectedPoints
+          || (reward.cycleTotal!==undefined&&(!Number.isSafeInteger(reward.cycleTotal)||reward.cycleTotal<0))
+          || (reward.scoreExemptRanges!==undefined&&(!Array.isArray(reward.scoreExemptRanges)||reward.scoreExemptRanges.length>3660))) throw new Error('Invalid reward');
       }
       if (entry[3] === 'incertain' && (!payloadData.answers || typeof payloadData.answers !== 'object' || Array.isArray(payloadData.answers)
         || typeof payloadData.unknownQuestion !== 'string' || !/^[a-zA-Z_]{1,80}$/.test(payloadData.unknownQuestion)

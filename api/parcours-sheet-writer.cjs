@@ -66,13 +66,17 @@ async function writeProjections(options) {
       if (sameIdentity(projection.sheet,rows[rowIndex],projection.values)) { existingIndex=rowIndex; break; }
     }
     if (existingIndex>=0) {
-      if (!sameRow(rows[existingIndex],projection.values)) return {ok:false,status:409,error:'Une fiche différente existe déjà pour cette date'};
+      var existing=rows[existingIndex];
+      var closedIncident=projection.sheet==='Incidents' && String(existing[6]||'').trim().toUpperCase()==='OUI'
+        && projection.values[6]==='NON' && sameRow(existing,projection.values.slice(0,5));
+      if (!sameRow(existing,projection.values) && !closedIncident) return {ok:false,status:409,error:'Une fiche différente existe déjà pour cette date'};
       try { if (idempotency) {
         if (!await idempotency.complete(reservationKey,reservation.value,record)) return {ok:false,status:503,error:'Confirmation de fiche à vérifier'};
       } } catch (error) { return {ok:false,status:503,error:'Confirmation de fiche à vérifier'}; }
       continue;
     }
     if (recovering) return {ok:false,status:503,error:'Transfert précédent à vérifier; aucune nouvelle ligne ajoutée'};
+    if (rows.length>=bounds.end-bounds.start+1) return {ok:false,status:409,error:'Tableau '+projection.sheet+' complet; aucune nouvelle ligne ajoutée'};
 
     var appendRange=projection.sheet+'!A:'+bounds.lastColumn;
     var appendUrl='https://sheets.googleapis.com/v4/spreadsheets/'+sid+'/values/'+encodeRange(projection.sheet,appendRange)

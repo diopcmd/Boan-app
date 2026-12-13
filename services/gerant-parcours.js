@@ -6,6 +6,8 @@
     root.BoanGerantParcours = service;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function() {
+  var scoreActivationDay='2026-12-13';
+
   function parseDay(value) {
     var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
     if (!match) throw new RangeError('Date du questionnaire invalide');
@@ -86,7 +88,7 @@
     }
     var counts = animalIds.map(function(id,index){ return [String(index+1),String(index+1)]; });
     var yesNo = [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Pas vérifié']];
-    var questions = [
+    var questions = animalIds.length ? [
       {key:'headcount',label:'Combien de bêtes as-tu comptées ?',choices:counts},
       {key:'morning',label:'Le repas du matin est donné ?',choices:yesNo},
       {key:'afternoon',label:'Le fourrage de l’après-midi est donné ?',choices:yesNo},
@@ -94,16 +96,21 @@
       {key:'water',label:'Les bêtes ont de l’eau ?',choices:yesNo},
       {key:'enclosure',label:'L’enclos est propre ?',choices:yesNo},
       {key:'incident',label:'Il y a un problème ?',choices:yesNo}
+    ] : [
+      {key:'enclosure',label:'L’enclos est propre ?',choices:yesNo},
+      {key:'incident',label:'Il y a un problème ?',choices:yesNo}
     ];
     if (answers.incident === 'OUI') {
-      questions.push({key:'incidentType',label:'Quel est le problème ?',choices:[
+      var incidentTypes=[
         ['sante','Bête malade ou blessée'],['absente','Bête absente'],['deces','Bête morte'],['eau','Eau'],
         ['aliment','Alimentation'],['materiel','Enclos ou matériel'],['autre','Autre problème']
-      ]});
+      ];
+      if (!animalIds.length) incidentTypes=incidentTypes.filter(function(choice){return choice[0]!=='deces';});
+      questions.push({key:'incidentType',label:'Quel est le problème ?',choices:incidentTypes});
       var incidentAnimals=animalIds.map(function(id){
         return [id,id];
       });
-      if (answers.incidentType!=='deces') incidentAnimals.push(['aucune','Pas de bête précise']);
+      if (answers.incidentType!=='deces'||!animalIds.length) incidentAnimals.push(['aucune','Pas de bête précise']);
       questions.push({key:'incidentAnimal',label:'Quelle bête ?',choices:incidentAnimals});
       questions.push({key:'incidentSeverity',label:'C’est urgent ?',choices:[
         ['1','Non, c’est petit'],['2','Oui, important'],['3','Oui, urgence']
@@ -118,7 +125,7 @@
     var questions = dailyQuestions(answers,animalIds);
     var checks = scheduledChecks(day);
     var choices = [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Pas vérifié']];
-    if (checks.weekly) {
+    if (checks.weekly && animalIds.length) {
       questions.push({key:'weeklyFeed',label:'Les bêtes ont été nourries toute la semaine ?',choices:choices});
       questions.push({key:'weeklyIncidents',label:'Il y a eu un problème cette semaine ?',choices:choices});
       if (answers.weeklyIncidents==='OUI') questions.push({key:'weeklyIncidentDescription',type:'text',label:'Décris le problème de la semaine'});
@@ -329,7 +336,25 @@
     var reward=entry.payload.reward;
     if ((reward.status !== 'complete' && reward.status !== 'complete_late')
       || typeof reward.points !== 'number' || reward.points !== dayPoints(reward.status)) return null;
-    return {points:reward.points,message:'Merci pour ton travail.'};
+    var result={points:reward.points,message:'Merci pour ton travail.'};
+    if (Number.isSafeInteger(reward.cycleTotal)&&reward.cycleTotal>=0) result.cycleTotal=reward.cycleTotal;
+    if (Array.isArray(reward.scoreExemptRanges)) {
+      try { result.scoreExemptRanges=validateScoreExemptRanges(reward.scoreExemptRanges,cycleStart(entry.cycle),entry.day); }
+      catch (error) { return null; }
+    }
+    return result;
+  }
+
+  function cycleScoreArchive(journal) {
+    if (!journal||!journal.days||typeof journal.days!=='object') throw new TypeError('Journal du parcours invalide');
+    var archived={};
+    Object.keys(journal.days).forEach(function(key){
+      var split=key.lastIndexOf('|'),cycle=split>=0?key.slice(0,split):'',day=split>=0?key.slice(split+1):'';
+      var entry=journal.days[key],reward=completionReward(entry);
+      if (!cycle||!reward||!Number.isSafeInteger(reward.cycleTotal)) return;
+      if (!archived[cycle]||day>archived[cycle].through) archived[cycle]={cycle:cycle,through:day,points:reward.cycleTotal};
+    });
+    return Object.keys(archived).map(function(cycle){return archived[cycle];}).sort(function(left,right){return left.cycle.localeCompare(right.cycle);});
   }
 
   function completionResult(answers, options) {
@@ -402,7 +427,7 @@
     parseDay(day);
     answers=answers||{};
     if (answers.incident!=='OUI') return null;
-    var typeLabels={sante:'Bête malade ou blessée',absente:'Bête absente',deces:'Décès',eau:'Eau',aliment:'Alimentation',materiel:'Enclos ou matériel',autre:'Autre problème'};
+    var typeLabels={sante:'Bête malade ou blessée',absente:'Bête absente',deces:'Décès à confirmer',eau:'Eau',aliment:'Alimentation',materiel:'Enclos ou matériel',autre:'Autre problème'};
     if (!typeLabels[answers.incidentType] || !['1','2','3'].includes(answers.incidentSeverity)
       || typeof answers.incidentDescription!=='string' || !answers.incidentDescription.trim()) {
       throw new RangeError('Incident incomplet');
@@ -416,6 +441,20 @@
       '',
       'NON'
     ];
+  }
+
+  function pendingDeathAnimalIds(incidents, confirmedIds) {
+    var confirmed={};
+    (Array.isArray(confirmedIds)?confirmedIds:[]).forEach(function(id){confirmed[String(id||'').trim()]=true;});
+    var seen={};
+    return (Array.isArray(incidents)?incidents:[]).filter(function(incident){
+      if (!incident || String(incident.clos||'').trim().toUpperCase()==='OUI'
+        || String(incident.type||'').trim().toLowerCase()!=='décès à confirmer') return false;
+      var id=String(incident.id||'').trim();
+      if (!id || confirmed[id] || seen[id]) return false;
+      seen[id]=true;
+      return true;
+    }).map(function(incident){return String(incident.id).trim();});
   }
 
   function weeklyFicheRow(day, answers, cycleStartDay) {
@@ -473,6 +512,51 @@
       seen[item.day] = true;
       return Math.max(0, total + dayPoints(item.status));
     }, 0);
+  }
+
+  function validateScoreExemptRanges(ranges, cycleStartDay, endDay) {
+    if (ranges===undefined||ranges===null) return [];
+    if (!Array.isArray(ranges)||ranges.length>3660) throw new RangeError('Plages d’exemption invalides');
+    return ranges.map(function(range){
+      if (!range||typeof range.start!=='string'||typeof range.end!=='string') throw new RangeError('Plage d’exemption invalide');
+      parseDay(range.start);parseDay(range.end);
+      if (range.start<cycleStartDay||range.start>range.end||range.end>endDay) throw new RangeError('Plage d’exemption hors période');
+      return {start:range.start,end:range.end};
+    });
+  }
+
+  function scoreThrough(options) {
+    options=options||{};
+    var cycle=options.cycle,startDay=options.startDay,endDay=options.endDay,journal=options.journal;
+    if (typeof cycle!=='string' || typeof startDay!=='string' || typeof endDay!=='string'
+      || !journal || !journal.days || typeof journal.days!=='object') throw new TypeError('Période de score invalide');
+    var start=parseDay(startDay),end=parseDay(endDay);
+    if (end<start) return {points:0,missed:0,complete:0,late:0,exempt:0};
+    var ranges=validateScoreExemptRanges(options.exemptRanges,cycleStart(cycle),endDay),days=[],missed=0,complete=0,late=0,exempt=0;
+    for (var date=new Date(start.getTime());date<=end;date.setUTCDate(date.getUTCDate()+1)) {
+      var day=formatDay(date),entry=journal.days[cycle+'|'+day],status='missed';
+      var isExempt=ranges.some(function(range){
+        return range&&typeof range.start==='string'&&typeof range.end==='string'&&day>=range.start&&day<=range.end;
+      });
+      if (isExempt && !(entry&&entry.status==='termine'&&completionReward(entry))) status='exempt';
+      else if (entry&&entry.status==='termine') {
+        var reward=completionReward(entry);
+        status=reward&&reward.points===4?'complete':reward&&reward.points===2?'complete_late':'unknown';
+      } else if (entry&&entry.status==='incertain') status='unknown';
+      else if (entry&&entry.status==='brouillon') {
+        var answers=entry.payload&&entry.payload.answers||{};
+        var waiting=answers.resolutions&&Object.keys(answers.resolutions).some(function(key){return answers.resolutions[key]==='third_party';})
+          || (Array.isArray(answers.weighings)&&answers.weighings.some(function(item){return item&&item.resolution==='third_party';}))
+          || (Array.isArray(answers.protocols)&&answers.protocols.some(function(item){return item&&item.resolution==='third_party';}));
+        if (waiting) status='exempt';
+      }
+      if (status==='missed'||status==='unknown') missed++;
+      else if (status==='complete') complete++;
+      else if (status==='complete_late') late++;
+      else if (status==='exempt') exempt++;
+      days.push({day:day,status:status});
+    }
+    return {points:cycleScore(days),missed:missed,complete:complete,late:late,exempt:exempt};
   }
 
   function readJournal(rows) {
@@ -631,7 +715,7 @@
       return row.slice();
     }
 
-    function saveFinished(cycle, day, answers, assessmentOptions, late) {
+    function saveFinished(cycle, day, answers, assessmentOptions, late, metadata) {
       var result=completionResult(answers,Object.assign({},assessmentOptions,{day:day,late:late}));
       if (!result) return Promise.resolve({ok:false,error:'Fiche incomplète'});
       return load().then(function(loaded){
@@ -639,6 +723,15 @@
         var existing=loaded.journal.days[key];
         if (existing && existing.status==='termine') return {ok:true,row:[existing.id,existing.cycle,existing.day,existing.status,JSON.stringify(existing.payload)],existing:true};
         if (existing && existing.status==='incertain') return {ok:false,error:'Fiche déjà déclarée incomplète'};
+        metadata=metadata||{};
+        if (metadata.cycleTotal!==undefined) {
+          if (!Number.isSafeInteger(metadata.cycleTotal)||metadata.cycleTotal<0) return {ok:false,error:'Total de cycle invalide'};
+          result.cycleTotal=metadata.cycleTotal;
+        }
+        if (metadata.scoreExemptRanges!==undefined) {
+          try { result.scoreExemptRanges=validateScoreExemptRanges(metadata.scoreExemptRanges,cycleStart(cycle),day); }
+          catch (error) { return {ok:false,error:'Plages d’exemption invalides'}; }
+        }
         var payload={answers:answers,reward:result};
         var serialized=JSON.stringify(payload);
         if (serialized.length>12000) return {ok:false,error:'Réponses trop volumineuses'};
@@ -675,6 +768,7 @@
   }
 
   return {
+    scoreActivationDay: scoreActivationDay,
     cycleKey: cycleKey,
     questionnaireDay: questionnaireDay,
     scheduledChecks: scheduledChecks,
@@ -688,13 +782,16 @@
     assessDaily: assessDaily,
     dayPoints: dayPoints,
     completionReward: completionReward,
+    cycleScoreArchive: cycleScoreArchive,
     completionResult: completionResult,
     weatherNotice: weatherNotice,
     dailyFicheRow: dailyFicheRow,
     incidentFicheRow: incidentFicheRow,
+    pendingDeathAnimalIds: pendingDeathAnimalIds,
     weeklyFicheRow: weeklyFicheRow,
     monthlySopRow: monthlySopRow,
     cycleScore: cycleScore,
+    scoreThrough: scoreThrough,
     readJournal: readJournal,
     createQueue: createQueue,
     createController: createController

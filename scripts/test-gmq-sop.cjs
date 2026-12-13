@@ -6,11 +6,13 @@ const passwordHash = require('../api/password-hash.cjs');
 const weightEstimation = require('../services/weight-estimation.js');
 const gerantParcours = require('../services/gerant-parcours.js');
 const {createIdempotencyStore}=require('../api/parcours-idempotency.cjs');
-const {parseEntry:projectParcoursEntry}=require('../api/parcours-projection.cjs');
+const {parseEntry:projectParcoursEntry,parsePendingDeathEntry:projectPendingDeathEntry,expectedCycleTotal:expectedParcoursCycleTotal,
+  noHerdExemptRanges:serverNoHerdExemptRanges}=require('../api/parcours-projection.cjs');
 const {writeProjections:writeParcoursProjections}=require('../api/parcours-sheet-writer.cjs');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const previewHtml = fs.readFileSync(path.join(__dirname, '..', 'simulation-parcours.html'), 'utf8');
+assert.match(html,/var GERANT_PARCOURS_ENABLED = true;/,'The guided Gérant workflow is enabled for deployment');
 assert.match(previewHtml,/connect-src 'none'/,'The local preview must not connect to a network');
 assert.doesNotMatch(previewHtml,/(?:src|href)=["']https?:/i,'The local preview must not load external assets');
 assert.equal(gerantParcours.questionnaireDay('2026-10-02T17:59:00Z'),null);
@@ -142,6 +144,12 @@ const projectedIncident=projectParcoursEntry(['fixture_projection_incident_01','
   incident:'OUI',incidentType:'sante',incidentId:'SIM01',incidentSeverity:'2',incidentDescription:'Bête blessée'}})]);
 assert.deepEqual(projectedIncident.map(item=>item.sheet),['Fiche_Quotidienne','Incidents']);
 assert.deepEqual(projectedIncident[1].values,['03/10/2026','SIM01','Bête malade ou blessée','2','Bête blessée','','NON']);
+const pendingDeathAnswers={...dailyAnswers,incident:'OUI',incidentType:'deces',incidentId:'SIM01',incidentSeverity:'3',incidentDescription:'Bête morte'};
+assert.deepEqual(projectPendingDeathEntry(['fixture_pending_death_01','2026-10-01#1','2026-10-04','brouillon',JSON.stringify({answers:pendingDeathAnswers})]),[
+  {sheet:'Incidents',range:'Incidents!A:G',key:JSON.stringify(['04/10/2026','SIM01','Décès à confirmer']),values:['04/10/2026','SIM01','Décès à confirmer','3','Bête morte','','NON']}
+],'A complete death declaration is projected before the daily questionnaire can finish');
+assert.deepEqual(projectPendingDeathEntry(['fixture_pending_death_02','2026-10-01#1','2026-10-04','brouillon',JSON.stringify({answers:{...pendingDeathAnswers,incidentDescription:''}})]),[],
+  'An incomplete death declaration is not projected');
 assert.deepEqual(gerantParcours.weatherNotice('2026-10-03',[{date:'2026-10-03',rain:8.5,tmax:39,wind:31}]),
   {day:'2026-10-03',text:'À surveiller : pluie prévue : 8.5 mm · chaleur à surveiller : jusqu’à 39 °C · vent soutenu : 31 km/h. Vérifie l’eau et les abris.'});
 assert.equal(gerantParcours.weatherNotice('2026-10-03',[{date:'2026-10-02',rain:8.5,tmax:39,wind:31}]),null,'A forecast for another day must not be shown');
@@ -154,6 +162,8 @@ assert.deepEqual(gerantParcours.dailyFicheRow('2026-10-03',{...dailyAnswers,inci
   ['03/10/2026','3','OUI','OUI','OUI','OUI','SIM01: Bête blessée']);
 assert.deepEqual(gerantParcours.incidentFicheRow('2026-10-03',{incident:'OUI',incidentId:'SIM01',incidentType:'sante',incidentSeverity:'2',incidentDescription:'Bête blessée'}),
   ['03/10/2026','SIM01','Bête malade ou blessée','2','Bête blessée','','NON']);
+assert.deepEqual(gerantParcours.incidentFicheRow('2026-10-03',{incident:'OUI',incidentId:'SIM01',incidentType:'deces',incidentSeverity:'3',incidentDescription:'Signalé à la RGA'}),
+  ['03/10/2026','SIM01','Décès à confirmer','3','Signalé à la RGA','','NON'],'A reported death must not appear as confirmed');
 assert.equal(gerantParcours.incidentFicheRow('2026-10-03',{incident:'NON'}),null);
 assert.throws(()=>gerantParcours.incidentFicheRow('2026-10-03',{incident:'OUI',incidentType:'sante',incidentDescription:'Bête blessée'}),/Incident incomplet/);
 assert.equal(gerantParcours.completionResult({...dailyAnswers,incident:'OUI',incidentId:'SIM01'},{day:'2026-10-03',animals:['SIM01','SIM02','SIM03']}),null,
@@ -162,14 +172,44 @@ assert.throws(()=>gerantParcours.dailyFicheRow('2026-10-03',{...dailyAnswers,inc
 assert.throws(()=>gerantParcours.dailyFicheRow('2026-10-03',{...dailyAnswers,water:'NON_VERIFIE'}),/Réponse quotidienne incomplète/);
 assert.deepEqual(gerantParcours.completionReward({status:'termine',payload:{reward:{status:'complete',points:4}}}),{points:4,message:'Merci pour ton travail.'});
 assert.deepEqual(gerantParcours.completionReward({status:'termine',payload:{reward:{status:'complete_late',points:2}}}),{points:2,message:'Merci pour ton travail.'});
+assert.deepEqual(gerantParcours.completionReward({status:'termine',payload:{reward:{status:'complete',points:4,cycleTotal:8}}}),
+  {points:4,message:'Merci pour ton travail.',cycleTotal:8},'A verified cycle snapshot remains available for the archive');
 assert.equal(gerantParcours.completionReward({status:'brouillon',payload:{reward:{status:'complete',points:4}}}),null);
 assert.equal(gerantParcours.completionReward({status:'incertain',payload:{reward:{status:'complete',points:4}}}),null);
 assert.equal(gerantParcours.completionReward({status:'termine',payload:{reward:{status:'complete',points:2}}}),null,'Inconsistent reward metadata cannot display points');
 assert.equal(gerantParcours.completionReward({status:'termine',payload:{}}),null,'No points are invented for an old completed record');
+assert.deepEqual(gerantParcours.cycleScoreArchive({days:{
+  '2026-10-01#1|2026-10-02':{status:'termine',payload:{reward:{status:'complete',points:4,cycleTotal:4}}},
+  '2026-10-01#1|2026-10-03':{status:'termine',payload:{reward:{status:'complete_late',points:2,cycleTotal:6}}},
+  '2026-11-01#2|2026-11-03':{status:'termine',payload:{reward:{status:'complete',points:4}}}
+}}),[{cycle:'2026-10-01#1',through:'2026-10-03',points:6}],
+  'Only cycles with a verified cumulative snapshot appear in the archive');
 assert.equal(gerantParcours.cycleScore([{day:'2026-10-02',status:'complete_late'}]),2);
 assert.equal(gerantParcours.cycleScore([{day:'2026-10-02',status:'missed'}]),0);
 assert.equal(gerantParcours.cycleScore([{day:'2026-10-03',status:'complete'},{day:'2026-10-02',status:'complete_late'}]),6);
 assert.throws(()=>gerantParcours.cycleScore([{day:'2026-10-02',status:'complete'},{day:'2026-10-02',status:'missed'}]),RangeError);
+const scoreJournal={days:{
+  '2026-10-01#1|2026-10-01':{status:'termine',payload:{reward:{status:'complete',points:4}}},
+  '2026-10-01#1|2026-10-03':{status:'termine',payload:{reward:{status:'complete_late',points:2}}},
+  '2026-10-01#1|2026-10-04':{status:'brouillon',payload:{answers:{resolutions:{morning:'third_party'}}}}
+}};
+assert.deepEqual(gerantParcours.scoreThrough({cycle:'2026-10-01#1',startDay:'2026-10-01',endDay:'2026-10-05',journal:scoreJournal}),
+  {points:2,missed:2,complete:1,late:1,exempt:1},'Missed days are penalized once and third-party delays are exempt');
+assert.deepEqual(gerantParcours.scoreThrough({cycle:'2026-10-01#1',startDay:'2026-10-05',endDay:'2026-10-06',journal:scoreJournal}),
+  {points:0,missed:2,complete:0,late:0,exempt:0},'Cumulative points never go below zero');
+assert.deepEqual(gerantParcours.scoreThrough({cycle:'2026-10-01#1',startDay:'2026-10-05',endDay:'2026-10-06',journal:scoreJournal,
+  exemptRanges:[{start:'2026-10-05',end:'2026-10-06'}]}),{points:0,missed:0,complete:0,late:0,exempt:2},'Death-pending days are exempt');
+assert.deepEqual(gerantParcours.pendingDeathAnimalIds([
+  {id:'SIM01',type:'Décès à confirmer',clos:'NON'},
+  {id:'SIM02',type:'Décès à confirmer',clos:'OUI'},
+  {id:'SIM03',type:'Bête absente',clos:'NON'},
+  {id:'SIM01',type:'Décès à confirmer',clos:'NON'}
+],['SIM01']),[],'Confirmed deaths are not pending, even if a mirror incident remains open');
+assert.deepEqual(gerantParcours.pendingDeathAnimalIds([{id:'SIM01',type:'Décès à confirmer',clos:'NON'}],[]),['SIM01']);
+assert.deepEqual(gerantParcours.dailyQuestions({},[]).map(question=>question.key),['enclosure','incident'],
+  'When all animals await direction, no headcount or animal-care tasks are asked');
+assert.deepEqual(gerantParcours.questionsForDay({},[],'2026-10-02').map(question=>question.key),['enclosure','incident'],
+  'Weekly weighing and feeding are skipped when the herd is awaiting direction');
 assert.equal(gerantParcours.cycleKey('2026-10-01',2),'2026-10-01#2');
 assert.throws(()=>gerantParcours.cycleKey('2026-10-01',0),RangeError);
 const journalDraft=['fixture_event_123456789','2026-10-01#1','2026-10-02','brouillon','{"answers":{"water":"OUI"}}'];
@@ -212,23 +252,25 @@ for (const match of previewHtml.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi
 }
 const context = vm.createContext({
   CYCLE: {dateDebut: '2026-10-01', poidsDepart: 270, betes: [], peseeFreq: 30},
+  GERANT_PARCOURS_SCORE_START: '2026-12-13',
+  _nowDakar: () => ({year:2026,month:12,day:13,hour:12,minute:0,weekday:0}),
   BoanWeightEstimation: weightEstimation
 });
 for (const name of [
-  'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
+  'lsGet', 'lsSet', 'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
   '_sopEntryMatchesEvent', '_gmqLabel', '_mergeGmqPesees', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
   '_historyEntryKey', '_sopActiveBeteIds', '_sopDoneBeteIds',
   '_sopInlineSave', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
   'loadLiveData', 'loadPesees', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
   'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError',
-  '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue',
+  '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue', '_cycleSaveValidationError', '_syncConfigAppOnce',
   '_openCycleInitModal', 'addModalStock', 'removeModalStock', '_ficheValidationError',
   '_peseeValidationError', 'addStockLigne', '_santeValidationError',
   '_typedWeighingDateError', '_balanceWeighingValidationError', '_tapeEstimateValidationError', '_typedWeighingGain',
   '_appendTypedWeighingRow', 'saveBalanceWeighing', 'saveTapeEstimate', 'loadTypedWeighingHistory',
   '_venteCnaasTaskKey', '_venteCnaasMatches', '_taskBelongsToCurrentCycle', '_cloneVenteCnaasTask', '_mergeVenteCnaasTasks', '_getVenteCnaasTasks', '_getVenteCnaasPendingTasks', '_queueVenteCnaasTask',
   'ensureTypedWeighingSheet',
-  '_replayOfflineWrite',
+  '_replayOfflineWrite', '_offlinePendingResult', 'appendRow',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
@@ -237,9 +279,17 @@ for (const name of [
   '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe',
   '_feedPlanEditorBase', '_nextFeedPlanDate', '_feedPlanEditorValidationError', 'openFeedPlanEditor', 'saveFeedPlanVersion',
   '_parcoursCreateId', '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
-  '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml',
+  '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds',
+  '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
+  '_parcoursArchiveCycleScore',
+  'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
+  '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
+  '_normCell', '_frDateLoose', '_cycleSetupPending',
   '_parcoursScreenContext', '_parcoursScreenCurrent', '_parcoursScreenNext', '_parcoursScreenApply', '_parcoursScreenOpen', '_parcoursScreenSave', '_parcoursScreenFinish', '_parcoursScreenAnswer', '_parcoursScreenResolve', '_parcoursScreenSync',
-  '_parcoursScreenTextAnswer', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
+  '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput',
+  '_parcoursScreenRebase',
+  '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
+  '_parcoursScreenWaitWeighing',
   'toggleLight', 'applyLight', 'fetchMeteo',
   '_gerantPreviewEnabled', '_gerantPreviewLoad', '_gerantPreviewSave', '_gerantPreviewBack', '_gerantPreviewRestart',
   '_gerantPreviewApplyTheme', '_gerantPreviewToggleTheme',
@@ -259,6 +309,7 @@ for (const name of [
   script.runInContext(context);
 }
 const actualTaskBelongsToCurrentCycle=context._taskBelongsToCurrentCycle;
+const actualAppendRow=context.appendRow;
 
 for (const configured of [undefined,0,100000,150000]) {
   context.CYCLE.alerteSeuilTreso=configured;
@@ -485,7 +536,8 @@ async function checkDeviceSync() {
   const centralApp = [
     ['cycleDebut','"2026-10-01"'], ['numCycle','99'], ['alimentTypes','[]'],
     ['gonogo','{}'], ['sopProtocol','null'], ['prixAlim','0'],
-    ['alerteSeuilTreso','0'], ['sopResetAt','""'], ['lastFicheDate','""']
+    ['alerteSeuilTreso','0'], ['sopResetAt','""'], ['lastFicheDate','""'],
+    ['peseeMethode',JSON.stringify({dateDebut:'2026-10-01',numCycle:2,methode:'ruban'})]
   ];
   context.SID = {fondateur:'canonical',gerant:'mirror'};
   context.S = {user:'fondateur',page:'login'};
@@ -520,6 +572,11 @@ async function checkDeviceSync() {
     if (!centralAvailable) return null;
     if (range==='Config_Cycle!A1:S1') return [centralRow];
     if (range==='Config_App!A:B') return centralApp;
+    if (range==='Incidents!A5:G200') return [
+      ['20/09/2026','SIM01','Incident ancien ouvert','2','','','NON'],
+      ['21/09/2026','SIM02','Incident ancien clos','1','','','OUI'],
+      ['02/10/2026','SIM01','Incident du cycle','1','','','NON']
+    ];
     return [];
   };
   async function phone(date,num,price,role) {
@@ -528,7 +585,7 @@ async function checkDeviceSync() {
     context.S.user = role || 'fondateur';
     context.CYCLE = {
       dateDebut:date,numCycle:num,nbBetes:5,poidsDepart:300,prixAlim:price,
-      commission:5,budgetSante:500,veterinaire:'obsolete',capital:5000,
+      commission:5,budgetSante:500,veterinaire:'obsolete',capital:5000,peseeMethode:'balance',
       alimentTypes:['obsolete'],gonogo:{cash:true},sopProtocol:null
     };
     saved.cycle = {...context.CYCLE};
@@ -560,12 +617,15 @@ async function checkDeviceSync() {
   assert.deepEqual(first,second,'Two different phone caches must converge');
   const rga = await phone('2026-10-25',77,300,'rga');
   const gerant = await phone('2026-10-26',88,400,'gerant');
+  assert.deepEqual(Array.from(context.LIVE.incidents,item=>item.type),['Incident ancien ouvert','Incident du cycle'],
+    'An open incident from a previous cycle remains visible; a closed old incident does not');
   const commercial = await phone('2026-09-15',3,20,'commerciale');
   assert.deepEqual(rga,first,'RGA must read the same central cycle and KPI balance');
   assert.equal(first.cash,0,'Founder reads the canonical empty treasury KPI as zero');
   assert.equal(rga.cash,0,'RGA reads the canonical empty treasury KPI as zero');
   assert.equal(gerant.cycle,first.cycle,'Gerant must read the same central cycle');
   assert.equal(gerant.heads,first.heads);
+  assert.equal(JSON.parse(gerant.cycle).peseeMethode,'ruban','The manager receives the method chosen for the current cycle');
   assert.ok(!gerant.reads.some(function(range){return range.indexOf('KPI_Mensuels!')===0;}),'Gerant must not read founder treasury KPIs');
   assert.ok(!gerant.reads.some(function(range){return range.indexOf('KPI_Hebdo!')===0;}),'Gerant must not scan weekly KPI data during normal load');
   assert.ok(!gerant.reads.some(function(range){return range.indexOf('Contacts_Refs!')===0||range.indexOf('Ventes_CNAAS!')===0;}),'Gerant must not read Contacts or CNAAS task details');
@@ -579,6 +639,12 @@ async function checkDeviceSync() {
   assert.equal(context.CYCLE.prixAlim,0);
   assert.equal(context.CYCLE.commission,0);
   assert.equal(context.CYCLE.veterinaire,'');
+  centralApp[centralApp.length-1][1]=JSON.stringify({dateDebut:'2026-10-01',numCycle:1,methode:'balance'});
+  const staleMethod=await phone('2026-10-01',2,0,'gerant');
+  assert.equal(JSON.parse(staleMethod.cycle).peseeMethode,'','A method from an older cycle must not be applied');
+  centralApp.pop();
+  const missingMethod=await phone('2026-10-01',2,0,'gerant');
+  assert.equal(JSON.parse(missingMethod.cycle).peseeMethode,'','A confirmed missing method must not retain an old cached choice');
   assert.equal(writes.length,0,'Reading must never republish old local configuration');
   const empty = await context._readSharedRows('Pesees!A4:I200',['mirror']);
   assert.equal(empty.rows.length,0);
@@ -614,6 +680,34 @@ async function checkDeviceSync() {
   context.document.activeElement = {tagName:'INPUT'};
   await context._refreshOnForeground();
   assert.equal(refreshed,1,'Do not redraw while the user is editing');
+}
+
+async function checkWeighingMethodConfiguration() {
+  const previous={cycle:context.CYCLE,user:context.S,sid:context.SID,enabled:context.GERANT_PARCOURS_ENABLED,
+    ready:context._sessionReady,clear:context.sheetsProxyClear,write:context.sheetsProxyWriteMatrix,
+    tab:context._configAppTabOk,floor:context._treasuryFloor,version:context.FEED_PLAN_VERSION};
+  try {
+    const cycle={dateDebut:'2026-10-01',numCycle:2,nbBetes:1,poidsDepart:270,race:'Gobra',ration:6,
+      capital:0,objectifPrix:2000,dureeMois:8,peseeFreq:30,betes:[{id:'SIM01',race:'Gobra',poidsEntree:270}]};
+    context.GERANT_PARCOURS_ENABLED=true;
+    assert.match(context._cycleSaveValidationError(cycle),/méthode de pesée/);
+    cycle.peseeMethode='ruban';
+    assert.equal(context._cycleSaveValidationError(cycle),'');
+    context.CYCLE=cycle;context.S={user:'fondateur'};context.SID={fondateur:'SIM-FOUNDER'};
+    context._configAppTabOk=true;context._sessionReady=async()=>true;context._treasuryFloor=()=>150000;context.FEED_PLAN_VERSION='SIM';
+    context.sheetsProxyClear=async()=>({ok:true});
+    let rows=[];
+    context.sheetsProxyWriteMatrix=async(sid,range,values)=>{rows=values;return {ok:true};};
+    assert.equal((await context._syncConfigAppOnce()).ok,true);
+    assert.deepEqual(JSON.parse(rows.find(row=>row[0]==='peseeMethode')[1]),{dateDebut:'2026-10-01',numCycle:2,methode:'ruban'});
+    context.S.user='gerant';rows=[];
+    assert.equal((await context._syncConfigAppOnce()).skipped,true,'The manager cannot change the cycle weighing method');
+    assert.equal(rows.length,0);
+  } finally {
+    context.CYCLE=previous.cycle;context.S=previous.user;context.SID=previous.sid;context.GERANT_PARCOURS_ENABLED=previous.enabled;
+    context._sessionReady=previous.ready;context.sheetsProxyClear=previous.clear;context.sheetsProxyWriteMatrix=previous.write;
+    context._configAppTabOk=previous.tab;context._treasuryFloor=previous.floor;context.FEED_PLAN_VERSION=previous.version;
+  }
 }
 
 function checkResetEntry() {
@@ -1129,6 +1223,8 @@ function checkCycleResetClearsSubmissions() {
   assert.equal(context.WEIGHING_UI.history.requestId,8,'Pending history responses from the previous cycle must be ignored');
   assert.equal(context.WEIGHING_UI.message,'');
   const saveSource=html.slice(html.indexOf('function saveCycle('),html.indexOf('function saveCycle(')+12000);
+  const setupSource=html.slice(html.indexOf('function _syncPendingCycleSetup('),html.indexOf('function _openCycleInitModal('));
+  assert.ok(!setupSource.includes("'Incidents!A5:Z200'"),'A new cycle must not clear the incidents sheet');
   assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')>=0,'saveCycle must clear activity markers');
   assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')<saveSource.indexOf("lsSet('_cycleConfigPending'"),'Markers must be cleared before the pending config replays them to Config_App');
 }
@@ -1806,7 +1902,9 @@ async function checkSheetsHandlerProjection() {
       UPSTASH_REDIS_REST_TOKEN:'SIM-REDIS-TOKEN'
     } },
     idempotencyModule:{createIdempotencyStore:createIdempotencyStore},
-    projectionModule:{parseEntry:projectParcoursEntry},
+    projectionModule:{parseEntry:projectParcoursEntry,parsePendingDeathEntry:projectPendingDeathEntry,expectedCycleTotal:expectedParcoursCycleTotal,
+      normalizeSheetDay:require('../api/parcours-projection.cjs').normalizeSheetDay,noHerdExemptRanges:require('../api/parcours-projection.cjs').noHerdExemptRanges,
+      scoreActivationDay:gerantParcours.scoreActivationDay},
     sheetWriterModule:{writeProjections:writeParcoursProjections},
     fetch: async (url) => String(url).includes('oauth2.googleapis.com')
       ? { json: async () => ({ access_token: 'SIM-TOKEN', expires_in: 3600 }) }
@@ -1851,6 +1949,38 @@ async function checkSheetsHandlerProjection() {
   await sheetsContext.sheetsHandler(request, response);
   assert.equal(status,502,'An error body must fail even if the HTTP status is successful');
 
+  const firstGerantPayload=JSON.stringify({login:'gerant',role:'gerant',exp:Date.now()+3600000});
+  const firstGerantToken=Buffer.from(firstGerantPayload).toString('base64')+'.'
+    +require('node:crypto').createHmac('sha256',secret).update(firstGerantPayload).digest('hex');
+  let journalCreated=false,autocreatedRows=[],journalAdds=0;
+  sheetsContext.fetch=async(url,options)=>{
+    const text=String(url);
+    if(text.includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'SIM-TOKEN',expires_in:3600})};
+    if(text.includes('/spreadsheets/SIM-FOUNDER?fields=')) return {ok:true,json:async()=>({sheets:journalCreated?[{properties:{title:'Parcours_Gerant'}}]:[]})};
+    if(text.includes('/values/Parcours_Gerant!A1:E50000')) {
+      if(!journalCreated) return {ok:false,json:async()=>({error:{message:"Unable to parse range: 'Parcours_Gerant'!A1:E50000"}})};
+      return {ok:true,json:async()=>({values:autocreatedRows.slice()})};
+    }
+    if(text.includes(':batchUpdate')) {journalCreated=true;journalAdds++;return {ok:true,json:async()=>({})};}
+    if(text.includes(':append?')) {const row=JSON.parse(options.body).values[0];autocreatedRows.push(row);return {ok:true,json:async()=>({updates:{updatedRows:1}})};}
+    return {ok:false,json:async()=>({error:{message:'Unexpected simulated request'}})};
+  };
+  status=0;body=null;
+  await sheetsContext.sheetsHandler({...request,headers:{...request.headers,'x-session-token':firstGerantToken},body:{action:'read',sid:'SIM-FOUNDER',range:'Parcours_Gerant!A1:E50000'}},response);
+  assert.equal(status,200,JSON.stringify(body));
+  assert.deepEqual(JSON.parse(JSON.stringify(body.values)),[],'A missing journal is created as an empty sheet without a header row');
+  assert.equal(journalAdds,1);
+  const firstDraft=['fixture_autocreated_journal_01','2026-10-01#1','2026-10-02','brouillon','{"answers":{}}'];
+  status=0;body=null;
+  await sheetsContext.sheetsHandler({...request,headers:{...request.headers,'x-session-token':firstGerantToken},body:{action:'appendParcoursJournal',sid:'SIM-FOUNDER',range:'Parcours_Gerant!A:E',values:firstDraft}},response);
+  assert.equal(status,200,JSON.stringify(body));
+  assert.equal(autocreatedRows.length,1,'The first draft can be written after automatic journal creation');
+  const beforeDeniedCreate=journalAdds;
+  status=0;body=null;
+  await sheetsContext.sheetsHandler({...request,headers:{...request.headers,'x-session-token':sessionToken},body:{action:'read',sid:'SIM-FOUNDER',range:'Parcours_Gerant!A1:E50000'}},response);
+  assert.equal(status,403);
+  assert.equal(journalAdds,beforeDeniedCreate,'A role without journal access cannot trigger sheet creation');
+
   const gerantPayload=JSON.stringify({login:'gerant',role:'gerant',exp:Date.now()+3600000});
   const gerantToken=Buffer.from(gerantPayload).toString('base64')+'.'
     +require('node:crypto').createHmac('sha256',secret).update(gerantPayload).digest('hex');
@@ -1867,6 +1997,11 @@ async function checkSheetsHandlerProjection() {
     'Gérant receives only the latest active RGA contact and no other contact details');
   const appended=[],journalRows=[],projectedRows=[],projectedSheetRows={};
   const redisValues=new Map();
+  const scoreCycleRow=Array(19).fill('');
+  scoreCycleRow[0]='2026-12-13';scoreCycleRow[1]='1';scoreCycleRow[13]=JSON.stringify([{id:'SIM01'}]);scoreCycleRow[18]='1';
+  const scoreIncidents=[['14/12/2026','SIM01','Décès à confirmer','3','Signalement fictif',
+    'Décès non confirmé le 15/12/2026 par le Fondateur; bête réintégrée','OUI']];
+  const scoreSourceReads=[];
   sheetsContext.fetch=async (url,options)=>{
     if(String(url).includes('redis.example.invalid')) {
       const command=JSON.parse(options.body),name=command[0];
@@ -1885,7 +2020,11 @@ async function checkSheetsHandlerProjection() {
     }
     var match=String(url).match(/\/values\/([^?]+)/);
     var range=match?decodeURIComponent(match[1]):'';
+    scoreSourceReads.push(range);
     if(range==='Parcours_Gerant!A1:E50000') return {ok:true,json:async()=>({values:journalRows.slice()})};
+    if(range==='Config_Cycle!A1:S1') return {ok:true,json:async()=>({values:[scoreCycleRow]})};
+    if(range==='Incidents!A5:G200') return {ok:true,json:async()=>({values:scoreIncidents.concat(projectedSheetRows.Incidents||[])})};
+    if(range==='Sante_Mortalite!A5:K200'||range==='Ventes_Betes!A4:K200') return {ok:true,json:async()=>({values:[]})};
     var sheet=range.split('!')[0];
     if(String(url).includes(':append?')) {
       var row=JSON.parse(options.body).values[0];
@@ -1927,10 +2066,46 @@ async function checkSheetsHandlerProjection() {
     facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'},reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(monthlyFinal)).status,200);
   assert.equal(projectedSheetRows.SOP_Check.length,1);
+  const scoreSeed=['fixture_score_seed_00001','2026-12-13#1','2026-12-13','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
+  assert.equal((await sendJournal(scoreSeed)).status,200);
+  const scoreLate=['fixture_score_late_00001','2026-12-13#1','2026-12-15','termine',JSON.stringify({answers:dailyAnswers,
+    reward:{status:'complete_late',points:2,cycleTotal:4}})];
+  assert.equal((await sendJournal(scoreLate)).status,200,'A late completion stores the server-recomputed cumulative total');
+  const scoreWithExemption=['fixture_score_exempt_0001','2026-12-13#1','2026-12-16','termine',JSON.stringify({answers:dailyAnswers,
+    reward:{status:'complete',points:4,cycleTotal:10,scoreExemptRanges:[{start:'2026-12-14',end:'2026-12-14'}]}})];
+  const scoreExemptResult=await sendJournal(scoreWithExemption);
+  assert.equal(scoreExemptResult.status,200,JSON.stringify({result:scoreExemptResult,reads:scoreSourceReads}));
+  const malformedExemption=['fixture_score_bad_range_01','2026-12-13#1','2026-12-17','termine',JSON.stringify({answers:dailyAnswers,
+    reward:{status:'complete',points:4,cycleTotal:14,scoreExemptRanges:[{start:'2026-12-18',end:'2026-12-19'}]}})];
+  assert.equal((await sendJournal(malformedExemption)).status,400,'Exemption dates cannot extend beyond the event date');
+  const forgedExemption=['fixture_score_forged_range_1','2026-12-13#1','2026-12-17','termine',JSON.stringify({answers:dailyAnswers,
+    reward:{status:'complete',points:4,cycleTotal:10,scoreExemptRanges:[{start:'2026-12-15',end:'2026-12-15'}]}})];
+  assert.equal((await sendJournal(forgedExemption)).status,409,'The client cannot choose a different exemption range than the canonical sheets support');
+  const scoreBeforeInvalid=journalRows.length;
+  const forgedScore=['fixture_score_forged_0001','2026-12-13#1','2026-12-16','termine',JSON.stringify({answers:dailyAnswers,
+    reward:{status:'complete',points:4,cycleTotal:9}})];
+  assert.equal((await sendJournal(forgedScore)).status,409,'A total that does not match the journal is rejected');
+  assert.equal(journalRows.length,scoreBeforeInvalid,'A forged cumulative total is not appended');
   const incidentFinal=['fixture_event_incident_projection_01','2026-10-01#1','2026-10-04','termine',JSON.stringify({answers:{...dailyAnswers,
     incident:'OUI',incidentType:'sante',incidentId:'SIM01',incidentSeverity:'2',incidentDescription:'Bête blessée'},reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(incidentFinal)).status,200);
   assert.equal(projectedSheetRows.Incidents.length,1);
+  projectedSheetRows.Incidents[0][5]='Soigné';
+  projectedSheetRows.Incidents[0][6]='OUI';
+  assert.equal((await sendJournal(incidentFinal)).status,200,'Retrying a closed incident must acknowledge its original projection');
+  assert.equal(projectedSheetRows.Incidents.length,1,'Retrying must not duplicate a closed incident');
+  assert.equal(projectedSheetRows.Incidents[0][6],'OUI','Retrying must not reopen an incident');
+  projectedSheetRows.Incidents[0][4]='Description modifiée';
+  assert.equal((await sendJournal(incidentFinal)).status,409,'A different incident must still be rejected');
+  projectedSheetRows.Incidents[0][4]='Bête blessée';
+  const pendingDeathAnswers={...dailyAnswers,incident:'OUI',incidentType:'deces',incidentId:'SIM02',incidentSeverity:'3',incidentDescription:'Bête morte'};
+  const pendingDeathDraft=['fixture_pending_death_projection_01','2026-10-01#1','2026-10-05','brouillon',JSON.stringify({answers:pendingDeathAnswers})];
+  assert.equal((await sendJournal(pendingDeathDraft)).status,200,'A complete death declaration is recorded before the daily report finishes');
+  assert.equal(projectedSheetRows.Incidents.length,2);
+  assert.deepEqual(projectedSheetRows.Incidents[1],['05/10/2026','SIM02','Décès à confirmer','3','Bête morte','','NON']);
+  const finalDeath=['fixture_pending_death_finish_01','2026-10-01#1','2026-10-05','termine',JSON.stringify({answers:pendingDeathAnswers,reward:{status:'complete',points:4}})];
+  assert.equal((await sendJournal(finalDeath)).status,200,'Completing the day acknowledges the pending-death projection');
+  assert.equal(projectedSheetRows.Incidents.length,2,'A death declared in a draft is not duplicated on finalization');
   Array.from(redisValues.keys()).filter(key=>key.indexOf(':day:')>=0).forEach(key=>redisValues.delete(key));
   const afterLockExpiry=['fixture_event_complete_phone_C','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(afterLockExpiry)).status,409,'An existing terminal journal event still blocks a second finish after lock expiry');
@@ -2174,6 +2349,17 @@ async function checkParcoursSheetWriter() {
   assert.equal((await writeParcoursProjections(singleOptions)).ok,true,'An existing identical row can be retried');
   assert.equal(calls.length,2,'A retry must not append a second identical row');
   assert.equal((await writeParcoursProjections({...singleOptions,projections:[{...singleDevice,values:['04/10/2026','2','NON','OUI','OUI','NON','']}]})).status,409);
+  const fullIncidentRows=Array.from({length:196},(_,index)=>['01/10/2026','SIM'+index,'Autre','1','Incident','','NON']);
+  const incidentProjection={sheet:'Incidents',range:'Incidents!A:G',key:'new',values:['03/10/2026','SIM-NEW','Autre','1','Incident','','NON']};
+  let fullWrites=0;
+  const fullOptions={...singleOptions,projections:[incidentProjection],fetch:async(url,request)=>{
+    if (request.method==='POST') {fullWrites++;throw new Error('Full table must not be written');}
+    return {ok:true,json:async()=>({values:fullIncidentRows})};
+  }};
+  assert.equal((await writeParcoursProjections(fullOptions)).status,409,'A full incident table must reject a new row');
+  assert.equal(fullWrites,0);
+  assert.equal((await writeParcoursProjections({...fullOptions,projections:[{...incidentProjection,values:fullIncidentRows[195]}]})).ok,true,
+    'An existing row can still be acknowledged when the table is full');
 }
 
 async function checkGerantParcoursAdapter() {
@@ -2230,7 +2416,8 @@ async function checkGerantParcoursScreen() {
   const previous={enabled:context.GERANT_PARCOURS_ENABLED,controller:context.GERANT_PARCOURS,screen:context.GERANT_PARCOURS_SCREEN,
     user:context.S,sid:context.SID,cycle:context.CYCLE,live:context.LIVE,online:context.ONLINE,storage:context.localStorage,
     window:context.window,service:context.BoanGerantParcours,proxy:context.sheetsProxy,today:context.todayISO,render:context.r,
-    light:context.LIGHT_MODE,document:context.document,lsSet:context.lsSet,emergency:context.GERANT_PARCOURS_EMERGENCY,rga:context.GERANT_PARCOURS_RGA};
+    light:context.LIGHT_MODE,document:context.document,lsSet:context.lsSet,emergency:context.GERANT_PARCOURS_EMERGENCY,rga:context.GERANT_PARCOURS_RGA,
+    saveFinished:context._parcoursSaveFinished,scoreStart:context.GERANT_PARCOURS_SCORE_START};
   const saved={},remote=[];
   let sequence=0;
   try {
@@ -2240,6 +2427,7 @@ async function checkGerantParcoursScreen() {
     context.S={page:'app',user:'gerant',sessionToken:'SIM'};
     context.SID={fondateur:'F'};
     context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1};
+    context.GERANT_PARCOURS_SCORE_START='2026-10-01';
     context.LIVE={loaded:true,beteIds:['SIM01','SIM02','SIM03']};
     context.todayISO=()=> '2026-10-02';
     context.ONLINE=false;
@@ -2255,7 +2443,8 @@ async function checkGerantParcoursScreen() {
     assert.equal((await context._parcoursScreenOpen('2026-10-02')).ok,false);
     assert.equal(Object.keys(saved).length,0,'Disabled screen cannot persist answers');
     context.GERANT_PARCOURS_ENABLED=true;
-    assert.equal((await context._parcoursScreenOpen('2026-10-02')).ok,true);
+    const firstOpen=await context._parcoursScreenOpen('2026-10-02');
+    assert.equal(firstOpen.ok,true,JSON.stringify(firstOpen));
     assert.equal((await context._parcoursScreenAnswer('headcount','2')).ok,true);
     assert.equal(context.GERANT_PARCOURS_SCREEN.step,1);
     assert.equal(context.GERANT_PARCOURS_SCREEN.pending,1);
@@ -2321,6 +2510,7 @@ async function checkGerantParcoursScreen() {
     context.localStorage=previous.storage;context.window=previous.window;context.BoanGerantParcours=previous.service;
     context.sheetsProxy=previous.proxy;context.todayISO=previous.today;context.r=previous.render;
     context.LIGHT_MODE=previous.light;context.document=previous.document;context.lsSet=previous.lsSet;context.GERANT_PARCOURS_EMERGENCY=previous.emergency;context.GERANT_PARCOURS_RGA=previous.rga;
+    context._parcoursSaveFinished=previous.saveFinished;context.GERANT_PARCOURS_SCORE_START=previous.scoreStart;
   }
 }
 
@@ -2403,21 +2593,394 @@ async function checkGerantFacilityEmergency() {
     context.GERANT_PARCOURS_SCREEN=previous.screen;context._parcoursScreenCurrent=previous.current;context._parcoursSaveDraft=previous.save;
     context._parcoursEmergencyOpen=previous.emergency;context.BoanGerantParcours=previous.service;context.ONLINE=previous.online;context.r=previous.render;
   }
+  await checkGerantGuidedWeighing();
+  await checkGerantGuidedCare();
+  await checkInterruptedSheetWrite();
+  await checkParcoursDeathDecision();
+  await checkParcoursWeighingSetup();
+  checkParcoursCycleScore();
+  await checkParcoursArchiveCycleScore();
+}
+
+async function checkInterruptedSheetWrite() {
+  const previous={online:context.ONLINE,ranges:context.TABLE_RANGES,ready:context._sessionReady,proxy:context.sheetsProxy,
+    allocate:context._firstUnreservedTableRow,enqueue:context._enqueueOfflineWrite};
+  const queue=[];
+  try {
+    context.ONLINE=true;
+    context.TABLE_RANGES={Sante_Mortalite:{start:5,end:200}};
+    context._sessionReady=async()=>true;
+    context._firstUnreservedTableRow=()=>5;
+    context._enqueueOfflineWrite=(sid,range,vals,targetLine)=>{
+      const item={id:'SIM-'+(queue.length+1),sid,range,vals,targetLine};queue.push(item);return item;
+    };
+    context.sheetsProxy=async action=>{
+      if (action==='read') return {ok:true,values:[]};
+      throw new Error('Connexion interrompue');
+    };
+    const result=await actualAppendRow('SIM-F','Sante_Mortalite!A:K',['03/10/2026','SIM01']);
+    assert.equal(result.pending,true,'An interrupted write remains pending');
+    assert.equal(result.pendingId,'SIM-1');
+    assert.equal(queue.length,1,'An interrupted write must not enqueue the same record twice');
+    assert.equal(queue[0].targetLine,5,'The original row reservation must be retained for replay');
+  } finally {
+    context.ONLINE=previous.online;context.TABLE_RANGES=previous.ranges;context._sessionReady=previous.ready;
+    context.sheetsProxy=previous.proxy;context._firstUnreservedTableRow=previous.allocate;context._enqueueOfflineWrite=previous.enqueue;
+  }
+}
+
+async function checkParcoursDeathDecision() {
+  const previous={state:context.S,live:context.LIVE,sid:context.SID,read:context.readSheet,append:context.appendRow,
+    write:context.sheetsProxyWriteMatrix,ready:context._sessionReady,pending:context._cycleSetupPending,clear:context._clearSheetReadCache,
+    load:context.loadLiveData,status:context.setStatusMsg,render:context.r,online:context.ONLINE,offline:context._offlineWrites};
+  try {
+    const incident={date:'03/10/2026',id:'SIM01',type:'Décès à confirmer',grav:'3',desc:'Déclaration fictive',act:'',clos:'NON'};
+    const tabs={SIM_F:{Sante_Mortalite:[],Incidents:[[incident.date,incident.id,incident.type,incident.grav,incident.desc,'','NON']]},
+      SIM_G:{Sante_Mortalite:[],Incidents:[[incident.date,incident.id,incident.type,incident.grav,incident.desc,'','NON']]}};
+    context.S={user:'gerant',sending:false,msg:''};context.LIVE={incidents:[{...incident}],deceased:[]};context.SID={fondateur:'SIM_F',gerant:'SIM_G'};context.ONLINE=true;
+    context._cycleSetupPending=()=>false;context._sessionReady=async()=>true;context._clearSheetReadCache=()=>{};context.loadLiveData=async()=>{};context.setStatusMsg=message=>{context.S.msg=message;};context.r=()=>{};
+    context.readSheet=async(sid,range)=>{
+      const sheet=range.split('!')[0];
+      if (!tabs[sid]||!tabs[sid][sheet]) return [];
+      return tabs[sid][sheet].map(row=>row.slice());
+    };
+    context.appendRow=async(sid,range,row)=>{tabs[sid][range.split('!')[0]].push(Array.from(row));return {ok:true};};
+    context.sheetsProxyWriteMatrix=async(sid,range,matrix)=>{
+      const match=/^Incidents!A(\d+):G\d+$/.exec(range);assert.ok(match);
+      tabs[sid].Incidents[Number(match[1])-5]=Array.from(matrix[0]);return {ok:true};
+    };
+    assert.equal((await context.submitParcoursDeathDecision(true)).ok,false,'Only the Founder can decide a pending death');
+    assert.equal(tabs.SIM_F.Sante_Mortalite.length,0);
+    context.S.user='fondateur';
+    context.openParcoursDeathDecision(0);
+    assert.match(context._parcoursDeathActionHtml(incident,0),/Confirmer le décès/);
+    await context.submitParcoursDeathDecision(true);
+    assert.equal(tabs.SIM_F.Sante_Mortalite.length,1);
+    assert.equal(tabs.SIM_G.Sante_Mortalite.length,1);
+    assert.equal(tabs.SIM_F.Sante_Mortalite[0][6],'OUI','Only a Founder confirmation records mortality');
+    assert.equal(tabs.SIM_F.Incidents[0][6],'OUI');
+    assert.match(tabs.SIM_F.Incidents[0][5],/Décès confirmé/);
+    let rereads=0;
+    context.readSheet=async(sid,range)=>{rereads++;return tabs[sid][range.split('!')[0]].map(row=>row.slice());};
+    context._offlineWrites=()=>[{sid:'SIM_F',range:'Sante_Mortalite!A:K',vals:tabs.SIM_F.Sante_Mortalite[0]}];
+    const queued=await context._parcoursEnsureConfirmedDeathRow('SIM_F',tabs.SIM_F.Sante_Mortalite[0]);
+    assert.equal(queued.pending,true,'A locally queued death is reported as pending on retry');
+    assert.equal(rereads,0,'A pending local death is not allocated a second row');
+
+    const rejected={date:'04/10/2026',id:'SIM02',type:'Décès à confirmer',grav:'2',desc:'Signalement non confirmé',act:'',clos:'NON'};
+    tabs.SIM_F.Incidents.push([rejected.date,rejected.id,rejected.type,rejected.grav,rejected.desc,'','NON']);
+    tabs.SIM_G.Incidents.push([rejected.date,rejected.id,rejected.type,rejected.grav,rejected.desc,'','NON']);
+    context.LIVE.incidents.push({...rejected});
+    context.openParcoursDeathDecision(1);
+    await context.submitParcoursDeathDecision(false);
+    assert.equal(tabs.SIM_F.Sante_Mortalite.length,1,'Rejecting a declaration must not record a death');
+    assert.equal(tabs.SIM_F.Incidents[1][6],'OUI');
+    assert.match(tabs.SIM_F.Incidents[1][5],/non confirmé/);
+    assert.deepEqual(gerantParcours.pendingDeathAnimalIds(context.LIVE.incidents,[]),[],
+      'A rejected and closed declaration restores the animal to active tasks');
+  } finally {
+    context.S=previous.state;context.LIVE=previous.live;context.SID=previous.sid;context.readSheet=previous.read;context.appendRow=previous.append;context.ONLINE=previous.online;context._offlineWrites=previous.offline;
+    context.sheetsProxyWriteMatrix=previous.write;context._sessionReady=previous.ready;context._cycleSetupPending=previous.pending;
+    context._clearSheetReadCache=previous.clear;context.loadLiveData=previous.load;context.setStatusMsg=previous.status;context.r=previous.render;
+  }
+}
+
+async function checkParcoursWeighingSetup() {
+  const previous={user:context.S,cycle:context.CYCLE,live:context.LIVE,online:context.ONLINE,screen:context.GERANT_PARCOURS_SCREEN,
+    current:context._parcoursScreenCurrent,save:context._parcoursScreenSave,sync:context._syncConfigApp,lsSet:context.lsSet,
+    clear:context._clearSheetReadCache,load:context.loadLiveData,status:context.setStatusMsg,monitor:context._parcoursMonitorReload,render:context.r,
+    enabled:context.GERANT_PARCOURS_ENABLED,controller:context._parcoursController,service:context.BoanGerantParcours,today:context.todayISO};
+  try {
+    context.S={user:'fondateur',sending:false};context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,peseeMethode:''};
+    context.LIVE={source:'partial',pesees:[],incidents:[],deceased:[],beteIds:['SIM01']};context.ONLINE=true;context.r=()=>{};
+    context.lsSet=()=>{};context._syncConfigApp=async()=>({ok:true});context._clearSheetReadCache=()=>{};
+    context.loadLiveData=async()=>{};context.setStatusMsg=()=>{};context._parcoursMonitorReload=()=>{};
+    assert.ok(context._parcoursWeighingMethodHtml().includes('Ruban'),'Founder sees the existing-cycle method choice');
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('ruban')).ok,false,'Partial reads cannot select the cycle method');
+    context.LIVE.source='live';
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('ruban')).ok,true);
+    assert.equal(context.CYCLE.peseeMethode,'ruban','The chosen method applies to the current cycle');
+    assert.equal(context._parcoursWeighingMethodHtml(),'','A saved method is no longer offered for change');
+    context.CYCLE.peseeMethode='';context.LIVE.pesees=[{date:'02/10/2026',id:'SIM01'}];
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'Existing cycle weighings require Founder review first');
+    context.S.user='gerant';
+    assert.equal(context._parcoursWeighingMethodHtml(),'','The method control is Founder-only');
+
+    context.S.user='gerant';context.LIVE.pesees=[];context.BoanGerantParcours=gerantParcours;
+    const answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'};
+    const screen={day:'2026-10-03',requestedDay:'2026-10-03',cycle:'2026-10-01#1',animals:['SIM01'],weighings:['SIM01'],protocols:[],
+      weighingMethod:'',answers:answers,step:7,loading:false,busy:false,finished:false,conflict:false};
+    context.GERANT_PARCOURS_SCREEN=screen;context._parcoursScreenCurrent=()=>true;
+    context._parcoursScreenSave=async(target,nextAnswers)=>{target.answers=nextAnswers;target.step=context._parcoursScreenNext(nextAnswers,target.animals,target.day,target.weighings,target.protocols);return {ok:true};};
+    const waitResult=await context._parcoursScreenWaitWeighing();
+    assert.equal(waitResult.ok,true,JSON.stringify(waitResult));
+    assert.equal(screen.answers.weighings[0].value,'NON');
+    assert.equal(screen.answers.weighings[0].resolution,'third_party','A missing Founder method is recorded as an external dependency, not a false measurement');
+
+    context.GERANT_PARCOURS_ENABLED=true;context._parcoursController=()=>({});
+    context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,peseeFreq:30};
+    context.LIVE={loaded:true,source:'cache',beteIds:['SIM01'],incidents:[],deceased:[]};
+    context.GERANT_PARCOURS_SCREEN={cycle:'2026-10-01#1',day:'2026-10-03',animals:['SIM01'],answers:{
+      incident:'OUI',incidentType:'deces',incidentId:'SIM01',incidentDescription:'Signalement fictif',incidentSeverity:'3'
+    },weighings:null,protocols:null};
+    const pendingInfo=context._parcoursScreenContext('2026-10-03');
+    assert.deepEqual(pendingInfo.animals,[],'The last animal is locally excluded as soon as its death is reported, even offline');
+    assert.equal(pendingInfo.lastDeathPending,true);
+    context._parcoursScreenRebase(context.GERANT_PARCOURS_SCREEN);
+    assert.equal(context.GERANT_PARCOURS_SCREEN.lastDeathPending,true);
+    assert.deepEqual(context.GERANT_PARCOURS_SCREEN.animals,[]);
+
+    context.GERANT_PARCOURS_SCREEN=null;context.todayISO=()=> '2026-10-03';
+    context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,betes:[{id:'SIM01'}]};
+    context.LIVE={loaded:false,source:'cache',beteIds:[],pesees:[],incidents:[],deceased:[],sold:[]};
+    const offlineInfo=context._parcoursScreenContext('2026-10-03');
+    assert.deepEqual(offlineInfo.animals,['SIM01'],'An offline restart recovers animals from the saved cycle registry');
+    assert.equal(offlineInfo.weighings,null,'Offline mode does not invent weighing due dates');
+    assert.equal(offlineInfo.protocols,null,'Offline mode does not invent clinical due dates');
+  } finally {
+    context.S=previous.user;context.CYCLE=previous.cycle;context.LIVE=previous.live;context.ONLINE=previous.online;context.GERANT_PARCOURS_SCREEN=previous.screen;
+    context._parcoursScreenCurrent=previous.current;context._parcoursScreenSave=previous.save;context._syncConfigApp=previous.sync;context.lsSet=previous.lsSet;
+    context._clearSheetReadCache=previous.clear;context.loadLiveData=previous.load;context.setStatusMsg=previous.status;context._parcoursMonitorReload=previous.monitor;context.r=previous.render;
+    context.GERANT_PARCOURS_ENABLED=previous.enabled;context._parcoursController=previous.controller;context.BoanGerantParcours=previous.service;context.todayISO=previous.today;
+  }
+}
+
+function checkParcoursCycleScore() {
+  const previous={now:context._nowDakar,start:context.GERANT_PARCOURS_SCORE_START,cycle:context.CYCLE,live:context.LIVE,history:context.HISTORY,service:context.BoanGerantParcours};
+  try {
+    context.BoanGerantParcours=gerantParcours;
+    context.GERANT_PARCOURS_SCORE_START='2026-12-13';
+    context.CYCLE={dateDebut:'2026-12-01',nbBetes:1,betes:[{id:'SIM01'}]};
+    context.LIVE={beteIds:['SIM01'],incidents:[],deceased:[],sold:[],ventes:[]};context.HISTORY=[];
+    context._nowDakar=()=>({year:2026,month:12,day:15,hour:1,minute:59,weekday:2});
+    const journal={days:{'2026-12-01#1|2026-12-13':{status:'termine',payload:{reward:{status:'complete',points:4}}}}};
+    assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursScoreThrough('2026-12-01#1','2026-12-01',journal,false))),
+      {points:4,missed:0,complete:1,late:0,exempt:0},'Before 02:00, the open day is not penalized');
+    context._nowDakar=()=>({year:2026,month:12,day:15,hour:2,minute:0,weekday:2});
+    assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursScoreThrough('2026-12-01#1','2026-12-01',journal,false))),
+      {points:2,missed:1,complete:1,late:0,exempt:0},'At 02:00 Dakar, the previous incomplete day receives one -2 penalty');
+    context.LIVE={beteIds:['SIM01'],incidents:[{id:'SIM01',type:'Décès à confirmer',date:'13/12/2026',clos:'NON'}],deceased:[],sold:[],ventes:[]};
+    assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursScoreThrough('2026-12-01#1','2026-12-01',journal,true))),
+      {points:4,missed:0,complete:1,late:0,exempt:1},'A pending final death exempts days from the last animal becoming pending');
+    context.LIVE={beteIds:['SIM01'],incidents:[{id:'SIM01',type:'Décès à confirmer',date:'13/12/2026',act:'Décès non confirmé le 15/12/2026 par le Fondateur; bête réintégrée',clos:'OUI'}],
+      deceased:[],sold:[],ventes:[]};
+    assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursNoHerdExemptRanges('2026-12-15'))),
+      [{start:'2026-12-13',end:'2026-12-14'}],'A refusal keeps only the historical pending interval exempt');
+    context._nowDakar=()=>({year:2026,month:12,day:16,hour:2,minute:0,weekday:3});
+    assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursScoreThrough('2026-12-01#1','2026-12-01',journal,false))),
+      {points:2,missed:1,complete:1,late:0,exempt:1},'Reintegrating the animal does not turn earlier pending days into penalties');
+    context.CYCLE={dateDebut:'2026-12-01',nbBetes:2,betes:[{id:'SIM01'},{id:'SIM02'}]};
+    context.LIVE={beteIds:['SIM01','SIM02'],incidents:[{id:'SIM01',type:'Décès à confirmer',date:'13/12/2026',clos:'NON'}],deceased:[],sold:[],ventes:[]};
+    assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursNoHerdExemptRanges('2026-12-15'))),[],
+      'One pending death does not suspend tasks while another animal is active');
+    context.LIVE.incidents.push({id:'SIM02',type:'Décès à confirmer',date:'14/12/2026',clos:'NON'});
+    assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursNoHerdExemptRanges('2026-12-15'))),
+      [{start:'2026-12-14',end:'2026-12-15'}],'The no-herd exemption starts when the last animal becomes pending');
+    context.CYCLE={dateDebut:'2026-12-01',nbBetes:1,betes:[{id:'SIM01'}]};
+    context.LIVE={beteIds:['SIM01'],incidents:[
+      {id:'SIM01',type:'Décès à confirmer',date:'13/12/2026',act:'Décès non confirmé le 15/12/2026 par le Fondateur',clos:'OUI'},
+      {id:'SIM01',type:'Décès à confirmer',date:'17/12/2026',act:'',clos:'NON'}
+    ],deceased:[],sold:[],ventes:[]};
+    const clientRanges=context._parcoursNoHerdExemptRanges('2026-12-18');
+    const serverConfig=Array(19).fill('');serverConfig[0]='2026-12-01';serverConfig[1]='1';serverConfig[13]=JSON.stringify([{id:'SIM01'}]);
+    const serverRanges=serverNoHerdExemptRanges({cycleStart:'2026-12-01',endDay:'2026-12-18',cycleRow:serverConfig,
+      incidentRows:[['13/12/2026','SIM01','Décès à confirmer','3','','Décès non confirmé le 15/12/2026 par le Fondateur; bête réintégrée','OUI'],
+        ['17/12/2026','SIM01','Décès à confirmer','3','','','NON']],healthRows:[],saleRows:[]});
+    assert.deepEqual(JSON.parse(JSON.stringify(clientRanges)),JSON.parse(JSON.stringify(serverRanges)),
+      'Client and server derive the same disjoint exemption ranges for repeated reports of one animal');
+    context.CYCLE={dateDebut:'2026-12-01',nbBetes:1,betes:[{id:'SIM01'}]};
+    context.LIVE={beteIds:[],incidents:[{id:'SIM01',type:'Décès à confirmer',date:'13/12/2026',act:'Décès confirmé le 15/12/2026 par le Fondateur',clos:'OUI'}],
+      deceased:['SIM01'],sold:[],ventes:[]};
+    context.HISTORY=[{type:'sante',date:'13/12/2026',id:'SIM01',deceased:'OUI'}];
+    assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursScoreThrough('2026-12-01#1','2026-12-01',journal,false))),
+      {points:4,missed:0,complete:1,late:0,exempt:2},'A confirmed last death keeps all days without an active herd exempt');
+  } finally {
+    context._nowDakar=previous.now;context.GERANT_PARCOURS_SCORE_START=previous.start;context.CYCLE=previous.cycle;
+    context.LIVE=previous.live;context.HISTORY=previous.history;context.BoanGerantParcours=previous.service;
+  }
+}
+
+async function checkParcoursArchiveCycleScore() {
+  const previous={enabled:context.GERANT_PARCOURS_ENABLED,sid:context.SID,service:context.BoanGerantParcours,
+    start:context.GERANT_PARCOURS_SCORE_START,cycle:context.CYCLE,live:context.LIVE,history:context.HISTORY,
+    proxy:context.sheetsProxy,today:context.todayISO};
+  try {
+    context.GERANT_PARCOURS_ENABLED=true;context.SID={fondateur:'SIM_F'};context.BoanGerantParcours=gerantParcours;
+    context.GERANT_PARCOURS_SCORE_START='2026-10-01';context.CYCLE={dateDebut:'2026-10-01',numCycle:1,nbBetes:1,betes:[{id:'SIM01'}]};
+    context.LIVE={beteIds:['SIM01'],incidents:[],deceased:[],sold:[],ventes:[]};context.HISTORY=[];context.todayISO=()=> '2026-10-04';
+    context.sheetsProxy=async(action,sid,range)=>({ok:true,values:[
+      ['fixture_archive_day_01','2026-10-01#1','2026-10-01','termine',JSON.stringify({answers:{},reward:{status:'complete',points:4}})],
+      ['fixture_archive_day_03','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:{},reward:{status:'complete_late',points:2}})]
+    ]});
+    const snapshot={dateDebut:'2026-10-01',dateFin:'2026-10-04',numCycle:1};
+    const result=await context._parcoursArchiveCycleScore(snapshot);
+    assert.equal(result.ok,true,JSON.stringify(result));
+    assert.deepEqual(JSON.parse(JSON.stringify(snapshot.gerantScore)),
+      {through:'2026-10-04',points:2,missed:2,complete:1,late:1,exempt:0},
+      'The final archive includes missed days through cycle close, not only the last completed questionnaire');
+    context.sheetsProxy=async()=>({ok:false,error:'journal missing'});
+    const failed=await context._parcoursArchiveCycleScore({dateDebut:'2026-10-01',dateFin:'2026-10-04',numCycle:1});
+    assert.equal(failed.ok,false,'A cycle cannot claim an archived score if its journal cannot be read');
+  } finally {
+    context.GERANT_PARCOURS_ENABLED=previous.enabled;context.SID=previous.sid;context.BoanGerantParcours=previous.service;
+    context.GERANT_PARCOURS_SCORE_START=previous.start;context.CYCLE=previous.cycle;context.LIVE=previous.live;
+    context.HISTORY=previous.history;context.sheetsProxy=previous.proxy;context.todayISO=previous.today;
+  }
+}
+
+async function checkGerantGuidedWeighing() {
+  const previous={screen:context.GERANT_PARCOURS_SCREEN,current:context._parcoursScreenCurrent,service:context.BoanGerantParcours,
+    cycle:context.CYCLE,save:context._parcoursScreenSave,append:context._appendTypedWeighingRow,load:context.loadPesees,
+    balance:context._balanceWeighingValidationError,tape:context._tapeEstimateValidationError,render:context.r,offline:context._offlineWrites,sid:context.SID,
+    get:context.lsGet,set:context.lsSet};
+  const rows=[];
+  const drafts={};
+  let reloads=0;
+  try {
+    context.BoanGerantParcours=gerantParcours;context.CYCLE={dateDebut:'2026-10-01'};context.SID={fondateur:'SIM_F',gerant:'SIM_G'};context.r=()=>{};
+    context._parcoursScreenCurrent=screen=>screen===context.GERANT_PARCOURS_SCREEN;
+    context.lsGet=key=>drafts[key]||null;context.lsSet=(key,value)=>{if(value===null)delete drafts[key];else drafts[key]=value;return true;};
+    context._balanceWeighingValidationError=form=>Number(form.weight)>0&&form.time?'':'Mesure invalide';
+    context._tapeEstimateValidationError=form=>Number(form.tp)>=70&&Number(form.length)>=70?'':'Mesure invalide';
+    context._appendTypedWeighingRow=async row=>{rows.push(Array.from(row));return {ok:true,pending:false};};
+    context._parcoursScreenSave=async(screen,answers)=>{screen.answers=answers;return {ok:true};};
+    context.loadPesees=async()=>{reloads++;};
+    function setup(method) {
+      const screen={day:'2026-10-03',animals:['SIM01'],weighings:['SIM01'],protocols:[],weighingMethod:method,step:7,
+        answers:{headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'},
+        loading:false,busy:false,finished:false,conflict:false};
+      context.GERANT_PARCOURS_SCREEN=screen;
+      return screen;
+    }
+    let screen=setup('');
+    assert.equal((await context._parcoursScreenAnswer('weighing','OUI')).ok,false,'No method must not assume balance or tape');
+    screen=setup('balance');
+    assert.equal((await context._parcoursScreenAnswer('weighing','OUI')).input,true);
+    assert.equal((await context._parcoursScreenSaveWeighing()).ok,false,'An empty weight must not create a measurement');
+    context._parcoursWeighingNext();
+    assert.equal(screen.weighingInput.stage,1,'An empty weight must not advance');
+    assert.equal(rows.length,0);
+    screen.weighingInput.weight='300';context._parcoursWeighingNext();
+    assert.equal(screen.weighingInput.stage,2);
+    context._parcoursWeighingBack();
+    assert.equal(screen.weighingInput.weight,'300','Going back must preserve the entered weight');
+    context._parcoursWeighingNext();screen.weighingInput.time='10:15';
+    assert.equal((await context._parcoursScreenSaveWeighing()).ok,true);
+    assert.deepEqual(rows[0],['03/10/2026','10:15','SIM01','RÉELLE',300,'','','','2026-10-01']);
+    assert.equal(screen.answers.weighings[0].value,'OUI');
+    screen=setup('ruban');
+    await context._parcoursScreenAnswer('weighing','OUI');
+    context._parcoursInputChanged('weighing','tp','160');context._parcoursWeighingNext();
+    const restored=setup('ruban');context._parcoursRestoreInput(restored);
+    assert.equal(restored.weighingInput.tp,'160','A partially entered tape measure must survive reopening');
+    assert.equal(restored.weighingInput.stage,2,'The current tape question is restored after reopening');
+    context._parcoursInputChanged('weighing','length','150');
+    screen=restored;
+    assert.equal((await context._parcoursScreenSaveWeighing()).ok,true);
+    assert.deepEqual(rows[1],['03/10/2026','','SIM01','ESTIMÉE',354,160,150,'','2026-10-01']);
+    screen=setup('balance');
+    await context._parcoursScreenAnswer('weighing','OUI');
+    screen.weighingInput.weight='300';context._parcoursWeighingNext();screen.weighingInput.time='10:15';
+    context._appendTypedWeighingRow=async()=>({ok:true,pending:true});
+    assert.equal((await context._parcoursScreenSaveWeighing()).pending,true);
+    assert.equal(screen.weighingInput.pending,true);
+    assert.equal(screen.answers.weighings,undefined,'An offline measurement must not be presented as confirmed');
+    assert.equal((await context._parcoursScreenSaveWeighing()).ok,false,'A pending measurement must not be queued twice');
+    screen=setup('balance');
+    await context._parcoursScreenAnswer('weighing','OUI');
+    screen.weighingInput.weight='305';context._parcoursWeighingNext();screen.weighingInput.time='10:16';
+    context._offlineWrites=()=>[{sid:'SIM_F',range:'Pesees_Suivi!A:I',vals:['03/10/2026','10:15','SIM01','RÉELLE',300,'','','','2026-10-01']}];
+    context._appendTypedWeighingRow=async()=>{throw new Error('Pending measurement must not be written again');};
+    assert.equal((await context._parcoursScreenSaveWeighing()).pending,true,'A measurement still queued after reopening must not be written again');
+    context._offlineWrites=()=>[];
+    screen=setup('balance');
+    await context._parcoursScreenAnswer('weighing','OUI');
+    screen.weighingInput.weight='300';context._parcoursWeighingNext();screen.weighingInput.time='10:15';
+    context._appendTypedWeighingRow=async()=>({ok:true,pending:false});
+    context._parcoursScreenSave=async()=>({ok:false,error:'Journal indisponible'});
+    const previousReloads=reloads;
+    assert.equal((await context._parcoursScreenSaveWeighing()).ok,false);
+    assert.equal(reloads,previousReloads+1,'A confirmed measurement must be reloaded even when the journal save fails');
+  } finally {
+    context.GERANT_PARCOURS_SCREEN=previous.screen;context._parcoursScreenCurrent=previous.current;context.BoanGerantParcours=previous.service;
+    context.CYCLE=previous.cycle;context._parcoursScreenSave=previous.save;context._appendTypedWeighingRow=previous.append;context.loadPesees=previous.load;
+    context._balanceWeighingValidationError=previous.balance;context._tapeEstimateValidationError=previous.tape;context.r=previous.render;context._offlineWrites=previous.offline;context.SID=previous.sid;
+    context.lsGet=previous.get;context.lsSet=previous.set;
+  }
+}
+
+async function checkGerantGuidedCare() {
+  const previous={screen:context.GERANT_PARCOURS_SCREEN,current:context._parcoursScreenCurrent,service:context.BoanGerantParcours,
+    sid:context.SID,save:context._parcoursScreenSave,append:context.appendRow,load:context.loadLiveData,
+    dateError:context._typedWeighingDateError,render:context.r,offline:context._offlineWrites,get:context.lsGet,set:context.lsSet};
+  const rows=[];
+  const drafts={};
+  try {
+    context.BoanGerantParcours=gerantParcours;context.SID={fondateur:'SIM_F',gerant:'SIM_G'};context.r=()=>{};
+    context._parcoursScreenCurrent=screen=>screen===context.GERANT_PARCOURS_SCREEN;
+    context.lsGet=key=>drafts[key]||null;context.lsSet=(key,value)=>{if(value===null)delete drafts[key];else drafts[key]=value;return true;};
+    context._typedWeighingDateError=()=>'';
+    context.appendRow=async(sid,range,row)=>{rows.push({sid,range,row:Array.from(row)});return {ok:true,pending:false};};
+    context._parcoursScreenSave=async(screen,answers)=>{screen.answers=answers;return {ok:true};};
+    context.loadLiveData=async()=>{};
+    function setup() {
+      const screen={day:'2026-10-03',animals:['SIM01'],weighings:[],protocols:[{id:'ACT',label:'Soin prévu',note:'Note indicative',animals:['SIM01']}],step:7,
+        answers:{headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'},
+        loading:false,busy:false,finished:false,conflict:false};
+      context.GERANT_PARCOURS_SCREEN=screen;
+      return screen;
+    }
+    let screen=setup();
+    assert.equal((await context._parcoursScreenAnswer('protocol','OUI')).input,true);
+    context._parcoursInputChanged('care','description','Soin commencé');
+    const restored=setup();context._parcoursRestoreInput(restored);
+    assert.equal(restored.careInput.description,'Soin commencé','A partial care description survives reopening');
+    screen=restored;
+    context._parcoursInputChanged('care','description','');
+    assert.equal((await context._parcoursScreenSaveCare()).ok,false,'An empty care description must not create a clinical record');
+    assert.equal(rows.length,0);
+    screen.careInput.description='Soin réalisé';
+    assert.equal((await context._parcoursScreenSaveCare()).ok,true);
+    assert.deepEqual(rows.map(item=>item.sid),['SIM_F','SIM_G']);
+    assert.equal(rows[0].range,'Sante_Mortalite!A:K');
+    assert.deepEqual(rows[0].row,['03/10/2026','SIM01','Soin prévu','Soin réalisé','','','','','','Soin prévu','ACT']);
+    assert.ok(!rows[0].row.includes('Note indicative'),'A protocol note must not be recorded as the administered product');
+    assert.equal(screen.answers.protocols[0].value,'OUI');
+    screen=setup();
+    await context._parcoursScreenAnswer('protocol','OUI');
+    screen.careInput.description='Soin réalisé';
+    context.appendRow=async()=>({ok:true,pending:true});
+    assert.equal((await context._parcoursScreenSaveCare()).pending,true);
+    assert.equal(screen.answers.protocols,undefined,'An unsynchronized care must not be presented as confirmed');
+    assert.equal((await context._parcoursScreenSaveCare()).ok,false,'A pending care must not be queued twice');
+    screen=setup();
+    await context._parcoursScreenAnswer('protocol','OUI');
+    screen.careInput.description='Autre description';
+    context._offlineWrites=()=>[{sid:'SIM_G',range:'Sante_Mortalite!A:K',vals:['03/10/2026','SIM01','Soin prévu','Soin réalisé','','','','','','Soin prévu','ACT']}];
+    context.appendRow=async()=>{throw new Error('Pending care must not be written again');};
+    assert.equal((await context._parcoursScreenSaveCare()).pending,true,'A care still queued after reopening must not be written again');
+  } finally {
+    context.GERANT_PARCOURS_SCREEN=previous.screen;context._parcoursScreenCurrent=previous.current;context.BoanGerantParcours=previous.service;
+    context.SID=previous.sid;context._parcoursScreenSave=previous.save;context.appendRow=previous.append;context.loadLiveData=previous.load;
+    context._typedWeighingDateError=previous.dateError;context.r=previous.render;context._offlineWrites=previous.offline;context.lsGet=previous.get;context.lsSet=previous.set;
+  }
 }
 
 async function checkGerantIncompleteDisplay() {
   const previous={screen:context.GERANT_PARCOURS_SCREEN,current:context._parcoursScreenCurrent,contextFn:context._parcoursScreenContext,
     service:context.BoanGerantParcours,light:context.LIGHT_MODE,emergency:context.GERANT_PARCOURS_EMERGENCY,sid:context.SID,
     online:context.ONLINE,saveFinished:context._parcoursSaveFinished,render:context.r,meteo:context.METEO,today:context.todayISO,
-    flush:context._parcoursFlush,read:context._parcoursRead,ration:context.GERANT_PARCOURS_RATION,cycle:context.CYCLE,live:context.LIVE,feedPlan:context._feedPlanForDate};
+    flush:context._parcoursFlush,read:context._parcoursRead,ration:context.GERANT_PARCOURS_RATION,cycle:context.CYCLE,live:context.LIVE,feedPlan:context._feedPlanForDate,
+    scoreStart:context.GERANT_PARCOURS_SCORE_START};
   try {
     context.BoanGerantParcours=Object.assign({},gerantParcours,{questionnaireDay:()=> '2026-10-03'});
     context.LIGHT_MODE=false;context.GERANT_PARCOURS_EMERGENCY=false;context.SID={fondateur:'F'};
     context.ONLINE=false;context.r=()=>{};context.METEO={loaded:false,error:false,week:[]};context.todayISO=()=> '2026-10-03';
+    context.GERANT_PARCOURS_SCORE_START='2026-10-01';context.LIVE={beteIds:['SIM01'],deceased:[],incidents:[],sold:[],ventes:[]};
     context._parcoursScreenCurrent=()=>true;
     context._parcoursScreenContext=()=>({animals:['SIM01']});
     const answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'OUI',incidentType:'deces',incidentAnimal:'SIM01',incidentId:'SIM01',incidentSeverity:'3'};
-    const screen={requestedDay:'2026-10-03',day:'2026-10-03',animals:['SIM01'],answers:answers,step:10,weighings:null,protocols:null,loading:false,error:'',conflict:false,finished:false,busy:false};
+    const screen={requestedDay:'2026-10-03',day:'2026-10-03',cycle:'2026-10-01#1',animals:['SIM01'],journal:{days:{}},answers:answers,step:10,weighings:null,protocols:null,loading:false,error:'',conflict:false,finished:false,busy:false};
     context.GERANT_PARCOURS_SCREEN=screen;
     assert.ok(context._parcoursScreenPage().includes('parcours-answer-text'));
     assert.ok(context._parcoursScreenPage().includes('Continuer'));
@@ -2446,11 +3009,18 @@ async function checkGerantIncompleteDisplay() {
     screen.answers.water='NON_VERIFIE';
     assert.ok(!context._parcoursScreenPage().includes('>Terminer</button>'),'Unverified answers must not offer finalization');
     screen.answers.water='OUI';
-    context._parcoursSaveFinished=async(day,answers,animals,weighings,protocols,late)=>({ok:true,data:{journal:{days:{[screen.cycle+'|'+day]:{
-      id:'fixture_complete_00001',cycle:screen.cycle,day:day,status:'termine',payload:{answers:answers,reward:{status:late?'complete_late':'complete',points:late?2:4}}}},conflicts:[]},pending:1,confirmed:false}});
+    let savedCycleTotal=null,savedScoreExemptRanges=null;
+    context._parcoursSaveFinished=async(day,answers,animals,weighings,protocols,late,cycleTotal,scoreExemptRanges)=>{
+      savedCycleTotal=cycleTotal;
+      savedScoreExemptRanges=scoreExemptRanges;
+      return {ok:true,data:{journal:{days:{[screen.cycle+'|'+day]:{
+        id:'fixture_complete_00001',cycle:screen.cycle,day:day,status:'termine',payload:{answers:answers,reward:{status:late?'complete_late':'complete',points:late?2:4,cycleTotal:cycleTotal,scoreExemptRanges:scoreExemptRanges}}}},conflicts:[]},pending:1,confirmed:false}};
+    };
     assert.equal((await context._parcoursScreenFinish()).ok,true);
+    assert.equal(savedCycleTotal,4,'The terminal journal record stores the cumulative cycle score');
+    assert.deepEqual(JSON.parse(JSON.stringify(savedScoreExemptRanges)),[],'The terminal journal record stores the exemptions used to calculate the snapshot');
     assert.equal(screen.finished,true);
-    assert.deepEqual(screen.reward,{points:4,message:'Merci pour ton travail.'});
+    assert.deepEqual(JSON.parse(JSON.stringify(screen.reward)),{points:4,message:'Merci pour ton travail.',cycleTotal:4,scoreExemptRanges:[]});
     assert.ok(context._parcoursScreenPage().includes('+4 points'));
     assert.ok(context._parcoursScreenPage().includes('Points à confirmer.'));
     let flushCount=0;
@@ -2491,6 +3061,7 @@ async function checkGerantIncompleteDisplay() {
     context.ONLINE=previous.online;context._parcoursSaveFinished=previous.saveFinished;context.r=previous.render;context.METEO=previous.meteo;context.todayISO=previous.today;
     context._parcoursFlush=previous.flush;context._parcoursRead=previous.read;
     context.GERANT_PARCOURS_RATION=previous.ration;context.CYCLE=previous.cycle;context.LIVE=previous.live;context._feedPlanForDate=previous.feedPlan;
+    context.GERANT_PARCOURS_SCORE_START=previous.scoreStart;
   }
 }
 
