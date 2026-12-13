@@ -74,15 +74,33 @@ function _gerantPreviewAnswer(key, value) {
     delete next.answers.incidentType;
     delete next.answers.incidentAnimal;
     delete next.answers.incidentId;
+    delete next.answers.incidentDescription;
   }
   if (key === 'incidentType' && _gerantPreview.answers.incidentType !== value) {
     delete next.answers.incidentAnimal;
     delete next.answers.incidentId;
+    delete next.answers.incidentDescription;
   }
-  if (key === 'incidentAnimal') next.answers.incidentId = 'SIM-INCIDENT';
+  if (key === 'incidentAnimal') next.answers.incidentId = value==='aucune'?'__tous__':value;
   next.step++;
   _gerantPreviewSave(next);
   r();
+}
+function _gerantPreviewTextAnswer(key, value) {
+  if (!key || typeof value!=='string' || !value.trim() || value.length>500) {
+    _gerantPreview.error='Écris le problème en quelques mots.';
+    r();
+    return false;
+  }
+  var current=_gerantPreviewQuestions()[_gerantPreview.step];
+  if (!current || current.key!==key || current.type!=='text') return false;
+  var next=JSON.parse(JSON.stringify(_gerantPreview));
+  next.error='';
+  next.answers[key]=value.trim();
+  next.step++;
+  _gerantPreviewSave(next);
+  r();
+  return true;
 }
 function _gerantPreviewResolve(key, value) {
   var next = JSON.parse(JSON.stringify(_gerantPreview));
@@ -109,9 +127,10 @@ function _gerantPreviewPage() {
     var questions = _gerantPreviewQuestions();
     var current = questions[_gerantPreview.step];
     if (current) {
-      var choices = current.choices || [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Non vérifié']];
       body = '<div class="progress">Question '+(_gerantPreview.step+1)+' / '+questions.length+'</div><h2>'+current.label+'</h2>'
-        +choices.map(function(choice){return '<button type="button" class="btn-sec" onclick="_gerantPreviewAnswer(\''+current.key+'\',\''+choice[0]+'\')">'+choice[1]+'</button>';}).join('')
+        +(current.type==='text'?'<textarea id="gerant-preview-text" rows="3" maxlength="500" style="width:100%;min-height:88px;margin-top:8px;padding:12px;border:1px solid #486b48;border-radius:6px;background:#102010;color:inherit;font:inherit" placeholder="Ex. : bête blessée à la patte">'+_escHtml(_gerantPreview.answers[current.key]||'')+'</textarea>'
+          +'<button type="button" class="btn-sec" onclick="_gerantPreviewTextAnswer(\''+current.key+'\',document.getElementById(\'gerant-preview-text\').value)">Continuer</button>'
+          :((current.choices || [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Non vérifié']]).map(function(choice){return '<button type="button" class="btn-sec" onclick="_gerantPreviewAnswer(\''+current.key+'\',\''+choice[0]+'\')">'+choice[1]+'</button>';}).join('')))
         +(_gerantPreview.step>0?'<button type="button" class="btn-sec" onclick="_gerantPreviewBack()">Retour</button>':'');
     } else if (typeof BoanGerantParcours === 'undefined') {
       body = '<div>Chargement…</div>';

@@ -5,6 +5,9 @@ const vm = require('node:vm');
 const passwordHash = require('../api/password-hash.cjs');
 const weightEstimation = require('../services/weight-estimation.js');
 const gerantParcours = require('../services/gerant-parcours.js');
+const {createIdempotencyStore}=require('../api/parcours-idempotency.cjs');
+const {parseEntry:projectParcoursEntry}=require('../api/parcours-projection.cjs');
+const {writeProjections:writeParcoursProjections}=require('../api/parcours-sheet-writer.cjs');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const previewHtml = fs.readFileSync(path.join(__dirname, '..', 'simulation-parcours.html'), 'utf8');
@@ -18,20 +21,25 @@ assert.equal(gerantParcours.questionnaireDay('2027-01-01T01:00:00Z'),'2026-12-31
 assert.throws(()=>gerantParcours.questionnaireDay(null),RangeError);
 assert.deepEqual(gerantParcours.scheduledChecks('2026-05-01'),{weekly:true,veterinaryFollowUp:false,facilities:true});
 assert.deepEqual(gerantParcours.scheduledChecks('2026-05-03'),{weekly:false,veterinaryFollowUp:true,facilities:false});
+assert.equal(gerantParcours.cycleWeekNumber('2026-10-01','2026-10-02'),1);
+assert.equal(gerantParcours.cycleWeekNumber('2026-10-01','2026-10-05'),2);
 assert.throws(()=>gerantParcours.scheduledChecks('2026-02-30'),RangeError);
 assert.equal(gerantParcours.previousDraftDay('2026-10-01#1','2026-10-02',{days:{}}),null);
 assert.equal(gerantParcours.previousDraftDay('2026-10-01#1','2026-10-02',{days:{'2026-10-01#1|2026-10-01':{status:'brouillon'}}}),'2026-10-01');
 assert.equal(gerantParcours.previousDraftDay('2026-10-01#1','2026-10-02',{days:{'2026-10-01#1|2026-10-01':{status:'termine'}}}),null);
 assert.equal(gerantParcours.previousDraftDay('2026-10-01#1','2026-10-01',{days:{'2026-10-01#1|2026-09-30':{status:'brouillon'}}}),null);
 const dailyQuestions=gerantParcours.dailyQuestions({incident:'OUI'},['SIM01','SIM02','SIM03']);
-assert.equal(dailyQuestions.length,9);
+assert.equal(dailyQuestions.length,11);
 assert.deepEqual(dailyQuestions[0].choices,[['1','1'],['2','2'],['3','3']]);
 assert.deepEqual(dailyQuestions[8].choices,[['SIM01','SIM01'],['SIM02','SIM02'],['SIM03','SIM03'],['aucune','Pas de bête précise']]);
+assert.equal(dailyQuestions[9].key,'incidentSeverity');
+assert.equal(dailyQuestions[10].key,'incidentDescription');
+assert.equal(dailyQuestions[10].type,'text');
 assert.equal(gerantParcours.dailyQuestions({incident:'NON'},['SIM01']).length,7);
 assert.throws(()=>gerantParcours.dailyQuestions({},['SIM01','']),TypeError);
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-03').length,7,'An ordinary day contains only the daily questions');
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-02').length,10,'Friday includes the weekly questions');
-assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-05-01').length,15,'A Friday on the first includes both weekly and monthly checks');
+assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-05-01').length,16,'A Friday on the first includes weekly checks and six monthly SOP fields');
 const damagedFacilities=gerantParcours.questionsForDay({facility_fence:'NON'},['SIM01'],'2026-10-01');
 assert.ok(damagedFacilities.some(question=>question.key==='facility_fence_severity'),'A damaged installation requires its severity');
 assert.ok(!gerantParcours.questionsForDay({facility_fence:'NON_VERIFIE'},['SIM01'],'2026-10-01').some(question=>question.key==='facility_fence_severity'));
@@ -101,12 +109,51 @@ assert.equal(gerantParcours.completionResult({...fridayAnswers,weeklyFeed:'NON'}
 assert.deepEqual(gerantParcours.completionResult({...fridayAnswers,weeklyFeed:'NON',resolutions:{weeklyFeed:'third_party'}},
   {day:'2026-10-02',animals:['SIM01','SIM02','SIM03']}),{status:'complete',points:4});
 assert.equal(gerantParcours.completionResult({...fridayAnswers,weeklyIncidents:'OUI'},{day:'2026-10-02',animals:['SIM01','SIM02','SIM03']}),null,'A reported weekly incident needs follow-up');
-assert.deepEqual(gerantParcours.completionResult({...fridayAnswers,weeklyIncidents:'OUI',resolutions:{weeklyIncidents:'third_party'}},
+assert.deepEqual(gerantParcours.completionResult({...fridayAnswers,weeklyIncidents:'OUI',weeklyIncidentDescription:'Bête malade',resolutions:{weeklyIncidents:'third_party'}},
   {day:'2026-10-02',animals:['SIM01','SIM02','SIM03']}),{status:'complete',points:4});
+assert.deepEqual(gerantParcours.weeklyFicheRow('2026-10-02',{headcount:'3',weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',weekNumber:1}),
+  ['Semaine 1','3','OUI','','NON','OUI','',''],'Weekly answers map to the existing Hebdomadaire columns without filling stock');
+assert.throws(()=>gerantParcours.weeklyFicheRow('2026-10-03',{headcount:'3',weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',weekNumber:1}),/vendredi/);
+assert.deepEqual(gerantParcours.monthlySopRow('2026-05-01',{
+  facility_fence:'OUI',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'
+}),['01/05/2026','OUI','OUI','OUI','OUI','OUI','OUI',''],'Monthly answers map to the existing SOP_Check columns');
+assert.deepEqual(gerantParcours.monthlySopRow('2026-05-01',{
+  facility_fence:'NON',facility_fence_severity:'3',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI',facility_problem:'Clôture cassée'
+}),['01/05/2026','NON','OUI','OUI','OUI','OUI','OUI','Nettoyage enclos (urgence 3); Clôture cassée']);
+assert.throws(()=>gerantParcours.monthlySopRow('2026-05-01',{
+  facility_fence:'NON',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'
+}),/Niveau d’urgence manquant/);
+assert.deepEqual(projectParcoursEntry(['fixture_projection_daily_01','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers})]),[
+  {sheet:'Fiche_Quotidienne',range:'Fiche_Quotidienne!A:G',key:'2026-10-03',values:['03/10/2026','3','OUI','OUI','OUI','NON','']}
+]);
+const projectedFriday=projectParcoursEntry(['fixture_projection_weekly_01','2026-10-01#1','2026-10-02','termine',JSON.stringify({answers:fridayAnswers})]);
+assert.deepEqual(projectedFriday.map(item=>item.sheet),['Fiche_Quotidienne','Hebdomadaire']);
+assert.deepEqual(projectedFriday[1].values,['Semaine 1','3','OUI','','NON','OUI','','']);
+const monthlyAnswers={...dailyAnswers,weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',facility_fence:'OUI',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'};
+assert.deepEqual(projectParcoursEntry(['fixture_projection_monthly_01','2026-05-01#1','2026-05-01','termine',JSON.stringify({answers:monthlyAnswers})]).map(item=>item.sheet),
+  ['Fiche_Quotidienne','Hebdomadaire','SOP_Check']);
+const projectedIncident=projectParcoursEntry(['fixture_projection_incident_01','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:{...dailyAnswers,
+  incident:'OUI',incidentType:'sante',incidentId:'SIM01',incidentSeverity:'2',incidentDescription:'Bête blessée'}})]);
+assert.deepEqual(projectedIncident.map(item=>item.sheet),['Fiche_Quotidienne','Incidents']);
+assert.deepEqual(projectedIncident[1].values,['03/10/2026','SIM01','Bête malade ou blessée','2','Bête blessée','','NON']);
 assert.deepEqual(gerantParcours.weatherNotice('2026-10-03',[{date:'2026-10-03',rain:8.5,tmax:39,wind:31}]),
   {day:'2026-10-03',text:'À surveiller : pluie prévue : 8.5 mm · chaleur à surveiller : jusqu’à 39 °C · vent soutenu : 31 km/h. Vérifie l’eau et les abris.'});
 assert.equal(gerantParcours.weatherNotice('2026-10-03',[{date:'2026-10-02',rain:8.5,tmax:39,wind:31}]),null,'A forecast for another day must not be shown');
 assert.equal(gerantParcours.weatherNotice('2026-10-03',[{date:'2026-10-03',rain:0,tmax:34,wind:null}]),null,'No notice is shown when forecast values are unremarkable or unavailable');
+assert.deepEqual(gerantParcours.dailyFicheRow('2026-10-03',dailyAnswers),['03/10/2026','3','OUI','OUI','OUI','NON',''],
+  'Daily answers map exactly to the existing seven Fiche_Quotidienne columns');
+assert.deepEqual(gerantParcours.dailyFicheRow('2026-10-03',{...dailyAnswers,afternoon:'NON',resolutions:{afternoon:'third_party'}}),
+  ['03/10/2026','3','NON','OUI','OUI','NON',''],'Any missed meal maps to the existing single nourris field');
+assert.deepEqual(gerantParcours.dailyFicheRow('2026-10-03',{...dailyAnswers,incident:'OUI',incidentId:'SIM01',incidentDescription:'Bête blessée'}),
+  ['03/10/2026','3','OUI','OUI','OUI','OUI','SIM01: Bête blessée']);
+assert.deepEqual(gerantParcours.incidentFicheRow('2026-10-03',{incident:'OUI',incidentId:'SIM01',incidentType:'sante',incidentSeverity:'2',incidentDescription:'Bête blessée'}),
+  ['03/10/2026','SIM01','Bête malade ou blessée','2','Bête blessée','','NON']);
+assert.equal(gerantParcours.incidentFicheRow('2026-10-03',{incident:'NON'}),null);
+assert.throws(()=>gerantParcours.incidentFicheRow('2026-10-03',{incident:'OUI',incidentType:'sante',incidentDescription:'Bête blessée'}),/Incident incomplet/);
+assert.equal(gerantParcours.completionResult({...dailyAnswers,incident:'OUI',incidentId:'SIM01'},{day:'2026-10-03',animals:['SIM01','SIM02','SIM03']}),null,
+  'An incident without a description cannot be finalized');
+assert.throws(()=>gerantParcours.dailyFicheRow('2026-10-03',{...dailyAnswers,incident:'OUI',incidentId:'SIM01'}),/Description de l’incident requise/);
+assert.throws(()=>gerantParcours.dailyFicheRow('2026-10-03',{...dailyAnswers,water:'NON_VERIFIE'}),/Réponse quotidienne incomplète/);
 assert.deepEqual(gerantParcours.completionReward({status:'termine',payload:{reward:{status:'complete',points:4}}}),{points:4,message:'Merci pour ton travail.'});
 assert.deepEqual(gerantParcours.completionReward({status:'termine',payload:{reward:{status:'complete_late',points:2}}}),{points:2,message:'Merci pour ton travail.'});
 assert.equal(gerantParcours.completionReward({status:'brouillon',payload:{reward:{status:'complete',points:4}}}),null);
@@ -186,11 +233,11 @@ for (const name of [
   '_parcoursCreateId', '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
   '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml',
   '_parcoursScreenContext', '_parcoursScreenCurrent', '_parcoursScreenNext', '_parcoursScreenApply', '_parcoursScreenOpen', '_parcoursScreenSave', '_parcoursScreenFinish', '_parcoursScreenAnswer', '_parcoursScreenResolve', '_parcoursScreenSync',
-  '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
+  '_parcoursScreenTextAnswer', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
   'toggleLight', 'applyLight', 'fetchMeteo',
   '_gerantPreviewEnabled', '_gerantPreviewLoad', '_gerantPreviewSave', '_gerantPreviewBack', '_gerantPreviewRestart',
   '_gerantPreviewApplyTheme', '_gerantPreviewToggleTheme',
-  '_gerantPreviewQuestions', '_gerantPreviewAnswer', '_gerantPreviewResolve', '_gerantPreviewPage'
+  '_gerantPreviewQuestions', '_gerantPreviewAnswer', '_gerantPreviewTextAnswer', '_gerantPreviewResolve', '_gerantPreviewPage'
 ]) {
   const sourceHtml = name.startsWith('_gerantPreview') ? previewHtml : html;
   const start = sourceHtml.indexOf('function ' + name + '(');
@@ -1748,8 +1795,13 @@ async function checkSheetsHandlerProjection() {
       SID_FONDATEUR: 'SIM-FOUNDER',
       SID_GERANT: 'SIM-GERANT',
       SID_RGA: 'SIM-RGA',
-      SID_FALLOU: 'SIM-COMMERCIAL'
+      SID_FALLOU: 'SIM-COMMERCIAL',
+      UPSTASH_REDIS_REST_URL:'https://redis.example.invalid',
+      UPSTASH_REDIS_REST_TOKEN:'SIM-REDIS-TOKEN'
     } },
+    idempotencyModule:{createIdempotencyStore:createIdempotencyStore},
+    projectionModule:{parseEntry:projectParcoursEntry},
+    sheetWriterModule:{writeProjections:writeParcoursProjections},
     fetch: async (url) => String(url).includes('oauth2.googleapis.com')
       ? { json: async () => ({ access_token: 'SIM-TOKEN', expires_in: 3600 }) }
       : googleRead
@@ -1807,11 +1859,35 @@ async function checkSheetsHandlerProjection() {
   assert.equal(status,200);
   assert.deepEqual(JSON.parse(JSON.stringify(body.contact)),{name:'Responsable',phone:'+221772222222',whatsapp:'+221783333333'},
     'Gérant receives only the latest active RGA contact and no other contact details');
-  const appended=[];
+  const appended=[],journalRows=[],projectedRows=[],projectedSheetRows={};
+  const redisValues=new Map();
   sheetsContext.fetch=async (url,options)=>{
-    assert.match(String(url),/Parcours_Gerant!A:E:append\?valueInputOption=RAW&insertDataOption=INSERT_ROWS$/);
-    appended.push(JSON.parse(options.body).values[0]);
-    return {ok:true,json:async()=>({updates:{updatedRows:1}})};
+    if(String(url).includes('redis.example.invalid')) {
+      const command=JSON.parse(options.body),name=command[0];
+      let result=null;
+      if(name==='SET') {if(command.indexOf('NX')<0||!redisValues.has(command[1])){redisValues.set(command[1],command[2]);result='OK';}}
+      else if(name==='GET') result=redisValues.get(command[1])||null;
+      else if(name==='EVAL') {
+        const key=command[3],previous=command[4];
+        if(redisValues.get(key)===previous) {
+          if(command[1].indexOf("'DEL'")>=0) redisValues.delete(key);
+          else redisValues.set(key,command[5]);
+          result=1;
+        }
+      }
+      return {ok:true,json:async()=>({result:result})};
+    }
+    var match=String(url).match(/\/values\/([^?]+)/);
+    var range=match?decodeURIComponent(match[1]):'';
+    if(range==='Parcours_Gerant!A1:E50000') return {ok:true,json:async()=>({values:journalRows.slice()})};
+    var sheet=range.split('!')[0];
+    if(String(url).includes(':append?')) {
+      var row=JSON.parse(options.body).values[0];
+      if(sheet==='Parcours_Gerant') {appended.push(row);journalRows.push(row);}
+      else {projectedRows.push({sheet:sheet,row:row});projectedSheetRows[sheet]=projectedSheetRows[sheet]||[];projectedSheetRows[sheet].push(row);}
+      return {ok:true,json:async()=>({updates:{updatedRows:1}})};
+    }
+    return {ok:true,json:async()=>({values:projectedSheetRows[sheet]||[]})};
   };
   async function sendJournal(entry) {
     const result={};
@@ -1827,9 +1903,52 @@ async function checkSheetsHandlerProjection() {
   assert.ok(parallel.every(result=>result.status===200&&result.body.ok));
   assert.equal(appended.length,2,'Each simultaneous event must use an append request');
   assert.equal(new Set(appended.map(row=>row[0])).size,2);
-  sheetsContext.fetch=async()=>({ok:false,json:async()=>({error:{message:'Simulated failure'}})});
-  assert.equal((await sendJournal(['fixture_event_phone_A_02','2026-10-01#1','2026-10-02','brouillon','{}'])).status,502);
-  sheetsContext.fetch=async()=>({ok:true,json:async()=>({})});
+  const sameDraft=['fixture_event_phone_retry_01','2026-10-01#1','2026-10-02','brouillon','{"answer":"OUI"}'];
+  assert.equal((await sendJournal(sameDraft)).status,200);
+  assert.equal((await sendJournal(sameDraft)).body.duplicate,true,'Retrying the same event cannot append a duplicate row');
+  const completeA=['fixture_event_complete_phone_A','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
+  const completeB=['fixture_event_complete_phone_B','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
+  assert.equal((await sendJournal(completeA)).status,200);
+  assert.equal((await sendJournal(completeB)).status,409,'A second finish after the first is visible must be rejected');
+  assert.equal(projectedSheetRows.Fiche_Quotidienne.length,1,'One completed day projects one existing fiche row');
+  assert.equal(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').length,1);
+  const weeklyFinal=['fixture_event_weekly_projection_01','2026-10-01#1','2026-10-09','termine',JSON.stringify({answers:{...dailyAnswers,
+    weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI'},reward:{status:'complete',points:4}})];
+  assert.equal((await sendJournal(weeklyFinal)).status,200);
+  assert.equal(projectedSheetRows.Hebdomadaire.length,1);
+  const monthlyFinal=['fixture_event_monthly_projection_01','2026-04-01#1','2026-05-01','termine',JSON.stringify({answers:{...dailyAnswers,
+    weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',facility_fence:'OUI',facility_waterers:'OUI',facility_feeders:'OUI',
+    facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'},reward:{status:'complete',points:4}})];
+  assert.equal((await sendJournal(monthlyFinal)).status,200);
+  assert.equal(projectedSheetRows.SOP_Check.length,1);
+  const incidentFinal=['fixture_event_incident_projection_01','2026-10-01#1','2026-10-04','termine',JSON.stringify({answers:{...dailyAnswers,
+    incident:'OUI',incidentType:'sante',incidentId:'SIM01',incidentSeverity:'2',incidentDescription:'Bête blessée'},reward:{status:'complete',points:4}})];
+  assert.equal((await sendJournal(incidentFinal)).status,200);
+  assert.equal(projectedSheetRows.Incidents.length,1);
+  Array.from(redisValues.keys()).filter(key=>key.indexOf(':day:')>=0).forEach(key=>redisValues.delete(key));
+  const afterLockExpiry=['fixture_event_complete_phone_C','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
+  assert.equal((await sendJournal(afterLockExpiry)).status,409,'An existing terminal journal event still blocks a second finish after lock expiry');
+  sheetsContext.process.env.UPSTASH_REDIS_REST_TOKEN='';
+  assert.equal((await sendJournal(['fixture_event_phone_A_02','2026-10-01#1','2026-10-02','brouillon','{}'])).status,200,
+    'The single-phone workflow does not require Redis');
+  sheetsContext.fetch=async(url,options)=>{
+    if(String(url).includes('redis.example.invalid')) {
+      const command=JSON.parse(options.body),name=command[0];
+      let result=null;
+      if(name==='SET') {if(command.indexOf('NX')<0||!redisValues.has(command[1])){redisValues.set(command[1],command[2]);result='OK';}}
+      else if(name==='GET') result=redisValues.get(command[1])||null;
+      else if(name==='EVAL') {
+        const key=command[3],previous=command[4];
+        if(redisValues.get(key)===previous) {
+          if(command[1].indexOf("'DEL'")>=0) redisValues.delete(key);
+          else redisValues.set(key,command[5]);
+          result=1;
+        }
+      }
+      return {ok:true,json:async()=>({result:result})};
+    }
+    return {ok:true,json:async()=>({})};
+  };
   assert.equal((await sendJournal(['fixture_event_phone_A_03','2026-10-01#1','2026-10-02','brouillon','{}'])).status,502,'An unconfirmed append must not report success');
 }
 
@@ -1964,6 +2083,91 @@ async function checkGerantParcoursController() {
   loaded=await first.load();
   assert.equal(loaded.confirmed,false,'A malformed shared journal cannot be presented as confirmed');
   assert.ok(loaded.error);
+}
+
+async function checkParcoursIdempotencyStore() {
+  const values=new Map();
+  const fetchFake=async(url,request)=>{
+    const command=JSON.parse(request.body), name=command[0];
+    let result=null;
+    if (name==='SET') {
+      const key=command[1], value=command[2];
+      if (command.indexOf('NX')<0||!values.has(key)) {values.set(key,value);result='OK';}
+    } else if (name==='GET') result=values.get(command[1])||null;
+    else if (name==='EVAL') {
+      const key=command[3], previous=command[4];
+      if (values.get(key)===previous) {
+        if (command[2].indexOf("'DEL'")>=0) values.delete(key);
+        else values.set(key,command[5]);
+        result=1;
+      } else result=0;
+    }
+    return {ok:true,json:async()=>({result:result})};
+  };
+  assert.throws(()=>createIdempotencyStore({url:'',token:'SIM',fetch:fetchFake}),/indisponible/);
+  const store=createIdempotencyStore({url:'https://redis.example.invalid',token:'SIM',fetch:fetchFake});
+  const key='boanr:parcours:SIM:2026-10-01#1:2026-10-02';
+  const record={status:'pending',eventId:'event_fixture_0001',row:'daily-row'};
+  const concurrent=await Promise.all([store.reserve(key,record,0),store.reserve(key,record,0)]);
+  assert.equal(concurrent.filter(item=>item.state==='reserved').length,1,'Only one concurrent request reserves a day');
+  assert.equal(concurrent.filter(item=>item.state==='pending').length,1,'The identical request sees the in-flight reservation');
+  const reservation=concurrent.filter(item=>item.state==='reserved')[0];
+  assert.equal(await store.complete(key,reservation.value,{eventId:record.eventId,row:record.row}),true);
+  assert.equal((await store.reserve(key,record,0)).state,'complete','Retrying a confirmed finish is idempotent');
+  assert.equal((await store.reserve(key,{status:'pending',eventId:'event_fixture_other',row:'different-row'},0)).state,'conflict');
+  assert.equal(await store.release(key,reservation.value),false,'A completed reservation cannot be released by a stale owner');
+}
+
+async function checkParcoursSheetWriter() {
+  const redis=new Map(),sheets={Fiche_Quotidienne:[]},calls=[],reservationCommands=[];
+  let loseProjectionAck=true;
+  const fetchFake=async(url,request)=>{
+    if(String(url).includes('redis.example.invalid')) {
+      const command=JSON.parse(request.body),name=command[0];
+      let result=null;
+      if(name==='SET') {reservationCommands.push(command);if(command.indexOf('NX')<0||!redis.has(command[1])){redis.set(command[1],command[2]);result='OK';}}
+      else if(name==='GET') result=redis.get(command[1])||null;
+      else if(name==='EVAL') {
+        const key=command[3],previous=command[4];
+        if(key.indexOf(':projection:')>=0&&loseProjectionAck) {
+          loseProjectionAck=false;
+        } else if(redis.get(key)===previous) {
+          if(command[1].indexOf("'DEL'")>=0) redis.delete(key);
+          else redis.set(key,command[5]);
+          result=1;
+        }
+      }
+      return {ok:true,json:async()=>({result:result})};
+    }
+    const raw=decodeURIComponent(String(url).match(/\/values\/([^?]+)/)[1]);
+    const bang=raw.indexOf('!'),sheet=raw.slice(0,bang),range=raw.slice(bang+1);
+    if(request.method==='POST') {
+      calls.push({sheet:sheet,range:range});
+      sheets[sheet]=sheets[sheet]||[];
+      sheets[sheet].push(JSON.parse(request.body).values[0]);
+      return {ok:true,json:async()=>({updates:{updatedRows:1}})};
+    }
+    return {ok:true,json:async()=>({values:sheets[sheet]||[]})};
+  };
+  const idempotency=createIdempotencyStore({url:'https://redis.example.invalid',token:'SIM',fetch:fetchFake});
+  const projection={sheet:'Fiche_Quotidienne',range:'Fiche_Quotidienne!A:G',key:'2026-10-03',values:['03/10/2026','3','OUI','OUI','OUI','NON','']};
+  const options={sid:'SIM-FOUNDER',cycle:'2026-10-01#1',projections:[projection],fetch:fetchFake,idempotency,headers:{},authorize:()=>({ok:true})};
+  assert.equal((await writeParcoursProjections(options)).status,503,'An ambiguous Redis acknowledgement stays pending');
+  assert.ok(reservationCommands.every(command=>!command.includes('EX')),'An ambiguous projection must not become eligible for an automatic duplicate write after a timeout');
+  assert.deepEqual(sheets.Fiche_Quotidienne,[projection.values]);
+  const recovered=await writeParcoursProjections(options);
+  assert.equal(recovered.ok,true,JSON.stringify(recovered));
+  assert.equal(sheets.Fiche_Quotidienne.length,1,'An exact retry cannot append a duplicate row');
+  assert.equal((await writeParcoursProjections(options)).ok,true,'After completing the pending retry, future delivery is acknowledged');
+  const conflicting={...projection,values:['03/10/2026','2','NON','OUI','OUI','NON','']};
+  assert.equal((await writeParcoursProjections({...options,projections:[conflicting]})).status,409,'A different same-day row is refused');
+  assert.equal(calls.length,1);
+  const singleDevice={...projection,key:'2026-10-04',values:['04/10/2026','3','OUI','OUI','OUI','NON','']};
+  const singleOptions={...options,idempotency:null,projections:[singleDevice]};
+  assert.equal((await writeParcoursProjections(singleOptions)).ok,true,'A single-device workflow needs no Redis');
+  assert.equal((await writeParcoursProjections(singleOptions)).ok,true,'An existing identical row can be retried');
+  assert.equal(calls.length,2,'A retry must not append a second identical row');
+  assert.equal((await writeParcoursProjections({...singleOptions,projections:[{...singleDevice,values:['04/10/2026','2','NON','OUI','OUI','NON','']}]})).status,409);
 }
 
 async function checkGerantParcoursAdapter() {
@@ -2198,17 +2402,19 @@ async function checkGerantFacilityEmergency() {
 async function checkGerantIncompleteDisplay() {
   const previous={screen:context.GERANT_PARCOURS_SCREEN,current:context._parcoursScreenCurrent,contextFn:context._parcoursScreenContext,
     service:context.BoanGerantParcours,light:context.LIGHT_MODE,emergency:context.GERANT_PARCOURS_EMERGENCY,sid:context.SID,
-    online:context.ONLINE,saveFinished:context._parcoursSaveFinished,render:context.r,meteo:context.METEO,today:context.todayISO};
+    online:context.ONLINE,saveFinished:context._parcoursSaveFinished,render:context.r,meteo:context.METEO,today:context.todayISO,
+    flush:context._parcoursFlush,read:context._parcoursRead,ration:context.GERANT_PARCOURS_RATION,cycle:context.CYCLE,live:context.LIVE,feedPlan:context._feedPlanForDate};
   try {
     context.BoanGerantParcours=Object.assign({},gerantParcours,{questionnaireDay:()=> '2026-10-03'});
     context.LIGHT_MODE=false;context.GERANT_PARCOURS_EMERGENCY=false;context.SID={fondateur:'F'};
     context.ONLINE=false;context.r=()=>{};context.METEO={loaded:false,error:false,week:[]};context.todayISO=()=> '2026-10-03';
     context._parcoursScreenCurrent=()=>true;
     context._parcoursScreenContext=()=>({animals:['SIM01']});
-    const answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'OUI',incidentType:'deces',incidentAnimal:'SIM01'};
-    const screen={requestedDay:'2026-10-03',day:'2026-10-03',animals:['SIM01'],answers:answers,step:9,weighings:null,protocols:null,loading:false,error:'',conflict:false,finished:false,busy:false};
+    const answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'OUI',incidentType:'deces',incidentAnimal:'SIM01',incidentId:'SIM01',incidentSeverity:'3'};
+    const screen={requestedDay:'2026-10-03',day:'2026-10-03',animals:['SIM01'],answers:answers,step:10,weighings:null,protocols:null,loading:false,error:'',conflict:false,finished:false,busy:false};
     context.GERANT_PARCOURS_SCREEN=screen;
-    assert.ok(context._parcoursScreenPage().includes('Problème signalé'));
+    assert.ok(context._parcoursScreenPage().includes('parcours-answer-text'));
+    assert.ok(context._parcoursScreenPage().includes('Continuer'));
     assert.ok(!context._parcoursScreenPage().includes('Tes réponses sont enregistrées.'));
     screen.answers={...answers,incident:'NON',weighings:[{id:'SIM01',value:'NON'}]};screen.step=7;
     assert.ok(context._parcoursScreenPage().includes('Pesée à vérifier quand le réseau revient.'));
@@ -2237,14 +2443,44 @@ async function checkGerantIncompleteDisplay() {
     assert.deepEqual(screen.reward,{points:4,message:'Merci pour ton travail.'});
     assert.ok(context._parcoursScreenPage().includes('+4 points'));
     assert.ok(context._parcoursScreenPage().includes('Points à confirmer.'));
+    let flushCount=0;
+    context._parcoursFlush=async()=>{flushCount++;return {sent:1,pending:0};};
+    context._parcoursRead=async()=>({ok:true,data:{journal:{days:{[screen.cycle+'|'+screen.day]:{
+      id:'fixture_complete_00001',status:'termine',payload:{answers:screen.answers,reward:{status:'complete',points:4}}}},conflicts:[]},pending:0,confirmed:true}});
+    context.ONLINE=true;
+    await context._parcoursScreenSync(screen);
+    assert.equal(flushCount,1,'A finished offline report must sync on reconnection');
+    assert.equal(screen.pending,0);
+    assert.equal(screen.confirmed,true);
+    assert.ok(!context._parcoursScreenPage().includes('Points à confirmer.'));
     context.METEO={loaded:true,error:false,week:[{date:'2026-10-03',rain:8.5,tmax:39,wind:31}]};
     assert.ok(context._parcoursScreenPage().includes('À surveiller : pluie prévue'));
     context.METEO.week=[{date:'2026-10-02',rain:8.5,tmax:39,wind:31}];
     assert.ok(!context._parcoursScreenPage().includes('À surveiller : pluie prévue'),'A stale forecast must not be shown at completion');
+    context.CYCLE={initialized:true,dateDebut:'2026-10-01'};
+    context.LIVE={loaded:true,source:'live',beteIds:['SIM01','SIM02']};
+    context._feedPlanForDate=()=>({effectiveFrom:'2026-10-01',meals:[{name:'Matin',items:[{type:'Ripas',kg:2}]},{name:'Après-midi',roughage:true,items:[]}],dailyItems:[]});
+    context.BoanGerantParcours=Object.assign({},gerantParcours,{questionnaireDay:()=>null});
+    context.GERANT_PARCOURS_RATION=false;
+    assert.ok(context._parcoursScreenPage().includes('Ration du jour'),'The ration remains accessible before 18 h');
+    context.GERANT_PARCOURS_RATION=true;
+    const rationPage=context._parcoursScreenPage();
+    assert.ok(rationPage.includes('Ration pour 1 bête'));
+    assert.ok(rationPage.includes('Ripas : 2 kg'));
+    assert.ok(!rationPage.includes('pour 2 bêtes'),'The ration is displayed for one animal only');
+    assert.ok(rationPage.includes('Plan depuis le 01/10/2026'));
+    assert.ok(!rationPage.includes('<input'),'The manager cannot edit the ration');
+    context.LIVE.source='cache';context.LIVE.loaded=false;
+    assert.ok(context._parcoursScreenPage().includes('Plan sur ce téléphone. Vérifie avec la direction.'));
+    assert.ok(!context._parcoursScreenPage().includes('pour 2 bêtes'),'An unknown herd size must not produce a herd total');
+    context.GERANT_PARCOURS_RATION=false;
+    assert.equal(screen.answers.water,'OUI','Viewing the ration must not change the questionnaire');
   } finally {
     context.GERANT_PARCOURS_SCREEN=previous.screen;context._parcoursScreenCurrent=previous.current;context._parcoursScreenContext=previous.contextFn;
     context.BoanGerantParcours=previous.service;context.LIGHT_MODE=previous.light;context.GERANT_PARCOURS_EMERGENCY=previous.emergency;context.SID=previous.sid;
     context.ONLINE=previous.online;context._parcoursSaveFinished=previous.saveFinished;context.r=previous.render;context.METEO=previous.meteo;context.todayISO=previous.today;
+    context._parcoursFlush=previous.flush;context._parcoursRead=previous.read;
+    context.GERANT_PARCOURS_RATION=previous.ration;context.CYCLE=previous.cycle;context.LIVE=previous.live;context._feedPlanForDate=previous.feedPlan;
   }
 }
 
@@ -2304,7 +2540,7 @@ async function checkGerantMonitor() {
     context.todayISO=()=> '2026-10-02';
     context.BoanGerantParcours=Object.assign({},gerantParcours,{questionnaireDay:()=> '2026-10-02'});
     context.sheetsProxy=async()=>{reads++;return {ok:true,values:[
-      ['fixture_monitor_today_001','2026-10-01#1','2026-10-02','brouillon','{"answers":{"headcount":"2","water":"NON_VERIFIE","weeklyFeed":"OUI","facility_fence":"NON","facility_fence_severity":"3","resolutions":{"facility_fence":"third_party"},"weighings":[{"id":"SIM01","value":"OUI"}]}}']
+      ['fixture_monitor_today_001','2026-10-01#1','2026-10-02','brouillon','{"answers":{"headcount":"2","water":"NON_VERIFIE","incidentDescription":"Blessure à la patte","incidentSeverity":"2","weeklyFeed":"OUI","facility_fence":"NON","facility_fence_severity":"3","resolutions":{"facility_fence":"third_party"},"weighings":[{"id":"SIM01","value":"OUI"},{"id":"SIM02","value":"NON_VERIFIE"}]}}']
     ]};};
     context.r=()=>{};
     assert.ok(context._parcoursMonitorHtml().includes('Chargement'));
@@ -2312,11 +2548,14 @@ async function checkGerantMonitor() {
     const view=context._parcoursMonitorHtml();
     assert.ok(view.includes('02/10/2026 · En cours'));
     assert.ok(view.includes('Bêtes comptées: 2'));
-    assert.ok(view.includes('Eau: Non'));
+    assert.ok(view.includes('Eau: Pas vérifié'));
+    assert.ok(view.includes('Description: Blessure à la patte'));
+    assert.ok(view.includes('Gravité de l’incident: Important'));
     assert.ok(view.includes('Repas de la semaine: Oui'));
-    assert.ok(view.includes('Gravité clôture et enclos: Urgent'));
-    assert.ok(view.includes('Clôture et enclos : En attente d’un tiers'));
+    assert.ok(view.includes('Urgence nettoyage: Urgent'));
+    assert.ok(view.includes('Nettoyage enclos : En attente d’un tiers'));
     assert.ok(view.includes('Pesée déclarée SIM01 : Oui · mesure à vérifier'));
+    assert.ok(view.includes('Pesée déclarée SIM02 : Pas vérifié'));
     assert.equal(reads,1);
     context.S.user='commerciale';
     assert.equal(context._parcoursMonitorHtml(),'','The commerciale cannot view the manager journal');
@@ -2395,9 +2634,14 @@ function checkGerantPreview() {
     context._gerantPreview={step:7,answers:{headcount:'3',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'},emergency:false,light:true};
     assert.ok(context._gerantPreviewPage().includes('+4 points'));
     assert.ok(context._gerantPreviewPage().includes('Points simulés'));
+    context._gerantPreview={step:10,answers:{headcount:'3',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'OUI',incidentType:'sante',incidentAnimal:'SIM01',incidentId:'SIM01',incidentSeverity:'2'},emergency:false,light:true};
+    assert.ok(context._gerantPreviewPage().includes('gerant-preview-text'));
+    assert.equal(context._gerantPreviewTextAnswer('incidentDescription','Bête blessée'),true);
+    assert.equal(context._gerantPreview.answers.incidentDescription,'Bête blessée');
+    assert.ok(context._gerantPreviewPage().includes('+4 points'),'The fully described incident can complete the local simulation');
     context._gerantPreview.answers.water='NON';
     assert.ok(!context._gerantPreviewPage().includes('+4 points'),'Outstanding work must not earn the simulated reward');
-    context._gerantPreview=context._gerantPreviewLoad();
+    context._gerantPreview={step:2,answers:{headcount:'3',morning:'OUI'},emergency:false,light:true};
     quota=true;
     context._gerantPreviewAnswer('afternoon','NON');
     assert.equal(context._gerantPreview.step,2,'A failed local save must not advance the preview');
@@ -2471,7 +2715,7 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');

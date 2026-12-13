@@ -3,6 +3,11 @@
 
 import { createSign, createHmac, timingSafeEqual } from 'node:crypto';
 import { isAllowedOrigin } from './_security.js';
+import projectionModule from './parcours-projection.cjs';
+import sheetWriterModule from './parcours-sheet-writer.cjs';
+
+const {parseEntry:parseParcoursEntry}=projectionModule;
+const {writeProjections:writeParcoursProjections}=sheetWriterModule;
 
 export default async function handler(req, res) {
   const reqOrigin = req.headers.origin || '';
@@ -141,15 +146,49 @@ export default async function handler(req, res) {
       return res.status(200).json({ok:true,contact:selectRgaContact(responseData.values || [])});
 
     } else if (action === 'appendParcoursJournal') {
-      response = await fetch(`${baseUrl}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-        method:'POST', headers,
-        body:JSON.stringify({values:[values]}),
-      });
-      responseData = await response.json();
-      if (!response.ok || !responseData || responseData.error || !responseData.updates || responseData.updates.updatedRows !== 1) {
-        return res.status(502).json({ok:false,error:'Enregistrement du parcours impossible'});
+      const event=values;
+      let projections=[];
+      if (event[3]==='termine') {
+        try { projections=parseParcoursEntry(event); }
+        catch (error) { return res.status(400).json({ok:false,error:error.message||'Fiche terminée incomplète'}); }
       }
-      return res.status(200).json({ok:true});
+      const serializedRow=JSON.stringify(event);
+      const journalReadUrl=`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Parcours_Gerant!A1:E50000?valueRenderOption=UNFORMATTED_VALUE`;
+      let journalRows;
+      try {
+        const journalResponse=await fetch(journalReadUrl,{headers});
+        const journalData=await journalResponse.json();
+        if (!journalResponse.ok||!journalData||journalData.error) return res.status(502).json({ok:false,error:'Lecture du journal impossible'});
+        journalRows=journalData.values||[];
+      } catch (error) { return res.status(502).json({ok:false,error:'Lecture du journal impossible'}); }
+      const sameId=journalRows.filter(function(row){return row&&row[0]===event[0];});
+      if (sameId.some(function(row){return JSON.stringify(row.slice(0,5))!==serializedRow;})) {
+        return res.status(409).json({ok:false,error:'Identifiant d’événement déjà utilisé'});
+      }
+      const journalAlreadyHasEvent=sameId.length>0;
+      const completedDay=event[3]==='termine'&&journalRows.some(function(row){
+        return row&&row[1]===event[1]&&row[2]===event[2]&&row[3]==='termine';
+      });
+      if (completedDay&&!journalAlreadyHasEvent) return res.status(409).json({ok:false,error:'Cette journée est déjà terminée'});
+      if (!journalAlreadyHasEvent) {
+        response = await fetch(`${baseUrl}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+          method:'POST', headers,
+          body:JSON.stringify({values:[values]}),
+        });
+        responseData = await response.json();
+        if (!response.ok || !responseData || responseData.error || !responseData.updates || responseData.updates.updatedRows !== 1) {
+          return res.status(502).json({ok:false,error:'Enregistrement du parcours impossible'});
+        }
+      }
+
+      if (projections.length) {
+        const projectionResult=await writeParcoursProjections({
+          sid:sid,cycle:event[1],projections:projections,fetch:fetch,headers:headers,
+          authorize:function(range,rowValues){return authorizeSheetsAccess(sessionPayload,sid,range,'append',{values:[rowValues]});}
+        });
+        if (!projectionResult.ok) return res.status(projectionResult.status||502).json(projectionResult);
+      }
+      return res.status(200).json({ok:true,duplicate:journalAlreadyHasEvent});
 
     } else if (action === 'read') {
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers });

@@ -60,6 +60,14 @@
     };
   }
 
+  function cycleWeekNumber(startDay, day) {
+    var start=parseDay(startDay), current=parseDay(day);
+    if (current<start) throw new RangeError('Journée antérieure au cycle');
+    var offset=start.getUTCDay()===0?-6:1-start.getUTCDay();
+    start.setUTCDate(start.getUTCDate()+offset);
+    return Math.floor((current.getTime()-start.getTime())/604800000)+1;
+  }
+
   function previousDraftDay(cycle, day, journal) {
     var start = cycleStart(cycle);
     var previous = parseDay(day);
@@ -97,6 +105,10 @@
       });
       if (answers.incidentType!=='deces') incidentAnimals.push(['aucune','Pas de bête précise']);
       questions.push({key:'incidentAnimal',label:'Quelle bête ?',choices:incidentAnimals});
+      questions.push({key:'incidentSeverity',label:'C’est urgent ?',choices:[
+        ['1','Non, c’est petit'],['2','Oui, important'],['3','Oui, urgence']
+      ]});
+      questions.push({key:'incidentDescription',type:'text',label:'Décris le problème en quelques mots'});
     }
     return questions;
   }
@@ -109,22 +121,27 @@
     if (checks.weekly) {
       questions.push({key:'weeklyFeed',label:'Les bêtes ont été nourries toute la semaine ?',choices:choices});
       questions.push({key:'weeklyIncidents',label:'Il y a eu un problème cette semaine ?',choices:choices});
+      if (answers.weeklyIncidents==='OUI') questions.push({key:'weeklyIncidentDescription',type:'text',label:'Décris le problème de la semaine'});
       questions.push({key:'weeklyWeight',label:'Les bêtes ont été pesées cette semaine ?',choices:choices});
     }
     if (checks.facilities) {
       [
-        ['fence','La clôture et l’enclos sont en bon état ?'],
-        ['waterers','Les abreuvoirs sont en bon état ?'],
-        ['feeders','Les mangeoires sont en bon état ?'],
-        ['shelters','Les abris sont en bon état ?'],
-        ['equipment','Le matériel est en bon état ?']
+        ['fence','L’enclos a été nettoyé ?'],
+        ['waterers','La désinfection a été faite ?'],
+        ['feeders','La ration a été respectée ?'],
+        ['shelters','L’eau a été vérifiée ?'],
+        ['equipment','Le stock a été vérifié ?'],
+        ['health','La santé des bêtes a été vérifiée ?']
       ].forEach(function(item){
         var key='facility_'+item[0];
         questions.push({key:key,label:item[1],choices:choices});
-        if (answers[key] === 'NON') questions.push({key:key+'_severity',label:'Le problème est grave ?',choices:[
-          ['1','Petit problème'],['2','Problème important'],['3','Urgence']
+        if (answers[key]==='NON') questions.push({key:key+'_severity',label:'C’est urgent ?',choices:[
+          ['1','Non, c’est petit'],['2','Oui, c’est important'],['3','Oui, urgence']
         ]});
       });
+      if (['fence','waterers','feeders','shelters','equipment','health'].some(function(item){return answers['facility_'+item]==='NON';})) {
+        questions.push({key:'facility_problem',type:'text',label:'Quel problème faut-il signaler ?'});
+      }
     }
     if (dueWeighings !== undefined && dueWeighings !== null) {
       if (!Array.isArray(dueWeighings) || dueWeighings.some(function(id,index){
@@ -244,14 +261,18 @@
     fields.forEach(function(field) {
       if (['OUI','NON','NON_VERIFIE'].indexOf(answers[field]) === -1) missing.push(field);
     });
-    if (answers.incident === 'OUI' && (typeof answers.incidentId !== 'string' || !answers.incidentId.trim())) missing.push('incidentId');
+    if (answers.incident === 'OUI') {
+      if (typeof answers.incidentId !== 'string' || !answers.incidentId.trim()) missing.push('incidentId');
+      if (['1','2','3'].indexOf(answers.incidentSeverity)<0) missing.push('incidentSeverity');
+      if (typeof answers.incidentDescription !== 'string' || !answers.incidentDescription.trim()) missing.push('incidentDescription');
+    }
     if (!waitingForDirection) {
       ['morning','afternoon','evening','water','enclosure'].forEach(function(field) {
         var resolution = answers.resolutions && answers.resolutions[field];
         if (answers[field] === 'NON' && resolution !== 'done' && resolution !== 'third_party') outstanding.push(field);
       });
     }
-    ['facility_fence','facility_waterers','facility_feeders','facility_shelters','facility_equipment'].forEach(function(field) {
+    ['facility_fence','facility_waterers','facility_feeders','facility_shelters','facility_equipment','facility_health'].forEach(function(field) {
       var resolution = answers.resolutions && answers.resolutions[field];
       if (answers[field] === 'NON' && resolution !== 'done' && resolution !== 'third_party') outstanding.push(field);
     });
@@ -262,6 +283,9 @@
     var weeklyIncidentResolution=answers.resolutions && answers.resolutions.weeklyIncidents;
     if (answers.weeklyIncidents==='OUI' && weeklyIncidentResolution!=='done' && weeklyIncidentResolution!=='third_party') {
       outstanding.push('weeklyIncidents');
+    }
+    if (answers.weeklyIncidents==='OUI' && (typeof answers.weeklyIncidentDescription!=='string' || !answers.weeklyIncidentDescription.trim())) {
+      missing.push('weeklyIncidentDescription');
     }
     var outstandingWeighings=(Array.isArray(answers.weighings)?answers.weighings:[]).filter(function(item){
       return item && typeof item.id==='string' && item.value==='NON'
@@ -315,6 +339,7 @@
     var assessment=assessDaily(answers,{activeCount:options.animals.length,lastDeathPending:options.lastDeathPending===true});
     var unanswered=questions.some(function(question){
       var value=answerForQuestion(answers,question);
+      if (question.type==='text') return typeof value!=='string' || !value.trim();
       return !question.choices.some(function(choice){return choice[0]===value;}) || value==='NON_VERIFIE';
     });
     if (unanswered || !assessment.canScore || assessment.state!=='complete') return null;
@@ -334,6 +359,96 @@
     if (forecast.wind!==null && forecast.wind!==undefined && isFinite(wind) && wind>=30) notices.push('vent soutenu : '+wind+' km/h');
     if (!notices.length) return null;
     return {day:day,text:'À surveiller : '+notices.join(' · ')+'. Vérifie l’eau et les abris.'};
+  }
+
+  function dailyFicheRow(day, answers) {
+    var date=parseDay(day);
+    answers=answers||{};
+    var count=Number(answers.headcount);
+    if (!/^\d+$/.test(String(answers.headcount||'')) || count<1) throw new RangeError('Effectif quotidien invalide');
+    ['morning','afternoon','evening','water','enclosure','incident'].forEach(function(field){
+      if (['OUI','NON'].indexOf(answers[field])<0) throw new RangeError('Réponse quotidienne incomplète');
+    });
+    var description='';
+    if (answers.incident==='OUI') {
+      if (typeof answers.incidentId!=='string' || !answers.incidentId.trim()
+        || typeof answers.incidentDescription!=='string' || !answers.incidentDescription.trim()) {
+        throw new RangeError('Description de l’incident requise');
+      }
+      description=answers.incidentId.trim()+': '+answers.incidentDescription.trim();
+    }
+    return [
+      ('0'+date.getUTCDate()).slice(-2)+'/'+('0'+(date.getUTCMonth()+1)).slice(-2)+'/'+date.getUTCFullYear(),
+      String(count),
+      answers.morning==='OUI'&&answers.afternoon==='OUI'&&answers.evening==='OUI'?'OUI':'NON',
+      answers.water,
+      answers.enclosure,
+      answers.incident,
+      description
+    ];
+  }
+
+  function incidentFicheRow(day, answers) {
+    parseDay(day);
+    answers=answers||{};
+    if (answers.incident!=='OUI') return null;
+    var typeLabels={sante:'Bête malade ou blessée',absente:'Bête absente',deces:'Décès',eau:'Eau',aliment:'Alimentation',materiel:'Enclos ou matériel',autre:'Autre problème'};
+    if (!typeLabels[answers.incidentType] || !['1','2','3'].includes(answers.incidentSeverity)
+      || typeof answers.incidentDescription!=='string' || !answers.incidentDescription.trim()) {
+      throw new RangeError('Incident incomplet');
+    }
+    return [
+      ('0'+Number(day.slice(8,10))).slice(-2)+'/'+('0'+Number(day.slice(5,7))).slice(-2)+'/'+day.slice(0,4),
+      answers.incidentId==='__tous__'?'':answers.incidentId,
+      typeLabels[answers.incidentType],
+      answers.incidentSeverity,
+      answers.incidentDescription.trim(),
+      '',
+      'NON'
+    ];
+  }
+
+  function weeklyFicheRow(day, answers, cycleStartDay) {
+    parseDay(day);
+    answers=answers||{};
+    if (!scheduledChecks(day).weekly) throw new RangeError('Le bilan hebdomadaire est réservé au vendredi');
+    var count=Number(answers.headcount);
+    if (!/^\d+$/.test(String(answers.headcount||'')) || count<1) throw new RangeError('Effectif hebdomadaire invalide');
+    ['weeklyFeed','weeklyIncidents','weeklyWeight'].forEach(function(field){
+      if (['OUI','NON'].indexOf(answers[field])<0) throw new RangeError('Bilan hebdomadaire incomplet');
+    });
+    var incident=answers.weeklyIncidents==='OUI';
+    var description=String(answers.weeklyIncidentDescription||'').trim();
+    if (incident&&!description) throw new RangeError('Description du problème hebdomadaire requise');
+    var weekNumber=Number(answers.weekNumber||cycleWeekNumber(cycleStartDay,day));
+    if (!isFinite(weekNumber)||weekNumber<1||Math.floor(weekNumber)!==weekNumber) throw new RangeError('Numéro de semaine invalide');
+    return ['Semaine '+weekNumber,String(count),answers.weeklyFeed,'',answers.weeklyIncidents,answers.weeklyWeight,'',description];
+  }
+
+  function monthlySopRow(day, answers) {
+    parseDay(day);
+    answers=answers||{};
+    if (!scheduledChecks(day).facilities) throw new RangeError('La vérification mensuelle est réservée au premier du mois');
+    var keys=['facility_fence','facility_waterers','facility_feeders','facility_shelters','facility_equipment','facility_health'];
+    var values=keys.map(function(key){
+      if (['OUI','NON'].indexOf(answers[key])<0) throw new RangeError('Vérification mensuelle incomplète');
+      return answers[key];
+    });
+    var fieldLabels=['Nettoyage enclos','Désinfection','Ration','Eau','Stock','Santé'];
+    var problemItems=[];
+    keys.forEach(function(key,index){
+      if (answers[key]!=='NON') return;
+      if (['1','2','3'].indexOf(answers[key+'_severity'])<0) throw new RangeError('Niveau d’urgence manquant');
+      problemItems.push(fieldLabels[index]+' (urgence '+answers[key+'_severity']+')');
+    });
+    var hasProblem=values.indexOf('NON')>=0;
+    var problem=String(answers.facility_problem||'').trim();
+    if (hasProblem&&!problem) throw new RangeError('Description du problème mensuel requise');
+    if (problemItems.length) problemItems.push(problem);
+    return [
+      ('0'+Number(day.slice(8,10))).slice(-2)+'/'+('0'+Number(day.slice(5,7))).slice(-2)+'/'+day.slice(0,4),
+      values[0],values[1],values[2],values[3],values[4],values[5],problemItems.join('; ')
+    ];
   }
 
   function cycleScore(days) {
@@ -553,6 +668,7 @@
     cycleKey: cycleKey,
     questionnaireDay: questionnaireDay,
     scheduledChecks: scheduledChecks,
+    cycleWeekNumber: cycleWeekNumber,
     previousDraftDay: previousDraftDay,
     questionsForDay: questionsForDay,
     answerForQuestion: answerForQuestion,
@@ -564,6 +680,10 @@
     completionReward: completionReward,
     completionResult: completionResult,
     weatherNotice: weatherNotice,
+    dailyFicheRow: dailyFicheRow,
+    incidentFicheRow: incidentFicheRow,
+    weeklyFicheRow: weeklyFicheRow,
+    monthlySopRow: monthlySopRow,
     cycleScore: cycleScore,
     readJournal: readJournal,
     createQueue: createQueue,
