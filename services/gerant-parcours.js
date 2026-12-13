@@ -342,7 +342,17 @@
       if (question.type==='text') return typeof value!=='string' || !value.trim();
       return !question.choices.some(function(choice){return choice[0]===value;}) || value==='NON_VERIFIE';
     });
-    if (unanswered || !assessment.canScore || assessment.state!=='complete') return null;
+    var unresolvedWeighings=Array.isArray(options.dueWeighings)&&options.dueWeighings.some(function(id){
+      var entry=(Array.isArray(answers.weighings)?answers.weighings:[]).filter(function(item){return item&&item.id===id;})[0];
+      return !entry || entry.value!=='NON' || entry.resolution!=='third_party';
+    });
+    var unresolvedProtocols=Array.isArray(options.dueProtocols)&&options.dueProtocols.some(function(task){
+      return task.animals.some(function(id){
+        var entry=(Array.isArray(answers.protocols)?answers.protocols:[]).filter(function(item){return item&&item.eventId===task.id&&item.animalId===id;})[0];
+        return !entry || entry.value!=='NON' || entry.resolution!=='third_party';
+      });
+    });
+    if (unanswered || unresolvedWeighings || unresolvedProtocols || !assessment.canScore || assessment.state!=='complete') return null;
     var status=options.late===true?'complete_late':'complete';
     return {status:status,points:dayPoints(status)};
   }

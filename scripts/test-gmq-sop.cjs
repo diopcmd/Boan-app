@@ -101,6 +101,12 @@ assert.deepEqual(gerantParcours.completionResult(dailyAnswers,{day:'2026-10-03',
 assert.equal(gerantParcours.completionResult({...dailyAnswers,water:'NON_VERIFIE'},{day:'2026-10-03',animals:['SIM01','SIM02','SIM03']}),null,'Unverified answers cannot earn points');
 assert.equal(gerantParcours.completionResult({...dailyAnswers,morning:'NON'},{day:'2026-10-03',animals:['SIM01','SIM02','SIM03']}),null,'Unresolved tasks cannot earn points');
 assert.equal(gerantParcours.completionResult({...dailyAnswers,incident:'OUI'},{day:'2026-10-03',animals:['SIM01','SIM02','SIM03']}),null,'Unlinked incidents cannot earn points');
+assert.equal(gerantParcours.completionResult({...dailyAnswers,weighings:[{id:'SIM01',value:'OUI'}]},
+  {day:'2026-10-03',animals:['SIM01','SIM02','SIM03'],dueWeighings:['SIM01'],dueProtocols:[]}),null,'A declared weighing without a saved measurement cannot earn points');
+assert.equal(gerantParcours.completionResult({...dailyAnswers,protocols:[{eventId:'ACT',animalId:'SIM01',value:'OUI'}]},
+  {day:'2026-10-03',animals:['SIM01','SIM02','SIM03'],dueWeighings:[],dueProtocols:[{id:'ACT',label:'Soin',animals:['SIM01']}]}),null,'A declared care act without a saved record cannot earn points');
+assert.deepEqual(gerantParcours.completionResult({...dailyAnswers,weighings:[{id:'SIM01',value:'NON',resolution:'third_party'}]},
+  {day:'2026-10-03',animals:['SIM01','SIM02','SIM03'],dueWeighings:['SIM01'],dueProtocols:[]}),{status:'complete',points:4},'A third-party dependency is not penalized');
 assert.equal(gerantParcours.completionResult({...dailyAnswers,headcount:''},{day:'2026-10-03',animals:[],lastDeathPending:true}),null,'A pending final death cannot earn points');
 const fridayAnswers={...dailyAnswers,weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI'};
 assert.deepEqual(gerantParcours.completionResult(fridayAnswers,{day:'2026-10-02',animals:['SIM01','SIM02','SIM03']}),{status:'complete',points:4});
@@ -2432,6 +2438,10 @@ async function checkGerantIncompleteDisplay() {
     screen.answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'};
     screen.animals=['SIM01'];screen.weighings=[];screen.protocols=[];screen.cycle='2026-10-01#1';screen.step=7;
     screen.finished=false;screen.uncertain=false;screen.error='';screen.conflict=false;screen.loading=false;
+    screen.weighings=['SIM01'];screen.answers.weighings=[{id:'SIM01',value:'OUI'}];screen.step=8;
+    assert.ok(context._parcoursScreenPage().includes('Il manque une mesure ou un soin.'));
+    assert.ok(!context._parcoursScreenPage().includes('>Terminer</button>'),'A declared weighing is not a recorded measurement');
+    screen.weighings=[];delete screen.answers.weighings;screen.step=7;
     assert.ok(context._parcoursScreenPage().includes('>Terminer</button>'),'A complete verified report should offer explicit finalization');
     screen.answers.water='NON_VERIFIE';
     assert.ok(!context._parcoursScreenPage().includes('>Terminer</button>'),'Unverified answers must not offer finalization');

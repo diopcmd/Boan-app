@@ -3817,11 +3817,14 @@ function _parcoursScreenPage() {
       } else {
         var reward=screen.weighings!==null&&screen.protocols!==null?BoanGerantParcours.completionResult(screen.answers,{day:screen.day,animals:screen.animals,
           dueWeighings:screen.weighings,dueProtocols:screen.protocols,late:screen.day!==screen.requestedDay}):null;
+        var unrecordedMeasurement=(Array.isArray(screen.answers.weighings)?screen.answers.weighings:[]).some(function(item){return item&&(item.value==='OUI'||item.resolution==='reported_done');})
+          || (Array.isArray(screen.answers.protocols)?screen.answers.protocols:[]).some(function(item){return item&&(item.value==='OUI'||item.resolution==='reported_done');});
         body='<div class="stitle">Fiche du jour</div><div>Tes réponses sont enregistrées.</div>'
           +(screen.weighings===null?'<div class="al al-o">Pesées à vérifier quand le réseau revient.</div>':'')
           +(screen.protocols===null?'<div class="al al-o">Soins à vérifier quand le réseau revient.</div>':'')
           +(reward?'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenFinish()">Terminer</button>'
-            :'<div class="al al-o">Vérifie chaque réponse pour terminer.</div>');
+            :'<div class="al al-o">'+(unrecordedMeasurement?'Il manque une mesure ou un soin. Appelle la RGA.':'Vérifie chaque réponse pour terminer.')+'</div>'
+              +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursScreenBack()">Retour</button>');
       }
     } else {
       body=(screen.day!==screen.requestedDay?'<div class="al al-o">Fiche du '+_escHtml(isoToFr(screen.day))+' à terminer.</div>':'')
