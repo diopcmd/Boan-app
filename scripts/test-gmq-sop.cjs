@@ -314,7 +314,7 @@ for (const name of [
   '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput',
   '_parcoursScreenRebase',
   '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
-  '_parcoursScreenWaitWeighing', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing',
+  '_parcoursScreenWaitWeighing', '_parcoursRefreshWeighingMethod', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing',
   'toggleLight', 'applyLight', 'fetchMeteo',
   '_gerantPreviewEnabled', '_gerantPreviewLoad', '_gerantPreviewSave', '_gerantPreviewBack', '_gerantPreviewRestart',
   '_gerantPreviewApplyTheme', '_gerantPreviewToggleTheme',
@@ -832,7 +832,8 @@ async function checkDeviceSync() {
 async function checkWeighingMethodConfiguration() {
   const previous={cycle:context.CYCLE,user:context.S,sid:context.SID,enabled:context.GERANT_PARCOURS_ENABLED,
     ready:context._sessionReady,clear:context.sheetsProxyClear,write:context.sheetsProxyWriteMatrix,
-    tab:context._configAppTabOk,floor:context._treasuryFloor,version:context.FEED_PLAN_VERSION};
+    tab:context._configAppTabOk,floor:context._treasuryFloor,version:context.FEED_PLAN_VERSION,
+    read:context.readSheet,live:context.LIVE,store:context.lsSet};
   try {
     const cycle={dateDebut:'2026-10-01',numCycle:2,nbBetes:1,poidsDepart:270,race:'Gobra',ration:6,
       capital:0,objectifPrix:2000,dureeMois:8,peseeFreq:30,betes:[{id:'SIM01',race:'Gobra',poidsEntree:270}]};
@@ -842,11 +843,28 @@ async function checkWeighingMethodConfiguration() {
     assert.equal(context._cycleSaveValidationError(cycle),'');
     context.CYCLE=cycle;context.S={user:'fondateur'};context.SID={fondateur:'SIM-FOUNDER'};
     context._configAppTabOk=true;context._sessionReady=async()=>true;context._treasuryFloor=()=>150000;context.FEED_PLAN_VERSION='SIM';
-    context.sheetsProxyClear=async()=>({ok:true});
+    context.LIVE={};context.lsSet=()=>{};
+    let remote=[];
+    context.readSheet=async()=>remote;
+    let clears=0;
+    context.sheetsProxyClear=async()=>{clears++;return {ok:true};};
     let rows=[];
     context.sheetsProxyWriteMatrix=async(sid,range,values)=>{rows=values;return {ok:true};};
     assert.equal((await context._syncConfigAppOnce()).ok,true);
     assert.deepEqual(JSON.parse(rows.find(row=>row[0]==='peseeMethode')[1]),{dateDebut:'2026-10-01',numCycle:2,methode:'ruban'});
+    remote=[['peseeMethode',JSON.stringify({dateDebut:'2026-10-01',numCycle:2,methode:'ruban'})]];
+    context.CYCLE.peseeMethode='';
+    assert.equal((await context._syncConfigAppOnce()).ok,true);
+    assert.equal(JSON.parse(rows.find(row=>row[0]==='peseeMethode')[1]).methode,'ruban',
+      'A stale Founder cache must not erase the confirmed method');
+    assert.equal(context.CYCLE.peseeMethode,'ruban');
+    context.CYCLE.peseeMethode='balance';
+    const beforeConflict=clears;
+    assert.equal((await context._syncConfigAppOnce()).ok,false);
+    assert.equal(clears,beforeConflict,'Conflicting choices must not erase the remote configuration');
+    remote=null;
+    assert.equal((await context._syncConfigAppOnce()).ok,false);
+    assert.equal(clears,beforeConflict,'An unavailable configuration must not be overwritten');
     context.S.user='gerant';rows=[];
     assert.equal((await context._syncConfigAppOnce()).skipped,true,'The manager cannot change the cycle weighing method');
     assert.equal(rows.length,0);
@@ -854,6 +872,7 @@ async function checkWeighingMethodConfiguration() {
     context.CYCLE=previous.cycle;context.S=previous.user;context.SID=previous.sid;context.GERANT_PARCOURS_ENABLED=previous.enabled;
     context._sessionReady=previous.ready;context.sheetsProxyClear=previous.clear;context.sheetsProxyWriteMatrix=previous.write;
     context._configAppTabOk=previous.tab;context._treasuryFloor=previous.floor;context.FEED_PLAN_VERSION=previous.version;
+    context.readSheet=previous.read;context.LIVE=previous.live;context.lsSet=previous.store;
   }
 }
 
@@ -3000,7 +3019,7 @@ async function checkParcoursWeighingSetup() {
     clear:context._clearSheetReadCache,load:context.loadLiveData,status:context.setStatusMsg,monitor:context._parcoursMonitorReload,render:context.r,
     enabled:context.GERANT_PARCOURS_ENABLED,controller:context._parcoursController,service:context.BoanGerantParcours,today:context.todayISO,
     sid:context.SID,read:context.readSheet,write:context.sheetsProxyWriteMatrix,offline:context._offlineWrites,pending:context._cycleSetupPending,
-    queue:context._configAppSyncQueue};
+    queue:context._configAppSyncQueue,weighing:context.WEIGHING_UI,currentTime:context._currentDakarTime};
   try {
     context.S={user:'fondateur',sending:false,sessionToken:'SIM'};context.SID={fondateur:'SIM-F'};
     context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,peseeMethode:''};
@@ -3079,6 +3098,35 @@ async function checkParcoursWeighingSetup() {
     assert.equal(screen.answers.weighings[0].value,'NON');
     assert.equal(screen.answers.weighings[0].resolution,'third_party','A missing Founder method is recorded as an external dependency, not a false measurement');
 
+    context.CYCLE.peseeMethode='';
+    context.todayISO=()=> '2026-10-03';context._currentDakarTime=()=> '18:30';
+    context.WEIGHING_UI={saving:false,tape:{},balance:{}};
+    rows['Config_App!A:B']=[['peseeMethode',JSON.stringify({dateDebut:'2026-10-01',numCycle:1,methode:'ruban'})]];
+    context.readSheet=async(sid,range)=>rows[range];
+    assert.equal((await context._parcoursOpenExtra('pesee')).method,'ruban',
+      'Opening an extra weighing reads the current Founder choice instead of keeping a stale screen');
+    assert.equal(screen.weighingMethod,'ruban');
+    assert.equal(context.WEIGHING_UI.tape.date,'2026-10-03','The selected form is initialized after the asynchronous read');
+    assert.match(context._parcoursExtraHtml(screen),/Tour de poitrine/);
+    context.CYCLE.peseeMethode='';screen.weighingMethod='';
+    rows['Config_App!A:B']=[['peseeMethode',JSON.stringify({dateDebut:'2026-10-01',numCycle:1,methode:'balance'})]];
+    assert.equal((await context._parcoursRefreshWeighingMethod(screen)).method,'balance');
+    assert.equal(context.WEIGHING_UI.balance.date,'2026-10-03');
+    assert.equal(context.WEIGHING_UI.balance.time,'18:30');
+    assert.match(context._parcoursExtraHtml(screen),/Poids \(kg\)/);
+    context.CYCLE.peseeMethode='';screen.weighingMethod='';rows['Config_App!A:B']=null;
+    assert.equal((await context._parcoursRefreshWeighingMethod(screen)).ok,false);
+    assert.match(context._parcoursExtraHtml(screen),/indisponible/i,'A failed read is not presented as a missing Founder choice');
+    let releaseMethod;
+    context.readSheet=(sid,range)=>range==='Config_App!A:B'
+      ? new Promise(resolve=>{releaseMethod=resolve;}) : Promise.resolve(rows[range]);
+    const lateMethod=context._parcoursRefreshWeighingMethod(screen);
+    context.CYCLE.dateDebut='2026-11-01';
+    releaseMethod([['peseeMethode',JSON.stringify({dateDebut:'2026-10-01',numCycle:1,methode:'ruban'})]]);
+    assert.equal((await lateMethod).stale,true,'A late response cannot apply a previous cycle choice');
+    assert.equal(screen.weighingMethod,'');
+    context.CYCLE.dateDebut='2026-10-01';
+
     context.GERANT_PARCOURS_ENABLED=true;context._parcoursController=()=>({});
     context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,peseeFreq:30};
     context.LIVE={loaded:true,source:'cache',beteIds:['SIM01'],incidents:[],deceased:[]};
@@ -3106,6 +3154,7 @@ async function checkParcoursWeighingSetup() {
     context.GERANT_PARCOURS_ENABLED=previous.enabled;context._parcoursController=previous.controller;context.BoanGerantParcours=previous.service;context.todayISO=previous.today;
     context.SID=previous.sid;context.readSheet=previous.read;context.sheetsProxyWriteMatrix=previous.write;context._offlineWrites=previous.offline;
     context._cycleSetupPending=previous.pending;context._configAppSyncQueue=previous.queue;
+    context.WEIGHING_UI=previous.weighing;context._currentDakarTime=previous.currentTime;
   }
 }
 

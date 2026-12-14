@@ -4158,9 +4158,55 @@ function _parcoursScreenRetry() {
   var screen = GERANT_PARCOURS_SCREEN;
   if (screen) return _parcoursScreenOpen(screen.requestedDay||screen.day);
 }
+function _parcoursRefreshWeighingMethod(screen) {
+  if (!screen || screen._methodRefreshBusy || S.user!=='gerant' || GERANT_PARCOURS_SCREEN!==screen) return Promise.resolve({ok:false});
+  if (!ONLINE || !SID.fondateur || _parcoursMethodPending()) {
+    screen._methodRefreshError='Choix indisponible. Vérifie la connexion et réessaie.';
+    r();
+    return Promise.resolve({ok:false,error:screen._methodRefreshError});
+  }
+  var sid=SID.fondateur, key=_parcoursMethodKey(), initialMethod=CYCLE.peseeMethode, revision=_parcoursMethodRevision;
+  var start=normalizeCycleDate(CYCLE.dateDebut), number=Number(CYCLE.numCycle||1);
+  screen._methodRefreshBusy=true;
+  screen._methodRefreshError='';
+  function current() {
+    return GERANT_PARCOURS_SCREEN===screen && S.user==='gerant' && SID.fondateur===sid
+      && _parcoursMethodKey()===key && _parcoursMethodRevision===revision
+      && CYCLE.peseeMethode===initialMethod && _parcoursScreenCurrent(screen);
+  }
+  return Promise.all([
+    readSheet(sid,'Config_Cycle!A1:S1',{force:true}),
+    readSheet(sid,'Config_App!A:B',{force:true})
+  ]).then(function(results){
+    if (!current()) return {ok:false,stale:true};
+    var cycleRow=Array.isArray(results[0])&&results[0][0];
+    if (!cycleRow || normalizeCycleDate(cycleRow[0])!==start || Number(cycleRow[18]||1)!==number || _parcoursMethodPending()) {
+      throw new Error('Cycle ou synchronisation à vérifier. Réessaie.');
+    }
+    var method=_parcoursMethodConfig(results[1],start,number).method;
+    CYCLE.peseeMethode=method;
+    LIVE._weighingMethodConfirmed={key:key,method:method};
+    screen.weighingMethod=method;
+    if (screen.extraForm==='pesee' && method) {
+      var form=WEIGHING_UI[method==='ruban'?'tape':'balance'];
+      form.date=todayISO();
+      if (method==='balance' && !form.time) form.time=_currentDakarTime();
+    }
+    lsSet('cycle',CYCLE);
+    return {ok:true,method:method};
+  }).catch(function(error){
+    if (current()) screen._methodRefreshError=error&&error.message||'Choix indisponible. Réessaie.';
+    return {ok:false,error:error&&error.message||'Choix indisponible'};
+  }).then(function(result){
+    screen._methodRefreshBusy=false;
+    if (GERANT_PARCOURS_SCREEN===screen) r();
+    return result;
+  });
+}
 function _parcoursOpenExtra(tab) {
   var screen=GERANT_PARCOURS_SCREEN;
   if (!_parcoursScreenCurrent(screen) || screen.busy || S.sending || ['pesee','sante'].indexOf(tab)<0) return;
+  var refresh;
   screen.extraForm=tab;
   if (tab==='sante') {
     if (!S.fsa.date) S.fsa.date=todayISO();
@@ -4177,9 +4223,11 @@ function _parcoursOpenExtra(tab) {
     if (method==='balance') form.time=_currentDakarTime();
     screen.extraSaved=false;
     WEIGHING_UI.error='';
+    if (!screen.weighingMethod) refresh=_parcoursRefreshWeighingMethod(screen);
   }
   S.msg='';
   r();
+  return refresh;
 }
 function _parcoursCloseExtra() {
   if (S.sending || WEIGHING_UI.saving || !GERANT_PARCOURS_SCREEN || GERANT_PARCOURS_SCREEN.extraSaving) return;
@@ -4265,7 +4313,9 @@ function _parcoursExtraHtml(screen) {
       +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(disabled?'disabled ':'')+'onclick="_parcoursSaveExtraCare()">Enregistrer</button>'
       +(S.msg?'<div style="margin-top:8px">'+_escHtml(S.msg.replace(/^(ok|err|sync):/,''))+'</div>':'');
   } else if (['balance','ruban'].indexOf(screen.weighingMethod)<0) {
-    html+='<div>La direction doit choisir balance ou ruban avant la pesée.</div>';
+    html+=screen._methodRefreshBusy?'<div>Vérification du choix de la direction…</div>'
+      :'<div>'+(screen._methodRefreshError?_escHtml(screen._methodRefreshError):'La direction doit choisir balance ou ruban avant la pesée.')+'</div>'
+        +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursRefreshWeighingMethod(GERANT_PARCOURS_SCREEN)">Vérifier le choix</button>';
   } else {
     var tape=screen.weighingMethod==='ruban',name=tape?'tape':'balance',form=WEIGHING_UI[name];
     if (screen.extraSaved) {
@@ -4323,6 +4373,19 @@ function _parcoursScreenPage() {
       +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" onclick="GERANT_PARCOURS_RATION=false;r()">Retour</button></div>'+emergencyButton+'</main>';
   }
   if (GERANT_PARCOURS_SCREEN && GERANT_PARCOURS_SCREEN.extraForm) {
+    var extraScreen=GERANT_PARCOURS_SCREEN;
+    if (extraScreen.extraForm==='pesee' && !extraScreen.busy && !extraScreen.extraSaving && !S.sending && !WEIGHING_UI.saving && !_parcoursScreenCurrent(extraScreen)) {
+      var extraContext=_parcoursScreenContext(extraScreen.day);
+      if (extraContext && extraContext.key===extraScreen.context) {
+        var oldMethod=extraScreen.weighingMethod;
+        _parcoursScreenRebase(extraScreen);
+        if (extraScreen.extraForm==='pesee' && extraScreen.weighingMethod && oldMethod!==extraScreen.weighingMethod) {
+          var extraWeighing=WEIGHING_UI[extraScreen.weighingMethod==='ruban'?'tape':'balance'];
+          extraWeighing.date=todayISO();
+          if (extraScreen.weighingMethod==='balance' && !extraWeighing.time) extraWeighing.time=_currentDakarTime();
+        }
+      }
+    }
     return header+'<main class="cnt"><div class="card">'+_parcoursExtraHtml(GERANT_PARCOURS_SCREEN)+'</div>'+emergencyButton+'</main>';
   }
   header+='<div class="cnt"><button type="button" class="btn-sec" style="width:100%;min-height:54px" onclick="GERANT_PARCOURS_RATION=true;r()">Ration du jour</button></div>';
@@ -4427,7 +4490,8 @@ function _parcoursScreenPage() {
               +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursScreenBack()">Retour</button>');
       }
     } else if (current.key==='weighing' && ['balance','ruban'].indexOf(screen.weighingMethod)<0) {
-      body='<div class="stitle">Pesée</div><div>La direction doit choisir balance ou ruban. N’indique pas une mesure non prise.</div>'
+      body='<div class="stitle">Pesée</div><div>'+(screen._methodRefreshBusy?'Vérification du choix de la direction…':screen._methodRefreshError?_escHtml(screen._methodRefreshError):'La direction doit choisir balance ou ruban. N’indique pas une mesure non prise.')+'</div>'
+        +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen._methodRefreshBusy?'disabled ':'')+'onclick="_parcoursRefreshWeighingMethod(GERANT_PARCOURS_SCREEN)">Vérifier le choix</button>'
         +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenWaitWeighing()">J’attends la direction</button>'
         +(screen.step>0?'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursScreenBack()">Retour</button>':'');
     } else {
@@ -6794,18 +6858,35 @@ function _syncConfigAppOnce() {
       ensureConfigApp = sheetsProxyBatchUpdateSpreadsheet(sid, [{ addSheet: { properties: { title: 'Config_App' } } }])
         .then(function(){ _configAppTabOk = true; }).catch(function(){ _configAppTabOk = true; }); // l'onglet peut déjà exister
     }
-    // PUT direct — précédé d'un clear pour purger les lignes parasites (anciennes appendRow)
-    // clear et PUT sont chaînés séquentiellement pour éviter que le clear n'efface le PUT
+    var methodRow=rows.filter(function(row){return row[0]==='peseeMethode';})[0];
+    var expectedMethod=JSON.parse(methodRow[1]);
     return ensureConfigApp.then(function(){
-      return sheetsProxyClear(sid, 'Config_App!A1:B200').then(function(clearResult){
-        if (!clearResult || clearResult.ok === false) {
-          return {ok:false, error:clearResult && (clearResult.error || clearResult.err) || 'Effacement Config_App échoué'};
+      return readSheet(sid,'Config_App!A:B',{force:true}).then(function(existing){
+        if (S.user!=='fondateur' || SID.fondateur!==sid || normalizeCycleDate(CYCLE.dateDebut)!==expectedMethod.dateDebut
+          || Number(CYCLE.numCycle||1)!==Number(expectedMethod.numCycle)) {
+          return {ok:false,error:'Cycle modifié pendant la synchronisation'};
         }
-        return sheetsProxyWriteMatrix(sid, 'Config_App!A1', rows).then(function(writeResult){
-          if (!writeResult || writeResult.ok === false) {
-            return {ok:false, error:writeResult && (writeResult.error || writeResult.err) || 'Ecriture Config_App échouée'};
+        var savedMethod=_parcoursMethodConfig(existing,expectedMethod.dateDebut,Number(expectedMethod.numCycle)).method;
+        if (savedMethod && expectedMethod.methode && savedMethod!==expectedMethod.methode) {
+          return {ok:false,error:'Méthode de pesée différente dans Sheets. Vérifie le choix avant de synchroniser.'};
+        }
+        if (savedMethod && !expectedMethod.methode) {
+          expectedMethod.methode=savedMethod;
+          methodRow[1]=JSON.stringify(expectedMethod);
+          CYCLE.peseeMethode=savedMethod;
+          LIVE._weighingMethodConfirmed={key:_parcoursMethodKey(),method:savedMethod};
+          lsSet('cycle',CYCLE);
+        }
+        return sheetsProxyClear(sid, 'Config_App!A1:B200').then(function(clearResult){
+          if (!clearResult || clearResult.ok === false) {
+            return {ok:false, error:clearResult && (clearResult.error || clearResult.err) || 'Effacement Config_App échoué'};
           }
-          return {ok:true};
+          return sheetsProxyWriteMatrix(sid, 'Config_App!A1', rows).then(function(writeResult){
+            if (!writeResult || writeResult.ok === false) {
+              return {ok:false, error:writeResult && (writeResult.error || writeResult.err) || 'Ecriture Config_App échouée'};
+            }
+            return {ok:true};
+          });
         });
       });
     });
@@ -11816,7 +11897,9 @@ function viewDash(){
           +'<div class="sparkline-wrap">'+sparkline(SPARK.betes,_scCol)+'</div>'
           +'</div>';
       }
-      return '';
+      return '<div class="kcard"><div style="font-size:12px;color:#88bb88;margin-bottom:4px">Finances</div>'
+        +'<div style="font-size:20px;font-weight:700">Masquées</div>'
+        +'<div style="font-size:11px;margin-top:4px;color:#88aa88">Aucun montant affiché</div></div>';
     })()
     +'</div>'
     +'<div class="card">'
