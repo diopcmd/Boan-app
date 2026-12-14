@@ -275,13 +275,15 @@ for (const match of previewHtml.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi
 const context = vm.createContext({
   CYCLE: {dateDebut: '2026-10-01', poidsDepart: 270, betes: [], peseeFreq: 30},
   GERANT_PARCOURS_SCORE_START: '2026-12-13',
+  _parcoursMethodRevision: 0,
+  _configAppSyncQueue: Promise.resolve(),
   _nowDakar: () => ({year:2026,month:12,day:13,hour:12,minute:0,weekday:0}),
   BoanWeightEstimation: weightEstimation
 });
 for (const name of [
   'lsGet', 'lsSet', 'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
   '_sopEntryMatchesEvent', '_gmqLabel', '_mergeGmqPesees', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
-  '_historyEntryKey', '_sopActiveBeteIds', '_sopDoneBeteIds',
+  'addHistory', '_historyEntryKey', '_sopActiveBeteIds', '_sopDoneBeteIds',
   '_sopInlineSave', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
   'loadLiveData', 'loadPesees', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
   'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError',
@@ -302,6 +304,7 @@ for (const name of [
   '_feedPlanEditorBase', '_nextFeedPlanDate', '_feedPlanEditorValidationError', 'openFeedPlanEditor', 'saveFeedPlanVersion',
   '_parcoursCreateId', '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
   '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds',
+  '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
@@ -332,6 +335,14 @@ for (const name of [
 }
 const actualTaskBelongsToCurrentCycle=context._taskBelongsToCurrentCycle;
 const actualAppendRow=context.appendRow;
+for (const name of ['_readCommercialHistory','loadAlimPrix']) {
+  const start=html.indexOf('function '+name+'(');
+  let source='';
+  for (const line of html.slice(start).split('\n')) {
+    source+=line+'\n';
+    try {new vm.Script(source).runInContext(context);break;} catch (error) {if (!(error instanceof SyntaxError)) throw error;}
+  }
+}
 
 for (const configured of [undefined,0,100000,150000]) {
   context.CYCLE.alerteSeuilTreso=configured;
@@ -446,6 +457,24 @@ context.HISTORY.push({type:'sante',date:'02/10/2026',id:'foreign',sopId:'stepA'}
 assert.equal(context._sopDoneBeteIds(event,target,context._sopActiveBeteIds(),7).length,1);
 context.HISTORY.push({type:'sante',date:'02/10/2026',id:'__tous__',sopId:'stepA'});
 assert.equal(context._sopDoneBeteIds(event,target,context._sopActiveBeteIds(),7).length,2);
+{
+  const saved = {history:context.HISTORY, today:context.today, lsSet:context.lsSet};
+  context.today = () => '13/12/2026';
+  context.lsSet = () => {};
+  context.HISTORY = Array.from({length:110}, (_,index) => ({type:'fiche',date:'13/12/2026',id:String(index)}));
+  context.HISTORY.push({type:'sante',date:'02/10/2026',id:'__tous__',sopId:'stepA'});
+  context.HISTORY.push({type:'sante',date:'02/10/2026',id:'B01',sopLabel:'Acte A'});
+  context.addHistory('marche','Vente B03');
+  assert.equal(context.HISTORY.length,102,'a sale retains the latest history and older SOP care');
+  assert.equal(context._sopDoneBeteIds(event,target,context._sopActiveBeteIds(),7).length,2,
+    'selling an animal must not erase the remaining herd’s completed SOP care');
+  context.HISTORY = context.HISTORY.filter(entry => entry.id !== '__tous__');
+  assert.equal(context._sopDoneBeteIds(event,target,context._sopActiveBeteIds(),7).length,1,
+    'individual care identified by its label also survives a sale');
+  context.HISTORY = saved.history;
+  context.today = saved.today;
+  context.lsSet = saved.lsSet;
+}
 async function checkPersistence() {
   context.CYCLE = {
     dateDebut:'2026-10-01', poidsDepart:270, nbBetes:2,
@@ -605,6 +634,12 @@ async function checkDeviceSync() {
     ['peseeMethode',JSON.stringify({dateDebut:'2026-10-01',numCycle:2,methode:'ruban'})]
   ];
   context.SID = {fondateur:'canonical',gerant:'mirror'};
+  context.sheetsProxy=async (action,sid,range)=>{
+    assert.equal(action,'readCommercialHistory');
+    assert.equal(sid,'canonical');
+    assert.equal(range,'Ventes_Betes!A4:K');
+    return centralAvailable?{ok:true,values:[]}:{ok:false,error:'Classeur Fondateur : Ventes_Betes indisponible'};
+  };
   context.S = {user:'fondateur',page:'login'};
   context.FEED_PLAN_VERSION = 'test';
   context._LIVE_LOADING = false;
@@ -710,6 +745,10 @@ async function checkDeviceSync() {
   centralApp.pop();
   const missingMethod=await phone('2026-10-01',2,0,'gerant');
   assert.equal(JSON.parse(missingMethod.cycle).peseeMethode,'','A confirmed missing method must not retain an old cached choice');
+  centralApp.push(['peseeMethode','invalid json']);
+  const invalidMethod=await phone('2026-10-01',2,0,'gerant');
+  assert.equal(JSON.parse(invalidMethod.cycle).peseeMethode,'','An invalid remote method must not leave the cached method usable');
+  centralApp.pop();
   assert.equal(writes.length,0,'Reading must never republish old local configuration');
   const originalReadSheet=context.readSheet,originalParcoursController=context._parcoursController;
   const originalParcoursService=context.BoanGerantParcours;
@@ -2021,6 +2060,7 @@ async function checkSheetsHandlerProjection() {
       normalizeSheetDay:require('../api/parcours-projection.cjs').normalizeSheetDay,noHerdExemptRanges:require('../api/parcours-projection.cjs').noHerdExemptRanges,
       scoreActivationDay:gerantParcours.scoreActivationDay},
     sheetWriterModule:{writeProjections:writeParcoursProjections},
+    commercialHistory:require('../api/commercial-history.cjs'),
     fetch: async (url) => String(url).includes('oauth2.googleapis.com')
       ? { json: async () => ({ access_token: 'SIM-TOKEN', expires_in: 3600 }) }
       : googleRead
@@ -2119,8 +2159,8 @@ async function checkSheetsHandlerProjection() {
   assert.equal(status,200);
   assert.deepEqual(JSON.parse(JSON.stringify(body.contact)),{name:'Responsable',phone:'+221772222222',whatsapp:'+221783333333'},
     'Gérant receives only the latest active RGA contact and no other contact details');
-  const appended=[],journalRows=[],projectedRows=[],projectedSheetRows={};
-  let failNextJournalAppend=false,failNextFichePut='',failNextWeeklyUpdate='';
+  const appended=[],journalRows=[],projectedRows=[],projectedSheetRows={},managerSheetRows={};
+  let failNextJournalAppend=false,failNextFichePut='',failNextWeeklyUpdate='',failManagerRead=false;
   const redisValues=new Map();
   const scoreCycleRow=Array(19).fill('');
   scoreCycleRow[0]='2026-12-13';scoreCycleRow[1]='1';scoreCycleRow[13]=JSON.stringify([{id:'SIM01'}]);scoreCycleRow[18]='1';
@@ -2128,6 +2168,9 @@ async function checkSheetsHandlerProjection() {
     'Décès non confirmé le 15/12/2026 par le Fondateur; bête réintégrée','OUI']];
   const scoreSourceReads=[];
   sheetsContext.fetch=async (url,options)=>{
+    const manager=String(url).includes('/spreadsheets/SIM-GERANT/');
+    const activeRows=manager?managerSheetRows:projectedSheetRows;
+    if (manager && failManagerRead) {failManagerRead=false;return {ok:false,json:async()=>({error:{message:'Simulated manager read failure'}})};}
     if(String(url).includes('redis.example.invalid')) {
       const command=JSON.parse(options.body),name=command[0];
       let result=null;
@@ -2150,7 +2193,7 @@ async function checkSheetsHandlerProjection() {
       for (const update of updates) {
         const match=/^Hebdomadaire!([BE])(\d+):[CH]\2$/.exec(update.range);
         assert.ok(match,'Only the authorized weekly answer columns may be updated');
-        const row=projectedSheetRows.Hebdomadaire[Number(match[2])-4];
+        const row=activeRows.Hebdomadaire[Number(match[2])-4];
         const start=match[1]==='B'?1:4;
         update.values[0].forEach((value,index)=>{row[start+index]=value;});
       }
@@ -2162,14 +2205,14 @@ async function checkSheetsHandlerProjection() {
     scoreSourceReads.push(range);
     if(range==='Parcours_Gerant!A1:E50000') return {ok:true,json:async()=>({values:journalRows.slice()})};
     if(range==='Config_Cycle!A1:S1') return {ok:true,json:async()=>({values:[scoreCycleRow]})};
-    if(range==='Incidents!A5:G200') return {ok:true,json:async()=>({values:scoreIncidents.concat(projectedSheetRows.Incidents||[])})};
-    if(range==='Sante_Mortalite!A5:K200'||range==='Ventes_Betes!A4:K200') return {ok:true,json:async()=>({values:[]})};
+    if(range==='Incidents!A5:G200') return {ok:true,json:async()=>({values:manager?(activeRows.Incidents||[]):scoreIncidents.concat(activeRows.Incidents||[])})};
+    if(range==='Sante_Mortalite!A5:K200'||range==='Ventes_Betes!A4:K') return {ok:true,json:async()=>({values:[]})};
     var sheet=range.split('!')[0];
     if(options && options.method==='PUT') {
       const match=/^Fiche_Quotidienne!A(\d+):G\1$/.exec(range);
       if (!match) throw new Error('Unexpected simulated overwrite: '+range);
       if (failNextFichePut==='before') {failNextFichePut='';return {ok:false,json:async()=>({error:{message:'Simulated failure'}})};}
-      projectedSheetRows[sheet][Number(match[1])-4]=JSON.parse(options.body).values[0];
+      activeRows[sheet][Number(match[1])-4]=JSON.parse(options.body).values[0];
       if (failNextFichePut==='after') {failNextFichePut='';throw new Error('Simulated lost response');}
       return {ok:true,json:async()=>({updatedRows:1})};
     }
@@ -2180,10 +2223,10 @@ async function checkSheetsHandlerProjection() {
         return {ok:false,json:async()=>({error:{message:'Simulated journal failure'}})};
       }
       if(sheet==='Parcours_Gerant') {appended.push(row);journalRows.push(row);}
-      else {projectedRows.push({sheet:sheet,row:row});projectedSheetRows[sheet]=projectedSheetRows[sheet]||[];projectedSheetRows[sheet].push(row);}
+      else {projectedRows.push({sheet:sheet,row:row,manager:manager});activeRows[sheet]=activeRows[sheet]||[];activeRows[sheet].push(row);}
       return {ok:true,json:async()=>({updates:{updatedRows:1}})};
     }
-    return {ok:true,json:async()=>({values:projectedSheetRows[sheet]||[]})};
+    return {ok:true,json:async()=>({values:activeRows[sheet]||[]})};
   };
   async function sendJournal(entry) {
     const result={};
@@ -2207,7 +2250,18 @@ async function checkSheetsHandlerProjection() {
   assert.equal((await sendJournal(completeA)).status,200);
   assert.equal((await sendJournal(completeB)).status,409,'A second finish after the first is visible must be rejected');
   assert.equal(projectedSheetRows.Fiche_Quotidienne.length,1,'One completed day projects one existing fiche row');
-  assert.equal(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').length,1);
+  assert.equal(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').length,2);
+  assert.deepEqual(managerSheetRows.Fiche_Quotidienne,projectedSheetRows.Fiche_Quotidienne,'The manager workbook receives the same daily report');
+  const mirrorRetry=['fixture_manager_retry_01','2026-10-01#1','2026-10-14','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
+  failManagerRead=true;
+  const mirrorFailure=await sendJournal(mirrorRetry);
+  assert.equal(mirrorFailure.status,502);
+  assert.match(mirrorFailure.body.error,/Classeur Gérant/);
+  assert.ok(!journalRows.some(row=>row[0]===mirrorRetry[0]),'A failed manager projection cannot finalize the journal');
+  assert.ok(!projectedSheetRows.Fiche_Quotidienne.some(row=>row[0]==='14/10/2026'),'The founder projection waits for the manager projection');
+  assert.equal((await sendJournal(mirrorRetry)).status,200,'A retry completes the missing manager projection');
+  assert.equal(projectedSheetRows.Fiche_Quotidienne.filter(row=>row[0]==='14/10/2026').length,1);
+  assert.equal(managerSheetRows.Fiche_Quotidienne.filter(row=>row[0]==='14/10/2026').length,1);
   const founderRow=['06/10/2026','1','NON','OUI','OUI','NON',''];
   projectedSheetRows.Fiche_Quotidienne.push(founderRow);
   const conflictEvent=['fixture_conflicting_fiche_01','2026-10-01#1','2026-10-06','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
@@ -2297,7 +2351,7 @@ async function checkSheetsHandlerProjection() {
   const scoreSeed=['fixture_score_seed_00001','2026-12-13#1','2026-12-13','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(scoreSeed)).status,200);
   const scoreLate=['fixture_score_late_00001','2026-12-13#1','2026-12-15','termine',JSON.stringify({answers:dailyAnswers,
-    reward:{status:'complete_late',points:2,cycleTotal:4}})];
+    reward:{status:'complete_late',points:2,cycleTotal:6,scoreExemptRanges:[{start:'2026-12-14',end:'2026-12-14'}]}})];
   assert.equal((await sendJournal(scoreLate)).status,200,'A late completion stores the server-recomputed cumulative total');
   const scoreWithExemption=['fixture_score_exempt_0001','2026-12-13#1','2026-12-16','termine',JSON.stringify({answers:dailyAnswers,
     reward:{status:'complete',points:4,cycleTotal:10,scoreExemptRanges:[{start:'2026-12-14',end:'2026-12-14'}]}})];
@@ -2875,7 +2929,7 @@ async function checkInterruptedSheetWrite() {
 async function checkParcoursDeathDecision() {
   const previous={state:context.S,live:context.LIVE,sid:context.SID,read:context.readSheet,append:context.appendRow,
     write:context.sheetsProxyWriteMatrix,ready:context._sessionReady,pending:context._cycleSetupPending,clear:context._clearSheetReadCache,
-    load:context.loadLiveData,status:context.setStatusMsg,render:context.r,online:context.ONLINE,offline:context._offlineWrites};
+    load:context.loadLiveData,status:context.setStatusMsg,render:context.r,online:context.ONLINE,offline:context._offlineWrites,today:context.todayISO};
   try {
     const incident={date:'03/10/2026',id:'SIM01',type:'Décès à confirmer',grav:'3',desc:'Déclaration fictive',act:'',clos:'NON'};
     const tabs={SIM_F:{Sante_Mortalite:[],Incidents:[[incident.date,incident.id,incident.type,incident.grav,incident.desc,'','NON']]},
@@ -2888,8 +2942,10 @@ async function checkParcoursDeathDecision() {
       return tabs[sid][sheet].map(row=>row.slice());
     };
     context.appendRow=async(sid,range,row)=>{tabs[sid][range.split('!')[0]].push(Array.from(row));return {ok:true};};
+    let failCloseSid='';
     context.sheetsProxyWriteMatrix=async(sid,range,matrix)=>{
       const match=/^Incidents!A(\d+):G\d+$/.exec(range);assert.ok(match);
+      if (sid===failCloseSid) return {ok:false,error:'Simulated closure failure'};
       tabs[sid].Incidents[Number(match[1])-5]=Array.from(matrix[0]);return {ok:true};
     };
     assert.equal((await context.submitParcoursDeathDecision(true)).ok,false,'Only the Founder can decide a pending death');
@@ -2915,7 +2971,17 @@ async function checkParcoursDeathDecision() {
     tabs.SIM_G.Incidents.push([rejected.date,rejected.id,rejected.type,rejected.grav,rejected.desc,'','NON']);
     context.LIVE.incidents.push({...rejected});
     context.openParcoursDeathDecision(1);
-    await context.submitParcoursDeathDecision(false);
+    context.todayISO=()=> '2026-10-05';
+    failCloseSid='SIM_G';
+    assert.equal((await context.submitParcoursDeathDecision(false)).ok,false);
+    assert.equal(tabs.SIM_F.Incidents[1][6],'NON','Founder incident remains open if the manager closure fails');
+    failCloseSid='SIM_F';
+    assert.equal((await context.submitParcoursDeathDecision(false)).ok,false);
+    assert.equal(tabs.SIM_G.Incidents[1][6],'OUI');
+    assert.equal(tabs.SIM_F.Incidents[1][6],'NON','Founder incident remains retryable after a founder failure');
+    context.todayISO=()=> '2026-10-06';
+    failCloseSid='';
+    assert.equal((await context.submitParcoursDeathDecision(false)).ok,true,'The same decision can be resumed on a later day');
     assert.equal(tabs.SIM_F.Sante_Mortalite.length,1,'Rejecting a declaration must not record a death');
     assert.equal(tabs.SIM_F.Incidents[1][6],'OUI');
     assert.match(tabs.SIM_F.Incidents[1][5],/non confirmé/);
@@ -2924,7 +2990,7 @@ async function checkParcoursDeathDecision() {
   } finally {
     context.S=previous.state;context.LIVE=previous.live;context.SID=previous.sid;context.readSheet=previous.read;context.appendRow=previous.append;context.ONLINE=previous.online;context._offlineWrites=previous.offline;
     context.sheetsProxyWriteMatrix=previous.write;context._sessionReady=previous.ready;context._cycleSetupPending=previous.pending;
-    context._clearSheetReadCache=previous.clear;context.loadLiveData=previous.load;context.setStatusMsg=previous.status;context.r=previous.render;
+    context._clearSheetReadCache=previous.clear;context.loadLiveData=previous.load;context.setStatusMsg=previous.status;context.r=previous.render;context.todayISO=previous.today;
   }
 }
 
@@ -2932,22 +2998,75 @@ async function checkParcoursWeighingSetup() {
   const previous={user:context.S,cycle:context.CYCLE,live:context.LIVE,online:context.ONLINE,screen:context.GERANT_PARCOURS_SCREEN,
     current:context._parcoursScreenCurrent,save:context._parcoursScreenSave,sync:context._syncConfigApp,lsSet:context.lsSet,
     clear:context._clearSheetReadCache,load:context.loadLiveData,status:context.setStatusMsg,monitor:context._parcoursMonitorReload,render:context.r,
-    enabled:context.GERANT_PARCOURS_ENABLED,controller:context._parcoursController,service:context.BoanGerantParcours,today:context.todayISO};
+    enabled:context.GERANT_PARCOURS_ENABLED,controller:context._parcoursController,service:context.BoanGerantParcours,today:context.todayISO,
+    sid:context.SID,read:context.readSheet,write:context.sheetsProxyWriteMatrix,offline:context._offlineWrites,pending:context._cycleSetupPending,
+    queue:context._configAppSyncQueue};
   try {
-    context.S={user:'fondateur',sending:false};context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,peseeMethode:''};
+    context.S={user:'fondateur',sending:false,sessionToken:'SIM'};context.SID={fondateur:'SIM-F'};
+    context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,peseeMethode:''};
     context.LIVE={source:'partial',pesees:[],incidents:[],deceased:[],beteIds:['SIM01']};context.ONLINE=true;context.r=()=>{};
-    context.lsSet=()=>{};context._syncConfigApp=async()=>({ok:true});context._clearSheetReadCache=()=>{};
+    context.lsSet=()=>{};context._clearSheetReadCache=()=>{};context._offlineWrites=()=>[];context._cycleSetupPending=()=>false;
+    context._configAppSyncQueue=Promise.resolve();
     context.loadLiveData=async()=>{};context.setStatusMsg=()=>{};context._parcoursMonitorReload=()=>{};
+    const cycleRow=Array(19).fill('');cycleRow[0]='2026-10-01';cycleRow[18]=1;
+    let rows={'Config_Cycle!A1:S1':[cycleRow],'Config_App!A:B':[['other','"preserved"']],
+      'Pesees!A4:I200':[],'Pesees_Suivi!A4:I500':[]};
+    let writes=0,failWrite=false;
+    context.readSheet=async(sid,range)=>rows[range];
+    context.sheetsProxyWriteMatrix=async(sid,range,values)=>{
+      writes++;
+      if (failWrite) return {ok:false,error:'Simulated failure'};
+      const index=Number(/A(\d+)/.exec(range)[1])-1;
+      rows['Config_App!A:B'][index]=values[0].slice();
+      return {ok:true};
+    };
     assert.ok(context._parcoursWeighingMethodHtml().includes('Ruban'),'Founder sees the existing-cycle method choice');
-    assert.equal((await context._parcoursSetCurrentWeighingMethod('ruban')).ok,false,'Partial reads cannot select the cycle method');
-    context.LIVE.source='live';
-    assert.equal((await context._parcoursSetCurrentWeighingMethod('ruban')).ok,true);
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('ruban')).ok,true,'Unrelated partial sources do not block confirmed weighing inputs');
     assert.equal(context.CYCLE.peseeMethode,'ruban','The chosen method applies to the current cycle');
-    assert.equal(context._parcoursWeighingMethodHtml(),'','A saved method is no longer offered for change');
-    context.CYCLE.peseeMethode='';context.LIVE.pesees=[{date:'02/10/2026',id:'SIM01'}];
+    assert.match(context._parcoursWeighingMethodHtml(),/Méthode enregistrée : <strong>Ruban/);
+    assert.ok(!context._parcoursWeighingMethodHtml().includes('onclick="_parcoursSetCurrentWeighingMethod'));
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'An existing method cannot be changed');
+    assert.equal(writes,1);
+    assert.deepEqual(rows['Config_App!A:B'][0],['other','"preserved"'],'Only the method row changes');
+    rows['Config_App!A:B']=[['other','"preserved"']];context.CYCLE.peseeMethode='';
+    rows['Pesees!A4:I200']=[['02/10/2026','SIM01']];
     assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'Existing cycle weighings require Founder review first');
+    rows['Pesees!A4:I200']=[];rows['Pesees_Suivi!A4:I500']=null;
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'An unavailable weighing source blocks selection');
+    rows['Pesees_Suivi!A4:I500']=[];context._offlineWrites=()=>[{range:'Pesees!A4:I4'}];
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'Pending weighing writes block selection');
+    context._offlineWrites=()=>[];failWrite=true;
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'A failed write is not confirmed');
+    assert.match(context.S._parcoursMethodError,/non confirmé/i);
+    assert.equal(context.CYCLE.peseeMethode,'');
+    failWrite=false;
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,true);
+    assert.match(context._parcoursWeighingMethodHtml(),/Méthode enregistrée : <strong>Balance/);
+    context.LIVE._weighingMethodConfirmed=null;
+    assert.match(context._parcoursWeighingMethodHtml(),/Méthode à vérifier/,'A cached method is not presented as confirmed');
+    assert.equal((await context._parcoursCheckCurrentWeighingMethod()).ok,true,'The saved method can be verified after reload');
+    assert.match(context._parcoursWeighingMethodHtml(),/Méthode enregistrée : <strong>Balance/);
+    rows['Config_App!A:B']=[['peseeMethode','not-json']];context.CYCLE.peseeMethode='';
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('ruban')).ok,false,'An unreadable config is not treated as an empty choice');
+    rows['Config_App!A:B']=[];rows['Config_Cycle!A1:S1']=null;
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('ruban')).ok,false,'An unavailable cycle cannot be used for selection');
+    rows['Config_Cycle!A1:S1']=[cycleRow];
+    let releaseCycleRead;
+    context.readSheet=(sid,range)=>range==='Config_Cycle!A1:S1'
+      ? new Promise(resolve=>{releaseCycleRead=resolve;}) : Promise.resolve(rows[range]);
+    const pendingChoice=context._parcoursSetCurrentWeighingMethod('ruban');
+    await Promise.resolve();await Promise.resolve();
+    assert.match(context._parcoursWeighingMethodHtml(),/en cours/);
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'A second click cannot start another write');
+    const writesBeforeCycleChange=writes;
+    context.CYCLE.dateDebut='2026-11-01';releaseCycleRead([cycleRow]);
+    assert.equal((await pendingChoice).ok,false,'A late response cannot update another cycle');
+    assert.equal(writes,writesBeforeCycleChange);
+    assert.equal(context.S._parcoursMethodBusy,false);
+    context.CYCLE.dateDebut='2026-10-01';context.readSheet=async(sid,range)=>rows[range];
     context.S.user='gerant';
     assert.equal(context._parcoursWeighingMethodHtml(),'','The method control is Founder-only');
+    assert.equal((await context._parcoursSetCurrentWeighingMethod('ruban')).ok,false,'The manager cannot set the method');
 
     context.S.user='gerant';context.LIVE.pesees=[];context.BoanGerantParcours=gerantParcours;
     const answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'};
@@ -2985,6 +3104,8 @@ async function checkParcoursWeighingSetup() {
     context._parcoursScreenCurrent=previous.current;context._parcoursScreenSave=previous.save;context._syncConfigApp=previous.sync;context.lsSet=previous.lsSet;
     context._clearSheetReadCache=previous.clear;context.loadLiveData=previous.load;context.setStatusMsg=previous.status;context._parcoursMonitorReload=previous.monitor;context.r=previous.render;
     context.GERANT_PARCOURS_ENABLED=previous.enabled;context._parcoursController=previous.controller;context.BoanGerantParcours=previous.service;context.todayISO=previous.today;
+    context.SID=previous.sid;context.readSheet=previous.read;context.sheetsProxyWriteMatrix=previous.write;context._offlineWrites=previous.offline;
+    context._cycleSetupPending=previous.pending;context._configAppSyncQueue=previous.queue;
   }
 }
 
@@ -3252,9 +3373,12 @@ async function checkGerantIncompleteDisplay() {
     assert.ok(context._parcoursScreenPage().includes('Soin à vérifier quand le réseau revient.'));
     screen.finished=true;screen.reward={points:4,message:'Merci pour ton travail.'};screen.confirmed=true;screen.pending=0;
     assert.ok(context._parcoursScreenPage().includes('+4 points'));
+    assert.ok(context._parcoursScreenPage().includes('Fiche envoyée.'));
     assert.ok(!context._parcoursScreenPage().includes('Points à confirmer.'));
     screen.confirmed=false;
     assert.ok(context._parcoursScreenPage().includes('Points à confirmer.'));
+    assert.ok(context._parcoursScreenPage().includes('Gardées sur ce téléphone. Envoi à vérifier.'));
+    assert.ok(!context._parcoursScreenPage().includes('Fiche envoyée.'));
     screen.uncertain=true;
     assert.ok(!context._parcoursScreenPage().includes('+4 points'),'An uncertain report must not show a reward');
     screen.uncertain=false;screen.reward=null;
@@ -3605,7 +3729,7 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');

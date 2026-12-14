@@ -121,7 +121,7 @@ SENDGRID_TO
 
 > **Renommage** : le rôle `fallou` s'appelle désormais "commerciale" dans l'UI et les variables internes (`_sigComm`, guard `u==='fallou'` inchangé). Identifiants Vercel/Sheets inchangés.
 
-> **Règle de cohérence** : `Config_Cycle` est réconcilié depuis les SIDs accessibles au rôle; les journaux terrain miroir sont fusionnés par `_mergeMirroredRows()` sans compter deux fois les copies. Prix et ventes utilisent le classeur Fondateur comme source canonique. Le gérant conserve `SID_FONDATEUR` pour les écritures opérationnelles.
+> **Règle de cohérence** : les configurations et journaux terrain conservent leur source centrale Fondateur et leurs copies miroir. `Suivi_Marche` reste chez Fondateur. Les nouvelles saisies `Suivi_Aliments` et `Ventes_Betes` vont uniquement dans `SID_FALLOU`; `readCommercialHistory` combine obligatoirement l'historique Fondateur et Commercial, sans double comptage. Ne jamais effacer ces historiques au changement de cycle. Le Gérant reçoit uniquement date/ID des ventes, sans accès général au classeur Commercial. Source requise indisponible ou conflit : erreur explicite, pas d'arbitrage silencieux. Le gérant conserve `SID_FONDATEUR` pour les écritures opérationnelles.
 
 ---
 

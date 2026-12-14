@@ -1,0 +1,202 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const crypto=require('node:crypto');
+const history=require('../api/commercial-history.cjs');
+const projection=require('../api/parcours-projection.cjs');
+
+function installFunction(context,html,name) {
+  let source='';
+  for (const line of html.slice(html.indexOf('function '+name+'(')).split('\n')) {
+    source+=line+'\n';
+    let script;
+    try {script=new vm.Script(source);} catch (error) {continue;}
+    script.runInContext(context);
+    return;
+  }
+  throw new Error('Fonction introuvable : '+name);
+}
+
+async function checkCommercialRouting() {
+  const env={SID_FONDATEUR:'F',SID_FALLOU:'C',SID_GERANT:'G',SID_RGA:'R',
+    SESSION_SECRET:'fictional-session-secret-at-least-32-characters',
+    SA_PRIVATE_KEY:'fictional-key',SA_CLIENT_EMAIL:'fixture@example.invalid'};
+  const old=['14/12/2026','SIM-A','Gobra',300,2000,600000,'Acheteur fictif','','CASH','DIRECT',''];
+  const recent=['15/12/2026','SIM-B','Gobra',310,2000,620000,'Acheteur fictif','','CASH','DIRECT',''];
+  const rows={F:{Ventes_Betes:[old],Suivi_Aliments:[['30/11/2026','Ripas',100]]},
+    C:{Ventes_Betes:[old.map(String),recent],Suivi_Aliments:[['01/12/2026','Ripas',120],['30/11/2026','Ripas','100']]}};
+  let missing='',calls=[];
+  const readRows=async(sid,range)=>{
+    calls.push({sid,range});
+    if (sid===missing) throw new Error('Panne simulée');
+    return rows[sid][range.split('!')[0]];
+  };
+  const merged=await history.readHistory('Ventes_Betes',env,readRows);
+  assert.equal(merged.length,2,'Mirrored sales count once, including differing numeric representations and trailing blanks');
+  assert.equal(merged.reduce((sum,row)=>sum+Number(row[5]),0),1220000);
+  const feeds=await history.readHistory('Suivi_Aliments',env,readRows);
+  assert.deepEqual(feeds.map(row=>row[2]),[100,120],'Feed history is sorted across month boundaries');
+  assert.throws(()=>history.mergeHistory('Ventes_Betes',[[old],[[...old.slice(0,5),999,...old.slice(6)]]]),/contradictoires/);
+  assert.throws(()=>history.mergeHistory('Suivi_Aliments',[[['01/12/2026','Ripas',120]],[['01/12/2026','Ripas',130]]]),/contradictoires/);
+  assert.throws(()=>history.mergeHistory('Suivi_Aliments',[[['01/12/2026','Ripas','120 FCFA']]]),/montant historique invalide/);
+  for (const sid of ['F','C']) {
+    missing=sid;
+    await assert.rejects(history.readHistory('Ventes_Betes',env,readRows),sid==='F'?/Fondateur.*indisponible/:/Commercial.*indisponible/);
+  }
+  missing='';
+  await assert.rejects(history.readHistory('Ventes_Betes',{SID_FONDATEUR:'F'},readRows),/Commercial non configuré/);
+  await assert.rejects(history.readHistory('Ventes_Betes',{SID_FONDATEUR:'F',SID_FALLOU:'F'},readRows),/identiques.*impossible/);
+  const cycleRow=Array(19).fill('');
+  cycleRow[0]='2026-12-13';cycleRow[1]=2;cycleRow[13]=JSON.stringify([{id:'SIM-A'},{id:'SIM-B'}]);cycleRow[18]=1;
+  const exemptions=projection.noHerdExemptRanges({cycleStart:'2026-12-13',endDay:'2026-12-16',
+    cycleRow,incidentRows:[],healthRows:[],saleRows:merged});
+  assert.deepEqual(exemptions,[{start:'2026-12-15',end:'2026-12-16'}],
+    'Server no-herd calculations see both historical and Commercial sold animals');
+  const nextCycle=Array(19).fill('');
+  nextCycle[0]='2027-01-01';nextCycle[1]=1;nextCycle[13]=JSON.stringify([{id:'SIM-C'}]);nextCycle[18]=2;
+  assert.deepEqual(projection.noHerdExemptRanges({cycleStart:'2027-01-01',endDay:'2027-01-03',
+    cycleRow:nextCycle,incidentRows:[],healthRows:[],
+    saleRows:merged.concat([['02/01/2027','SIM-C']])}),[{start:'2027-01-02',end:'2027-01-03'}],
+    'Preserved sales from a previous cycle must not introduce phantom animals');
+  rows.F.Config_Cycle=[cycleRow];
+
+  const api=fs.readFileSync(path.join(__dirname,'..','api','sheets.js'),'utf8');
+  const source=api.replace(/^import .*;\r?\n/gm,'').replace('export default async function handler','async function handler');
+  const context=vm.createContext({
+    Buffer,createHmac:crypto.createHmac,timingSafeEqual:crypto.timingSafeEqual,
+    createSign:()=>({update(){},sign:()=> 'fictional-signature'}),
+    process:{env},isAllowedOrigin:()=>true,
+    projectionModule:projection,sheetWriterModule:require('../api/parcours-sheet-writer.cjs'),
+    commercialHistory:history,
+    fetch:async(url,options={})=>{
+      if (url.includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'fictional-token',expires_in:3600})};
+      const match=/\/spreadsheets\/([^/]+)\/values\/([^?]+)/.exec(url);
+      assert.ok(match,'Only simulated Sheets calls are accepted');
+      const sid=match[1],range=decodeURIComponent(match[2]),sheet=range.split('!')[0];
+      calls.push({sid,range,method:options.method||'GET'});
+      if (sid===missing) return {ok:false,json:async()=>({error:{message:'Panne simulée'}})};
+      if (options.method) {
+        assert.equal(sid,'C','Never write historical Founder data');
+        assert.equal(options.method,'POST','History is append-only');
+        assert.ok(url.includes(':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS'));
+        rows[sid][sheet].push(JSON.parse(options.body).values[0]);
+        return {ok:true,json:async()=>({updates:{updatedRows:1}})};
+      }
+      const values=rows[sid][sheet]||[];
+      const returned=history.ranges[sheet]&&!url.includes('dateTimeRenderOption=FORMATTED_STRING')
+        ? values.map(row=>[46370,...row.slice(1)]) : values;
+      return {ok:true,json:async()=>({values:returned})};
+    }
+  });
+  new vm.Script(source).runInContext(context);
+  async function call(role,action,sid,range,extra={}) {
+    const payload=JSON.stringify({role,exp:Date.now()+3600000});
+    const token=Buffer.from(payload).toString('base64')+'.'+crypto.createHmac('sha256',env.SESSION_SECRET).update(payload).digest('hex');
+    let status,body;
+    const res={setHeader(){},status(value){status=value;return this;},json(value){body=value;return this;}};
+    await context.handler({method:'POST',headers:{'x-session-token':token},body:{action,sid,range,...extra}},res);
+    return {status,body};
+  }
+  for (const role of ['fondateur','gerant','rga','fallou','commerciale']) {
+    const result=await call(role,'readCommercialHistory','F','Ventes_Betes!A4:K');
+    assert.equal(result.status,200);
+    assert.equal(result.body.values.length,2);
+    if (role==='gerant') assert.deepEqual(JSON.parse(JSON.stringify(result.body.values)),[['14/12/2026','SIM-A'],['15/12/2026','SIM-B']]);
+  }
+  const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+  const loadingErrors=[];
+  const loading=vm.createContext({
+    SID:{fondateur:'F',commerciale:'C',gerant:'G',rga:'R'},S:{user:'fondateur'},
+    CYCLE:{dateDebut:'2026-12-13',numCycle:1,nbBetes:2,betes:[{id:'SIM-A'},{id:'SIM-B'}]},
+    LIVE:{deceased:[],sold:[],ventes:[],pesees:[],beteIds:[],incidents:[]},MOCK:{betes:2,treso:0},SPARK:{},
+    _LIVE_LOADING:false,_parcoursMethodRevision:0,FEED_PLAN_VERSION:'fictional',STOCK_MVTS:[],
+    _offlineWrites:()=>[],lsGet:()=>null,lsSet(){},r(){},saveMvts(){},_maybeNotifyRgaVenteMessage(){},
+    _saveVenteCnaasTasks(){},_saveContactsLocal(){},CONTACT_TYPES:[],_findContactByType:()=>null,
+    _feedActiveHeads:()=>0,_feedStockSource:()=>[],calcStockLocal:()=>0,_feedStockStatus:()=>({weeks:0}),
+    _feedCanonicalType:value=>value,_feedIso:date=>date.toISOString().slice(0,10),todayISO:()=> '2026-12-16',
+    _calcDepSim:()=>({dep:0}),_mergeGmqPesees:()=>[],_applyGmqToPesees(){},_refreshGmqFromPesees(){},
+    buildHistoryFromSheets(){},_handleError:(scope,error)=>loadingErrors.push(error),
+    _parcoursMethodConfig:()=>({method:''}),_parcoursMethodKey:()=> 'fictional-cycle',
+    readSheet:async(sid,range)=>{
+      assert.equal(sid,'F','Unrelated data retains its central source');
+      return range==='Config_Cycle!A1:S1'?[cycleRow]:[];
+    },
+    sheetsProxy:async(action,sid,range)=>(await call(loading.S.user,action,sid,range)).body
+  });
+  for (const name of ['normalizeCycleDate','parseISO','_mergeMirroredRows','_readSharedRows','_readCommercialHistory','loadLiveData'])
+    installFunction(loading,html,name);
+  for (const role of ['fondateur','gerant','rga','commerciale']) {
+    loading.S.user=role;
+    await loading.loadLiveData();
+    assert.equal(loading.LIVE.source,'live',loadingErrors.map(error=>error.stack).join('\n'));
+    assert.deepEqual(Array.from(loading.LIVE.sold),['SIM-A','SIM-B']);
+    assert.equal(loading.LIVE.ventes.length,2);
+    assert.equal(loading.MOCK.betes,0);
+    assert.deepEqual(Array.from(loading.LIVE.beteIds),[],'Neither old nor new sold animals return to the active list');
+    if (role!=='gerant') assert.equal(loading.LIVE.ventes.reduce((sum,sale)=>sum+sale.total,0),1220000);
+  }
+  missing='C';
+  await loading.loadLiveData();
+  assert.equal(loading.LIVE.source,'partial');
+  assert.deepEqual(Array.from(loading.LIVE.sold),['SIM-A','SIM-B'],'A required source failure does not erase sold status');
+  assert.match(loading.LIVE._salesError,/Commercial.*indisponible/);
+  missing='';
+  for (const role of ['gerant','rga']) {
+    assert.equal((await call(role,'read','C','Config_App!A:B')).status,403,'No broad Commercial workbook access');
+    assert.equal((await call(role,'append','C','Ventes_Betes!A4:K',{values:recent})).status,403);
+  }
+  assert.equal((await call('gerant','readCommercialHistory','F','Suivi_Aliments!A4:C')).status,403,'No manager feed prices');
+  for (const sid of ['F','C']) {
+    assert.equal((await call('fondateur','clear',sid,'Ventes_Betes!A4:Z500')).status,403);
+    assert.equal((await call('fondateur','write',sid,'Suivi_Aliments!A4',{values:['01/12/2026','Ripas',500]})).status,403);
+    assert.equal((await call('fondateur','batchUpdateValues',sid,'',{data:[{range:'Ventes_Betes!A4',values:[recent]}]})).status,403);
+  }
+  assert.equal((await call('fallou','append','F','Ventes_Betes!A4:K',{values:recent})).status,403);
+  calls=[];
+  const newSale=[...recent];newSale[1]='SIM-C';
+  assert.equal((await call('fallou','append','C','Ventes_Betes!A4:K',{values:newSale})).status,200);
+  assert.equal((await call('fallou','append','C','Ventes_Betes!A4:K',{values:newSale})).body.duplicate,true);
+  assert.equal(calls.filter(call=>call.method==='POST').length,1,'A visible retry does not append twice');
+  assert.deepEqual(rows.F.Ventes_Betes,[old],'Founder history remains unchanged');
+  assert.equal((await call('fondateur','append','C','Suivi_Aliments!A4:C',{values:['02/12/2026','Ripas',130]})).status,200);
+  assert.deepEqual(rows.C.Suivi_Aliments.at(-1),['02/12/2026','Ripas',130]);
+  env.SID_FALLOU='F';
+  assert.equal((await call('fondateur','append','F','Suivi_Aliments!A4:C',{values:['03/12/2026','Ripas',140]})).status,502);
+  env.SID_FALLOU='C';
+  missing='C';
+  assert.equal((await call('gerant','readCommercialHistory','F','Ventes_Betes!A4:K')).status,502);
+  assert.equal((await call('fondateur','append','C','Suivi_Aliments!A4:C',{values:['02/12/2026','Ripas',130]})).status,502);
+  missing='';
+  const journalEvent=['fictional_sale_score_001','2026-12-13#1','2026-12-16','termine',JSON.stringify({
+    answers:{headcount:'2',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'},
+    reward:{status:'complete',points:4,cycleTotal:0,scoreExemptRanges:[]}
+  })];
+  assert.equal((await call('gerant','appendParcoursJournal','F','Parcours_Gerant!A:E',{values:journalEvent})).status,409,
+    'An omitted no-herd exemption is detected from sales even without a death declaration');
+  missing='C';
+  const scoreFailure=await call('gerant','appendParcoursJournal','F','Parcours_Gerant!A:E',{values:journalEvent});
+  assert.equal(scoreFailure.status,502);
+  assert.match(scoreFailure.body.error,/Commercial.*Ventes_Betes.*indisponible/);
+  missing='';
+
+  const clientCalls=[],live={sold:['SIM-A'],ventes:[],alimPrix:[]};
+  const client=vm.createContext({
+    SID:{fondateur:'F',commerciale:'C'},S:{user:'fondateur'},LIVE:live,ONLINE:true,
+    _lastAlimLoad:0,_sessionReady:async()=>true,_clearSheetReadCache(){},lsSet(){},r(){},setStatusMsg(){},
+    sheetsProxy:async(action,sid,range,values)=>{clientCalls.push({action,sid,range,values});return {ok:true,values:feeds};}
+  });
+  for (const name of ['appendRow','_readCommercialHistory','loadAlimPrix']) installFunction(client,html,name);
+  assert.equal((await client.appendRow('C','Ventes_Betes!A:K',newSale)).ok,true);
+  assert.deepEqual(clientCalls[0],{action:'append',sid:'C',range:'Ventes_Betes!A4:K',values:newSale});
+  await client.loadAlimPrix(true);
+  assert.deepEqual(Array.from(live.alimPrix,item=>item.prix),[100,120],'Pre-cycle feed prices remain readable');
+  client.ONLINE=false;
+  assert.equal((await client.appendRow('C','Ventes_Betes!A:K',newSale)).ok,false,'Offline commercial writes are explicit, not unconfirmed successes');
+  assert.equal((await client.appendRow('F','Ventes_Betes!A:K',newSale)).ok,false);
+  assert.doesNotMatch(html,/sheetsProxyClear\(sid,\s*'Ventes_Betes!/,'Cycle cleanup preserves the entire sales history');
+  console.log('PASS: Commercial routing, combined history, permissions, manager privacy, append-only protection, source failures and server herd calculations');
+}
+
+module.exports=checkCommercialRouting;
+if (require.main===module) checkCommercialRouting().catch(error=>{console.error(error);process.exitCode=1;});

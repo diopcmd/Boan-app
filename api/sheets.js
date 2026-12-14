@@ -5,6 +5,7 @@ import { createSign, createHmac, timingSafeEqual } from 'node:crypto';
 import { isAllowedOrigin } from './_security.js';
 import projectionModule from './parcours-projection.cjs';
 import sheetWriterModule from './parcours-sheet-writer.cjs';
+import commercialHistory from './commercial-history.cjs';
 
 const {parseEntry:parseParcoursEntry,parsePendingDeathEntry:parsePendingDeathEntry}=projectionModule;
 const {writeProjections:writeParcoursProjections}=sheetWriterModule;
@@ -19,7 +20,8 @@ async function readInternalSheetRows(sid, range, headers) {
   const parts=String(range||'').split('!');
   if (parts.length!==2) throw new Error('Plage interne invalide');
   const encoded=encodeURIComponent(parts[0])+'!'+parts[1];
-  const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${encoded}?valueRenderOption=UNFORMATTED_VALUE`,{headers:headers});
+  const dateFormat=commercialHistory.ranges[parts[0]]===range?'&dateTimeRenderOption=FORMATTED_STRING':'';
+  const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${encoded}?valueRenderOption=UNFORMATTED_VALUE${dateFormat}`,{headers:headers});
   const result=await response.json();
   if (!response.ok||!result||result.error) throw new Error('Lecture interne impossible');
   return Array.isArray(result.values)?result.values:[];
@@ -75,7 +77,7 @@ export default async function handler(req, res) {
     }
   }
 
-  if (['read', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid', 'appendParcoursJournal', 'readRgaContact'].indexOf(action) === -1) {
+  if (['read', 'readCommercialHistory', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid', 'appendParcoursJournal', 'readRgaContact'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
 
@@ -174,6 +176,14 @@ export default async function handler(req, res) {
         error:responseData.error?.message,
       });
 
+    } else if (action === 'readCommercialHistory') {
+      try {
+        const rows=await commercialHistory.readHistory(parts[0],process.env,function(source,sourceRange){
+          return readInternalSheetRows(source,sourceRange,headers);
+        });
+        return res.status(200).json({ok:true,values:projectReadValues(normalizeRole(sessionPayload.role),parts[0],rows)});
+      } catch (error) {return res.status(502).json({ok:false,error:error.message});}
+
     } else if (action === 'readRgaContact') {
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE', {headers});
       responseData = await response.json();
@@ -220,22 +230,19 @@ export default async function handler(req, res) {
           if (payloadData.reward&&payloadData.reward.cycleTotal!==undefined) {
             const reward=payloadData.reward,submittedRanges=reward.scoreExemptRanges||[];
             projectionModule.expectedCycleTotal(event,journalRows,projectionModule.scoreActivationDay,submittedRanges);
-            const hasDeathIncident=journalRows.concat([event]).some(function(row){
-              if (!row||row[1]!==event[1]||typeof row[4]!=='string') return false;
-              try {var answers=JSON.parse(row[4]).answers;return !!answers&&answers.incident==='OUI'&&answers.incidentType==='deces';}
-              catch (error) {return false;}
-            });
             let authoritativeRanges=[];
-            if (hasDeathIncident||submittedRanges.length) {
+            {
               let sources;
               try {
                 sources=await Promise.all([
                   readInternalSheetRows(sid,'Config_Cycle!A1:S1',headers),
                   readInternalSheetRows(sid,'Incidents!A5:G200',headers),
                   readInternalSheetRows(sid,'Sante_Mortalite!A5:K200',headers),
-                  readInternalSheetRows(sid,'Ventes_Betes!A4:K200',headers)
+                  commercialHistory.readHistory('Ventes_Betes',process.env,function(source,sourceRange){
+                    return readInternalSheetRows(source,sourceRange,headers);
+                  })
                 ]);
-              } catch (error) {return res.status(502).json({ok:false,error:'Données du troupeau indisponibles pour vérifier le score'});}
+              } catch (error) {return res.status(502).json({ok:false,error:'Données du troupeau indisponibles pour vérifier le score : '+error.message});}
               const cycleParts=/^(\d{4}-\d{2}-\d{2})#([1-9]\d{0,5})$/.exec(event[1]);
               const cycleRow=sources[0][0];
               if (!cycleParts||!cycleRow||projectionModule.normalizeSheetDay(cycleRow[0])!==cycleParts[1]||Number(cycleRow[18]||1)!==Number(cycleParts[2])) {
@@ -253,13 +260,20 @@ export default async function handler(req, res) {
         } catch (error) { return res.status(400).json({ok:false,error:'Total de points du cycle invalide'}); }
       }
       if (projections.length) {
-        const projectionResult=await writeParcoursProjections({
-          sid:sid,cycle:event[1],projections:projections,fetch:fetch,headers:headers,
-          replaceDailyFiche:event[3]==='termine',
-          mergeWeeklyFiche:event[3]==='termine',
-          authorize:function(range,rowValues,action){return authorizeSheetsAccess(sessionPayload,sid,range,action||'append',{values:[rowValues]});}
-        });
-        if (!projectionResult.ok) return res.status(projectionResult.status||502).json(projectionResult);
+        const managerSid=process.env.SID_GERANT;
+        if (!managerSid) return res.status(503).json({ok:false,error:'Classeur du gérant non configuré; fiches non confirmées'});
+        const targets=[managerSid,sid].filter(function(target,index,all){return all.indexOf(target)===index;});
+        for (const target of targets) {
+          const projectionResult=await writeParcoursProjections({
+            sid:target,cycle:event[1],projections:projections,fetch:fetch,headers:headers,
+            replaceDailyFiche:event[3]==='termine',
+            mergeWeeklyFiche:event[3]==='termine',
+            authorize:function(range,rowValues,action){return authorizeSheetsAccess(sessionPayload,target,range,action||'append',{values:[rowValues]});}
+          });
+          if (!projectionResult.ok) return res.status(projectionResult.status||502).json({
+            ok:false,error:(target===sid?'Classeur Fondateur : ':'Classeur Gérant : ')+(projectionResult.error||'Fiche non confirmée')
+          });
+        }
       }
 
       if (!journalAlreadyHasEvent) {
@@ -293,6 +307,22 @@ export default async function handler(req, res) {
         values: projectReadValues(normalizeRole(sessionPayload.role), parts[0] || '', responseData.values || []),
       });
     } else if (action === 'append') {
+      if (commercialHistory.ranges[parts[0]]) {
+        let history;
+        try {
+          history=await commercialHistory.readHistory(parts[0],process.env,function(source,sourceRange){
+            return readInternalSheetRows(source,sourceRange,headers);
+          });
+          const merged=commercialHistory.mergeHistory(parts[0],[history,[values]]);
+          if (merged.length===history.length) return res.status(200).json({ok:true,duplicate:true});
+        } catch (error) {return res.status(502).json({ok:false,error:error.message});}
+        response=await fetch(`${baseUrl}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,{
+          method:'POST',headers,body:JSON.stringify({values:[values]})
+        });
+        responseData=await response.json();
+        const confirmed=response.ok&&responseData&&!responseData.error&&responseData.updates&&responseData.updates.updatedRows===1;
+        return res.status(confirmed?200:502).json({ok:!!confirmed,error:confirmed?undefined:'Ajout commercial non confirmé; relire l’historique avant de réessayer'});
+      }
       response = await fetch(`${baseUrl}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
         method: 'POST', headers,
         body: JSON.stringify({ values: [values] }),
@@ -759,6 +789,16 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
     return { ok: false, err: 'SID non autorisé pour ce rôle' };
   }
 
+  if (action === 'readCommercialHistory') {
+    var historySheet=extractSheetName(range);
+    var permittedHistory=(historySheet==='Ventes_Betes'&&range==='Ventes_Betes!A4:K'
+      && ['fondateur','rga','gerant','fallou'].indexOf(role)>=0)
+      || (historySheet==='Suivi_Aliments'&&range==='Suivi_Aliments!A4:C'
+        && ['fondateur','rga','fallou'].indexOf(role)>=0);
+    return String(sid)===String(process.env.SID_FONDATEUR)&&permittedHistory
+      ? {ok:true} : {ok:false,err:'Lecture combinée commerciale non autorisée'};
+  }
+
   if (action === 'readRgaContact') {
     return role === 'gerant' && String(sid) === String(process.env.SID_FONDATEUR)
       && range === 'Contacts_Refs!A4:N500'
@@ -869,6 +909,7 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
       var rg = arr[j] && arr[j].range;
       var sh = extractSheetName(rg);
       if (!sh || KNOWN_SHEETS.indexOf(sh) === -1) return { ok: false, err: 'Feuille non autorisée' };
+      if (sh==='Ventes_Betes'||sh==='Suivi_Aliments') return {ok:false,err:'Historique commercial protégé : ajout uniquement dans Commercial'};
       if (sh === 'Parcours_Gerant') return { ok:false,err:'Journal du parcours en lecture seule' };
       var rgaProtocolRange = role === 'rga'
         && String(sid) === String(process.env.SID_FONDATEUR)
@@ -883,6 +924,15 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   var sheet = extractSheetName(range);
   if (!sheet || KNOWN_SHEETS.indexOf(sheet) === -1) {
     return { ok: false, err: 'Feuille non autorisée' };
+  }
+
+  if ((sheet==='Ventes_Betes'||sheet==='Suivi_Aliments')&&action!=='read') {
+    var commercialRange=sheet==='Ventes_Betes'?'Ventes_Betes!A4:K':'Suivi_Aliments!A4:C';
+    var width=sheet==='Ventes_Betes'?11:3;
+    return action==='append'&&String(sid)===String(process.env.SID_FALLOU)
+      && ['fondateur','fallou'].indexOf(role)>=0&&range===commercialRange
+      && Array.isArray(extra.values)&&extra.values.length===width&&!extra.values.some(Array.isArray)
+      ? {ok:true} : {ok:false,err:'Historique commercial protégé : ajout uniquement dans Commercial'};
   }
 
   if (sheet === 'Parcours_Gerant') {

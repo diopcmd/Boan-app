@@ -224,7 +224,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - Rapports ne doit pas charger Marché pendant son rendu. `chTab()` ferme `_rapportOpen` et réinitialise `_rapportData`.
 - `Historique_Cycles` doit être confirmé avant le nettoyage du cycle précédent.
 - `localStorage` est un cache, pas une confirmation de persistance : toute écriture Sheets doit retourner `ok:true`.
-- `Config_Cycle` est réconcilié entre les SIDs par date/numéro; `Config_App`, les prix partagés et les ventes ont le classeur Fondateur pour source canonique.
+- `Config_Cycle` et `Config_App` conservent leur source Fondateur. `Suivi_Marche` reste chez Fondateur; `Suivi_Aliments` et `Ventes_Betes` combinent l'historique Fondateur avec les nouvelles saisies ajoutées uniquement dans Commercial (`SID_FALLOU`). Toute source requise illisible bloque la confirmation; le Gérant ne reçoit que date/ID des ventes. Le nettoyage de cycle conserve les ventes. Voir les limites et protections dans `docs/DOCUMENTATION_TECHNIQUE.md`.
 - Les journaux terrain en miroir sont fusionnés entre les classeurs accessibles avec déduplication des copies; l’auto-refresh recharge aussi les prix toutes les cinq minutes.
 
 ### Guides imprimables
@@ -293,9 +293,9 @@ Boan-app/
 | `Hebdomadaire` A:H | Gérant + Fondateur | Bilans hebdomadaires |
 | `KPI_Mensuels` A:K | Fondateur | Journal KPI; stock (D), poids (G), trésorerie réelle (H), alertes (I) |
 | `KPI_Hebdo` A:J | Fondateur | Semaine, effectif, stock (semaines), incidents, nourris et alerte |
-| `Ventes_Betes` A:K | Saisie commerciale; source Fondateur | Ventes de bêtes, lues par Fondateur/Commerciale/RGA |
+| `Ventes_Betes` A:K | Ajouts Commercial uniquement; historique Fondateur conservé | Lecture combinée Fondateur/Commerciale/RGA; date/ID uniquement pour Gérant |
 | `Suivi_Marche` A:E | Saisie commerciale; source Fondateur | Prix foirail (Date, Foirail, Bas, Moy, Haut), lus par Fondateur/Commerciale/RGA |
-| `Suivi_Aliments` A:C | Saisie Fondateur/Commerciale; source Fondateur | Prix par type, lus par Fondateur/Commerciale/RGA |
+| `Suivi_Aliments` A:C | Ajouts Fondateur/Commerciale dans Commercial; historique Fondateur conservé | Prix par type, lecture combinée Fondateur/Commerciale/RGA |
 
 ---
 

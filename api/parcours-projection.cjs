@@ -59,7 +59,10 @@ function noHerdExemptRanges(options) {
   function addId(id) {id=String(id||'').trim();if(id&&animals.indexOf(id)<0)animals.push(id);}
   incidents.forEach(function(row){if(row&&String(row[2]||'').trim().toLowerCase()==='décès à confirmer')addId(row[1]);});
   health.forEach(function(row){if(row&&String(row[6]||'').trim().toUpperCase()==='OUI')addId(row[1]);});
-  sales.forEach(function(row){if(row)addId(row[1]);});
+  sales.forEach(function(row){
+    var day=normalizedDay(row&&row[0]);
+    if(day&&day>=cycleStart&&day<=end)addId(row[1]);
+  });
   for (var index=1;animals.length<count;index++) addId('B'+('0'+index).slice(-2));
   if (!animals.length) return [];
   var deaths={},sold={},pending={};
