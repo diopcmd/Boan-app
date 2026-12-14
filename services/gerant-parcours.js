@@ -53,13 +53,26 @@
     return null;
   }
 
-  function scheduledChecks(day) {
+  function scheduledChecks(day, sopDue) {
     var date = parseDay(day);
     return {
       weekly: date.getUTCDay() === 5,
       veterinaryFollowUp: date.getUTCDay() === 0,
-      facilities: date.getUTCDate() === 1
+      facilities: typeof sopDue === 'boolean' ? sopDue : sopDue===null ? false : date.getUTCDate() === 1
     };
+  }
+
+  function sopDue(day, startDay, dates) {
+    var current=parseDay(day), start=parseDay(startDay), latest=null;
+    if (current<start || !Array.isArray(dates)) throw new TypeError('Historique SOP invalide');
+    dates.forEach(function(value){
+      var text=String(value||'').trim();
+      if (!text) return;
+      var match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+      var date=parseDay(match?match[3]+'-'+match[2]+'-'+match[1]:text);
+      if (date>=start && date<=current && (!latest || date>latest)) latest=date;
+    });
+    return !latest || current.getTime()-latest.getTime()>=14*86400000;
   }
 
   function cycleWeekNumber(startDay, day) {
@@ -120,10 +133,10 @@
     return questions;
   }
 
-  function questionsForDay(answers, animalIds, day, dueWeighings, dueProtocols) {
+  function questionsForDay(answers, animalIds, day, dueWeighings, dueProtocols, sopDue) {
     answers = answers || {};
     var questions = dailyQuestions(answers,animalIds);
-    var checks = scheduledChecks(day);
+    var checks = scheduledChecks(day,sopDue);
     var choices = [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Pas vérifié']];
     if (checks.weekly && animalIds.length) {
       questions.push({key:'weeklyFeed',label:'Les bêtes ont été nourries toute la semaine ?',choices:choices});
@@ -360,7 +373,7 @@
   function completionResult(answers, options) {
     options=options||{};
     if (typeof options.day!=='string' || !Array.isArray(options.animals)) throw new TypeError('Contexte de fin invalide');
-    var questions=questionsForDay(answers,options.animals,options.day,options.dueWeighings,options.dueProtocols);
+    var questions=questionsForDay(answers,options.animals,options.day,options.dueWeighings,options.dueProtocols,options.sopDue);
     var assessment=assessDaily(answers,{activeCount:options.animals.length,lastDeathPending:options.lastDeathPending===true});
     var unanswered=questions.some(function(question){
       var value=answerForQuestion(answers,question);
@@ -477,10 +490,9 @@
   function monthlySopRow(day, answers) {
     parseDay(day);
     answers=answers||{};
-    if (!scheduledChecks(day).facilities) throw new RangeError('La vérification mensuelle est réservée au premier du mois');
     var keys=['facility_fence','facility_waterers','facility_feeders','facility_shelters','facility_equipment','facility_health'];
     var values=keys.map(function(key){
-      if (['OUI','NON'].indexOf(answers[key])<0) throw new RangeError('Vérification mensuelle incomplète');
+      if (['OUI','NON'].indexOf(answers[key])<0) throw new RangeError('Checklist SOP incomplète');
       return answers[key];
     });
     var fieldLabels=['Nettoyage enclos','Désinfection','Ration','Eau','Stock','Santé'];
@@ -492,7 +504,7 @@
     });
     var hasProblem=values.indexOf('NON')>=0;
     var problem=String(answers.facility_problem||'').trim();
-    if (hasProblem&&!problem) throw new RangeError('Description du problème mensuel requise');
+    if (hasProblem&&!problem) throw new RangeError('Description du problème SOP requise');
     if (problemItems.length) problemItems.push(problem);
     return [
       ('0'+Number(day.slice(8,10))).slice(-2)+'/'+('0'+Number(day.slice(5,7))).slice(-2)+'/'+day.slice(0,4),
@@ -688,6 +700,7 @@
       throw new TypeError('Configuration du parcours invalide');
     }
     var queue = createQueue(options.storage, options.append, options.namespace);
+    var lastRemote = null;
 
     function saveDraft(cycle, day, answers) {
       if (!answers || typeof answers !== 'object' || Array.isArray(answers)) throw new TypeError('Réponses invalides');
@@ -733,6 +746,7 @@
           catch (error) { return {ok:false,error:'Plages d’exemption invalides'}; }
         }
         var payload={answers:answers,reward:result};
+        if (assessmentOptions && typeof assessmentOptions.sopDue==='boolean') payload.sopDue=assessmentOptions.sopDue;
         var serialized=JSON.stringify(payload);
         if (serialized.length>12000) return {ok:false,error:'Réponses trop volumineuses'};
         var row=[options.createId(),cycle,day,'termine',serialized];
@@ -742,10 +756,7 @@
       }).catch(function(error){return {ok:false,error:error&&error.message||'Finalisation impossible'};});
     }
 
-    function load() {
-      return Promise.resolve().then(function(){ return options.readRemote(); }).then(function(result){
-        if (!result || result.ok !== true || !Array.isArray(result.values)) throw new Error('Journal partagé indisponible');
-        var remote = result.values;
+    function mergeRemote(remote) {
         var pending = queue.read();
         var pendingIds = {};
         var remoteEvents = {};
@@ -758,13 +769,32 @@
         });
         return {journal:readJournal(remote.concat(missing,pending)),confirmed:missing.length===0,
           pending:pending.length,error:missing.length?'Réponses locales absentes du journal partagé':''};
+    }
+
+    function loadLocal() {
+      if (lastRemote) {
+        var merged = mergeRemote(lastRemote);
+        merged.confirmed = false;
+        return merged;
+      }
+      return {journal:readJournal(queue.events()),confirmed:false,pending:queue.read().length,
+        error:'Journal partagé non vérifié'};
+    }
+
+    function load() {
+      return Promise.resolve().then(function(){ return options.readRemote(); }).then(function(result){
+        if (!result || result.ok !== true || !Array.isArray(result.values)) throw new Error('Journal partagé indisponible');
+        var merged=mergeRemote(result.values);
+        lastRemote=result.values.slice();
+        return merged;
       }).catch(function(error){
+        lastRemote=null;
         return {journal:readJournal(queue.events()),confirmed:false,pending:queue.read().length,
           error:error && error.message || 'Journal partagé indisponible'};
       });
     }
 
-    return {saveDraft:saveDraft,saveUnknown:saveUnknown,saveFinished:saveFinished,load:load,flush:function(cycle){ cycleStart(cycle); return queue.flush(cycle); }};
+    return {saveDraft:saveDraft,saveUnknown:saveUnknown,saveFinished:saveFinished,load:load,loadLocal:loadLocal,flush:function(cycle){ cycleStart(cycle); return queue.flush(cycle); }};
   }
 
   return {
@@ -772,6 +802,7 @@
     cycleKey: cycleKey,
     questionnaireDay: questionnaireDay,
     scheduledChecks: scheduledChecks,
+    sopDue: sopDue,
     cycleWeekNumber: cycleWeekNumber,
     previousDraftDay: previousDraftDay,
     questionsForDay: questionsForDay,

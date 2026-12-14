@@ -2260,27 +2260,29 @@ function _persistVenteCnaasTask(task) {
   });
 }
 function _resolveVenteCnaasTaskRowIndex(task) {
-  if (!SID.fondateur || !task || !task.id) return Promise.resolve(null);
-  if (task.rowIndex) return Promise.resolve(task.rowIndex);
+  if (!SID.fondateur || !task || !task.id) return Promise.resolve({ok:false,err:'Classeur ou vente indisponible'});
   return readSheet(SID.fondateur, 'Ventes_CNAAS!A4:I500', {force:true, ttlMs:0}).then(function(rows){
-    rows = rows || [];
+    if (!Array.isArray(rows)) return {ok:false,err:'Lecture du suivi CNAAS impossible'};
+    var matches=[];
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i] || [];
       if (String(r[0]||'') === String(task.dateVente||'')
           && String(r[1]||'') === String(task.id||'')
           && String(r[8]||'') === String(task.cycleDebut||'')) {
-        return i + 4;
+        matches.push(i+4);
       }
     }
-    return null;
-  }).catch(function(){ return null; });
+    if (matches.length>1) return {ok:false,err:'Plusieurs lignes CNAAS existent pour cette vente'};
+    return {ok:true,rowIndex:matches.length?matches[0]:null};
+  }).catch(function(error){return {ok:false,err:error&&error.message||'Lecture du suivi CNAAS impossible'};});
 }
 function _updateVenteCnaasTaskInSheet(task) {
   if (!SID.fondateur || !task || !task.id) return Promise.resolve({ok:false, err:'SID fondateur absent'});
-  return _resolveVenteCnaasTaskRowIndex(task).then(function(rowIndex){
-    if (!rowIndex) return {ok:false, err:'Ligne Ventes_CNAAS introuvable'};
-    task.rowIndex = rowIndex;
-    return sheetsProxy('write',SID.fondateur,'Ventes_CNAAS!A'+rowIndex,_taskToRowVals(task)).then(function(result){
+  return _resolveVenteCnaasTaskRowIndex(task).then(function(found){
+    if (!found.ok) return found;
+    if (!found.rowIndex) return {ok:false,missing:true,err:'Ligne Ventes_CNAAS introuvable'};
+    task.rowIndex = found.rowIndex;
+    return sheetsProxy('write',SID.fondateur,'Ventes_CNAAS!A'+found.rowIndex,_taskToRowVals(task)).then(function(result){
       if (!result || !result.ok) return {ok:false,err:result&&result.error||'Erreur Sheets'};
       _clearSheetReadCache();
       return {ok:true};
@@ -2320,6 +2322,7 @@ function _queueVenteCnaasTask(data) {
   });
 }
 function _markVenteCnaasDone(id, dateVente, cycleDebut) {
+  if (S._cnaasSaving) return Promise.resolve({ok:false,err:'Validation déjà en cours'});
   var tasks = _getVenteCnaasTasks();
   var task = tasks.filter(function(t){ return _venteCnaasMatches(t,id,dateVente,cycleDebut); })[0];
   if (!task) {
@@ -2334,12 +2337,27 @@ function _markVenteCnaasDone(id, dateVente, cycleDebut) {
   task.status = 'DONE';
   task.cnaasAgent = String(agent || '').trim();
   task.cnaasCalledAt = today() + ' ' + (n.hour<10?'0':'') + n.hour + ':' + (n.minute<10?'0':'') + n.minute;
-  _saveVenteCnaasTasks(_mergeVenteCnaasTasks(tasks, []));
-  _updateVenteCnaasTaskInSheet(task).then(function(res){
-    if (!res || !res.ok) return _persistVenteCnaasTask(task);
+  S._cnaasSaving=true; S._cnaasError=''; r();
+  return _updateVenteCnaasTaskInSheet(task).then(function(res){
+    if (res && res.missing) {
+      var alreadyQueued=_offlineWrites().some(function(item){
+        return item && item.sid===SID.fondateur && item.range==='Ventes_CNAAS!A:I' && Array.isArray(item.vals)
+          && item.vals[0]===task.dateVente && item.vals[1]===task.id && item.vals[8]===task.cycleDebut;
+      });
+      if (alreadyQueued) return {ok:false,err:'La ligne CNAAS attend déjà sa synchronisation'};
+      return _persistVenteCnaasTask(task);
+    }
     return res;
   }).then(function(res){
-    if (!res || !res.ok) console.warn('[vente_cnaas] update non bloquant', res && res.err);
+    S._cnaasSaving=false;
+    if (!res || !res.ok || res.pending) {
+      S._cnaasError='Validation CNAAS à vérifier. '+(res&&res.err?res.err:'Synchronisation en attente')+'. Réessaie.';
+      r();
+      return res||{ok:false,err:S._cnaasError};
+    }
+    var latestTasks=_getVenteCnaasTasks().filter(function(t){return !_venteCnaasMatches(t,id,dateVente,cycleDebut);});
+    latestTasks.push(task);
+    _saveVenteCnaasTasks(latestTasks);
     if (!LIVE.venteCnaas) LIVE.venteCnaas = [];
     var key = _venteCnaasTaskKey(task);
     var replaced = false;
@@ -2352,6 +2370,12 @@ function _markVenteCnaasDone(id, dateVente, cycleDebut) {
     addHistory('marche', 'CNAAS vente traitée — ' + task.id, {_id: task.id});
     setStatusMsg('ok:CNAAS vente marquée comme traitée pour ' + task.id, 3500);
     r();
+    return res;
+  }).catch(function(error){
+    S._cnaasSaving=false;
+    S._cnaasError='Validation CNAAS à vérifier : '+(error&&error.message||'erreur de synchronisation')+'. Réessaie.';
+    r();
+    return {ok:false,err:S._cnaasError};
   });
 }
 function _getCnaasDialTel() {
@@ -2385,7 +2409,6 @@ function _venteCnaasBannerHtml() {
       + '<div style="font-size:13px;font-weight:700;color:' + (overdue?'#ff8080':'#C8A06A') + '">📞 Vente ' + _escHtml(t.id) + ' — appeler CNAAS</div>'
       + '<div style="font-size:11px;color:#ccc;margin-top:3px">'
       + _escHtml(t.dateVente || '') + (t.acheteur ? ' · ' + _escHtml(t.acheteur) : '')
-      + (t.total ? ' · ' + fmt(t.total) + ' FCFA' : '')
       + '</div>'
       + '<div style="font-size:10px;color:' + (overdue?'#ff9090':'#ffb74d') + ';margin-top:4px">'
       + (overdue ? 'En attente depuis ' + h + 'h — priorité haute' : 'À traiter sous 24h')
@@ -2393,7 +2416,7 @@ function _venteCnaasBannerHtml() {
       + '</div>'
         + '<div style="display:flex;flex-direction:column;gap:6px;min-width:118px">'
       + (cnaasTel ? '<a href="tel:' + cnaasTel + '" style="background:#7a3a10;color:#fff;text-decoration:none;padding:6px 8px;border-radius:6px;font-size:11px;text-align:center">Appeler CNAAS</a>' : '')
-      + '<button type="button" onclick="_markVenteCnaasDone(\'' + t.id.replace(/'/g,"\\'") + '\',\'' + t.dateVente.replace(/'/g,"\\'") + '\',\'' + String(t.cycleDebut||'').replace(/[^0-9-]/g,'') + '\')" style="background:#1a3a1a;color:#88dd88;border:1px solid #2d6a2d;padding:6px 8px;border-radius:6px;font-size:11px;cursor:pointer">✓ Appel fait</button>'
+      + '<button type="button" '+(S._cnaasSaving?'disabled ':'')+'onclick="_markVenteCnaasDone(\'' + t.id.replace(/'/g,"\\'") + '\',\'' + t.dateVente.replace(/'/g,"\\'") + '\',\'' + String(t.cycleDebut||'').replace(/[^0-9-]/g,'') + '\')" style="background:#1a3a1a;color:#88dd88;border:1px solid #2d6a2d;padding:6px 8px;border-radius:6px;font-size:11px;cursor:pointer">✓ Appel fait</button>'
       + '</div>'
       + '</div>'
       + (t._fallback ? '<div style="font-size:10px;color:#ffb74d;margin-top:6px">Suivi CNAAS non synchronisé: alerte basée sur les ventes enregistrées.</div>' : '')
@@ -2403,6 +2426,7 @@ function _venteCnaasBannerHtml() {
   return '<div class="al al-o" style="border-left-color:#C8A06A">'
     + '<strong>Assurance CNAAS — ventes à traiter</strong><br>'
     + '<span style="font-size:12px;color:#ccc">Chaque bête vendue doit être retirée de la garantie CNAAS. La RGA appelle et trace l\'action.</span>'
+    + (S._cnaasError?'<div class="al al-r">'+_escHtml(S._cnaasError)+'</div>':'')
     + rows + more
     + '</div>';
 }
@@ -3248,19 +3272,20 @@ function _parcoursSaveDraft(day, answers) {
     var start = normalizeCycleDate(CYCLE.dateDebut);
     if (!CYCLE.initialized || !start || normalizeCycleDate(day) !== day || day > todayISO()) throw new Error('Cycle ou date invalide');
     controller.saveDraft(BoanGerantParcours.cycleKey(start,CYCLE.numCycle),day,answers);
+    if (typeof controller.loadLocal === 'function') return Promise.resolve({ok:true,data:controller.loadLocal()});
+    return _parcoursRead();
   } catch (error) {
     return Promise.resolve({ok:false,error:error && error.message || 'Enregistrement local impossible'});
   }
-  return _parcoursRead();
 }
-function _parcoursSaveFinished(day, answers, animals, weighings, protocols, late, cycleTotal, scoreExemptRanges) {
+function _parcoursSaveFinished(day, answers, animals, weighings, protocols, late, cycleTotal, scoreExemptRanges, sopDue) {
   var controller=_parcoursController();
   if (!controller) return Promise.resolve({ok:false,error:'Parcours indisponible'});
   try {
     var start=normalizeCycleDate(CYCLE.dateDebut);
     if (!CYCLE.initialized || !start || normalizeCycleDate(day)!==day || day>todayISO()) throw new Error('Cycle ou date invalide');
     var cycle=BoanGerantParcours.cycleKey(start,CYCLE.numCycle);
-    return controller.saveFinished(cycle,day,answers,{animals:animals,dueWeighings:weighings,dueProtocols:protocols},late,
+    return controller.saveFinished(cycle,day,answers,{animals:animals,dueWeighings:weighings,dueProtocols:protocols,sopDue:sopDue},late,
       {cycleTotal:cycleTotal,scoreExemptRanges:scoreExemptRanges}).then(function(saved){
       if (!saved || !saved.ok) return saved||{ok:false,error:'Finalisation impossible'};
       return _parcoursRead().then(function(result){
@@ -3341,11 +3366,12 @@ function _parcoursMonitorHtml() {
   var previous=date.toISOString().slice(0,10);
   var entries=[monitor.day,previous].map(function(day){ return monitor.journal.days[monitor.cycle+'|'+day]; }).filter(Boolean);
   var monitorScore=_parcoursScorePanel(monitor.cycle,normalizeCycleDate(CYCLE.dateDebut),monitor.journal,false);
-  if (!entries.length) return methodSetup+monitorScore+'<div class="al al-o">Aucune réponse du gérant synchronisée pour aujourd’hui ou hier.</div>';
+  var refreshButton='<button type="button" class="btn-sec" onclick="_parcoursMonitorReload()">Actualiser les points</button>';
+  if (!entries.length) return methodSetup+monitorScore+refreshButton+'<div class="al al-o">Aucune réponse du gérant synchronisée pour aujourd’hui ou hier.</div>';
   var labels={headcount:'Bêtes comptées',morning:'Repas matin',afternoon:'Fourrage après-midi',evening:'Repas soir',water:'Eau',enclosure:'Enclos',incident:'Incident',
     incidentType:'Type de problème',incidentAnimal:'Bête concernée',incidentSeverity:'Gravité de l’incident',incidentDescription:'Description',
     weeklyFeed:'Repas de la semaine',weeklyIncidents:'Incidents de la semaine',weeklyIncidentDescription:'Problème de la semaine',weeklyWeight:'Poids vérifié cette semaine',
-    facility_fence:'Nettoyage enclos',facility_waterers:'Désinfection',facility_feeders:'Ration',facility_shelters:'Eau vérifiée',facility_equipment:'Stock vérifié',facility_health:'Santé vérifiée',facility_problem:'Problème mensuel',
+    facility_fence:'Nettoyage enclos',facility_waterers:'Désinfection',facility_feeders:'Ration',facility_shelters:'Eau vérifiée',facility_equipment:'Stock vérifié',facility_health:'Santé vérifiée',facility_problem:'Problème SOP',
     facility_fence_severity:'Urgence nettoyage',facility_waterers_severity:'Urgence désinfection',facility_feeders_severity:'Urgence ration',
     facility_shelters_severity:'Urgence eau',facility_equipment_severity:'Urgence stock',facility_health_severity:'Urgence santé'};
   var incidentLabels={sante:'Bête malade ou blessée',absente:'Bête absente',deces:'Bête morte',eau:'Eau',aliment:'Alimentation',materiel:'Enclos ou matériel',autre:'Autre problème'};
@@ -3355,7 +3381,7 @@ function _parcoursMonitorHtml() {
     var day=Array.isArray(event)?event[2]:event&&event.day;
     return cycle===monitor.cycle && (day===monitor.day || day===previous);
   });
-  return methodSetup+monitorScore+'<div class="al al-o"><strong>Réponses du gérant</strong>'
+  return methodSetup+monitorScore+refreshButton+'<div class="al al-o"><strong>Réponses du gérant</strong>'
     +(conflicts && S.user==='fondateur'?'<div>Une réponse doit être vérifiée par la direction.</div>':'')
     +entries.map(function(entry){
       var answers=entry.payload&&entry.payload.answers;
@@ -3483,6 +3509,11 @@ function _parcoursScoreThrough(cycle,startDay,journal,lastDeathPending) {
   var start=scoreStart>startDay?scoreStart:startDay;
   var now=_nowDakar(),endDate=new Date(Date.UTC(now.year,now.month-1,now.day));
   endDate.setUTCDate(endDate.getUTCDate()-(now.hour<2?2:1));
+  var openDate=new Date(endDate.getTime());
+  openDate.setUTCDate(openDate.getUTCDate()+1);
+  var openDay=openDate.toISOString().slice(0,10);
+  var openEntry=journal.days[cycle+'|'+openDay];
+  if (openEntry && BoanGerantParcours.completionReward(openEntry)) endDate=openDate;
   var end=endDate.getUTCFullYear()+'-'+('0'+(endDate.getUTCMonth()+1)).slice(-2)+'-'+('0'+endDate.getUTCDate()).slice(-2);
   var exemptRanges=_parcoursNoHerdExemptRanges(end);
   return BoanGerantParcours.scoreThrough({cycle:cycle,startDay:start,endDay:end,journal:journal,exemptRanges:exemptRanges});
@@ -3544,6 +3575,12 @@ function _parcoursEmergencyOpen() {
     }
   });
 }
+function _parcoursHasPendingSourceWrites() {
+  return _offlineWrites().some(function(item){
+    var name=item&&typeof item.range==='string'?item.range.split('!')[0]:'';
+    return ['Config_Cycle','Config_App','Pesees','Pesees_Suivi','Sante_Mortalite','Ventes_Betes','Incidents'].indexOf(name)>=0;
+  });
+}
 function _parcoursScreenContext(day) {
   if (!_parcoursController() || !CYCLE.initialized || !Array.isArray(LIVE.beteIds)) return null;
   var start = normalizeCycleDate(CYCLE.dateDebut);
@@ -3561,14 +3598,21 @@ function _parcoursScreenContext(day) {
       && pendingDeaths.indexOf(localScreen.answers.incidentId)<0) pendingDeaths.push(localScreen.answers.incidentId);
     var animals=knownAnimals.filter(function(id){return pendingDeaths.indexOf(id)<0;}),
       lastDeathPending=animals.length===0&&pendingDeaths.some(function(id){return knownAnimals.indexOf(id)>=0;}),
-      weighings=null, protocols=null;
-    if (LIVE.source==='live' && LIVE.loaded && Array.isArray(LIVE.pesees)) {
-      try { weighings=BoanGerantParcours.weighingStatus(day,start,CYCLE.peseeFreq||30,animals,LIVE.pesees).due; }
-      catch (weighingError) { weighings=null; }
-      try { protocols=BoanGerantParcours.protocolTasks(day,start,animals,_getSopProtocol(),HISTORY,CYCLE._sopResetAt); }
-      catch (protocolError) { protocols=null; }
+      weighings=null, protocols=null, sopDue=null;
+    var partialData=(LIVE.source==='partial'||LIVE.source==='live') && LIVE._parcoursData && LIVE._parcoursData.cycle===cycle
+      ? LIVE._parcoursData : null;
+    if (LIVE.loaded && !_parcoursHasPendingSourceWrites()
+      && (partialData || (!LIVE._parcoursChecked && LIVE.source==='live' && Array.isArray(LIVE.pesees)))) {
+      try { weighings=BoanGerantParcours.weighingStatus(day,start,CYCLE.peseeFreq||30,animals,partialData?partialData.pesees:LIVE.pesees).due; }
+      catch (weighingError) { console.error('[parcours] Vérification des pesées impossible',weighingError); }
+      try { protocols=BoanGerantParcours.protocolTasks(day,start,animals,_getSopProtocol(),partialData?partialData.health:HISTORY,CYCLE._sopResetAt); }
+      catch (protocolError) { console.error('[parcours] Vérification des soins impossible',protocolError); }
+      if ((!partialData || Array.isArray(partialData.sops)) && !_offlineWrites().some(function(item){return item && /^SOP_Check!/.test(item.range||'');})) {
+        try { sopDue=BoanGerantParcours.sopDue(day,start,partialData?partialData.sops:(HISTORY||[]).filter(function(item){return item.type==='sop';}).map(function(item){return item.date;})); }
+        catch (sopError) { console.error('[parcours] Vérification SOP impossible',sopError); }
+      }
     }
-    return {key:SID.fondateur+'|'+cycle+'|'+day,cycle:cycle,day:day,animals:animals,lastDeathPending:lastDeathPending,weighings:weighings,protocols:protocols,
+    return {key:SID.fondateur+'|'+cycle+'|'+day,cycle:cycle,day:day,animals:animals,lastDeathPending:lastDeathPending,weighings:weighings,protocols:protocols,sopDue:sopDue,
       weighingMethod:['balance','ruban'].indexOf(CYCLE.peseeMethode)>=0?CYCLE.peseeMethode:''};
   } catch (error) { return null; }
 }
@@ -3579,10 +3623,11 @@ function _parcoursScreenCurrent(screen) {
     && current.lastDeathPending === screen.lastDeathPending
     && JSON.stringify(current.weighings) === JSON.stringify(screen.weighings)
     && JSON.stringify(current.protocols) === JSON.stringify(screen.protocols)
+    && current.sopDue === screen.sopDue
     && current.weighingMethod === screen.weighingMethod;
 }
-function _parcoursScreenNext(answers, animals, day, weighings, protocols) {
-  var questions = BoanGerantParcours.questionsForDay(answers,animals,day,weighings,protocols);
+function _parcoursScreenNext(answers, animals, day, weighings, protocols, sopDue) {
+  var questions = BoanGerantParcours.questionsForDay(answers,animals,day,weighings,protocols,sopDue);
   for (var index=0; index<questions.length; index++) {
     var question = questions[index];
     var answer=BoanGerantParcours.answerForQuestion(answers,question);
@@ -3608,14 +3653,14 @@ function _parcoursScreenApply(screen, data) {
   screen.confirmed = !!data.confirmed;
   screen.pending = data.pending || 0;
   screen.journal=data.journal;
-  screen.step = _parcoursScreenNext(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols);
+  screen.step = _parcoursScreenNext(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
 }
 function _parcoursScreenRebase(screen) {
   var current=screen&&_parcoursScreenContext(screen.day);
   if (!current) return false;
   screen.context=current.key;screen.animals=current.animals;screen.lastDeathPending=current.lastDeathPending;
-  screen.weighings=current.weighings;screen.protocols=current.protocols;screen.weighingMethod=current.weighingMethod;
-  screen.step=_parcoursScreenNext(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols);
+  screen.weighings=current.weighings;screen.protocols=current.protocols;screen.sopDue=current.sopDue;screen.weighingMethod=current.weighingMethod;
+  screen.step=_parcoursScreenNext(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
   return true;
 }
 function _parcoursInputDraftKey(screen) { return 'parcours_input_'+screen.context; }
@@ -3640,7 +3685,7 @@ function _parcoursRestoreInput(screen) {
   if (!screen) return;
   var draft=lsGet(_parcoursInputDraftKey(screen));
   if (!draft||draft.date!==screen.day||typeof draft.id!=='string') return;
-  var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (draft.kind==='weighing'&&question&&question.key==='weighing'&&question.animalId===draft.id&&draft.method===screen.weighingMethod) {
     screen.weighingInput={id:draft.id,method:draft.method,date:draft.date,stage:draft.stage===2?2:1,
       time:draft.time,weight:draft.weight,tp:draft.tp,length:draft.length,error:''};
@@ -3651,8 +3696,8 @@ function _parcoursRestoreInput(screen) {
 function _parcoursScreenOpen(day) {
   var info = _parcoursScreenContext(day);
   if (!info) return Promise.resolve({ok:false,error:'Parcours indisponible'});
-  var screen = {context:info.key,cycle:info.cycle,day:day,requestedDay:day,animals:info.animals,lastDeathPending:info.lastDeathPending,weighings:info.weighings,protocols:info.protocols,weighingMethod:info.weighingMethod,answers:{},step:0,
-    loading:true,busy:false,syncing:false,syncAgain:false,revision:0,confirmed:false,pending:0,finished:false,uncertain:false,reward:null,conflict:false,confirmUnknown:false,unknownQuestion:'',error:''};
+  var screen = {context:info.key,cycle:info.cycle,day:day,requestedDay:day,animals:info.animals,lastDeathPending:info.lastDeathPending,weighings:info.weighings,protocols:info.protocols,sopDue:info.sopDue,weighingMethod:info.weighingMethod,answers:{},step:0,
+    loading:true,busy:false,syncing:false,syncAgain:false,syncError:'',revision:0,confirmed:false,pending:0,finished:false,uncertain:false,reward:null,conflict:false,confirmUnknown:false,unknownQuestion:'',error:''};
   GERANT_PARCOURS_SCREEN = screen;
   return _parcoursRead().then(function(result){
     if (!_parcoursScreenCurrent(screen)) return {ok:false,stale:true};
@@ -3665,7 +3710,7 @@ function _parcoursScreenOpen(day) {
     var previousDay=BoanGerantParcours.previousDraftDay(screen.cycle,screen.requestedDay,result.data.journal);
     if (previousDay) {
       var previousInfo=_parcoursScreenContext(previousDay);
-      if (previousInfo) { screen.context=previousInfo.key; screen.day=previousDay; screen.animals=previousInfo.animals; screen.lastDeathPending=previousInfo.lastDeathPending; screen.weighings=previousInfo.weighings; screen.protocols=previousInfo.protocols; screen.weighingMethod=previousInfo.weighingMethod; }
+      if (previousInfo) { screen.context=previousInfo.key; screen.day=previousDay; screen.animals=previousInfo.animals; screen.lastDeathPending=previousInfo.lastDeathPending; screen.weighings=previousInfo.weighings; screen.protocols=previousInfo.protocols; screen.sopDue=previousInfo.sopDue; screen.weighingMethod=previousInfo.weighingMethod; }
     }
     _parcoursScreenApply(screen,result.data);
     _parcoursScreenRebase(screen);
@@ -3701,14 +3746,14 @@ function _parcoursScreenSave(screen, answers) {
 function _parcoursScreenFinish() {
   var screen=GERANT_PARCOURS_SCREEN;
   if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict
-    || screen.weighings===null || screen.protocols===null) return Promise.resolve({ok:false,error:'Fin indisponible'});
+    || screen.weighings===null || screen.protocols===null || screen.sopDue===null) return Promise.resolve({ok:false,error:'Fin indisponible'});
   var result=BoanGerantParcours.completionResult(screen.answers,{day:screen.day,animals:screen.animals,
-    dueWeighings:screen.weighings,dueProtocols:screen.protocols,lastDeathPending:screen.lastDeathPending,late:screen.day!==screen.requestedDay});
+    dueWeighings:screen.weighings,dueProtocols:screen.protocols,sopDue:screen.sopDue,lastDeathPending:screen.lastDeathPending,late:screen.day!==screen.requestedDay});
   if (!result) return Promise.resolve({ok:false,error:'Fiche incomplète'});
   var scoreSnapshot=_parcoursScoreSnapshot(screen,result);
   screen.busy=true; screen.error=''; r();
   return _parcoursSaveFinished(screen.day,screen.answers,screen.animals,screen.weighings,screen.protocols,screen.day!==screen.requestedDay,
-    scoreSnapshot&&scoreSnapshot.points,scoreSnapshot&&scoreSnapshot.scoreExemptRanges).then(function(saved){
+    scoreSnapshot&&scoreSnapshot.points,scoreSnapshot&&scoreSnapshot.scoreExemptRanges,screen.sopDue).then(function(saved){
     if (!_parcoursScreenCurrent(screen)) return {ok:false,stale:true};
     screen.busy=false;
     if (!saved || !saved.ok) {screen.error=saved&&saved.error||'Fin à vérifier';r();return saved||{ok:false};}
@@ -3727,7 +3772,7 @@ function _parcoursScreenAnswer(key, value) {
   if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict) {
     return Promise.resolve({ok:false,error:'Réponse indisponible'});
   }
-  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question || question.key !== key || !question.choices.some(function(choice){ return choice[0] === value; })) {
     return Promise.resolve({ok:false,error:'Réponse invalide'});
   }
@@ -3778,7 +3823,7 @@ function _parcoursScreenTextAnswer(key, value) {
   if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict) {
     return Promise.resolve({ok:false,error:'Réponse indisponible'});
   }
-  var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question || question.key!==key || question.type!=='text' || typeof value!=='string' || !value.trim() || value.length>500) {
     return Promise.resolve({ok:false,error:'Écris le problème en quelques mots'});
   }
@@ -3816,7 +3861,7 @@ function _parcoursScreenSaveWeighing() {
   var screen=GERANT_PARCOURS_SCREEN, form=screen&&screen.weighingInput;
   if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict
     || !form || form.pending || form.stage!==2 || ['balance','ruban'].indexOf(form.method)<0 || form.method!==screen.weighingMethod) return Promise.resolve({ok:false,err:'Pesée indisponible'});
-  var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question || question.key!=='weighing' || question.animalId!==form.id || form.date!==screen.day) return Promise.resolve({ok:false,err:'Pesée indisponible'});
   var error=form.method==='balance'?_balanceWeighingValidationError(form):_tapeEstimateValidationError(form);
   if (error) {form.error=error;r();return Promise.resolve({ok:false,err:error});}
@@ -3861,7 +3906,7 @@ function _parcoursScreenSaveCare() {
   if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict || !form || form.pending) {
     return Promise.resolve({ok:false,err:'Soin indisponible'});
   }
-  var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question || question.key!=='protocol' || question.animalId!==form.id || question.eventId!==form.eventId || form.date!==screen.day) {
     return Promise.resolve({ok:false,err:'Soin indisponible'});
   }
@@ -3897,7 +3942,7 @@ function _parcoursScreenResolve(field, value) {
   if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict) {
     return Promise.resolve({ok:false,error:'Réponse indisponible'});
   }
-  var questions = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols);
+  var questions = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
   var assessment = BoanGerantParcours.assessDaily(screen.answers,{activeCount:screen.animals.length});
   if (screen.step < questions.length || assessment.outstanding[0] !== field
     || ['done','third_party'].indexOf(value) === -1) return Promise.resolve({ok:false,error:'Réponse invalide'});
@@ -3910,7 +3955,7 @@ function _parcoursScreenResolveWeighing(index, value) {
   var screen = GERANT_PARCOURS_SCREEN;
   if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict
     || !Array.isArray(screen.weighings) || !screen.weighings[index]) return Promise.resolve({ok:false,error:'Réponse indisponible'});
-  var questions=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols);
+  var questions=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
   var assessment=BoanGerantParcours.assessDaily(screen.answers,{activeCount:screen.animals.length});
   var id=screen.weighings[index];
   if (screen.step < questions.length || assessment.outstanding.length || assessment.outstandingWeighings[0]!==id
@@ -3925,7 +3970,7 @@ function _parcoursScreenResolveWeighing(index, value) {
 function _parcoursScreenWaitWeighing() {
   var screen=GERANT_PARCOURS_SCREEN;
   if (!_parcoursScreenCurrent(screen)||['balance','ruban'].indexOf(screen.weighingMethod)>=0) return Promise.resolve({ok:false});
-  var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question||question.key!=='weighing') return Promise.resolve({ok:false});
   var index=screen.weighings.indexOf(question.animalId);
   return _parcoursScreenAnswer('weighing','NON').then(function(result){
@@ -3939,7 +3984,7 @@ function _parcoursScreenResolveProtocol(taskIndex, animalIndex, value) {
     return Promise.resolve({ok:false,error:'Réponse indisponible'});
   }
   var task=screen.protocols[taskIndex], animalId=task.animals[animalIndex];
-  var questions=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols);
+  var questions=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
   var assessment=BoanGerantParcours.assessDaily(screen.answers,{activeCount:screen.animals.length});
   var pending=assessment.outstandingProtocols[0];
   if (screen.step<questions.length || assessment.outstanding.length || assessment.outstandingWeighings.length || !pending
@@ -3957,7 +4002,7 @@ function _parcoursScreenAskUnknown() {
   var screen = GERANT_PARCOURS_SCREEN;
   if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict
     || screen.day >= screen.requestedDay) return;
-  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question) return;
   screen.unknownQuestion=question.key;
   screen.confirmUnknown=true;
@@ -3967,7 +4012,7 @@ function _parcoursScreenConfirmUnknown() {
   var screen = GERANT_PARCOURS_SCREEN;
   if (!_parcoursScreenCurrent(screen) || !screen.confirmUnknown || screen.busy || screen.finished || screen.conflict
     || screen.day >= screen.requestedDay) return Promise.resolve({ok:false,error:'Réponse indisponible'});
-  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question || question.key !== screen.unknownQuestion) return Promise.resolve({ok:false,error:'Réponse invalide'});
   screen.busy=true; screen.error=''; r();
   return _parcoursSaveUnknown(screen.day,screen.answers,question.key,question.animalId,question.eventId).then(function(result){
@@ -3995,6 +4040,7 @@ function _parcoursScreenSync(screen) {
     if (!_parcoursScreenCurrent(screen)) return result;
     screen.syncing=false;
     screen.syncPromise=null;
+    screen.syncError=result&&result.error||'';
     var retry=screen.syncAgain;
     screen.syncAgain=false;
     r();
@@ -4018,7 +4064,7 @@ function _parcoursScreenSync(screen) {
 function _parcoursScreenPick(index) {
   var screen = GERANT_PARCOURS_SCREEN;
   if (!_parcoursScreenCurrent(screen)) return;
-  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols)[screen.step];
+  var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question || !question.choices[index]) return;
   return _parcoursScreenAnswer(question.key,question.choices[index][0]);
 }
@@ -4031,6 +4077,132 @@ function _parcoursScreenBack() {
 function _parcoursScreenRetry() {
   var screen = GERANT_PARCOURS_SCREEN;
   if (screen) return _parcoursScreenOpen(screen.requestedDay||screen.day);
+}
+function _parcoursOpenExtra(tab) {
+  var screen=GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.busy || S.sending || ['pesee','sante'].indexOf(tab)<0) return;
+  screen.extraForm=tab;
+  if (tab==='sante') {
+    if (!S.fsa.date) S.fsa.date=todayISO();
+    if (!S.fsa.res) S.fsa.res='En cours';
+    S.fsa.dec='NON';
+    S.fsa.sopLabel=''; S.fsa.sopId='';
+  } else {
+    var method=screen.weighingMethod==='ruban'?'tape':'balance';
+    var form=WEIGHING_UI[method];
+    if (screen.extraSaved) {
+      form.id=''; form.weight=''; form.tp=''; form.length=''; form.observation='';
+    }
+    form.date=todayISO();
+    if (method==='balance') form.time=_currentDakarTime();
+    screen.extraSaved=false;
+    WEIGHING_UI.error='';
+  }
+  S.msg='';
+  r();
+}
+function _parcoursCloseExtra() {
+  if (S.sending || WEIGHING_UI.saving || !GERANT_PARCOURS_SCREEN || GERANT_PARCOURS_SCREEN.extraSaving) return;
+  GERANT_PARCOURS_SCREEN.extraForm=false;
+  S.msg='';
+  r();
+}
+function _parcoursSaveExtraWeighing() {
+  var screen=GERANT_PARCOURS_SCREEN;
+  if (!screen || screen.extraForm!=='pesee' || WEIGHING_UI.saving || screen.extraSaving || screen.extraSaved) return Promise.resolve({ok:false});
+  var current=_parcoursScreenContext(screen.day);
+  if (!current || current.cycle!==screen.cycle || current.weighingMethod!==screen.weighingMethod) {
+    WEIGHING_UI.error='Les données ont changé. Reviens au questionnaire puis réessaie.';
+    r();
+    return Promise.resolve({ok:false,err:WEIGHING_UI.error});
+  }
+  var method=screen.weighingMethod==='ruban'?'tape':'balance',form=WEIGHING_UI[method];
+  if (current.animals.indexOf(form.id)<0) {
+    WEIGHING_UI.error='Choisis une bête active.';
+    r();
+    return Promise.resolve({ok:false,err:WEIGHING_UI.error});
+  }
+  if (_offlineWrites().some(function(item){
+    return item && (item.sid===SID.fondateur||item.sid===SID.gerant) && item.range==='Pesees_Suivi!A:I'
+      && Array.isArray(item.vals) && item.vals[0]===isoToFr(form.date) && item.vals[2]===form.id;
+  })) {
+    WEIGHING_UI.error='Une pesée de cette bête attend déjà son envoi.';
+    r();
+    return Promise.resolve({ok:false,pending:true});
+  }
+  screen.extraSaving=true;
+  return (method==='tape'?saveTapeEstimate():saveBalanceWeighing()).then(function(result){
+    screen.extraSaving=false;
+    if (result&&result.ok&&GERANT_PARCOURS_SCREEN===screen) screen.extraSaved=true;
+    r();
+    return result;
+  }).catch(function(error){
+    screen.extraSaving=false;
+    screen.extraSaved=true;
+    WEIGHING_UI.message='Envoi à vérifier auprès de la direction avant de ressaisir la pesée.';
+    r();
+    return {ok:false,err:error&&error.message||'Pesée à vérifier'};
+  });
+}
+function _parcoursSaveExtraCare() {
+  var screen=GERANT_PARCOURS_SCREEN,form=S.fsa;
+  var current=screen&&_parcoursScreenContext(screen.day);
+  if (!screen || screen.extraForm!=='sante' || !current || current.cycle!==screen.cycle || current.animals.indexOf(form.id)<0) {
+    S.msg='err:Choisis une bête active et réessaie.';
+    r();
+    return;
+  }
+  if (_offlineWrites().some(function(item){
+    return item && (item.sid===SID.fondateur||item.sid===SID.gerant) && item.range==='Sante_Mortalite!A:K'
+      && Array.isArray(item.vals) && item.vals[0]===isoToFr(form.date) && item.vals[1]===form.id
+      && item.vals[2]===form.sym;
+  })) {
+    S.msg='err:Ce soin attend déjà son envoi.';
+    r();
+    return;
+  }
+  return doSubmit('sante');
+}
+function _parcoursExtraAnimalSelect(screen,id,stateKey) {
+  return '<label>Bête<select style="width:100%;min-height:48px;margin:6px 0 12px" onchange="'+stateKey+'=this.value">'
+    +'<option value="">Choisir une bête</option>'
+    +screen.animals.map(function(animal){
+      return '<option value="'+_escHtml(animal)+'"'+(id===animal?' selected':'')+'>'+_escHtml(animal)+'</option>';
+    }).join('')+'</select></label>';
+}
+function _parcoursExtraHtml(screen) {
+  var disabled=S.sending||WEIGHING_UI.saving||screen.extraSaving;
+  var html='<div class="stitle">'+(screen.extraForm==='sante'?'Ajouter un soin':'Ajouter une pesée')+'</div>';
+  if (screen.extraForm==='sante') {
+    var care=S.fsa;
+    if (!care.date) care.date=todayISO();
+    if (!care.res) care.res='En cours';
+    care.dec='NON';
+    html+=_parcoursExtraAnimalSelect(screen,care.id,'S.fsa.id')
+      +'<label>Quel problème ?<input style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(care.sym)+'" oninput="S.fsa.sym=this.value"></label>'
+      +'<label>Quel soin a été fait ?<input style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(care.tra)+'" oninput="S.fsa.tra=this.value"></label>'
+      +'<div style="font-size:12px">Pour signaler un décès, reviens au questionnaire et indique un problème.</div>'
+      +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(disabled?'disabled ':'')+'onclick="_parcoursSaveExtraCare()">Enregistrer</button>'
+      +(S.msg?'<div style="margin-top:8px">'+_escHtml(S.msg.replace(/^(ok|err|sync):/,''))+'</div>':'');
+  } else if (['balance','ruban'].indexOf(screen.weighingMethod)<0) {
+    html+='<div>La direction doit choisir balance ou ruban avant la pesée.</div>';
+  } else {
+    var tape=screen.weighingMethod==='ruban',name=tape?'tape':'balance',form=WEIGHING_UI[name];
+    if (screen.extraSaved) {
+      html+='<div>'+_escHtml(WEIGHING_UI.message)+'</div>'
+        +(tape?'<div style="margin-top:8px">Poids estimé au ruban : '+_escHtml(String(Math.round(BoanWeightEstimation.estimateWeightFromTape(form.tp,form.length))))+' kg</div>':'');
+    } else {
+      html+=(tape?'<div style="margin-bottom:8px">Estimation au ruban</div>':'')
+        +_parcoursExtraAnimalSelect(screen,form.id,'WEIGHING_UI.'+name+'.id')
+        +(tape
+          ?'<label>Tour de poitrine (cm)<input type="number" inputmode="decimal" style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(form.tp)+'" oninput="WEIGHING_UI.tape.tp=this.value"></label>'
+            +'<label>Longueur du corps (cm)<input type="number" inputmode="decimal" style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(form.length)+'" oninput="WEIGHING_UI.tape.length=this.value"></label>'
+          :'<label>Poids (kg)<input type="number" inputmode="decimal" style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(form.weight)+'" oninput="WEIGHING_UI.balance.weight=this.value"></label>')
+        +(WEIGHING_UI.error?'<div class="al al-r">'+_escHtml(WEIGHING_UI.error)+'</div>':'')
+        +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(disabled?'disabled ':'')+'onclick="_parcoursSaveExtraWeighing()">Enregistrer</button>';
+    }
+  }
+  return html+'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(disabled?'disabled ':'')+'onclick="_parcoursCloseExtra()">Retour au questionnaire</button>';
 }
 function _parcoursRationHtml() {
   if (!CYCLE.initialized || !normalizeCycleDate(CYCLE.dateDebut)) return '<div>Ration indisponible. Appelle la direction.</div>';
@@ -4069,6 +4241,9 @@ function _parcoursScreenPage() {
   if (typeof GERANT_PARCOURS_RATION!=='undefined' && GERANT_PARCOURS_RATION) {
     return header+'<main class="cnt"><div class="card">'+_parcoursRationHtml()
       +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" onclick="GERANT_PARCOURS_RATION=false;r()">Retour</button></div>'+emergencyButton+'</main>';
+  }
+  if (GERANT_PARCOURS_SCREEN && GERANT_PARCOURS_SCREEN.extraForm) {
+    return header+'<main class="cnt"><div class="card">'+_parcoursExtraHtml(GERANT_PARCOURS_SCREEN)+'</div>'+emergencyButton+'</main>';
   }
   header+='<div class="cnt"><button type="button" class="btn-sec" style="width:100%;min-height:54px" onclick="GERANT_PARCOURS_RATION=true;r()">Ration du jour</button></div>';
   if (typeof BoanGerantParcours === 'undefined') return header+'<main class="cnt"><div class="al al-r">Impossible de continuer. Appelle la direction.</div>'+emergencyButton+'</main>';
@@ -4121,7 +4296,7 @@ function _parcoursScreenPage() {
       +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy||care.pending?'disabled ':'')+'onclick="GERANT_PARCOURS_SCREEN.careInput=null;_parcoursPersistInput(GERANT_PARCOURS_SCREEN,\'care\');r()">Retour</button>';
   }
   else {
-    var questions = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols);
+    var questions = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
     var current = questions[screen.step];
     if (!current) {
       var assessment = BoanGerantParcours.assessDaily(screen.answers,{activeCount:screen.animals.length,lastDeathPending:screen.lastDeathPending});
@@ -4153,17 +4328,19 @@ function _parcoursScreenPage() {
         body='<div class="stitle">Fiche incomplète</div><div>Il manque une réponse.</div>'
           +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursScreenBack()">Retour</button>';
       } else {
-        var reward=screen.weighings!==null&&screen.protocols!==null?BoanGerantParcours.completionResult(screen.answers,{day:screen.day,animals:screen.animals,
-          dueWeighings:screen.weighings,dueProtocols:screen.protocols,lastDeathPending:screen.lastDeathPending,late:screen.day!==screen.requestedDay}):null;
+        var reward=screen.weighings!==null&&screen.protocols!==null&&screen.sopDue!==null?BoanGerantParcours.completionResult(screen.answers,{day:screen.day,animals:screen.animals,
+          dueWeighings:screen.weighings,dueProtocols:screen.protocols,sopDue:screen.sopDue,lastDeathPending:screen.lastDeathPending,late:screen.day!==screen.requestedDay}):null;
         var unrecordedMeasurement=(Array.isArray(screen.answers.weighings)?screen.answers.weighings:[]).some(function(item){return item&&(item.value==='OUI'||item.resolution==='reported_done');})
           || (Array.isArray(screen.answers.protocols)?screen.answers.protocols:[]).some(function(item){return item&&(item.value==='OUI'||item.resolution==='reported_done');});
         body=screen.lastDeathPending
           ?'<div class="stitle">Décision de la direction attendue</div><div>Aucune bête n’est active pour les tâches. Appelle la direction; cette journée ne rapporte ni ne retire de points.</div>'
           :'<div class="stitle">Fiche du jour</div><div>Tes réponses sont enregistrées.</div>'
-          +(screen.weighings===null?'<div class="al al-o">Pesées à vérifier quand le réseau revient.</div>':'')
-          +(screen.protocols===null?'<div class="al al-o">Soins à vérifier quand le réseau revient.</div>':'')
+          +((screen.weighings===null||screen.protocols===null||screen.sopDue===null)
+            ?'<div class="al al-o">'+(ONLINE?'Les données nécessaires pour vérifier les pesées, soins et la checklist SOP ne sont pas disponibles.':'Hors ligne : les pesées, soins et la checklist SOP restent à vérifier.')+'</div>'
+              +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(_LIVE_LOADING?'disabled ':'')+'onclick="loadLiveData();r()">Réessayer la vérification</button>'
+            :'')
           +(reward?'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenFinish()">Terminer</button>'
-            :'<div class="al al-o">'+(unrecordedMeasurement?'Il manque une mesure ou un soin. Appelle la RGA.':'Vérifie chaque réponse pour terminer.')+'</div>'
+            :(screen.weighings===null||screen.protocols===null||screen.sopDue===null?'':'<div class="al al-o">'+(unrecordedMeasurement?'Il manque une mesure ou un soin. Appelle la RGA.':'Vérifie chaque réponse pour terminer.')+'</div>')
               +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursScreenBack()">Retour</button>');
       }
     } else if (current.key==='weighing' && ['balance','ruban'].indexOf(screen.weighingMethod)<0) {
@@ -4186,8 +4363,16 @@ function _parcoursScreenPage() {
     }
     body+='<div style="margin-top:12px;font-size:12px">'+(screen.pending?'Gardé sur ce téléphone. Envoi en attente.':screen.confirmed?'Envoyé':'Envoi à vérifier')+'</div>';
   }
+  if (screen && screen.pending && screen.syncError) {
+    body+='<div class="al al-o">Envoi à vérifier : '+_escHtml(screen.syncError)+'</div>'
+      +(ONLINE?'<button type="button" class="btn-sec" style="width:100%;min-height:48px" onclick="_parcoursScreenSync(GERANT_PARCOURS_SCREEN)">Réessayer l’envoi</button>':'');
+  }
   var scorePanel=screen&&screen.journal?_parcoursScorePanel(screen.cycle,normalizeCycleDate(CYCLE.dateDebut),screen.journal,!screen.confirmed||screen.pending>0):'';
-  return header+'<main class="cnt"><div class="card">'+scorePanel+body+'</div>'+emergencyButton+'</main>';
+  var extraActions=screen&&!screen.loading&&!screen.conflict
+    ?'<div style="display:flex;gap:8px;margin-top:12px">'
+      +'<button type="button" class="btn-sec" style="flex:1;min-height:54px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursOpenExtra(\'pesee\')">Ajouter une pesée</button>'
+      +'<button type="button" class="btn-sec" style="flex:1;min-height:54px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursOpenExtra(\'sante\')">Ajouter un soin</button></div>':'';
+  return header+'<main class="cnt"><div class="card">'+scorePanel+body+'</div>'+extraActions+emergencyButton+'</main>';
 }
 
 function sheetsProxyClear(sid, range) {
@@ -4643,6 +4828,8 @@ function loadLiveData() {
   if (_LIVE_LOADING) return; // évite 2 chargements Sheets simultanés (auto-refresh + submit)
   _LIVE_LOADING = true;
   LIVE.source = 'loading';
+  LIVE._parcoursData = null;
+  LIVE._parcoursChecked = false;
   LIVE._readWarnings = [];
   if (_offlineWrites().length) LIVE._readWarnings.push('écritures locales en attente');
 
@@ -4684,6 +4871,8 @@ function loadLiveData() {
   var sidCommerciale = SID.commerciale;
   var _canReadPrivateOps = ['fondateur','rga'].indexOf(S.user)!==-1;
   var _isCommerciale = S.user==='commerciale';
+  var _parcoursCycleConfirmed = false;
+  var _parcoursTypedConfirmed = false;
 
   function _uniqSidsLocal(arr) {
     var out = [];
@@ -4745,6 +4934,7 @@ function loadLiveData() {
           }
         });
         var rows = _bestRow ? [_bestRow] : null;
+        _parcoursCycleConfirmed = !!(_bestRow && normalizeCycleDate(_bestRow[0]));
 
         // Fusion Config_App multi-SID : cycleDebut = plus récente, autres clés = première valeur non vide
         var _appMap = {};
@@ -4938,6 +5128,7 @@ function loadLiveData() {
     }
     function _readOptionalFromAny(range,sids) {
       return _readSharedRows(range,sids).then(function(result){
+        if (range==='Pesees_Suivi!A4:I500') _parcoursTypedConfirmed = result.confirmed;
         return _includePendingWrites(result.rows,range);
       });
     }
@@ -5127,6 +5318,24 @@ function loadLiveData() {
         });
         LIVE.loaded = true;
       }
+
+          var _parcoursRequiredRanges=['Config_Cycle!A1:S1','Config_App!A:B','Pesees!A4:I200',
+            'Sante_Mortalite!A5:K200','Ventes_Betes!A4:K200','Incidents!A5:G200'];
+      if (S.user==='gerant' && typeof BoanGerantParcours!=='undefined' && _parcoursCycleConfirmed && _parcoursTypedConfirmed && !_parcoursHasPendingSourceWrites()
+        && Number(CYCLE.numCycle)>=1 && Number(CYCLE.numCycle)<=999999 && Math.floor(Number(CYCLE.numCycle))===Number(CYCLE.numCycle)
+        && !_parcoursRequiredRanges.some(function(range){return LIVE._readWarnings.indexOf(range)>=0;})
+        && Array.isArray(rowsSante) && Array.isArray(LIVE.pesees)) {
+        LIVE._parcoursData={
+          cycle:BoanGerantParcours.cycleKey(normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle),
+          pesees:LIVE.pesees.slice(),
+          sops:Array.isArray(results[10]) && LIVE._readWarnings.indexOf('SOP_Check!A4:H200')<0
+            ? results[10].filter(function(row){return row&&row[0];}).map(function(row){return row[0];}) : null,
+          health:rowsSante.filter(function(row){return row&&row[0]&&apresDebut(row[0]);}).map(function(row){
+            return {type:'sante',date:row[0],id:String(row[1]||'').trim(),sopLabel:row[9]||'',sopId:row[10]||''};
+          })
+        };
+      }
+      if (S.user==='gerant') LIVE._parcoursChecked=true;
 
       // Stock_Nourriture → MOCK.stock + SPARK.stk (filtré par début de cycle)
       if (rowsStock !== null) {
@@ -5568,7 +5777,7 @@ function _appendTypedWeighingRow(values) {
       var founderResult=results[founderIndex];
       if (!founderResult||!founderResult.ok) return founderResult||{ok:false,err:'Écriture du suivi des pesées échouée'};
       var failures=results.filter(function(result,index){return index!==founderIndex&&(!result||!result.ok);});
-      return {ok:true,pending:results.some(function(result){return result&&result.pending;}),err:failures.length?'Pesée conservée dans le classeur Fondateur; miroir Gérant à synchroniser':''};
+      return {ok:true,pending:results.some(function(result){return result&&result.pending;}),err:failures.length?'Copie Gérant non enregistrée; contacter la direction':''};
     }).catch(function(error){return{ok:false,err:error&&error.message||'Erreur de synchronisation'};});
 }
 
@@ -5585,7 +5794,8 @@ function saveBalanceWeighing() {
     if (WEIGHING_UI!==weighingState) return result;
     WEIGHING_UI.saving=false;
     if (!result||!result.ok) { WEIGHING_UI.error=result&&result.err||'Pesée non enregistrée'; r(); return result||{ok:false}; }
-    WEIGHING_UI.message=result.pending?'Pesée réelle conservée; synchronisation en attente':'Pesée réelle enregistrée';
+    WEIGHING_UI.message=(result.pending?'Pesée réelle conservée; synchronisation en attente':'Pesée réelle enregistrée')
+      +(result.err?' — '+result.err:'');
     WEIGHING_UI.mode='';
     return loadPesees().then(function(){if(WEIGHING_UI===weighingState)return loadTypedWeighingHistory(form.id);}).then(function(){
       if(WEIGHING_UI===weighingState)r();
@@ -5607,7 +5817,8 @@ function saveTapeEstimate() {
     if (WEIGHING_UI!==weighingState) return result;
     WEIGHING_UI.saving=false;
     if (!result||!result.ok) { WEIGHING_UI.error=result&&result.err||'Estimation non enregistrée'; r(); return result||{ok:false}; }
-    WEIGHING_UI.message=result.pending?'Estimation conservée; synchronisation en attente':'Estimation enregistrée';
+    WEIGHING_UI.message=(result.pending?'Estimation conservée; synchronisation en attente':'Estimation enregistrée')
+      +(result.err?' — '+result.err:'');
     WEIGHING_UI.mode='';
     return loadPesees().then(function(){if(WEIGHING_UI===weighingState)return loadTypedWeighingHistory(form.id);}).then(function(){
       if(WEIGHING_UI===weighingState)r();
@@ -5851,6 +6062,11 @@ function _saleValidationError(form) {
 }
 
 function doSubmit(type) {
+  if (type==='sante' && S.user==='gerant' && GERANT_PARCOURS_SCREEN && GERANT_PARCOURS_SCREEN.extraForm && S.fsa.dec!=='NON') {
+    S.msg='err:Signaler un décès dans le questionnaire pour validation par la direction.';
+    r();
+    return Promise.resolve({ok:false,err:'Décès à signaler dans le questionnaire'});
+  }
   if (type==='stock' && S.user!=='fondateur') {
     S.msg='err:Le stock est en lecture seule pour le Gérant — contacter le Fondateur';
     r();
@@ -6110,8 +6326,8 @@ function _submitActual(type) {
               ok:true,
               pending:mirrorPending,
               err:mirrorFailures.length
-                ? 'Écriture Fondateur confirmée; copie(s) miroir en échec'+(mirrorFailures[0]&&mirrorFailures[0].err?': '+mirrorFailures[0].err:'')
-                : (mirrorPending?'Écriture Fondateur confirmée; synchronisation miroir en attente':'')
+                ? (founderResult.pending?'Envoi Fondateur en attente':'Écriture Fondateur confirmée')+'; copie(s) miroir en échec'+(mirrorFailures[0]&&mirrorFailures[0].err?': '+mirrorFailures[0].err:'')
+                : (founderResult.pending?'Envoi Fondateur en attente':mirrorPending?'Écriture Fondateur confirmée; synchronisation miroir en attente':'')
             };
           }
           return {ok:false,err:'Ecriture du classeur Fondateur échouée'+(founderResult&&founderResult.err?': '+founderResult.err:'')};
@@ -6857,11 +7073,13 @@ function loadPesees() {
   ]).then(function(results) {
     var legacyResult=results[0],typedResult=results[1];
     var pendingTyped=typeof _offlineWrites==='function'&&_offlineWrites().some(function(item){return item&&item.range&&item.range.split('!')[0]==='Pesees_Suivi'&&Array.isArray(item.vals);});
+    if (LIVE._parcoursData && (!legacyResult.confirmed || !typedResult.confirmed || pendingTyped)) LIVE._parcoursData=null;
     if (!legacyResult.rows&&!typedResult.rows&&!pendingTyped) return;
     if (!legacyResult.confirmed || !typedResult.confirmed) LIVE.source='partial';
     var raw=_mergeGmqPesees(legacyResult.rows,typedResult.rows);
     _applyGmqToPesees(raw);
     LIVE.pesees=raw;
+    if (LIVE._parcoursData) LIVE._parcoursData.pesees=raw.slice();
     _refreshGmqFromPesees(raw);
 
     // IDs uniques — seed avec CYCLE.betes ou fallback B01..BNN pour ne jamais perdre les bêtes non encore pesées
@@ -6964,6 +7182,10 @@ function refreshActorData(forcePrices) {
   LIVE.source='loading';
   r();
   return Promise.resolve(loadLiveData()).then(function(){
+    if (['fondateur','rga'].indexOf(S.user)!==-1) {
+      GERANT_PARCOURS_MONITOR=null;
+      if (S.page==='app' && S.tab==='dashboard') r();
+    }
     if (['fondateur','commerciale','rga'].indexOf(S.user)!==-1) {
       loadPrix(!!forcePrices);
       loadAlimPrix(!!forcePrices);
@@ -11271,13 +11493,6 @@ function viewDash(){
   // Quand 0 (pas de pesées) : kcard-warn + kval-warn → orange "pas de données" 
   var gmqC  = _gmqDisplay > 0 ? (_gmqDisplay>=_gc?'kval-ok':_gmqDisplay>=_gw?'kval-warn':'kval-crit') : 'kval-warn';
   var gmqBg = _gmqDisplay > 0 ? (_gmqDisplay>=_gc?'kcard-ok':_gmqDisplay>=_gw?'kcard-warn':'kcard-crit') : 'kcard-warn';
-  var stkC=MOCK.stock>=4?'kval-ok':MOCK.stock>=2?'kval-warn':'kval-crit';
-  var _trSeuil=_treasuryFloor();
-  var trC =MOCK.treso>=_trSeuil?'kval-ok':'kval-crit';
-  var stkBg=MOCK.stock>=4?'kcard-ok':MOCK.stock>=2?'kcard-warn':'kcard-crit';
-  var trBg =MOCK.treso>=_trSeuil?'kcard-ok':'kcard-crit';
-  var _joursEcoules = _joursDepuisDebut();
-  var _tresoNette = Math.max(0, MOCK.treso);
   var _dernPeseeJours = (function(){
     var _dateDernierePesee = _dashboardLatestDate('pesee');
     if (!_dateDernierePesee) return null;
@@ -11288,15 +11503,6 @@ function viewDash(){
     var _nwD = new Date(Date.UTC(_ndD.year, _ndD.month-1, _ndD.day));
     return Math.max(0, Math.round((_nwD - _dD) / 86400000));
   })();
-  // Dépenses proratisées depuis les charges du simulateur (alim + gardien + vét + imprévus)
-  var _simDep = _calcDepSim();
-  var _ventesTreso=(LIVE.ventes||[]).reduce(function(sum,sale){return sum+(Number(sale.total)||0);},0);
-  var _tresoMetrics=_treasuryExpenseMetrics(CYCLE.capital,_ventesTreso,_tresoNette,MOCK.tresoSource,_simDep);
-  var _hasRealTreso=_tresoMetrics.hasRealTreso;
-  var _depADate=_tresoMetrics.expenses;
-  var _depRecurrADate=_tresoMetrics.recurringExpenses;
-  var _budgetJour = _joursEcoules >= 7 && _depRecurrADate!==null ? Math.round(_depRecurrADate / _joursEcoules) : null;
-  var _budgetJourCible = _simDep.joursTotal > 0 ? Math.round((_simDep.total - _simDep.veau - _simDep.trans - (_simDep.assur||0) - (_simDep.mat||0) - (_simDep.prospect||0) - (_simDep.foirail||0)) / _simDep.joursTotal) : null;
   // Alertes (recalculées ici pour rester dans le scope viewDash)
   var _semRest = Math.max(0, totalSemCycle - semActuelle);
   var _alertFinCycle = (S.user==='fondateur'||S.user==='rga') && _semRest <= 2 && CYCLE.dateDebut;
@@ -11325,75 +11531,6 @@ function viewDash(){
   })();
   setTimeout(animateCounters, 50);
 
-  // ── BLOC RENTABILITÉ — réponse en un chiffre ──
-  var _rentaHtml = '';
-  if ((S.user==='fondateur'||S.user==='rga') && CYCLE.capital > 0 && (CYCLE.objectifPrix||0) > 0) {
-    var _simD    = _calcDepSim();
-    var _pc      = CYCLE.poidsCible || 400;
-    // Prix : utilise le dernier cours saisi au foirail si disponible, sinon l'objectif initial
-    var _dernierPrixEntry = _livePrixMax();
-    var _dernierPrix = _dernierPrixEntry ? _dernierPrixEntry.moy : null;
-    var _op      = (_dernierPrix && _dernierPrix > 0) ? _dernierPrix : (CYCLE.objectifPrix || 2000);
-    var _opLabel = (_dernierPrix && _dernierPrix > 0) ? 'marché live' : 'objectif';
-    var _nb      = MOCK.betes || (CYCLE.nbBetes||4);
-    var _caProj  = _nb * _pc * _op;
-    var _chargesT = _simD.total;
-    var _marge   = _caProj - _chargesT;
-    var _roi     = CYCLE.capital > 0 ? Math.round(_marge / CYCLE.capital * 100) : null;
-    var _seuilPrix = _nb > 0 && _pc > 0 ? Math.round(_chargesT / (_nb * _pc)) : null;
-    var _prixOk  = _seuilPrix && _dernierPrix ? _dernierPrix >= _seuilPrix : null;
-    // Niveau de confiance : GMQ + mortalité + tréso
-    var _gc2 = CYCLE.gmqCible || 1, _gw2 = CYCLE.gmqWarn || 0.8;
-    var _nbBetesInit = CYCLE.nbBetes || 4;
-    var _mortPct = _nbBetesInit > 0 ? Math.round(((_nbBetesInit - _nb) / _nbBetesInit) * 100) : 0;
-    var _confScore = 0;
-    if (_gmqDisplay >= _gc2) _confScore += 2; else if (_gmqDisplay >= _gw2) _confScore += 1;
-    if (_mortPct === 0) _confScore += 1;
-    if (MOCK.treso >= _treasuryFloor()*2) _confScore += 1;
-    var _confLabel = _projectionConfidenceLabel(_marge,_confScore);
-    var _margeBg   = _marge > 0 ? 'linear-gradient(135deg,#0d2a0d,#132813)' : _marge > -50000 ? 'linear-gradient(135deg,#2a1800,#1f1200)' : 'linear-gradient(135deg,#2a0808,#1f0505)';
-    var _margeBdr  = _marge > 0 ? '#2a6a2a' : _marge > -50000 ? '#6a3a00' : '#6a1010';
-    var _margeCol  = _marge > 0 ? '#4caf50' : _marge > -50000 ? '#ff9800' : '#f44336';
-    var _margeSign = _marge > 0 ? '+' : '';
-    var _semRestT  = Math.max(0, totalSemCycle - semActuelle);
-    _rentaHtml = '<div style="background:'+_margeBg+';border:1px solid '+_margeBdr+';border-radius:14px;padding:16px 18px;margin-bottom:14px;position:relative;overflow:hidden">'
-      +'<div style="position:absolute;right:-20px;top:-20px;width:80px;height:80px;border-radius:50%;background:rgba(255,255,255,0.03)"></div>'
-      +'<div style="font-size:10px;color:#88aa88;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Rentabilité projetée — fin de cycle'+(_dernierPrix?' <span style="font-size:9px;background:#1a2e1a;color:#4caf50;padding:1px 5px;border-radius:5px;font-weight:600">🟢 '+_opLabel+'</span>':'')+'</div>'
-      +'<div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:10px">'
-      +'<div><div style="font-size:32px;font-weight:900;color:'+_margeCol+';line-height:1">'+_margeSign+fmt(Math.round(_marge/1000))+'k</div>'
-      +'<div style="font-size:11px;color:#7a9a7a;margin-top:2px">FCFA marge brute</div></div>'
-      +(_roi!==null?'<div style="background:rgba(255,255,255,0.05);border-radius:8px;padding:6px 12px;text-align:center">'
-        +'<div style="font-size:20px;font-weight:800;color:'+_margeCol+'">'+(_roi>0?'+':'')+_roi+'%</div>'
-        +'<div style="font-size:10px;color:#7a9a7a">ROI</div></div>':'')
-      +'</div>'
-      +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
-      +'<div style="font-size:11px;color:#88aa88;background:rgba(255,255,255,0.04);border-radius:6px;padding:4px 10px">CA projeté : '+fmt(Math.round(_caProj/1000))+'k FCFA</div>'
-      +'<div style="font-size:11px;color:#88aa88;background:rgba(255,255,255,0.04);border-radius:6px;padding:4px 10px">Charges : '+fmt(Math.round(_chargesT/1000))+'k FCFA</div>'
-      +'<div style="font-size:11px;color:#88aa88;background:rgba(255,255,255,0.04);border-radius:6px;padding:4px 10px">'+_semRestT+' sem. restantes</div>'
-      +'</div>'
-      +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
-      +(_seuilPrix?'<div style="font-size:11px;color:'+(_prixOk===false?'#ff9800':_prixOk===true?'#4caf50':'#88aa88')+';font-weight:600">Seuil rentabilité : '+fmt(_seuilPrix)+' FCFA/kg'
-        +(_dernierPrix?' (foirail : '+fmt(Math.round(_dernierPrix))+(_prixOk===false?' ⚠️':' ✅')+')':'')+'</div>':'')
-      +(function(){
-        var _mpb = CYCLE.margeParBeteMin || 80000;
-        var _crm = CYCLE.coutRevientMax || 1100;
-        var _margeParBete = _nb > 0 ? Math.round(_marge / _nb) : null;
-        var _gainKgTotal = _nb * Math.max(0, (_pc) - (CYCLE.poidsDepart||270));
-        var _coutKg = _gainKgTotal > 0 ? Math.round(_chargesT / _gainKgTotal) : null;
-        var _mpbStr = _margeParBete !== null ? (_margeParBete >= _mpb
-          ? '<span style="font-size:11px;color:#4caf50">✅ Marge/bête : '+fmt(Math.round(_margeParBete/1000))+'k ≥ obj. '+fmt(Math.round(_mpb/1000))+'k</span>'
-          : '<span style="font-size:11px;color:#ff9800">⚠️ Marge/bête : '+fmt(Math.round(_margeParBete/1000))+'k &lt; obj. '+fmt(Math.round(_mpb/1000))+'k</span>') : '';
-        var _crStr = _coutKg !== null ? (_coutKg <= _crm
-          ? '<span style="font-size:11px;color:#4caf50">✅ Coût/kg gain : '+fmt(_coutKg)+' FCFA</span>'
-          : '<span style="font-size:11px;color:#f44336">⚠️ Coût/kg gain : '+fmt(_coutKg)+' &gt; max '+fmt(_crm)+'</span>') : '';
-        if (!_mpbStr && !_crStr) return '';
-        return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">'+_mpbStr+_crStr+'</div>';
-      })()
-      +'<div style="font-size:11px;color:#88aa88">'+_confLabel+'</div>'
-      +'</div>'
-      +'</div>';
-  }
-
   var _numCycle = CYCLE.numCycle || ((Array.isArray(LIVE._histCycles) && LIVE._histCycles.length > 0) ? LIVE._histCycles.length + 1 : 1);
   var _heroRole = S.user==='gerant' ? 'Tableau de bord gerant' : S.user==='fondateur' ? 'Vue ensemble fondateur' : 'Tableau de bord';
   var _rgaUrgentBanner = (function(){
@@ -11410,18 +11547,18 @@ function viewDash(){
       +'<div style="font-size:12px;color:#ffb3b3;text-transform:uppercase;letter-spacing:.06em;font-weight:800">🚨 Action immédiate RGA</div>'
       +'<div style="font-size:16px;color:#fff;font-weight:800;margin-top:4px">'+_n+' vente'+(_n>1?'s':'')+' à traiter avec la CNAAS</div>'
       +'<div style="font-size:12px;color:#ffd0d0;margin-top:3px">Appeler la CNAAS puis valider "Fait" pour fermer l\'alerte.</div>'
+      +(S._cnaasError?'<div style="color:#ffd0d0;margin-top:8px">'+_escHtml(S._cnaasError)+'</div>':'')
       +(_top.id ? '<div style="font-size:12px;color:#ffdddd;margin-top:6px">Dossier prioritaire: <strong>'+_escHtml(_top.id)+'</strong>'+(_top.dateVente?' · '+_escHtml(_top.dateVente):'')+'</div>' : '')
       +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
       +(_tel
         ? '<a href="tel:'+_tel+'" style="text-decoration:none;background:#7a3a10;border:1px solid #9a5a20;border-radius:8px;color:#fff;font-size:13px;padding:8px 10px;font-weight:700">📞 Appeler CNAAS</a>'
         : '<button onclick="_callCnaasNow()" style="background:#7a3a10;border-color:#9a5a20;color:#fff;font-size:13px;padding:8px 10px;width:auto">📞 Appeler CNAAS</button>')
-      +(_top.id ? '<button onclick="_markVenteCnaasDone(\''+_idEsc+'\',\''+_dEsc+'\',\''+_cycleEsc+'\')" style="background:#1a3a1a;border-color:#2d6a2d;color:#88dd88;font-size:13px;padding:8px 10px;width:auto">✓ Fait</button>' : '')
+      +(_top.id ? '<button '+(S._cnaasSaving?'disabled ':'')+'onclick="_markVenteCnaasDone(\''+_idEsc+'\',\''+_dEsc+'\',\''+_cycleEsc+'\')" style="background:#1a3a1a;border-color:#2d6a2d;color:#88dd88;font-size:13px;padding:8px 10px;width:auto">✓ Fait</button>' : '')
       +'<button onclick="chTab(\'livrables\');chSub(\'ventes\');r()" style="background:#f44336;border-color:#f44336;color:#fff;font-size:13px;padding:8px 10px;width:auto">Ouvrir les ventes</button>'
       +'</div>'
       +'</div>';
   })();
   return '<div class="cnt">'
-    +_rentaHtml
     +_rgaUrgentBanner
     +'<div style="background:linear-gradient(135deg,#142714,#0d1f0d);border-radius:14px;padding:16px 18px;margin-bottom:18px;border:1px solid #2a5a2a;position:relative;overflow:hidden">'
     +'<div style="position:absolute;right:-24px;top:-24px;width:100px;height:100px;border-radius:50%;background:rgba(45,106,45,0.12)"></div>'
@@ -11561,10 +11698,7 @@ function viewDash(){
           +'<div class="sparkline-wrap">'+sparkline(SPARK.betes,_scCol)+'</div>'
           +'</div>';
       }
-          if (S.user==='commerciale') return '';
-      return '<div class="kcard '+trBg+'">'
-        +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">Trésorerie</div><div class="'+trC+'" style="font-size:26px;font-weight:700" data-count="'+Math.round(MOCK.treso/1000)+'">'+Math.round(MOCK.treso/1000)+'</div>'+(_budgetJour!==null?'<div style="font-size:11px;margin-top:4px;color:'+(_budgetJour<=(_budgetJourCible||9999)?'#4caf50':'#f44336')+'">'+fmt(_budgetJour)+' FCFA/j'+(_budgetJourCible?' (cible '+fmt(_budgetJourCible)+'FCFA/j)':'')+'</div>':'<div style="font-size:11px;margin-top:4px;color:'+gc('tr',MOCK.treso)+'">k FCFA — Min. '+Math.round(_trSeuil/1000)+'k</div>')+'<div class="sparkline-wrap">'+sparkline(SPARK.treso.map(function(v){return v/1000;}),gc('tr',MOCK.treso))+'</div>'
-        +'</div>';
+      return '';
     })()
     +'</div>'
     +'<div class="card">'
@@ -11654,28 +11788,11 @@ function viewDash(){
       if(_hasStockData()) return '<div class="al al-r">🔴 Stock critique — couverture inférieure à 1 semaine, réapprovisionner maintenant</div>';
       return '<div class="al al-o">⚠️ Stock inconnu — saisir les stocks dans l\'onglet Stock</div>';
     })()
-    +(S.user==='commerciale'?'':(_tresoMetrics.oneShotMismatch
-      ? '<div class="al al-o">⚠️ Le KPI indique '+fmt(_depADate)+' FCFA de dépenses, moins que les charges ponctuelles estimées ('+fmt(_tresoMetrics.oneShot)+' FCFA) ; burn rate masqué. Vérifier le capital et les achats réellement payés.</div>'
-      : '')+(MOCK.treso>=_trSeuil
-      ?'<div class="al al-g">Trésorerie '+Math.round(MOCK.treso/1000)+'k FCFA — OK'+(_budgetJour!==null&&_budgetJourCible?'  · '+fmt(_budgetJour)+' FCFA/j brûlés (cible : '+fmt(_budgetJourCible)+' FCFA/j)':'')+'</div>'
-      :'<div class="al al-r">🔴 Trésorerie '+Math.round(MOCK.treso/1000)+'k — SOUS LE PLANCHER ('+Math.round(_trSeuil/1000)+'k)'+(_budgetJour!==null&&_budgetJourCible?' · '+fmt(_budgetJour)+' FCFA/j brûlés':'')+'</div>'))
     +_venteCnaasBannerHtml()
     +(_alertGmqChute ? '<div class="al al-r">📉 Alerte : GMQ en chute 2 semaines consécutives — vérifier alimentation et état de santé.</div>' : '')
     +(_alertFinCycle ? '<div class="al al-o">⏰ Fin de cycle dans '+_semRest+' sem. — préparer la vente dès maintenant.</div>' : '')
     +(_alertMeteo ? '<div class="al al-o">🌡️ Chaleur extrême '+METEO.temp+'°C — Augmenter les points d\'eau et l\'ombrage.</div>' : '')
     +(function(){ var _inc=(LIVE.incidents||[]).filter(function(i){return i.clos!=='OUI';}); return _inc.length ? '<div class="al al-r">⚠️ '+_inc.length+' incident(s) ouvert(s) — traiter en priorité (impact score santé).</div>' : ''; })()
-    +(function(){
-      if (S.user!=='fondateur'&&S.user!=='rga') return '';
-      if (!CYCLE.capital||!(CYCLE.objectifPrix)) return '';
-      var _sd2  = _calcDepSim();
-      var _pc2  = CYCLE.poidsCible||400;
-      var _nb2  = MOCK.betes||(CYCLE.nbBetes||4);
-      var _seuil2 = _nb2>0&&_pc2>0 ? Math.round(_sd2.total/(_nb2*_pc2)) : null;
-      var _dp2  = (function(){ var _e=_livePrixMax(); return _e?_e.moy:null; })();
-      if (!_seuil2||!_dp2) return '';
-      if (_dp2 < _seuil2) return '<div class="al al-r">💸 Prix foirail actuel ('+fmt(Math.round(_dp2))+' FCFA/kg) SOUS le seuil de rentabilité ('+fmt(_seuil2)+' FCFA/kg) — reports de vente recommandé.</div>';
-      return '<div class="al al-g">✅ Prix foirail ('+fmt(Math.round(_dp2))+' FCFA/kg) au-dessus du seuil de rentabilité ('+fmt(_seuil2)+' FCFA/kg).</div>';
-    })()
     +'<div class="sep"></div>'
     +(function(){
       if(!_hasStockData()) return '';
@@ -13723,7 +13840,16 @@ function shareRapport(txt, title) {
   }
 }
 
+function _initMarketFormDates() {
+  [S.fm,S.falim,S.fv].forEach(function(form){
+    if (!form._dateInitialized) {
+      if (!form.date) form.date=todayISO();
+      form._dateInitialized=true;
+    }
+  });
+}
 function viewMarche(){
+  _initMarketFormDates();
   var _u = S.user;
   var subs=[['prix','Prix foirail']];
   if(_u==='fondateur'||_u==='commerciale'||_u==='rga') subs.push(['alim','Prix aliments']);
@@ -13936,7 +14062,7 @@ function viewMarche(){
       +'<div class="sep"></div>'
       +'<div class="card">'
       +'<div class="frow">'
-      +'<div class="fg"><label>Date</label><input type="date" value="'+(S.fm.date||todayISO())+'" oninput="S.fm.date=this.value"></div>'
+      +'<div class="fg"><label>Date</label><input type="date" value="'+S.fm.date+'" oninput="S.fm.date=this.value"></div>'
       +'<div class="fg"><label>Foirail</label><select onchange="S.fm.foi=this.value;r()"><option'+(S.fm.foi==='Thiès'||!S.fm.foi?' selected':'')+'>Thiès</option><option'+(S.fm.foi==='Tivaouane'?' selected':'')+'>Tivaouane</option><option'+(S.fm.foi==='Diourbel'?' selected':'')+'>Diourbel</option><option'+(S.fm.foi==='Autre'||!['Thiès','Tivaouane','Diourbel',''].includes(S.fm.foi)&&S.fm.foi?' selected':'')+'>Autre</option></select></div>'
       +'</div>'
       +(S.fm.foi==='Autre'||(!['Thiès','Tivaouane','Diourbel',''].includes(S.fm.foi)&&S.fm.foi)
@@ -14603,7 +14729,7 @@ function viewMarche(){
       +'<div class="sep"></div>'
       +'<div class="card">'
       +'<div class="frow">'
-      +'<div class="fg"><label>Date</label><input type="date" value="'+(fa.date||todayISO())+'" oninput="S.falim.date=this.value"></div>'
+      +'<div class="fg"><label>Date</label><input type="date" value="'+fa.date+'" oninput="S.falim.date=this.value"></div>'
       +'<div class="fg"><label>Type d\'aliment</label><input list="dl-alim-modal" placeholder="Maïs pilé, Ripas, Koray..." value="'+(fa.type||'')+'" oninput="S.falim.type=this.value" autocomplete="off"></div>'
       +'</div>'
       +'<div class="fg"><label>Prix (FCFA/kg)</label><input type="number" inputmode="decimal" placeholder="ex: 185" value="'+(fa.prix||'')+'" oninput="S.falim.prix=this.value"></div>'
@@ -14617,7 +14743,7 @@ function viewMarche(){
     // Pré-remplir prixKg avec l'objectif si vide (cohérence state/affichage)
     if (!S.fv.prixKg && CYCLE.objectifPrix) S.fv.prixKg = String(CYCLE.objectifPrix);
     var fv = S.fv;
-    var _tdV = fv.date || todayISO();
+    var _tdV = fv.date;
     // Bêtes actives (non décédées, non vendues)
     var _bActV = (CYCLE.betes && CYCLE.betes.length
       ? CYCLE.betes.filter(function(b){ return (LIVE.deceased||[]).indexOf(b.id)===-1&&(LIVE.sold||[]).indexOf(b.id)===-1; })

@@ -22,6 +22,14 @@ function sameIdentity(sheet,left,right) {
   return String(left[0]||'')===String(right[0]||'');
 }
 
+function weeklyAlert(stock,incident) {
+  var hasStock=stock!==null&&stock!==undefined&&String(stock).trim()!=='';
+  var weeks=Number(stock);
+  if (incident==='OUI'||(hasStock&&isFinite(weeks)&&weeks>=0&&weeks<2)) return 'APPELER DIRECTION';
+  if (!hasStock||!isFinite(weeks)||weeks<0) return 'STOCK INCONNU — INVENTAIRE À SAISIR';
+  return weeks<4?'PRÉPARER LE RÉAPPROVISIONNEMENT':'SEMAINE OK';
+}
+
 function encodeRange(sheet, range) {
   return encodeURIComponent(sheet)+range.slice(sheet.length);
 }
@@ -61,15 +69,67 @@ async function writeProjections(options) {
     } catch (error) { return {ok:false,status:502,error:'Lecture de la fiche existante impossible'}; }
     if (!readResponse.ok||!readData||readData.error) return {ok:false,status:502,error:'Lecture de la fiche existante impossible'};
     var rows=Array.isArray(readData.values)?readData.values:[];
-    var existingIndex=-1;
+    var existingIndex=-1,identityCount=0;
     for (var rowIndex=0;rowIndex<rows.length;rowIndex++) {
-      if (sameIdentity(projection.sheet,rows[rowIndex],projection.values)) { existingIndex=rowIndex; break; }
+      if (sameIdentity(projection.sheet,rows[rowIndex],projection.values)) {
+        existingIndex=rowIndex;
+        identityCount++;
+        if (projection.sheet!=='Fiche_Quotidienne'&&projection.sheet!=='Hebdomadaire') break;
+      }
+    }
+    if (identityCount>1 && (projection.sheet==='Fiche_Quotidienne'||projection.sheet==='Hebdomadaire')) {
+      return {ok:false,status:409,error:'Plusieurs fiches existent pour cette période; vérification requise'};
     }
     if (existingIndex>=0) {
       var existing=rows[existingIndex];
       var closedIncident=projection.sheet==='Incidents' && String(existing[6]||'').trim().toUpperCase()==='OUI'
         && projection.values[6]==='NON' && sameRow(existing,projection.values.slice(0,5));
-      if (!sameRow(existing,projection.values) && !closedIncident) return {ok:false,status:409,error:'Une fiche différente existe déjà pour cette date'};
+      var weeklyMerge=projection.sheet==='Hebdomadaire'&&options.mergeWeeklyFiche===true;
+      var weeklyValues=weeklyMerge?projection.values.slice():null;
+      if (weeklyMerge) {
+        weeklyValues[3]=existing[3];
+        weeklyValues[6]=weeklyAlert(existing[3],weeklyValues[4]);
+      }
+      if (!sameRow(existing,weeklyValues||projection.values) && !closedIncident) {
+        if (weeklyMerge) {
+          var weeklyRow=bounds.start+existingIndex;
+          var weeklyRange=projection.sheet+'!A'+weeklyRow+':H'+weeklyRow;
+          var weeklyAllowed=authorize(weeklyRange,projection.values,'write');
+          if (!weeklyAllowed||!weeklyAllowed.ok) return {ok:false,status:403,error:weeklyAllowed&&weeklyAllowed.err||'Mise à jour hebdomadaire non autorisée'};
+          var weeklyUrl='https://sheets.googleapis.com/v4/spreadsheets/'+sid+'/values:batchUpdate';
+          var weeklyData=[
+            {range:projection.sheet+'!B'+weeklyRow+':C'+weeklyRow,values:[[weeklyValues[1],weeklyValues[2]]]},
+            {range:projection.sheet+'!E'+weeklyRow+':H'+weeklyRow,values:[[weeklyValues[4],weeklyValues[5],weeklyValues[6],weeklyValues[7]]]}
+          ];
+          var weeklyResponse,weeklyResult;
+          try {
+            weeklyResponse=await fetcher(weeklyUrl,{method:'POST',headers:headers,body:JSON.stringify({valueInputOption:'RAW',data:weeklyData})});
+            weeklyResult=await weeklyResponse.json();
+          } catch (error) { return {ok:false,status:502,error:'Mise à jour hebdomadaire à vérifier'}; }
+          if (!weeklyResponse.ok||!weeklyResult||weeklyResult.error||!Array.isArray(weeklyResult.responses)
+            ||weeklyResult.responses.length!==2||weeklyResult.responses.some(function(item){return !item||item.updatedRows!==1;})) {
+            return {ok:false,status:502,error:'Mise à jour hebdomadaire à vérifier'};
+          }
+        } else {
+          if (projection.sheet!=='Fiche_Quotidienne' || options.replaceDailyFiche!==true) {
+            return {ok:false,status:409,error:'Une fiche différente existe déjà pour cette date'};
+          }
+          var targetRow=bounds.start+existingIndex;
+          var targetRange=projection.sheet+'!A'+targetRow+':'+bounds.lastColumn+targetRow;
+          var writeAllowed=authorize(targetRange,projection.values,'write');
+          if (!writeAllowed||!writeAllowed.ok) return {ok:false,status:403,error:writeAllowed&&writeAllowed.err||'Remplacement non autorisé'};
+          var writeUrl='https://sheets.googleapis.com/v4/spreadsheets/'+sid+'/values/'+encodeRange(projection.sheet,targetRange)
+            +'?valueInputOption=RAW';
+          var writeResponse,writeData;
+          try {
+            writeResponse=await fetcher(writeUrl,{method:'PUT',headers:headers,body:JSON.stringify({values:[projection.values]})});
+            writeData=await writeResponse.json();
+          } catch (error) { return {ok:false,status:502,error:'Remplacement de la fiche à vérifier'}; }
+          if (!writeResponse.ok||!writeData||writeData.error||writeData.updatedRows!==1) {
+            return {ok:false,status:502,error:'Remplacement de la fiche à vérifier'};
+          }
+        }
+      }
       try { if (idempotency) {
         if (!await idempotency.complete(reservationKey,reservation.value,record)) return {ok:false,status:503,error:'Confirmation de fiche à vérifier'};
       } } catch (error) { return {ok:false,status:503,error:'Confirmation de fiche à vérifier'}; }

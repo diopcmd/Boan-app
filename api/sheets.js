@@ -252,6 +252,16 @@ export default async function handler(req, res) {
           }
         } catch (error) { return res.status(400).json({ok:false,error:'Total de points du cycle invalide'}); }
       }
+      if (projections.length) {
+        const projectionResult=await writeParcoursProjections({
+          sid:sid,cycle:event[1],projections:projections,fetch:fetch,headers:headers,
+          replaceDailyFiche:event[3]==='termine',
+          mergeWeeklyFiche:event[3]==='termine',
+          authorize:function(range,rowValues,action){return authorizeSheetsAccess(sessionPayload,sid,range,action||'append',{values:[rowValues]});}
+        });
+        if (!projectionResult.ok) return res.status(projectionResult.status||502).json(projectionResult);
+      }
+
       if (!journalAlreadyHasEvent) {
         response = await fetch(`${baseUrl}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
           method:'POST', headers,
@@ -263,19 +273,15 @@ export default async function handler(req, res) {
         }
       }
 
-      if (projections.length) {
-        const projectionResult=await writeParcoursProjections({
-          sid:sid,cycle:event[1],projections:projections,fetch:fetch,headers:headers,
-          authorize:function(range,rowValues){return authorizeSheetsAccess(sessionPayload,sid,range,'append',{values:[rowValues]});}
-        });
-        if (!projectionResult.ok) return res.status(projectionResult.status||502).json(projectionResult);
-      }
       return res.status(200).json({ok:true,duplicate:journalAlreadyHasEvent});
 
     } else if (action === 'read') {
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers });
       responseData = await response.json();
       if (!response.ok || !responseData || responseData.error) {
+        const missingTyped=responseData&&responseData.error&&typeof responseData.error.message==='string'
+          && range==='Pesees_Suivi!A4:I500' && /Unable to parse range:\s*'?Pesees_Suivi'?!/i.test(responseData.error.message);
+        if (missingTyped) return res.status(200).json({ok:true,values:[]});
         if (range==='Parcours_Gerant!A1:E50000'&&isMissingParcoursJournal(responseData,range)) {
           const setup=await ensureParcoursJournalSheet(sid,headers);
           if (setup.ok) return res.status(200).json({ok:true,values:[]});

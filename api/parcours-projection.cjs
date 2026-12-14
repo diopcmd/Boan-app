@@ -15,7 +15,7 @@ function parseEntry(entry) {
     projected.push({sheet:'Hebdomadaire',range:'Hebdomadaire!A:H',key:'Semaine '+parcours.cycleWeekNumber(cycleStart,day),
       values:parcours.weeklyFicheRow(day,answers,cycleStart)});
   }
-  if (parcours.scheduledChecks(day).facilities) {
+  if (parcours.scheduledChecks(day,payload.sopDue).facilities) {
     projected.push({sheet:'SOP_Check',range:'SOP_Check!A:H',key:parcours.monthlySopRow(day,answers)[0],
       values:parcours.monthlySopRow(day,answers)});
   }
