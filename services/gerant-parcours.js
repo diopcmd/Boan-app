@@ -100,7 +100,7 @@
       throw new TypeError('Troupeau du parcours invalide');
     }
     var counts = animalIds.map(function(id,index){ return [String(index+1),String(index+1)]; });
-    var yesNo = [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Pas vérifié']];
+    var yesNo = [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Je n’ai pas vérifié']];
     var questions = animalIds.length ? [
       {key:'headcount',label:'Combien de bêtes as-tu comptées ?',choices:counts},
       {key:'morning',label:'Le repas du matin est donné ?',choices:yesNo},
@@ -137,9 +137,9 @@
     answers = answers || {};
     var questions = dailyQuestions(answers,animalIds);
     var checks = scheduledChecks(day,sopDue);
-    var choices = [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Pas vérifié']];
+    var choices = [['OUI','Oui'],['NON','Non'],['NON_VERIFIE','Je n’ai pas vérifié']];
     if (checks.weekly && animalIds.length) {
-      questions.push({key:'weeklyFeed',label:'Les bêtes ont été nourries toute la semaine ?',choices:choices});
+      questions.push({key:'weeklyFeed',label:'Les bêtes ont reçu leur nourriture tous les jours cette semaine ?',choices:choices});
       questions.push({key:'weeklyIncidents',label:'Il y a eu un problème cette semaine ?',choices:choices});
       if (answers.weeklyIncidents==='OUI') questions.push({key:'weeklyIncidentDescription',type:'text',label:'Décris le problème de la semaine'});
       questions.push({key:'weeklyWeight',label:'Les bêtes ont été pesées cette semaine ?',choices:choices});
@@ -225,6 +225,56 @@
     });
     var due=animalIds.filter(function(id){ return (current.getTime()-latest[id])/86400000 >= days; });
     return {due:due,total:animalIds.length};
+  }
+
+  function protocolWeighingDue(day, startDay, animalIds, protocol, readings, resetDay) {
+    var current=parseDay(day).getTime(), start=parseDay(startDay).getTime();
+    if (current<start || !Array.isArray(animalIds) || !Array.isArray(protocol) || !Array.isArray(readings)
+      || animalIds.some(function(id,index){return typeof id!=='string' || !id.trim() || animalIds.indexOf(id)!==index;}))
+      throw new TypeError('Échéances de pesée invalides');
+    var earliest=resetDay?Math.max(start,parseDay(resetDay).getTime()):start;
+    var groups=[];
+    protocol.forEach(function(event) {
+      if (!event || event.type!=='pesee') return;
+      var offset=Number(event.j);
+      if (!event.id || !event.label || !isFinite(offset) || offset<1 || Math.floor(offset)!==offset)
+        throw new RangeError('Étape de pesée invalide');
+      var due=start+offset*86400000;
+      if (due>current) return;
+      var group=groups.filter(function(item){return item.due===due;})[0];
+      if (!group) {group={due:due,events:[]};groups.push(group);}
+      group.events.push(event);
+    });
+    groups.sort(function(a,b){return a.due-b.due;});
+    return animalIds.filter(function(animalId) {
+      var available=readings.filter(function(reading) {
+        var weight=reading && Number(String(reading.poids).replace(',','.'));
+        return reading && reading.id===animalId && (!reading.cycleStart || reading.cycleStart===startDay)
+          && isFinite(weight) && weight>0;
+      }).map(function(reading) {
+        var raw=String(reading.date||''), match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(raw);
+        try {
+          return {date:parseDay(match?match[3]+'-'+match[2]+'-'+match[1]:raw).getTime(),
+            id:String(reading.sopId||''),label:String(reading.sopLabel||''),used:false};
+        } catch (error) { return null; }
+      }).filter(function(reading){return reading && reading.date>=earliest && reading.date<=current;})
+        .sort(function(a,b){return a.date-b.date;});
+      var missing=groups.some(function(group) {
+        var missingEvents=group.events.filter(function(event) {
+          return !available.some(function(reading) {
+            return reading.id?reading.id===event.id:!!reading.label && reading.label===event.label;
+          });
+        });
+        if (!missingEvents.length) return false;
+        var generic=available.filter(function(reading) {
+          return !reading.used && !reading.id && !reading.label && reading.date>=Math.max(group.due,earliest);
+        })[0];
+        if (!generic) return true;
+        generic.used=true;
+        return false;
+      });
+      return missing && !available.some(function(reading){return reading.date===current;});
+    });
   }
 
   function protocolTasks(day, startDay, animalIds, protocol, records, resetDay) {
@@ -395,18 +445,33 @@
     return {status:status,points:dayPoints(status)};
   }
 
-  function weatherNotice(day, forecasts) {
-    parseDay(day);
-    if (!Array.isArray(forecasts)) return null;
-    var forecast=forecasts.filter(function(item){return item && item.date===day;})[0];
-    if (!forecast) return null;
-    var notices=[];
-    var rain=Number(forecast.rain), temperature=Number(forecast.tmax), wind=Number(forecast.wind);
-    if (isFinite(rain) && rain>0) notices.push('pluie prévue : '+rain+' mm');
-    if (isFinite(temperature) && temperature>=38) notices.push('chaleur à surveiller : jusqu’à '+temperature+' °C');
-    if (forecast.wind!==null && forecast.wind!==undefined && isFinite(wind) && wind>=30) notices.push('vent soutenu : '+wind+' km/h');
-    if (!notices.length) return null;
-    return {day:day,text:'À surveiller : '+notices.join(' · ')+'. Vérifie l’eau et les abris.'};
+  function weatherNotice(now, forecasts) {
+    var time=Number(now);
+    if (!isFinite(time) || !Array.isArray(forecasts)) throw new TypeError('Prévisions météo indisponibles');
+    var byHour=Object.create(null);
+    forecasts.forEach(function(item) {
+      if (!item || typeof item.time!=='string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:00$/.test(item.time)) return;
+      var instant=Date.parse(item.time+':00Z');
+      if (!isFinite(instant) || new Date(instant).toISOString().slice(0,16)!==item.time) return;
+      byHour[instant]=item;
+    });
+    var firstHour=Math.ceil(time/3600000)*3600000, notice=null, incomplete=false;
+    for (var hour=firstHour; hour<=time+12*3600000; hour+=3600000) {
+      var forecast=byHour[hour];
+      if (!forecast) {incomplete=true;continue;}
+      var rainKnown=typeof forecast.rain==='number' && isFinite(forecast.rain) && forecast.rain>=0;
+      var codeKnown=typeof forecast.code==='number' && isFinite(forecast.code);
+      if (!rainKnown || !codeKnown) incomplete=true;
+      var storm=codeKnown && [95,96,99].indexOf(forecast.code)>=0, heavyRain=rainKnown && forecast.rain>=5;
+      if (!notice && (storm || heavyRain)) {
+        var date=new Date(hour), clock=('0'+date.getUTCHours()).slice(-2)+' h';
+        var tomorrow=date.toISOString().slice(0,10)!==new Date(time).toISOString().slice(0,10);
+        notice={time:forecast.time,text:(storm?'Orage prévu':'Forte pluie prévue')+(tomorrow?' demain':'')+' vers '+clock+'. Préviens la RGA.'};
+      }
+    }
+    if (incomplete && !notice) throw new Error('Prévisions météo incomplètes');
+    if (notice && incomplete) notice.text+=' Météo incomplète.';
+    return notice;
   }
 
   function dailyFicheRow(day, answers) {
@@ -803,6 +868,7 @@
     questionnaireDay: questionnaireDay,
     scheduledChecks: scheduledChecks,
     sopDue: sopDue,
+    protocolWeighingDue: protocolWeighingDue,
     cycleWeekNumber: cycleWeekNumber,
     previousDraftDay: previousDraftDay,
     questionsForDay: questionsForDay,

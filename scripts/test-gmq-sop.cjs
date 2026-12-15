@@ -69,6 +69,22 @@ assert.throws(()=>gerantParcours.weighingStatus('2026-10-31','2026-10-01',0,['SI
 });
 const protocolFixture=[{id:'acte_A',j:1,type:'sante',label:'Acte A',note:'Note validée'},
   {id:'acte_B',j:7,type:'sante',label:'Acte B'},{id:'pesee',j:2,type:'pesee',label:'Pesée'}];
+const weighingProtocol=[{id:'weight_A',j:2,type:'pesee',label:'Pesée A'},{id:'weight_B',j:2,type:'pesee',label:'Pesée B'},
+  {id:'weight_C',j:7,type:'pesee',label:'Pesée C'}];
+assert.deepEqual(gerantParcours.protocolWeighingDue('2026-10-02','2026-10-01',['SIM01'],weighingProtocol,[]),[]);
+assert.deepEqual(gerantParcours.protocolWeighingDue('2026-10-03','2026-10-01',['SIM01','SIM02'],weighingProtocol,[]),['SIM01','SIM02']);
+assert.deepEqual(gerantParcours.protocolWeighingDue('2026-10-03','2026-10-01',['SIM01'],weighingProtocol,[
+  {date:'03/10/2026',id:'SIM01',poids:280}
+]),[],'One measurement satisfies weighings scheduled for the same day');
+assert.deepEqual(gerantParcours.protocolWeighingDue('2026-10-08','2026-10-01',['SIM01'],weighingProtocol,[
+  {date:'03/10/2026',id:'SIM01',poids:280}
+]),['SIM01'],'An earlier measurement does not satisfy a later scheduled weighing');
+assert.deepEqual(gerantParcours.protocolWeighingDue('2026-10-08','2026-10-01',['SIM01'],weighingProtocol,[
+  {date:'03/10/2026',id:'SIM01',poids:280},{date:'08/10/2026',id:'SIM01',poids:285}
+]),[]);
+assert.deepEqual(gerantParcours.protocolWeighingDue('2026-10-08','2026-10-01',['SIM01'],weighingProtocol,[
+  {date:'03/10/2026',id:'SIM01',poids:280,sopId:'weight_C'}
+]),['SIM01'],'A measurement linked to another event does not validate these scheduled weighings');
 const healthFixture=[{type:'sante',id:'SIM01',date:'02/10/2026',sopId:'acte_A'},
   {type:'sante',id:'SIM02',date:'02/10/2026',sym:'Observation sans lien'}];
 const protocolDue=gerantParcours.protocolTasks('2026-10-03','2026-10-01',['SIM01','SIM02'],protocolFixture,healthFixture);
@@ -174,10 +190,21 @@ assert.deepEqual(projectPendingDeathEntry(['fixture_pending_death_01','2026-10-0
 ],'A complete death declaration is projected before the daily questionnaire can finish');
 assert.deepEqual(projectPendingDeathEntry(['fixture_pending_death_02','2026-10-01#1','2026-10-04','brouillon',JSON.stringify({answers:{...pendingDeathAnswers,incidentDescription:''}})]),[],
   'An incomplete death declaration is not projected');
-assert.deepEqual(gerantParcours.weatherNotice('2026-10-03',[{date:'2026-10-03',rain:8.5,tmax:39,wind:31}]),
-  {day:'2026-10-03',text:'À surveiller : pluie prévue : 8.5 mm · chaleur à surveiller : jusqu’à 39 °C · vent soutenu : 31 km/h. Vérifie l’eau et les abris.'});
-assert.equal(gerantParcours.weatherNotice('2026-10-03',[{date:'2026-10-02',rain:8.5,tmax:39,wind:31}]),null,'A forecast for another day must not be shown');
-assert.equal(gerantParcours.weatherNotice('2026-10-03',[{date:'2026-10-03',rain:0,tmax:34,wind:null}]),null,'No notice is shown when forecast values are unremarkable or unavailable');
+const weatherNow=Date.parse('2026-10-03T18:00:00Z');
+const weatherHours=Array.from({length:14},(_,index)=>({
+  time:new Date(weatherNow+index*3600000).toISOString().slice(0,16),rain:0,code:0
+}));
+weatherHours[12].rain=5;
+assert.match(gerantParcours.weatherNotice(weatherNow,weatherHours).text,/Forte pluie prévue demain vers 06 h/,'An event exactly 12 hours away is included');
+weatherHours[12].rain=0;weatherHours[13].code=95;
+assert.equal(gerantParcours.weatherNotice(weatherNow,weatherHours),null,'A storm beyond 12 hours is not shown');
+weatherHours[1].code=95;
+assert.match(gerantParcours.weatherNotice(weatherNow,weatherHours).text,/Orage prévu vers 19 h/);
+weatherHours[1].code=0;weatherHours[1].rain=4.9;
+assert.equal(gerantParcours.weatherNotice(weatherNow,weatherHours),null,'Rain below the agreed threshold is not an alert');
+assert.throws(()=>gerantParcours.weatherNotice(weatherNow,weatherHours.slice(0,12)),/incomplètes/);
+weatherHours[1].rain=5;
+assert.match(gerantParcours.weatherNotice(weatherNow,weatherHours.slice(0,12)).text,/Forte pluie.*Météo incomplète/);
 assert.deepEqual(gerantParcours.dailyFicheRow('2026-10-03',dailyAnswers),['03/10/2026','3','OUI','OUI','OUI','NON',''],
   'Daily answers map exactly to the existing seven Fiche_Quotidienne columns');
 assert.deepEqual(gerantParcours.dailyFicheRow('2026-10-03',{...dailyAnswers,afternoon:'NON',resolutions:{afternoon:'third_party'}}),
@@ -312,11 +339,11 @@ for (const name of [
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
-  '_parcoursHasPendingSourceWrites', '_parcoursScreenContext', '_parcoursScreenCurrent', '_parcoursScreenNext', '_parcoursScreenApply', '_parcoursScreenOpen', '_parcoursScreenSave', '_parcoursScreenFinish', '_parcoursScreenAnswer', '_parcoursScreenResolve', '_parcoursScreenSync',
+  '_parcoursHasPendingSourceWrites', '_parcoursWeighingRows', '_parcoursScreenContext', '_parcoursScreenCurrent', '_parcoursScreenNext', '_parcoursScreenApply', '_parcoursScreenOpen', '_parcoursScreenSave', '_parcoursScreenFinish', '_parcoursScreenAnswer', '_parcoursScreenResolve', '_parcoursScreenSync',
   '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput',
   '_parcoursScreenRebase',
   '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
-  '_parcoursScreenWaitWeighing', '_parcoursRefreshWeighingMethod', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing',
+  '_parcoursScreenWaitWeighing', '_parcoursRefreshWeighingMethod', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing', '_parcoursWeatherRefresh',
   'toggleLight', 'applyLight', 'fetchMeteo',
   '_gerantPreviewEnabled', '_gerantPreviewLoad', '_gerantPreviewSave', '_gerantPreviewBack', '_gerantPreviewRestart',
   '_gerantPreviewApplyTheme', '_gerantPreviewToggleTheme',
@@ -1137,6 +1164,15 @@ async function checkTypedWeighing() {
     context._readSharedRows=async range=>range.indexOf('Pesees!')===0?{confirmed:true,rows:[]}:{confirmed:false,rows:null};
     await context.loadPesees();
     assert.equal(context.LIVE.source,'partial','An unavailable typed-weighing source cannot be reported as complete');
+
+    context.LIVE._parcoursData={pesees:[],schedulePesees:[]};
+    context._readSharedRows=async range=>({confirmed:true,rows:range.indexOf('Pesees!')===0
+      ? [['10/10/2026','B01','Gobra',275,'','','','Pesée prévue','event_1']]
+      : [['13/10/2026','','B01','ESTIMÉE',270,151,121,'','2026-10-01']]});
+    await context.loadPesees();
+    assert.equal(context.LIVE._parcoursData.schedulePesees.length,2,'A weighing refresh updates both sources used for scheduled questions');
+    assert.equal(context.LIVE._parcoursData.schedulePesees[0].sopId,'event_1');
+    assert.equal(context.LIVE._parcoursData.schedulePesees[1].cycleStart,'2026-10-01');
 
     context.WEIGHING_UI={mode:'',saving:false,error:'',message:'',balance:{},tape:{},history:{id:'',loading:false,error:'',records:[],requestId:0}};
     context._readSharedRows=async range=>({confirmed:true,rows:range.indexOf('Pesees!')===0
@@ -3528,10 +3564,13 @@ async function checkGerantIncompleteDisplay() {
   const previous={screen:context.GERANT_PARCOURS_SCREEN,current:context._parcoursScreenCurrent,contextFn:context._parcoursScreenContext,
     service:context.BoanGerantParcours,light:context.LIGHT_MODE,emergency:context.GERANT_PARCOURS_EMERGENCY,sid:context.SID,
     online:context.ONLINE,saveFinished:context._parcoursSaveFinished,render:context.r,meteo:context.METEO,today:context.todayISO,
+    weather:context.GERANT_PARCOURS_WEATHER,weatherRefresh:context._parcoursWeatherRefresh,
     flush:context._parcoursFlush,read:context._parcoursRead,ration:context.GERANT_PARCOURS_RATION,cycle:context.CYCLE,live:context.LIVE,feedPlan:context._feedPlanForDate,
     scoreStart:context.GERANT_PARCOURS_SCORE_START,user:context.S,offlineWrites:context._offlineWrites,submit:context.doSubmit};
   try {
     context.BoanGerantParcours=Object.assign({},gerantParcours,{questionnaireDay:()=> '2026-10-03'});
+    context.GERANT_PARCOURS_WEATHER={loading:false,error:'Météo indisponible. Réessaie.',loadedAt:0,hours:[]};
+    context._parcoursWeatherRefresh=()=>{};
     context.LIGHT_MODE=false;context.GERANT_PARCOURS_EMERGENCY=false;context.SID={fondateur:'F'};
     context.ONLINE=false;context.r=()=>{};context.METEO={loaded:false,error:false,week:[]};context.todayISO=()=> '2026-10-03';
     context.GERANT_PARCOURS_SCORE_START='2026-10-01';context.LIVE={beteIds:['SIM01'],deceased:[],incidents:[],sold:[],ventes:[]};
@@ -3562,11 +3601,11 @@ async function checkGerantIncompleteDisplay() {
     screen.answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'};
     screen.animals=['SIM01'];screen.weighings=null;screen.protocols=null;screen.cycle='2026-10-01#1';screen.step=7;
     screen.finished=false;screen.uncertain=false;screen.error='';screen.conflict=false;screen.loading=false;
-    assert.ok(context._parcoursScreenPage().includes('Hors ligne : les pesées, soins et la checklist SOP restent à vérifier.'));
+    assert.ok(context._parcoursScreenPage().includes('Pas de connexion. Les pesées, les soins et la liste de contrôle sont à vérifier.'));
     context.ONLINE=true;
     const unavailablePage=context._parcoursScreenPage();
-    assert.ok(unavailablePage.includes('Les données nécessaires pour vérifier les pesées, soins et la checklist SOP ne sont pas disponibles.'));
-    assert.ok(unavailablePage.includes('Réessayer la vérification'));
+    assert.ok(unavailablePage.includes('Impossible de vérifier les pesées, les soins et la liste de contrôle.'));
+    assert.ok(unavailablePage.includes('Réessayer'));
     assert.ok(!unavailablePage.includes('Vérifie chaque réponse pour terminer.'),'Unavailable sources are not missing answers');
     assert.ok(!unavailablePage.includes('>Terminer</button>'),'Unavailable sources must not be treated as verified');
     context.ONLINE=false;
@@ -3592,6 +3631,9 @@ async function checkGerantIncompleteDisplay() {
     assert.equal(screen.finished,true);
     assert.deepEqual(JSON.parse(JSON.stringify(screen.reward)),{points:4,message:'Merci pour ton travail.',cycleTotal:4,scoreExemptRanges:[]});
     assert.ok(context._parcoursScreenPage().includes('+4 points'));
+    assert.ok(context._parcoursScreenPage().includes('parcours-points-celebrate'),'Newly earned points receive the short animation');
+    screen._celebrateUntil=0;
+    assert.ok(!context._parcoursScreenPage().includes('parcours-points-celebrate'),'The animation does not restart when revisiting points later');
     assert.ok(context._parcoursScreenPage().includes('Points à confirmer.'));
     let flushCount=0;
     context.ONLINE=true;
@@ -3636,10 +3678,14 @@ async function checkGerantIncompleteDisplay() {
     assert.equal(screen.extraForm,false);
     assert.equal(context.S.tab,'dashboard');
     assert.equal(context.S.sub,'fiche','Returning to the questionnaire restores navigation');
-    context.METEO={loaded:true,error:false,week:[{date:'2026-10-03',rain:8.5,tmax:39,wind:31}]};
-    assert.ok(context._parcoursScreenPage().includes('À surveiller : pluie prévue'));
-    context.METEO.week=[{date:'2026-10-02',rain:8.5,tmax:39,wind:31}];
-    assert.ok(!context._parcoursScreenPage().includes('À surveiller : pluie prévue'),'A stale forecast must not be shown at completion');
+    assert.ok(context._parcoursScreenPage().includes('Météo indisponible'),'Failed forecasts remain visible without blocking completion');
+    const firstHour=Math.ceil(Date.now()/3600000)*3600000;
+    context.GERANT_PARCOURS_WEATHER={loading:false,error:'',loadedAt:Date.now(),hours:Array.from({length:13},(_,index)=>({
+      time:new Date(firstHour+index*3600000).toISOString().slice(0,16),rain:index===1?5:0,code:0
+    }))};
+    assert.ok(context._parcoursScreenPage().includes('Forte pluie prévue'));
+    context.GERANT_PARCOURS_WEATHER.hours[1].rain=0;
+    assert.ok(!context._parcoursScreenPage().includes('Forte pluie prévue'));
     context.CYCLE={initialized:true,dateDebut:'2026-10-01'};
     context.LIVE={loaded:true,source:'live',beteIds:['SIM01','SIM02']};
     context._feedPlanForDate=()=>({effectiveFrom:'2026-10-01',meals:[{name:'Matin',items:[{type:'Ripas',kg:2}]},{name:'Après-midi',roughage:true,items:[]}],dailyItems:[]});
@@ -3662,6 +3708,7 @@ async function checkGerantIncompleteDisplay() {
     context.GERANT_PARCOURS_SCREEN=previous.screen;context._parcoursScreenCurrent=previous.current;context._parcoursScreenContext=previous.contextFn;
     context.BoanGerantParcours=previous.service;context.LIGHT_MODE=previous.light;context.GERANT_PARCOURS_EMERGENCY=previous.emergency;context.SID=previous.sid;
     context.ONLINE=previous.online;context._parcoursSaveFinished=previous.saveFinished;context.r=previous.render;context.METEO=previous.meteo;context.todayISO=previous.today;
+    context.GERANT_PARCOURS_WEATHER=previous.weather;context._parcoursWeatherRefresh=previous.weatherRefresh;
     context._parcoursFlush=previous.flush;context._parcoursRead=previous.read;
     context.GERANT_PARCOURS_RATION=previous.ration;context.CYCLE=previous.cycle;context.LIVE=previous.live;context._feedPlanForDate=previous.feedPlan;
     context.GERANT_PARCOURS_SCORE_START=previous.scoreStart;
@@ -3843,6 +3890,74 @@ async function checkFarmWeather() {
   }
 }
 
+async function checkParcoursWeather() {
+  const previous={weather:context.GERANT_PARCOURS_WEATHER,fetch:context.fetch,render:context.r,
+    online:context.ONLINE,service:context.BoanGerantParcours};
+  try {
+    context.GERANT_PARCOURS_WEATHER={loading:false,error:'',loadedAt:0,hours:[]};
+    context.ONLINE=true;context.r=()=>{};context.BoanGerantParcours=gerantParcours;
+    const firstHour=Math.ceil(Date.now()/3600000)*3600000;
+    let requests=0,requested='';
+    context.fetch=async url=>{
+      requests++;requested=url;
+      return {ok:true,json:async()=>({hourly:{
+        time:Array.from({length:13},(_,index)=>new Date(firstHour+index*3600000).toISOString().slice(0,16)),
+        precipitation:Array(13).fill(0),weather_code:Array(13).fill(0)
+      }})};
+    };
+    await context._parcoursWeatherRefresh(false);
+    assert.equal(context.GERANT_PARCOURS_WEATHER.error,'');
+    assert.ok(context.GERANT_PARCOURS_WEATHER.loadedAt);
+    assert.equal(new URL(requested).searchParams.get('timezone'),'Africa/Dakar');
+    assert.equal(new URL(requested).searchParams.get('hourly'),'precipitation,weather_code');
+    await context._parcoursWeatherRefresh(false);
+    assert.equal(requests,1,'Rerenders reuse recent hourly forecasts');
+    context.fetch=async()=>({ok:false});
+    await context._parcoursWeatherRefresh(true);
+    assert.match(context.GERANT_PARCOURS_WEATHER.error,/Météo indisponible/);
+    assert.equal(context.GERANT_PARCOURS_WEATHER.loadedAt,0,'A failed refresh must not present stale forecasts as current');
+    context.ONLINE=false;
+    context._parcoursWeatherRefresh(true);
+    assert.match(context.GERANT_PARCOURS_WEATHER.error,/connexion/);
+  } finally {
+    context.GERANT_PARCOURS_WEATHER=previous.weather;context.fetch=previous.fetch;context.r=previous.render;
+    context.ONLINE=previous.online;context.BoanGerantParcours=previous.service;
+  }
+}
+
+function checkScheduledWeighingContext() {
+  const previous={cycle:context.CYCLE,live:context.LIVE,sid:context.SID,screen:context.GERANT_PARCOURS_SCREEN,
+    controller:context._parcoursController,service:context.BoanGerantParcours,protocol:context._getSopProtocol,
+    offline:context._offlineWrites,today:context.todayISO};
+  try {
+    context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,peseeFreq:30,peseeMethode:'ruban'};
+    context.SID={fondateur:'SIM_F'};context.GERANT_PARCOURS_SCREEN=null;context._parcoursController=()=>({});
+    context.BoanGerantParcours=gerantParcours;context._offlineWrites=()=>[];context.todayISO=()=> '2026-10-31';
+    context._getSopProtocol=()=>[{id:'weight_A',j:2,type:'pesee',label:'Pesée prévue'}];
+    context.LIVE={loaded:true,source:'live',beteIds:['SIM01'],incidents:[],deceased:[],
+      _parcoursData:{cycle:'2026-10-01#1',pesees:[],schedulePesees:[],health:[],sops:[]}};
+    let info=context._parcoursScreenContext('2026-10-03');
+    assert.deepEqual(Array.from(info.weighings),['SIM01'],'A protocol weighing appears even before the periodic due date');
+    const questions=gerantParcours.questionsForDay({},info.animals,info.day,info.weighings,info.protocols,info.sopDue);
+    assert.equal(questions.filter(question=>question.key==='weighing').length,1);
+    context._getSopProtocol=()=>[{id:'weight_A',j:30,type:'pesee',label:'Pesée prévue'}];
+    info=context._parcoursScreenContext('2026-10-31');
+    assert.deepEqual(Array.from(info.weighings),['SIM01'],'A periodic and protocol weighing on the same day produce one question');
+    const typedRow=['31/10/2026','','SIM01','ESTIMÉE',280,140,160,'','2026-10-01'];
+    const readings=context._parcoursWeighingRows([], [typedRow]);
+    context.LIVE._parcoursData.schedulePesees=readings;
+    context.LIVE._parcoursData.pesees=readings;
+    info=context._parcoursScreenContext('2026-10-31');
+    assert.deepEqual(Array.from(info.weighings),[],'A saved tape measurement clears both same-day reminders');
+    context._getSopProtocol=()=>[{id:'',j:30,type:'pesee',label:'Pesée prévue'}];
+    assert.equal(context._parcoursScreenContext('2026-10-31').weighings,null,'Invalid scheduled data cannot silently permit completion');
+  } finally {
+    context.CYCLE=previous.cycle;context.LIVE=previous.live;context.SID=previous.sid;context.GERANT_PARCOURS_SCREEN=previous.screen;
+    context._parcoursController=previous.controller;context.BoanGerantParcours=previous.service;context._getSopProtocol=previous.protocol;
+    context._offlineWrites=previous.offline;context.todayISO=previous.today;
+  }
+}
+
 function checkGerantPreview() {
   const previous={location:context.location,storage:context.localStorage,preview:context._gerantPreview,
     key:context._gerantPreviewKey,render:context.r,service:context.BoanGerantParcours,escape:context._escHtml,ready:context._boanrPreviewStorageReady,document:context.document};
@@ -3956,7 +4071,7 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');

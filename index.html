@@ -62,6 +62,10 @@ input,textarea,select,button,a{touch-action:manipulation}
 body.light .manager-report{background:#f1f8f1;border-color:#b8d0b8;color:#1a2e1a}
 body.light .manager-report-attention{color:#754500}
 @keyframes fadeInUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.parcours-points{font-size:22px;font-weight:700;margin-top:12px}
+.parcours-points-celebrate{animation:parcoursPoints .65s ease-out both}
+@keyframes parcoursPoints{0%{opacity:0;transform:scale(.85)}65%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
+@media (prefers-reduced-motion: reduce){.parcours-points-celebrate{animation:none}}
 .subtabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
 .stab{padding:6px 13px;border-radius:16px;font-size:12px;cursor:pointer;border:1px solid #2a4a2a;color:#88aa88;background:linear-gradient(180deg,rgba(26,46,26,.7),rgba(13,22,13,.9));box-shadow:inset 0 1px 0 rgba(160,200,160,.06)}
 .stab:hover{border-color:#3d7a3d;color:#b8ddb8}
@@ -2747,11 +2751,17 @@ setInterval(function() {
     _lastAutoRefresh = _now;
     refreshActorData(true);
   }
+  if (S.user==='gerant' && S.page==='app' && GERANT_PARCOURS_SCREEN && GERANT_PARCOURS_SCREEN.finished
+    && !GERANT_PARCOURS_SCREEN.extraForm && !GERANT_PARCOURS_EMERGENCY && !GERANT_PARCOURS_RATION) r();
 }, 60000);
 
 // Statut connexion
 var ONLINE = navigator.onLine;
-window.addEventListener('online', function(){ ONLINE=true; r(); });
+window.addEventListener('online', function(){
+  ONLINE=true;
+  if (GERANT_PARCOURS_WEATHER && GERANT_PARCOURS_WEATHER.error) GERANT_PARCOURS_WEATHER.error='';
+  r();
+});
 window.addEventListener('offline', function(){ ONLINE=false; r(); });
 
 // Modal init cycle
@@ -3244,6 +3254,37 @@ function sheetsProxy(action, sid, range, values, extra) {
 }
 
 var GERANT_PARCOURS_ENABLED = true;
+var GERANT_PARCOURS_WEATHER = {loading:false,error:'',loadedAt:0,hours:[]};
+function _parcoursWeatherRefresh(force) {
+  var state=GERANT_PARCOURS_WEATHER;
+  if (state.loading || (!force && (state.error || (state.loadedAt && Date.now()-state.loadedAt<1800000)))) return;
+  if (!ONLINE) { state.error='Météo indisponible. Vérifie la connexion.'; return; }
+  state.loading=true;
+  state.error='';
+  return fetch('https://api.open-meteo.com/v1/forecast?latitude=14.745704&longitude=-16.774002&hourly=precipitation,weather_code&timezone=Africa%2FDakar&forecast_days=2')
+    .then(function(response){
+      if (!response.ok) throw new Error('Prévisions météo indisponibles');
+      return response.json();
+    }).then(function(data){
+      var hourly=data&&data.hourly;
+      if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly.precipitation) || !Array.isArray(hourly.weather_code))
+        throw new Error('Prévisions météo incomplètes');
+      var hours=hourly.time.map(function(time,index){
+        return {time:time,rain:hourly.precipitation[index],code:hourly.weather_code[index]};
+      });
+      BoanGerantParcours.weatherNotice(Date.now(),hours);
+      state.hours=hours;
+      state.loadedAt=Date.now();
+      state.loading=false;
+      r();
+    }).catch(function(error){
+      console.error('[parcours] météo indisponible',error);
+      state.loading=false;
+      state.loadedAt=0;
+      state.error='Météo indisponible. Réessaie.';
+      r();
+    });
+}
 var GERANT_PARCOURS = {controller:null,sid:''};
 function _parcoursCreateId() {
   if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') throw new Error('Sécurité du parcours indisponible');
@@ -3713,6 +3754,14 @@ function _parcoursHasPendingSourceWrites() {
     return ['Config_Cycle','Config_App','Pesees','Pesees_Suivi','Sante_Mortalite','Ventes_Betes','Incidents'].indexOf(name)>=0;
   });
 }
+function _parcoursWeighingRows(legacyRows, typedRows) {
+  return (legacyRows||[]).filter(function(row){return row&&row[0];}).map(function(row){
+    return {date:row[0],id:String(row[1]||'').trim(),poids:row[3],sopLabel:row[7]||'',sopId:row[8]||''};
+  }).concat((typedRows||[]).filter(function(row){return row&&row[0]&&['RÉELLE','ESTIMÉE'].indexOf(row[3])>=0;}).map(function(row){
+    return {date:row[0],id:String(row[2]||'').trim(),poids:row[4],
+      cycleStart:row[8]?(normalizeCycleDate(row[8])||String(row[8])):''};
+  }));
+}
 function _parcoursScreenContext(day) {
   if (!_parcoursController() || !CYCLE.initialized || !Array.isArray(LIVE.beteIds)) return null;
   var start = normalizeCycleDate(CYCLE.dateDebut);
@@ -3735,8 +3784,15 @@ function _parcoursScreenContext(day) {
       ? LIVE._parcoursData : null;
     if (LIVE.loaded && !_parcoursHasPendingSourceWrites()
       && (partialData || (!LIVE._parcoursChecked && LIVE.source==='live' && Array.isArray(LIVE.pesees)))) {
-      try { weighings=BoanGerantParcours.weighingStatus(day,start,CYCLE.peseeFreq||30,animals,partialData?partialData.pesees:LIVE.pesees).due; }
-      catch (weighingError) { console.error('[parcours] Vérification des pesées impossible',weighingError); }
+      try {
+        var readings=partialData?partialData.pesees:LIVE.pesees;
+        weighings=BoanGerantParcours.weighingStatus(day,start,CYCLE.peseeFreq||30,animals,readings).due;
+        BoanGerantParcours.protocolWeighingDue(day,start,animals,_getSopProtocol(),
+          partialData&&partialData.schedulePesees?partialData.schedulePesees:readings,CYCLE._sopResetAt).forEach(function(id){
+          if (weighings.indexOf(id)<0) weighings.push(id);
+        });
+      }
+      catch (weighingError) { weighings=null; console.error('[parcours] Vérification des pesées impossible',weighingError); }
       try { protocols=BoanGerantParcours.protocolTasks(day,start,animals,_getSopProtocol(),partialData?partialData.health:HISTORY,CYCLE._sopResetAt); }
       catch (protocolError) { console.error('[parcours] Vérification des soins impossible',protocolError); }
       if ((!partialData || Array.isArray(partialData.sops)) && !_offlineWrites().some(function(item){return item && /^SOP_Check!/.test(item.range||'');})) {
@@ -3890,6 +3946,7 @@ function _parcoursScreenFinish() {
     screen.busy=false;
     if (!saved || !saved.ok) {screen.error=saved&&saved.error||'Fin à vérifier';r();return saved||{ok:false};}
     _parcoursScreenApply(screen,saved.data);
+    if (screen.reward) screen._celebrateUntil=Date.now()+1200;
     screen.revision++;
     if (ONLINE && !screen.conflict) _parcoursScreenSync(screen);
     r();
@@ -4463,10 +4520,23 @@ function _parcoursScreenPage() {
       body=screen.confirmed&&!screen.pending
         ?'<div class="stitle">Fiche terminée</div><div style="font-size:20px;font-weight:700">Merci pour ton travail.</div><div>Fiche envoyée.</div>'
         :'<div class="stitle">Réponses enregistrées</div><div>Gardées sur ce téléphone. Envoi à vérifier.</div>';
-      if (screen.reward) body+='<div style="font-size:22px;font-weight:700;margin-top:12px">+'+screen.reward.points+' points</div>'
+      if (screen.reward) body+='<div class="parcours-points'+(screen._celebrateUntil>Date.now()?' parcours-points-celebrate':'')+'">+'+screen.reward.points+' points</div>'
         +((!screen.confirmed||screen.pending)?'<div style="font-size:12px;margin-top:6px">Points à confirmer.</div>':'');
-      var weatherNotice=METEO.loaded&&!METEO.error?BoanGerantParcours.weatherNotice(todayISO(),METEO.week):null;
-      if (weatherNotice) body+='<div class="al al-o" style="margin-top:14px">'+_escHtml(weatherNotice.text)+'</div>';
+      _parcoursWeatherRefresh(false);
+      var weatherState=GERANT_PARCOURS_WEATHER;
+      if (weatherState.loading) body+='<div class="al al-o" style="margin-top:14px">Météo : recherche en cours…</div>';
+      else if (weatherState.error) body+='<div class="al al-o" style="margin-top:14px">'+_escHtml(weatherState.error)
+        +'<button type="button" class="btn-sec" style="display:block;margin-top:8px;min-height:44px" onclick="_parcoursWeatherRefresh(true);r()">Réessayer</button></div>';
+      else if (weatherState.loadedAt) {
+        try {
+          var weatherNotice=BoanGerantParcours.weatherNotice(Date.now(),weatherState.hours);
+          if (weatherNotice) body+='<div class="al al-o" style="margin-top:14px">⚠️ '+_escHtml(weatherNotice.text)+'</div>';
+        } catch (weatherError) {
+          console.error('[parcours] prévisions météo incomplètes',weatherError);
+          body+='<div class="al al-o" style="margin-top:14px">Météo indisponible. Réessaie.'
+            +'<button type="button" class="btn-sec" style="display:block;margin-top:8px;min-height:44px" onclick="_parcoursWeatherRefresh(true);r()">Réessayer</button></div>';
+        }
+      }
     }
   }
   else if (screen.confirmUnknown) body='<div class="stitle">Fiche de la veille</div><div>Tu ne connais plus cette réponse ?</div>'
@@ -4534,8 +4604,8 @@ function _parcoursScreenPage() {
           ?'<div class="stitle">Décision de la direction attendue</div><div>Aucune bête n’est active pour les tâches. Appelle la direction; cette journée ne rapporte ni ne retire de points.</div>'
           :'<div class="stitle">Fiche du jour</div><div>Tes réponses sont enregistrées.</div>'
           +((screen.weighings===null||screen.protocols===null||screen.sopDue===null)
-            ?'<div class="al al-o">'+(ONLINE?'Les données nécessaires pour vérifier les pesées, soins et la checklist SOP ne sont pas disponibles.':'Hors ligne : les pesées, soins et la checklist SOP restent à vérifier.')+'</div>'
-              +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(_LIVE_LOADING?'disabled ':'')+'onclick="loadLiveData();r()">Réessayer la vérification</button>'
+            ?'<div class="al al-o">'+(ONLINE?'Impossible de vérifier les pesées, les soins et la liste de contrôle.':'Pas de connexion. Les pesées, les soins et la liste de contrôle sont à vérifier.')+'</div>'
+              +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(_LIVE_LOADING?'disabled ':'')+'onclick="loadLiveData();r()">Réessayer</button>'
             :'')
           +(reward?'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenFinish()">Terminer</button>'
             :(screen.weighings===null||screen.protocols===null||screen.sopDue===null?'':'<div class="al al-o">'+(unrecordedMeasurement?'Il manque une mesure ou un soin. Appelle la RGA.':'Vérifie chaque réponse pour terminer.')+'</div>')
@@ -4548,7 +4618,7 @@ function _parcoursScreenPage() {
         +(screen.step>0?'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursScreenBack()">Retour</button>':'');
     } else {
       var currentLabel=current.key==='weighing'
-        ? (screen.weighingMethod==='ruban'?'As-tu noté la poitrine et la longueur de '+current.animalId+' ?':'As-tu noté le poids de '+current.animalId+' ?')
+        ? (screen.weighingMethod==='ruban'?'As-tu noté le tour de poitrine et la longueur de '+current.animalId+' dans ton cahier ?':'As-tu noté le poids de '+current.animalId+' ?')
         : current.label;
       body=(screen.day!==screen.requestedDay?'<div class="al al-o">Fiche du '+_escHtml(isoToFr(screen.day))+' à terminer.</div>':'')
         +'<div class="stitle">Question '+(screen.step+1)+' / '+questions.length+'</div>'
@@ -5563,6 +5633,7 @@ function loadLiveData() {
         LIVE._parcoursData={
           cycle:BoanGerantParcours.cycleKey(normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle),
           pesees:LIVE.pesees.slice(),
+          schedulePesees:_parcoursWeighingRows(rowsPesees,rowsTypedPesees),
           sops:Array.isArray(results[10]) && LIVE._readWarnings.indexOf('SOP_Check!A4:H200')<0
             ? results[10].filter(function(row){return row&&row[0];}).map(function(row){return row[0];}) : null,
           health:rowsSante.filter(function(row){return row&&row[0]&&apresDebut(row[0]);}).map(function(row){
@@ -7334,7 +7405,10 @@ function loadPesees() {
     var raw=_mergeGmqPesees(legacyResult.rows,typedResult.rows);
     _applyGmqToPesees(raw);
     LIVE.pesees=raw;
-    if (LIVE._parcoursData) LIVE._parcoursData.pesees=raw.slice();
+    if (LIVE._parcoursData) {
+      LIVE._parcoursData.pesees=raw.slice();
+      LIVE._parcoursData.schedulePesees=_parcoursWeighingRows(legacyResult.rows,typedResult.rows);
+    }
     _refreshGmqFromPesees(raw);
 
     // IDs uniques — seed avec CYCLE.betes ou fallback B01..BNN pour ne jamais perdre les bêtes non encore pesées
