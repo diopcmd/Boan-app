@@ -142,6 +142,10 @@ async function checkCommercialRouting() {
   assert.deepEqual(Array.from(loading.LIVE.sold),['SIM-A','SIM-B'],'A required source failure does not erase sold status');
   assert.match(loading.LIVE._salesError,/Commercial.*indisponible/);
   missing='';
+  await loading.loadLiveData();
+  assert.equal(loading.LIVE.source,'live','A restored source confirms the next complete read');
+  assert.equal(loading.LIVE._salesError,'','The sales warning clears only after a successful read');
+  assert.deepEqual(Array.from(loading.LIVE.sold),['SIM-A','SIM-B'],'Recovery preserves the confirmed sales');
   for (const role of ['gerant','rga']) {
     assert.equal((await call(role,'read','C','Config_App!A:B')).status,403,'No broad Commercial workbook access');
     assert.equal((await call(role,'append','C','Ventes_Betes!A4:K',{values:recent})).status,403);

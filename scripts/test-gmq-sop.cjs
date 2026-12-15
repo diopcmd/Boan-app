@@ -297,7 +297,7 @@ for (const name of [
   '_venteCnaasTaskKey', '_venteCnaasMatches', '_taskBelongsToCurrentCycle', '_cloneVenteCnaasTask', '_mergeVenteCnaasTasks', '_getVenteCnaasTasks', '_getVenteCnaasPendingTasks', '_queueVenteCnaasTask', '_resolveVenteCnaasTaskRowIndex', '_updateVenteCnaasTaskInSheet', '_markVenteCnaasDone',
   'ensureTypedWeighingSheet',
   '_replayOfflineWrite', '_offlinePendingResult', 'appendRow',
-  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
+  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
@@ -1610,6 +1610,11 @@ function checkSidebarNavigation() {
 }
 function checkSidebarIndicators() {
   checkSidebarNavigation();
+  assert.equal(context._weighingBannerText(999,0,7),'','A new cycle does not show a fictitious 999-day delay');
+  assert.equal(context._weighingBannerText(999,7,7),'','The first weighing is not overdue on its due day');
+  assert.match(context._weighingBannerText(999,8,7),/Aucune pesée enregistrée/);
+  assert.equal(context._weighingBannerText(999,null,7),'','An unknown cycle start cannot prove a delay');
+  assert.match(context._weighingBannerText(8,20,7),/Dernière pesée il y a 8 jours/);
   for (const [age,cycleAge,expected] of [[13,56,'il y a 13j ✓'],[18,56,'il y a 18j ✓'],[19,56,'dans 2j ⚠'],[21,56,'aujourd’hui ⚠'],[22,56,'retard 1j ✗'],[999,5,'dans 16j ✓']]) {
     const status=context._sidebarPeseeStatus(age,21,cycleAge);
     assert.equal(status.label,expected);
@@ -3671,6 +3676,13 @@ async function checkGerantMonitor() {
     await new Promise(resolve=>setImmediate(resolve));
     const view=context._parcoursMonitorHtml();
     assert.ok(view.includes('02/10/2026 · En cours'));
+    assert.match(view,/<details class="manager-report"/,'The manager details start in a compact disclosure');
+    assert.match(view,/<summary>[^<]*En cours[^<]*<span class="manager-report-attention">Vérifications en attente · Action confiée à un tiers<\/span><\/summary>/,
+      'Unverified answers and delegated actions remain visible while details are collapsed');
+    context.S._managerDetailsOpen={'2026-10-02':true};
+    assert.ok(context._parcoursMonitorHtml().includes('<details class="manager-report" open'),
+      'The open details state survives an application rerender');
+    context.S._managerDetailsOpen={};
     assert.ok(view.includes('Bêtes comptées: 2'));
     assert.ok(view.includes('Eau: Pas vérifié'));
     assert.ok(view.includes('Description: Blessure à la patte'));
@@ -3680,6 +3692,24 @@ async function checkGerantMonitor() {
     assert.ok(view.includes('Nettoyage enclos : En attente d’un tiers'));
     assert.ok(view.includes('Pesée déclarée SIM01 : Oui · mesure à vérifier'));
     assert.ok(view.includes('Pesée déclarée SIM02 : Pas vérifié'));
+    const journalAnswers=context.GERANT_PARCOURS_MONITOR.journal.days['2026-10-01#1|2026-10-02'].payload.answers;
+    context.GERANT_PARCOURS_MONITOR.journal.days['2026-10-01#1|2026-10-02'].payload.answers={water:'NON'};
+    assert.ok(context._parcoursMonitorHtml().includes('<span class="manager-report-attention">Action à suivre</span>'),
+      'An unresolved negative answer remains visible while details are collapsed');
+    context.GERANT_PARCOURS_MONITOR.journal.days['2026-10-01#1|2026-10-02'].payload.answers={water:'NON',resolutions:{water:'done'}};
+    assert.ok(!context._parcoursMonitorHtml().includes('Action à suivre'),'A completed action is not marked outstanding');
+    for (const [field,item,expected] of [
+      ['weighings',{id:'SIM01',value:'NON_VERIFIE'},'Vérifications en attente'],
+      ['weighings',{id:'SIM01',value:'OUI'},'Vérifications en attente'],
+      ['weighings',{id:'SIM01',value:'NON'},'Action à suivre'],
+      ['protocols',{animalId:'SIM01',label:'Soin',value:'NON',resolution:'reported_done'},'Vérifications en attente'],
+      ['protocols',{animalId:'SIM01',label:'Soin',value:'NON',resolution:'third_party'},'Action confiée à un tiers']
+    ]) {
+      context.GERANT_PARCOURS_MONITOR.journal.days['2026-10-01#1|2026-10-02'].payload.answers={[field]:[item]};
+      assert.ok(context._parcoursMonitorHtml().includes('<span class="manager-report-attention">'+expected+'</span>'),
+        'Nested task warnings remain visible while details are collapsed');
+    }
+    context.GERANT_PARCOURS_MONITOR.journal.days['2026-10-01#1|2026-10-02'].payload.answers=journalAnswers;
     assert.equal(reads,1);
     assert.ok(view.includes('Actualiser les points'));
     context._parcoursMonitorReload();
