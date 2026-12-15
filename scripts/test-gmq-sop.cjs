@@ -1793,11 +1793,17 @@ function checkSheetsAuthorization() {
   new vm.Script(sheetsApi.slice(start,end)).runInContext(policy);
   const authorize=(role,sid,range,action,extra)=>policy.authorizeSheetsAccess({role:role},sid,range,action,extra||{});
   assert.equal(authorize('gerant','F','Contacts_Refs!A4:N500','readRgaContact').ok,true);
+  assert.equal(authorize('fondateur','F','Contacts_Refs!A4:N500','readRgaContact').ok,true,
+    'Founder using the manager view can still access the emergency contact');
   assert.equal(authorize('gerant','G','Contacts_Refs!A4:N500','readRgaContact').ok,false);
   assert.equal(authorize('gerant','F','Contacts_Refs!A1:N500','readRgaContact').ok,false);
   assert.equal(authorize('commerciale','F','Contacts_Refs!A4:N500','readRgaContact').ok,false);
   const journalEntry=['fixture_event_123456789','2026-10-01#1','2026-10-02','brouillon','{"answers":{}}'];
   assert.equal(authorize('gerant','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:journalEntry}).ok,true);
+  assert.equal(authorize('fondateur','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:journalEntry}).ok,true,
+    'The Founder actor switch retains a Founder session when sending manager answers');
+  assert.equal(authorize('fondateur','G','Parcours_Gerant!A:E','appendParcoursJournal',{values:journalEntry}).ok,false);
+  assert.equal(authorize('rga','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:journalEntry}).ok,false);
   assert.equal(authorize('gerant','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:journalUnknown}).ok,true);
   const validCompletion=['fixture_event_complete_123','2026-10-01#1','2026-10-02','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
   assert.equal(authorize('gerant','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:validCompletion}).ok,true);
@@ -1809,6 +1815,7 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('gerant','G','Parcours_Gerant!A:E','appendParcoursJournal',{values:journalEntry}).ok,false);
   assert.equal(authorize('commerciale','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:journalEntry}).ok,false);
   assert.equal(authorize('gerant','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:[...journalEntry.slice(0,4),'invalid']}).ok,false);
+  assert.equal(authorize('fondateur','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:[...journalEntry.slice(0,4),'invalid']}).ok,false);
   assert.equal(authorize('gerant','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:[journalEntry[0],'2026-02-30#1','2026-03-01','brouillon','{}']}).ok,false);
   assert.equal(authorize('gerant','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:[journalEntry[0],'0001-01-01#1','2026-03-01','brouillon','{}']}).ok,false);
   assert.equal(authorize('gerant','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:[journalEntry[0],'2026-10-01','2026-10-02','brouillon','{}']}).ok,false);
@@ -2247,10 +2254,13 @@ async function checkSheetsHandlerProjection() {
     }
     return {ok:true,json:async()=>({values:activeRows[sheet]||[]})};
   };
-  async function sendJournal(entry) {
+  const founderPayload=JSON.stringify({login:'fondateur',role:'fondateur',exp:Date.now()+3600000});
+  const founderToken=Buffer.from(founderPayload).toString('base64')+'.'
+    +require('node:crypto').createHmac('sha256',secret).update(founderPayload).digest('hex');
+  async function sendJournal(entry,token) {
     const result={};
     const res={setHeader:()=>{},status:function(code){result.status=code;return this;},json:function(value){result.body=value;return this;}};
-    await sheetsContext.sheetsHandler({method:'POST',headers:{origin:'https://boan-app-9u5e.vercel.app','x-session-token':gerantToken},
+    await sheetsContext.sheetsHandler({method:'POST',headers:{origin:'https://boan-app-9u5e.vercel.app','x-session-token':token||gerantToken},
       body:{action:'appendParcoursJournal',sid:'SIM-FOUNDER',range:'Parcours_Gerant!A:E',values:entry}},res);
     return result;
   }
@@ -2271,6 +2281,13 @@ async function checkSheetsHandlerProjection() {
   assert.equal(projectedSheetRows.Fiche_Quotidienne.length,1,'One completed day projects one existing fiche row');
   assert.equal(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').length,2);
   assert.deepEqual(managerSheetRows.Fiche_Quotidienne,projectedSheetRows.Fiche_Quotidienne,'The manager workbook receives the same daily report');
+  const founderDraft=['fixture_founder_manager_draft','2026-12-15#2','2026-12-15','brouillon',JSON.stringify({answers:dailyAnswers})];
+  assert.equal((await sendJournal(founderDraft,founderToken)).status,200,'A Founder session can send a manager draft');
+  assert.equal((await sendJournal(founderDraft,founderToken)).body.duplicate,true,'A retry of the queued draft is idempotent');
+  const founderFinish=['fixture_founder_manager_finish','2026-12-15#2','2026-12-15','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
+  assert.equal((await sendJournal(founderFinish,founderToken)).status,200,'A Founder session can finish the manager questionnaire');
+  assert.ok(projectedRows.some(item=>item.sheet==='Fiche_Quotidienne'&&item.manager&&item.row[0]==='15/12/2026'));
+  assert.ok(projectedRows.some(item=>item.sheet==='Fiche_Quotidienne'&&!item.manager&&item.row[0]==='15/12/2026'));
   const mirrorRetry=['fixture_manager_retry_01','2026-10-01#1','2026-10-14','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
   failManagerRead=true;
   const mirrorFailure=await sendJournal(mirrorRetry);

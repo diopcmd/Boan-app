@@ -800,7 +800,7 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   }
 
   if (action === 'readRgaContact') {
-    return role === 'gerant' && String(sid) === String(process.env.SID_FONDATEUR)
+    return ['gerant','fondateur'].indexOf(role) >= 0 && String(sid) === String(process.env.SID_FONDATEUR)
       && range === 'Contacts_Refs!A4:N500'
       ? {ok:true} : {ok:false,err:'Accès au contact RGA non autorisé'};
   }
@@ -816,7 +816,7 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
       var date = new Date(text + 'T00:00:00Z');
       return isFinite(date.getTime()) && date.toISOString().slice(0,10) === text;
     }
-    if (role !== 'gerant' || String(sid) !== String(process.env.SID_FONDATEUR)
+    if (['gerant','fondateur'].indexOf(role) < 0 || String(sid) !== String(process.env.SID_FONDATEUR)
       || range !== 'Parcours_Gerant!A:E' || !Array.isArray(entry) || entry.length !== 5
       || typeof entry[0] !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(entry[0])
       || !cycleParts || !validJournalDay(cycleParts[1]) || !validJournalDay(entry[2])
