@@ -10189,30 +10189,35 @@ function _frDateLoose(v) {
   return s;
 }
 
-function _resolveIncidentRowIdx(rows, inc, startRow) {
-  var fallback = -1;
-  var targetDate = _frDateLoose(inc.date);
-  var targetId = _normCell(inc.id);
-  var targetType = _normCell(inc.type);
-  var targetGrav = _normCell(inc.grav);
-  var targetDesc = _normCell(inc.desc);
-  for (var i = 0; i < (rows || []).length; i++) {
-    var row = rows[i] || [];
-    var sameCore = _frDateLoose(row[0]) === targetDate
-      && _normCell(row[1]) === targetId
-      && _normCell(row[2]) === targetType;
-    if (!sameCore) continue;
-
-    var rowIsOpen = _normCell(row[6]) !== 'oui';
-    if (fallback < 0 && rowIsOpen) fallback = startRow + i;
-
-    var sameStrong = _normCell(row[3]) === targetGrav && _normCell(row[4]) === targetDesc;
-    if (sameStrong && rowIsOpen) return startRow + i;
-  }
-  return fallback;
+function _closeIncidentOnSid(sid, inc, action) {
+  return readSheet(sid, 'Incidents!A5:G500', {force:true}).then(function(rows) {
+    if (!Array.isArray(rows)) throw new Error('Lecture des incidents impossible');
+    var matches = [];
+    rows.forEach(function(row, index) {
+      row = row || [];
+      if (_frDateLoose(row[0]) === _frDateLoose(inc.date)
+        && _normCell(row[1]) === _normCell(inc.id)
+        && _normCell(row[2]) === _normCell(inc.type)
+        && _normCell(row[3] || '1') === _normCell(inc.grav || '1')
+        && _normCell(row[4]) === _normCell(inc.desc)) matches.push({row:row,index:index});
+    });
+    if (!matches.length) throw new Error('Incident introuvable dans ce classeur');
+    if (matches.length !== 1) throw new Error('Plusieurs incidents identiques : vérification nécessaire');
+    var match = matches[0];
+    if (_normCell(match.row[6]) === 'oui') {
+      if (_normCell(match.row[5]) === _normCell(action)) return {ok:true};
+      throw new Error('Incident déjà clôturé avec une autre action');
+    }
+    var newRow = [inc.date, inc.id, inc.type, inc.grav, inc.desc, action, 'OUI'];
+    var rowNumber = 5 + match.index;
+    return sheetsProxyWriteMatrix(sid, 'Incidents!A'+rowNumber+':G'+rowNumber, [newRow]).then(function(result) {
+      if (!result || !result.ok) throw new Error(result && (result.error || result.err) || 'Écriture de la clôture impossible');
+      return {ok:true};
+    });
+  });
 }
 
-// Écrit la clôture dans Google Sheets (gérant + fondateur + rga) en trouvant la ligne exacte
+// Le classeur Fondateur fait foi ; chaque copie est recherchée séparément.
 function submitCloseInc() {
   if (_cycleSetupPending()) {
     if (S.user === 'fondateur') {
@@ -10230,55 +10235,48 @@ function submitCloseInc() {
   if (!inc) return;
   if (_isPendingDeathIncident(inc)) { S._closeInc=null; S.msg='err:Le Fondateur doit confirmer ou refuser ce décès'; r(); return; }
   var actNote = ci.act || '';
-  var sidHisto = SID.gerant || SID.fondateur;
-  if (!sidHisto) { S.msg = '❌ SID non configuré'; r(); return; }
-  S.sending = true; r();
-  _sessionReady().then(function(sessionReady) {
-    if (!sessionReady) { S.sending = false; S.msg = '❌ Session invalide'; r(); return; }
-    readSheet(sidHisto, 'Incidents!A5:G500').then(function(rows) {
-      var rowIdx = _resolveIncidentRowIdx(rows, inc, 5);
-      if (rowIdx < 0) { S.sending = false; S.msg = '❌ Ligne introuvable dans Sheets'; r(); return; }
-      var newRow = [inc.date, inc.id, inc.type, inc.grav, inc.desc, actNote, 'OUI'];
-      var sids = [SID.gerant, SID.fondateur, SID.rga].filter(Boolean);
-      var ps = sids.map(function(sid) {
-        return sheetsProxyWriteMatrix(sid, 'Incidents!A'+rowIdx+':G'+rowIdx, [newRow])
-          .then(function(d){
-            if (!d || d.ok === false) {
-              return { ok:false, sid:sid, err:String((d && (d.error||d.err)) || 'Échec écriture Sheets') };
-            }
-            return { ok:true, sid:sid };
-          })
-          .catch(function(e){
-            return { ok:false, sid:sid, err:String((e && e.message) || e || 'Erreur réseau') };
-          });
-      });
-      return Promise.all(ps);
-    }).then(function(results) {
-      var oks = (results || []).filter(function(x){ return x && x.ok; });
-      var errs = (results || []).filter(function(x){ return !x || !x.ok; });
-      if (!oks.length) {
-        var errMsg = errs.length ? (errs[0].err || 'Erreur sync Sheets') : 'Erreur sync Sheets';
-        throw new Error(errMsg);
-      }
-      LIVE.incidents[ci.idx].act  = actNote;
-      LIVE.incidents[ci.idx].clos = 'OUI';
-      S.sending = false;
-      S._closeInc = null;
-      if (errs.length) {
-        setStatusMsg('ok:✅ Incident clôturé (sync partielle: '+oks.length+'/'+(results||[]).length+')', 5500);
-        console.warn('[inc-close] sync partielle', errs);
-      } else {
-        setStatusMsg('ok:✅ Incident clôturé', 3000);
-      }
-    }).catch(function(e) {
-      S.sending = false;
-      S.msg = '❌ ' + (e.message || 'Erreur réseau');
-      r();
+  if (!SID.fondateur) { S.msg = 'err:Classeur Fondateur indisponible : clôture non confirmée'; r(); return; }
+  if (S.sending) return;
+  S.sending = true; S.msg = ''; r();
+  return _sessionReady().then(function(sessionReady) {
+    if (!sessionReady) throw new Error('Session invalide');
+    return _closeIncidentOnSid(SID.fondateur, inc, actNote);
+  }).then(function() {
+    _clearSheetReadCache();
+    inc.act = actNote;
+    inc.clos = 'OUI';
+    var mirrors = [
+      {sid:SID.gerant, label:'Gérant'},
+      {sid:SID.rga, label:'RGA'}
+    ].filter(function(item, index, all) {
+      return item.sid && item.sid !== SID.fondateur
+        && all.findIndex(function(other){return other.sid === item.sid;}) === index;
     });
+    return Promise.all(mirrors.map(function(item) {
+      return _closeIncidentOnSid(item.sid, inc, actNote).then(function() {
+        return null;
+      }).catch(function(error) {
+        return item.label + ' : ' + (error && error.message || 'synchronisation impossible');
+      });
+    }));
+  }).then(function(errors) {
+    errors = errors.filter(Boolean);
+    _clearSheetReadCache();
+    S.sending = false;
+    S._closeInc = null;
+    if (errors.length) {
+      S.msg = 'err:Incident clôturé dans le classeur Fondateur, mais copie non synchronisée — ' + errors.join(' ; ');
+      console.warn('[inc-close] copies non synchronisées', errors);
+    } else {
+      setStatusMsg('ok:✅ Incident clôturé', 3000);
+    }
+    r();
+    return {ok:true, partial:!!errors.length};
   }).catch(function(e) {
     S.sending = false;
-    S.msg = '❌ ' + (e.message || 'Erreur réseau');
+    S.msg = 'err:Clôture non confirmée dans le classeur Fondateur — ' + (e && e.message || 'Erreur réseau');
     r();
+    return {ok:false};
   });
 }
 

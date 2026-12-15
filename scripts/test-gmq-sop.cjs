@@ -311,7 +311,7 @@ for (const name of [
   '_parcoursArchiveCycleScore',
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
-  '_normCell', '_frDateLoose', '_cycleSetupPending',
+  '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
   '_parcoursHasPendingSourceWrites', '_parcoursScreenContext', '_parcoursScreenCurrent', '_parcoursScreenNext', '_parcoursScreenApply', '_parcoursScreenOpen', '_parcoursScreenSave', '_parcoursScreenFinish', '_parcoursScreenAnswer', '_parcoursScreenResolve', '_parcoursScreenSync',
   '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput',
   '_parcoursScreenRebase',
@@ -2975,6 +2975,7 @@ async function checkGerantFacilityEmergency() {
   await checkGerantGuidedCare();
   await checkInterruptedSheetWrite();
   await checkParcoursDeathDecision();
+  await checkIncidentClosure();
   await checkParcoursWeighingSetup();
   checkParcoursCycleScore();
   await checkParcoursArchiveCycleScore();
@@ -3072,6 +3073,70 @@ async function checkParcoursDeathDecision() {
     context.S=previous.state;context.LIVE=previous.live;context.SID=previous.sid;context.readSheet=previous.read;context.appendRow=previous.append;context.ONLINE=previous.online;context._offlineWrites=previous.offline;
     context.sheetsProxyWriteMatrix=previous.write;context._sessionReady=previous.ready;context._cycleSetupPending=previous.pending;
     context._clearSheetReadCache=previous.clear;context.loadLiveData=previous.load;context.setStatusMsg=previous.status;context.r=previous.render;context.todayISO=previous.today;
+  }
+}
+
+async function checkIncidentClosure() {
+  const previous={state:context.S,live:context.LIVE,sid:context.SID,read:context.readSheet,
+    write:context.sheetsProxyWriteMatrix,ready:context._sessionReady,pending:context._cycleSetupPending,
+    clear:context._clearSheetReadCache,status:context.setStatusMsg,render:context.r};
+  try {
+    const incident={date:'15/12/2026',id:'',type:'Eau',grav:'2',desc:'Problème fictif',act:'',clos:'NON'};
+    const row=[incident.date,incident.id,incident.type,incident.grav,incident.desc,'','NON'];
+    const unrelated=['14/12/2026','','Autre','1','À conserver','','NON'];
+    const tabs={SIM_F:[row.slice()],SIM_G:[unrelated.slice(),row.slice()]};
+    let failedRead='',failedWrite='',writes=[];
+    context.S={user:'fondateur',sending:false,msg:'',_closeInc:{idx:0,act:'Action fictive'}};
+    context.LIVE={incidents:[{...incident}]};context.SID={fondateur:'SIM_F',gerant:'SIM_G'};
+    context._cycleSetupPending=()=>false;context._sessionReady=async()=>true;
+    context._clearSheetReadCache=()=>{};context.setStatusMsg=message=>{context.S.msg=message;};context.r=()=>{};
+    context.readSheet=async(sid,range,opts)=>{
+      assert.equal(range,'Incidents!A5:G500');assert.equal(opts.force,true);
+      return sid===failedRead?null:tabs[sid].map(item=>item.slice());
+    };
+    context.sheetsProxyWriteMatrix=async(sid,range,matrix)=>{
+      writes.push([sid,range]);
+      if (sid===failedWrite) return {ok:false,error:'Écriture refusée'};
+      const match=/^Incidents!A(\d+):G\d+$/.exec(range);assert.ok(match);
+      tabs[sid][Number(match[1])-5]=Array.from(matrix[0]);return {ok:true};
+    };
+    assert.equal((await context.submitCloseInc()).partial,false);
+    assert.deepEqual(writes,[['SIM_F','Incidents!A5:G5'],['SIM_G','Incidents!A6:G6']]);
+    assert.deepEqual(tabs.SIM_G[0],unrelated,'Different mirror row positions must not overwrite another incident');
+    assert.equal(tabs.SIM_F[0][6],'OUI');assert.equal(tabs.SIM_G[1][6],'OUI');
+    assert.equal(context.LIVE.incidents[0].clos,'OUI');
+    writes=[];
+    await context._closeIncidentOnSid('SIM_F',incident,'Action fictive');
+    assert.equal(writes.length,0,'A confirmed identical closure can be retried safely');
+
+    tabs.SIM_F=[row.slice()];tabs.SIM_G=[unrelated.slice(),row.slice()];
+    context.LIVE.incidents=[{...incident}];context.S._closeInc={idx:0,act:'Action fictive'};
+    failedRead='SIM_F';writes=[];
+    assert.equal((await context.submitCloseInc()).ok,false);
+    assert.match(context.S.msg,/Lecture des incidents impossible/);
+    assert.equal(writes.length,0,'No mirror may be closed when the canonical source is unreadable');
+    assert.equal(context.LIVE.incidents[0].clos,'NON');
+
+    failedRead='';failedWrite='SIM_G';writes=[];
+    assert.equal((await context.submitCloseInc()).partial,true);
+    assert.match(context.S.msg,/Fondateur.*copie non synchronisée.*Gérant.*Écriture refusée/);
+    assert.equal(tabs.SIM_F[0][6],'OUI');assert.equal(tabs.SIM_G[1][6],'NON');
+    tabs.SIM_F=[row.slice(),row.slice()];writes=[];
+    await assert.rejects(context._closeIncidentOnSid('SIM_F',incident,'Action fictive'),/Plusieurs incidents identiques/);
+    assert.equal(writes.length,0,'Ambiguous incidents must never be overwritten');
+    tabs.SIM_F=[unrelated.slice()];
+    await assert.rejects(context._closeIncidentOnSid('SIM_F',incident,'Action fictive'),/Incident introuvable/);
+    tabs.SIM_F=[row.slice()];tabs.SIM_G=[unrelated.slice()];
+    context.LIVE.incidents=[{...incident}];context.S._closeInc={idx:0,act:'Action fictive'};
+    failedWrite='';writes=[];
+    assert.equal((await context.submitCloseInc()).partial,true);
+    assert.equal(tabs.SIM_F[0][6],'OUI','A missing manager copy must not prevent closure of the canonical incident');
+    assert.match(context.S.msg,/Gérant.*Incident introuvable/);
+    assert.deepEqual(tabs.SIM_G[0],unrelated);
+  } finally {
+    context.S=previous.state;context.LIVE=previous.live;context.SID=previous.sid;context.readSheet=previous.read;
+    context.sheetsProxyWriteMatrix=previous.write;context._sessionReady=previous.ready;context._cycleSetupPending=previous.pending;
+    context._clearSheetReadCache=previous.clear;context.setStatusMsg=previous.status;context.r=previous.render;
   }
 }
 
