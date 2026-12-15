@@ -866,10 +866,15 @@ async function checkWeighingMethodConfiguration() {
   try {
     const cycle={dateDebut:'2026-10-01',numCycle:2,nbBetes:1,poidsDepart:270,race:'Gobra',ration:6,
       capital:0,objectifPrix:2000,dureeMois:8,peseeFreq:30,betes:[{id:'SIM01',race:'Gobra',poidsEntree:270}]};
+    context.CYCLE={initialized:false};
     context.GERANT_PARCOURS_ENABLED=true;
     assert.match(context._cycleSaveValidationError(cycle),/méthode de pesée/);
     cycle.peseeMethode='ruban';
     assert.equal(context._cycleSaveValidationError(cycle),'');
+    context.CYCLE={initialized:true,dateDebut:'01/10/2026',numCycle:2};
+    assert.match(context._cycleSaveValidationError(cycle),/déjà utilisés/,'The outgoing cycle identity cannot be reused');
+    assert.equal(context._cycleSaveValidationError({...cycle,numCycle:3}),'','A different cycle number is allowed on the same day');
+    assert.equal(context._cycleSaveValidationError({...cycle,dateDebut:'2026-10-02'}),'','The same number on another day is allowed');
     context.CYCLE=cycle;context.S={user:'fondateur'};context.SID={fondateur:'SIM-FOUNDER'};
     context._configAppTabOk=true;context._sessionReady=async()=>true;context._treasuryFloor=()=>150000;context.FEED_PLAN_VERSION='SIM';
     context.LIVE={};context.lsSet=()=>{};
@@ -933,6 +938,12 @@ function checkResetEntry() {
   context._ouvrirModalInit();
   assert.equal(context.MODAL.open,true,'Explicit zero must allow preparation of the next cycle');
   assert.equal(JSON.stringify(context.CYCLE),initialCycle);
+  context.MODAL.data={dateDebut:'2026-09-01',numCycle:2,nbBetes:1,poidsDepart:270,race:'Gobra',ration:6,
+    capital:0,objectifPrix:2000,dureeMois:8,peseeFreq:30,peseeMethode:'ruban',
+    betes:[{id:'SIM01',race:'Gobra',poidsEntree:270}]};
+  context.saveCycle();
+  assert.match(context.S.msg,/déjà utilisés/,'A duplicate cycle must be blocked before archiving');
+  assert.equal(JSON.stringify(context.CYCLE),initialCycle,'Rejecting a duplicate must not reset the current cycle');
   context.S._clotureData = null;
   saved._cycleClosureDraft = {dateDebut:'2026-08-01',numCycle:1,data:{recetteVente:'100'}};
   assert.equal(context._cycleClosureData().recetteVente,undefined,'An older cycle draft must not supply the receipt');
@@ -2866,6 +2877,7 @@ async function checkGerantParcoursScreen() {
     context.GERANT_PARCOURS_RGA={sid:'F',loading:false,contact:null,cached:false,error:''};
     context.document={body:{classList:{toggle:(name,value)=>{saved.appliedTheme=value;}}}};
     context.lsSet=(key,value)=>{saved[key]=value;};
+    assert.ok(context._parcoursScreenPage().includes('class="hdr hdr-gerant"'),'The manager header must use its safe-area layout');
     assert.ok(context._parcoursScreenPage().includes('aria-label="Passer au thème clair"'));
     context.toggleLight();
     assert.equal(saved.light_mode,true,'The existing theme preference must be persisted');

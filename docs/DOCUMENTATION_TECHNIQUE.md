@@ -297,6 +297,8 @@ La couverture est simulée jour par jour à partir du stock net **de chaque ingr
 ### Clôture et archivage cycle
 
 Les résultats de clôture sont sauvegardés dans `_cycleClosureDraft`, intégrés à `_cycleToArchive`, puis écrits dans `Historique_Cycles`. `saveCycle()` doit attendre la confirmation de l’archive avant de vider les feuilles opérationnelles. En cas d’échec Sheets, la reprise locale doit être conservée et une erreur explicite affichée.
+La création refuse une date de début et un numéro identiques à ceux du cycle actif, afin de ne pas réutiliser sa clé de journal Gérant. Ce contrôle ne répare pas les collisions existantes et ne vérifie pas les archives plus anciennes ; les incidents restent filtrés par date, sans identifiant de cycle.
+L'en-tête du parcours Gérant ajoute 8 px à la zone de sécurité supérieure pour les iPhone installés sur l'écran d'accueil ; vérifier le rendu sur un appareil réel.
 | `appendRow()` / `readSheet()` | Toutes les lectures/écritures Sheets |
 | `saveCycle()` | Reset cycle corrompu — données perdues |
 
