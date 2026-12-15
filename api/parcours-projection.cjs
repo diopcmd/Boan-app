@@ -37,8 +37,8 @@ function parsePendingDeathEntry(entry) {
 }
 
 function normalizedDay(value) {
-  var text=String(value||'').trim(),match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
-  if (match) text=match[3]+'-'+match[2]+'-'+match[1];
+  var text=String(value||'').trim(),match=/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(text);
+  if (match) text=match[3]+'-'+('0'+match[2]).slice(-2)+'-'+('0'+match[1]).slice(-2);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return '';
   var date=new Date(text+'T00:00:00Z');
   return isFinite(date.getTime())&&date.toISOString().slice(0,10)===text?text:'';

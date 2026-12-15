@@ -20,8 +20,7 @@ async function readInternalSheetRows(sid, range, headers) {
   const parts=String(range||'').split('!');
   if (parts.length!==2) throw new Error('Plage interne invalide');
   const encoded=encodeURIComponent(parts[0])+'!'+parts[1];
-  const dateFormat=commercialHistory.ranges[parts[0]]===range?'&dateTimeRenderOption=FORMATTED_STRING':'';
-  const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${encoded}?valueRenderOption=UNFORMATTED_VALUE${dateFormat}`,{headers:headers});
+  const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${encoded}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`,{headers:headers});
   const result=await response.json();
   if (!response.ok||!result||result.error) throw new Error('Lecture interne impossible');
   return Array.isArray(result.values)?result.values:[];

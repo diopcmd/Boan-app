@@ -7,7 +7,7 @@ const weightEstimation = require('../services/weight-estimation.js');
 const gerantParcours = require('../services/gerant-parcours.js');
 const {createIdempotencyStore}=require('../api/parcours-idempotency.cjs');
 const {parseEntry:projectParcoursEntry,parsePendingDeathEntry:projectPendingDeathEntry,expectedCycleTotal:expectedParcoursCycleTotal,
-  noHerdExemptRanges:serverNoHerdExemptRanges}=require('../api/parcours-projection.cjs');
+  noHerdExemptRanges:serverNoHerdExemptRanges,normalizeSheetDay}=require('../api/parcours-projection.cjs');
 const {writeProjections:writeParcoursProjections}=require('../api/parcours-sheet-writer.cjs');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -20,6 +20,8 @@ assert.equal(gerantParcours.questionnaireDay('2026-10-02T18:00:00Z'),'2026-10-02
 assert.equal(gerantParcours.questionnaireDay('2026-10-03T01:59:00Z'),'2026-10-02');
 assert.equal(gerantParcours.questionnaireDay('2026-10-03T02:00:00Z'),null);
 assert.equal(gerantParcours.questionnaireDay('2027-01-01T01:00:00Z'),'2026-12-31');
+assert.equal(normalizeSheetDay('1/12/2026'),'2026-12-01','Sheets may format dates without a leading zero');
+assert.equal(normalizeSheetDay('31/2/2026'),'','Invalid dates remain rejected');
 assert.throws(()=>gerantParcours.questionnaireDay(null),RangeError);
 assert.deepEqual(gerantParcours.scheduledChecks('2026-05-01'),{weekly:true,veterinaryFollowUp:false,facilities:true});
 assert.deepEqual(gerantParcours.scheduledChecks('2026-05-03'),{weekly:false,veterinaryFollowUp:true,facilities:false});
@@ -2186,13 +2188,13 @@ async function checkSheetsHandlerProjection() {
   assert.deepEqual(JSON.parse(JSON.stringify(body.contact)),{name:'Responsable',phone:'+221772222222',whatsapp:'+221783333333'},
     'Gérant receives only the latest active RGA contact and no other contact details');
   const appended=[],journalRows=[],projectedRows=[],projectedSheetRows={},managerSheetRows={};
-  let failNextJournalAppend=false,failNextFichePut='',failNextWeeklyUpdate='',failManagerRead=false;
+  let failNextJournalAppend=false,failNextFichePut='',failNextWeeklyUpdate='',failManagerRead=false,scoreDatesTyped=false,simulateLegacyScore=false;
   const redisValues=new Map();
   const scoreCycleRow=Array(19).fill('');
   scoreCycleRow[0]='2026-12-13';scoreCycleRow[1]='1';scoreCycleRow[13]=JSON.stringify([{id:'SIM01'}]);scoreCycleRow[18]='1';
   const scoreIncidents=[['14/12/2026','SIM01','Décès à confirmer','3','Signalement fictif',
     'Décès non confirmé le 15/12/2026 par le Fondateur; bête réintégrée','OUI']];
-  const scoreSourceReads=[];
+  const scoreSourceReads=[],scoreTypedReadUrls=[];
   sheetsContext.fetch=async (url,options)=>{
     const manager=String(url).includes('/spreadsheets/SIM-GERANT/');
     const activeRows=manager?managerSheetRows:projectedSheetRows;
@@ -2229,10 +2231,23 @@ async function checkSheetsHandlerProjection() {
     var match=String(url).match(/\/values\/([^?]+)/);
     var range=match?decodeURIComponent(match[1]):'';
     scoreSourceReads.push(range);
+    if(scoreDatesTyped && ['Config_Cycle!A1:S1','Incidents!A5:G200','Sante_Mortalite!A5:K200'].includes(range)) scoreTypedReadUrls.push(String(url));
     if(range==='Parcours_Gerant!A1:E50000') return {ok:true,json:async()=>({values:journalRows.slice()})};
-    if(range==='Config_Cycle!A1:S1') return {ok:true,json:async()=>({values:[scoreCycleRow]})};
-    if(range==='Incidents!A5:G200') return {ok:true,json:async()=>({values:manager?(activeRows.Incidents||[]):scoreIncidents.concat(activeRows.Incidents||[])})};
-    if(range==='Sante_Mortalite!A5:K200'||range==='Ventes_Betes!A4:K') return {ok:true,json:async()=>({values:[]})};
+    const formattedDates=String(url).includes('dateTimeRenderOption=FORMATTED_STRING');
+    if(range==='Config_Cycle!A1:S1') {
+      const row=scoreCycleRow.slice();
+      if(scoreDatesTyped&&(!formattedDates||simulateLegacyScore)) row[0]=46376;
+      return {ok:true,json:async()=>({values:[row]})};
+    }
+    if(range==='Incidents!A5:G200') {
+      const rows=manager?(activeRows.Incidents||[]):scoreIncidents.concat(activeRows.Incidents||[]);
+      if(scoreDatesTyped&&!formattedDates) return {ok:true,json:async()=>({values:rows.map(row=>[46376,...row.slice(1)])})};
+      return {ok:true,json:async()=>({values:rows})};
+    }
+    if(range==='Sante_Mortalite!A5:K200') {
+      return {ok:true,json:async()=>({values:[]})};
+    }
+    if(range==='Ventes_Betes!A4:K') return {ok:true,json:async()=>({values:[]})};
     var sheet=range.split('!')[0];
     if(options && options.method==='PUT') {
       const match=/^Fiche_Quotidienne!A(\d+):G\1$/.exec(range);
@@ -2404,6 +2419,31 @@ async function checkSheetsHandlerProjection() {
     reward:{status:'complete',points:4,cycleTotal:9}})];
   assert.equal((await sendJournal(forgedScore)).status,409,'A total that does not match the journal is rejected');
   assert.equal(journalRows.length,scoreBeforeInvalid,'A forged cumulative total is not appended');
+  scoreCycleRow[0]='2026-12-20';scoreCycleRow[18]='2';scoreDatesTyped=true;
+  const typedCycleFinish=['fixture_typed_cycle_finish_01','2026-12-20#2','2026-12-20','termine',JSON.stringify({answers:dailyAnswers,
+    reward:{status:'complete',points:4,cycleTotal:4,scoreExemptRanges:[]}})];
+  const queuedState={};
+  const queuedStorage={getItem:key=>Object.prototype.hasOwnProperty.call(queuedState,key)?queuedState[key]:null,
+    setItem:(key,value)=>{queuedState[key]=value;}};
+  const pendingCompletion=gerantParcours.createQueue(queuedStorage,async entry=>(await sendJournal(entry,founderToken)).body);
+  pendingCompletion.enqueue(typedCycleFinish);
+  simulateLegacyScore=true;
+  const rejectedCompletion=await pendingCompletion.flush('2026-12-20#2');
+  assert.match(rejectedCompletion.error,/Configuration du cycle différente/);
+  assert.equal(pendingCompletion.read().length,1,'The rejected completion remains in the real local queue');
+  assert.ok(!journalRows.some(row=>row[0]===typedCycleFinish[0]));
+  simulateLegacyScore=false;scoreTypedReadUrls.length=0;
+  const retriedCompletion=await pendingCompletion.flush('2026-12-20#2');
+  assert.equal(retriedCompletion.sent,1,'A formatted Sheets cycle date must allow the queued completion to be retried');
+  assert.equal(pendingCompletion.read().length,0);
+  assert.deepEqual(pendingCompletion.events()[0],typedCycleFinish,'The original answers remain unchanged after retry');
+  assert.equal(scoreTypedReadUrls.length,3);
+  assert.ok(scoreTypedReadUrls.every(url=>url.includes('dateTimeRenderOption=FORMATTED_STRING')),
+    'Cycle, incident and health dates must be read as formatted strings');
+  assert.equal((await sendJournal(typedCycleFinish,founderToken)).body.duplicate,true,'Retrying the completed event stays idempotent');
+  const differentCycle=['fixture_wrong_cycle_finish_01','2026-12-20#3','2026-12-20','termine',typedCycleFinish[4]];
+  assert.equal((await sendJournal(differentCycle,founderToken)).status,409,'A genuinely different cycle must remain blocked');
+  scoreCycleRow[0]='2026-12-13';scoreCycleRow[18]='1';scoreDatesTyped=false;
   const incidentFinal=['fixture_event_incident_projection_01','2026-10-01#1','2026-10-04','termine',JSON.stringify({answers:{...dailyAnswers,
     incident:'OUI',incidentType:'sante',incidentId:'SIM01',incidentSeverity:'2',incidentDescription:'Bête blessée'},reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(incidentFinal)).status,200);
@@ -3603,9 +3643,10 @@ async function checkGerantPreviousDraft() {
 
 async function checkGerantMonitor() {
   const previous={enabled:context.GERANT_PARCOURS_ENABLED,monitor:context.GERANT_PARCOURS_MONITOR,user:context.S,sid:context.SID,
-    cycle:context.CYCLE,live:context.LIVE,service:context.BoanGerantParcours,proxy:context.sheetsProxy,today:context.todayISO,render:context.r};
+    cycle:context.CYCLE,live:context.LIVE,service:context.BoanGerantParcours,proxy:context.sheetsProxy,today:context.todayISO,render:context.r,
+    readSheet:context.readSheet,cyclePending:context._cycleSetupPending,offlineWrites:context._offlineWrites};
   try {
-    let reads=0;
+    let reads=0,cycleReads=0;
     context.GERANT_PARCOURS_ENABLED=true;
     context.GERANT_PARCOURS_MONITOR=null;
     context.S={user:'fondateur',sessionToken:'SIM'};
@@ -3614,12 +3655,20 @@ async function checkGerantMonitor() {
     context.LIVE={loaded:true,source:'live',_readWarnings:[]};
     context.todayISO=()=> '2026-10-02';
     context.BoanGerantParcours=Object.assign({},gerantParcours,{questionnaireDay:()=> '2026-10-02'});
+    const cycleRow=Array(19).fill('');cycleRow[0]='2026-10-01';cycleRow[18]=1;
+    context.readSheet=async (sid,range,options)=>{
+      cycleReads++;
+      assert.equal(range,'Config_Cycle!A1:S1');assert.equal(options.force,true);
+      return [cycleRow];
+    };
+    context._cycleSetupPending=()=>false;
+    context._offlineWrites=()=>[];
     context.sheetsProxy=async()=>{reads++;return {ok:true,values:[
       ['fixture_monitor_today_001','2026-10-01#1','2026-10-02','brouillon','{"answers":{"headcount":"2","water":"NON_VERIFIE","incidentDescription":"Blessure à la patte","incidentSeverity":"2","weeklyFeed":"OUI","facility_fence":"NON","facility_fence_severity":"3","resolutions":{"facility_fence":"third_party"},"weighings":[{"id":"SIM01","value":"OUI"},{"id":"SIM02","value":"NON_VERIFIE"}]}}']
     ]};};
     context.r=()=>{};
     assert.ok(context._parcoursMonitorHtml().includes('Chargement'));
-    await Promise.resolve(); await Promise.resolve();
+    await new Promise(resolve=>setImmediate(resolve));
     const view=context._parcoursMonitorHtml();
     assert.ok(view.includes('02/10/2026 · En cours'));
     assert.ok(view.includes('Bêtes comptées: 2'));
@@ -3635,26 +3684,43 @@ async function checkGerantMonitor() {
     assert.ok(view.includes('Actualiser les points'));
     context._parcoursMonitorReload();
     context._parcoursMonitorHtml();
-    await Promise.resolve(); await Promise.resolve();
+    await new Promise(resolve=>setImmediate(resolve));
     assert.equal(reads,2,'The manual refresh re-reads the shared journal');
+    assert.equal(cycleReads,2,'The manual refresh also rechecks the cycle');
     context.S.user='commerciale';
     assert.equal(context._parcoursMonitorHtml(),'','The commerciale cannot view the manager journal');
     context.S.user='rga';
     context.LIVE._readWarnings=['Config_Cycle!A1:S1'];
-    assert.ok(context._parcoursMonitorHtml().includes('Cycle non confirmé'));
-    assert.equal(reads,2,'A stale cycle must not trigger a journal read');
+    context.LIVE.loaded=false;context.LIVE.source='partial';
+    assert.ok(context._parcoursMonitorHtml().includes('Chargement'));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.ok(context._parcoursMonitorHtml().includes('Bêtes comptées: 2'),
+      'A fresh targeted cycle read makes responses available despite unrelated loading failures');
+    assert.ok(context._parcoursMonitorHtml().includes('Points provisoires'));
+    cycleRow[0]='2026-10-03';
+    context._parcoursMonitorReload();context._parcoursMonitorHtml();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.ok(context._parcoursMonitorHtml().includes('Cycle non confirmé'),'A genuinely different cycle is not displayed');
+    cycleRow[0]='2026-10-01';
+    context._parcoursMonitorReload();context._parcoursMonitorHtml();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.ok(context._parcoursMonitorHtml().includes('Bêtes comptées: 2'),'Retry rechecks the failed cycle read');
+    context._cycleSetupPending=()=>true;
+    assert.ok(context._parcoursMonitorHtml().includes('Synchronisation du cycle en attente'));
+    context._cycleSetupPending=()=>false;
     context.LIVE._readWarnings=[];
     context.GERANT_PARCOURS_MONITOR=null;
     context.sheetsProxy=async()=>({ok:false,error:'offline'});
     context._parcoursMonitorHtml();
-    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    await new Promise(resolve=>setImmediate(resolve));
     const errorView=context._parcoursMonitorHtml();
     assert.ok(errorView.includes('indisponibles'));
     assert.ok(!errorView.includes('Aucune réponse'),'A failed read must not be presented as an empty journal');
   } finally {
     context.GERANT_PARCOURS_ENABLED=previous.enabled;context.GERANT_PARCOURS_MONITOR=previous.monitor;context.S=previous.user;
     context.SID=previous.sid;context.CYCLE=previous.cycle;context.LIVE=previous.live;context.BoanGerantParcours=previous.service;
-    context.sheetsProxy=previous.proxy;context.todayISO=previous.today;context.r=previous.render;
+    context.sheetsProxy=previous.proxy;context.todayISO=previous.today;context.r=previous.render;context.readSheet=previous.readSheet;
+    context._cycleSetupPending=previous.cyclePending;context._offlineWrites=previous.offlineWrites;
   }
 }
 

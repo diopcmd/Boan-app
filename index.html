@@ -3322,30 +3322,47 @@ var GERANT_PARCOURS_MONITOR = null;
 function _parcoursMonitorOpen() {
   if (!GERANT_PARCOURS_ENABLED || !S || ['fondateur','rga'].indexOf(S.user) < 0 || !S.sessionToken
     || !SID.fondateur || !CYCLE.initialized || typeof BoanGerantParcours === 'undefined') return null;
-  if (!LIVE.loaded || LIVE.source === 'loading' || (LIVE._readWarnings||[]).some(function(range){
-    return String(range).indexOf('Config_Cycle!')===0 || String(range).indexOf('Config_App!')===0;
-  })) return {loading:false,error:'Cycle non confirmé; réponses du gérant indisponibles',journal:null};
   var start=normalizeCycleDate(CYCLE.dateDebut), day=BoanGerantParcours.questionnaireDay(Date.now())||todayISO();
   if (!start || !day) return null;
   var cycle;
   try { cycle=BoanGerantParcours.cycleKey(start,CYCLE.numCycle); } catch (error) { return null; }
-  var role=S.user, sid=SID.fondateur, key=role+'|'+sid+'|'+cycle+'|'+day;
-  if (!GERANT_PARCOURS_MONITOR || GERANT_PARCOURS_MONITOR.key !== key) {
-    GERANT_PARCOURS_MONITOR={key:key,loading:false,started:false,error:'',journal:null,cycle:cycle,day:day};
+  var role=S.user, sid=SID.fondateur, token=S.sessionToken, key=role+'|'+sid+'|'+cycle+'|'+day;
+  if (_cycleSetupPending() || _offlineWrites().some(function(item){
+    return item && /^(Config_Cycle|Config_App)!/.test(item.range||'');
+  })) {
+    GERANT_PARCOURS_MONITOR=null;
+    return {loading:false,error:'Synchronisation du cycle en attente; réponses du gérant indisponibles',journal:null};
+  }
+  if (!GERANT_PARCOURS_MONITOR || GERANT_PARCOURS_MONITOR.key !== key || GERANT_PARCOURS_MONITOR.token!==token) {
+    GERANT_PARCOURS_MONITOR={key:key,token:token,loading:false,started:false,error:'',journal:null,cycle:cycle,day:day};
   }
   var monitor=GERANT_PARCOURS_MONITOR;
   if (!monitor.started) {
     monitor.started=true; monitor.loading=true;
-    sheetsProxy('read',sid,'Parcours_Gerant!A1:E50000').then(function(result){
+    function current() {
+      return GERANT_PARCOURS_MONITOR===monitor && S.user===role && S.sessionToken===token && SID.fondateur===sid
+        && normalizeCycleDate(CYCLE.dateDebut)===start && Number(CYCLE.numCycle||1)===Number(cycle.split('#')[1])
+        && !_cycleSetupPending() && !_offlineWrites().some(function(item){
+          return item && /^(Config_Cycle|Config_App)!/.test(item.range||'');
+        });
+    }
+    Promise.all([
+      readSheet(sid,'Config_Cycle!A1:S1',{force:true}),
+      sheetsProxy('read',sid,'Parcours_Gerant!A1:E50000')
+    ]).then(function(results){
       if (GERANT_PARCOURS_MONITOR!==monitor) return;
-      if (S.user!==role || SID.fondateur!==sid) { monitor.started=false; monitor.loading=false; return; }
-      if (!result || !result.ok || !Array.isArray(result.values)) throw new Error('Journal partagé indisponible');
+      if (!current()) { monitor.started=false; monitor.loading=false; return; }
+      var row=Array.isArray(results[0])&&results[0][0],result=results[1];
+      if (!row || normalizeCycleDate(row[0])!==start || Number(row[18]||1)!==Number(cycle.split('#')[1])) {
+        throw new Error('Cycle non confirmé; actualisez les données du cycle');
+      }
+      if (!result || !result.ok || !Array.isArray(result.values)) throw new Error('Réponses du gérant indisponibles : journal partagé illisible');
       monitor.journal=BoanGerantParcours.readJournal(result.values);
       monitor.loading=false; monitor.error=''; r();
-    }).catch(function(){
+    }).catch(function(error){
       if (GERANT_PARCOURS_MONITOR!==monitor) return;
-      if (S.user!==role || SID.fondateur!==sid) { monitor.started=false; monitor.loading=false; return; }
-      monitor.loading=false; monitor.error='Réponses du gérant indisponibles'; r();
+      if (!current()) { monitor.started=false; monitor.loading=false; return; }
+      monitor.loading=false; monitor.error=error&&error.message||'Réponses du gérant indisponibles'; r();
     });
   }
   return monitor;
@@ -3365,7 +3382,8 @@ function _parcoursMonitorHtml() {
   date.setUTCDate(date.getUTCDate()-1);
   var previous=date.toISOString().slice(0,10);
   var entries=[monitor.day,previous].map(function(day){ return monitor.journal.days[monitor.cycle+'|'+day]; }).filter(Boolean);
-  var monitorScore=_parcoursScorePanel(monitor.cycle,normalizeCycleDate(CYCLE.dateDebut),monitor.journal,false);
+  var monitorScore=_parcoursScorePanel(monitor.cycle,normalizeCycleDate(CYCLE.dateDebut),monitor.journal,
+    !LIVE.loaded||LIVE.source!=='live');
   var refreshButton='<button type="button" class="btn-sec" onclick="_parcoursMonitorReload()">Actualiser les points</button>';
   if (!entries.length) return methodSetup+monitorScore+refreshButton+'<div class="al al-o">Aucune réponse du gérant synchronisée pour aujourd’hui ou hier.</div>';
   var labels={headcount:'Bêtes comptées',morning:'Repas matin',afternoon:'Fourrage après-midi',evening:'Repas soir',water:'Eau',enclosure:'Enclos',incident:'Incident',
