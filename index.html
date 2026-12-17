@@ -67,18 +67,21 @@ input,textarea,select,button,a{touch-action:manipulation}
 .manager-panel-header .btn-sec{width:auto;min-height:44px;padding:8px 12px;font-size:12px}
 .manager-panel-kicker,.manager-panel-label{font-size:11px;color:#99bb99;font-weight:600;letter-spacing:.04em}
 .manager-panel-kicker{text-transform:uppercase;margin-bottom:3px}
-.manager-panel-label{margin-bottom:8px}
-.manager-panel-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px}
-.manager-panel-meta>div{min-width:0;overflow-wrap:anywhere}
+.manager-panel-label{margin-bottom:8px;padding-left:14px}
+.parcours-score{font-size:13px;margin:0 0 14px;padding:10px 12px;border-left:3px solid #6b9b62;background:rgba(70,120,60,.12)}
+.manager-panel-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.manager-panel-meta>div{min-width:0;overflow-wrap:anywhere;margin:0;padding:12px;border-radius:8px;line-height:1.5}
+.manager-panel-meta>.parcours-score{background:#1a2e1a;border:1px solid #2d6a2d;border-left:3px solid #4caf50;color:#88cc88}
 .manager-panel-meta>div:only-child{grid-column:1/-1}
 .manager-panel>.manager-report{border-left:3px solid #6b9b62}
 .manager-history{margin-top:12px;border-top:1px solid #2a4a2a}
-.manager-history>summary{padding:12px 0;cursor:pointer;font-size:13px;font-weight:600;min-height:44px}
+.manager-history>summary{padding:12px 14px;cursor:pointer;font-size:13px;font-weight:600;min-height:44px}
 .manager-history-body{padding-top:2px}
 .manager-report>summary:focus-visible,.manager-history>summary:focus-visible{outline:2px solid #C8A06A;outline-offset:2px;border-radius:8px}
 body.light .manager-report{background:#f1f8f1;border-color:#b8d0b8;color:#1a2e1a}
 body.light .manager-report-attention{color:#754500}
 body.light .manager-panel-kicker,body.light .manager-panel-label{color:#557755}
+body.light .manager-panel-meta>.parcours-score{background:#e8f5e8;border-color:#2d6a2d;color:#1a4a1a}
 body.light .manager-history,body.light .manager-report-body>div{border-color:#c8dcc8}
 @media(max-width:480px){.manager-panel-meta{grid-template-columns:minmax(0,1fr)}}
 @keyframes fadeInUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
@@ -3744,7 +3747,7 @@ function _parcoursScorePanel(cycle,startDay,journal,provisional) {
   var archiveHtml=archives.length?'<div style="font-size:11px;margin-top:4px">Cycles précédents · '+archives.map(function(item){
     var match=/#(\d+)$/.exec(item.cycle);return 'Cycle '+(match?match[1]:'archivé')+' : '+item.points+' pts';
   }).join(' · ')+'</div>':'';
-  return '<div style="font-size:13px;margin:0 0 14px;padding:10px 12px;border-left:3px solid #6b9b62;background:rgba(70,120,60,.12)">'
+  return '<div class="parcours-score">'
     +'<strong>'+score.points+' points</strong> · '+score.complete+' jour(s) à l’heure · '+score.late+' en retard'
     +(score.missed?' · '+score.missed+' oubli(s)':'')
     +(score.exempt?' · '+score.exempt+' jour(s) sans pénalité':'')
