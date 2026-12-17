@@ -3438,9 +3438,15 @@ function checkParcoursCycleScore() {
     journal.days['2026-12-01#1|2026-12-15']={status:'termine',payload:{reward:{status:'complete',points:4}}};
     assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursScoreThrough('2026-12-01#1','2026-12-01',journal,false))),
       {points:6,missed:1,complete:2,late:0,exempt:0},'Today’s completed day counts after earlier penalties');
+    journal.days['2026-11-01#1|2026-11-02']={status:'termine',payload:{reward:{status:'complete',points:4,cycleTotal:40}}};
     const provisional=context._parcoursScorePanel('2026-12-01#1','2026-12-01',journal,true);
     assert.ok(provisional.includes('6 points') && provisional.includes('Points provisoires'),
       'Pending synchronization keeps the updated score visibly provisional');
+    assert.ok(!provisional.includes('Cycles précédents') && !provisional.includes('40 pts'),
+      'The score panel displays only the current cycle even when archived scores exist');
+    assert.equal(gerantParcours.cycleScoreArchive(journal).find(item=>item.cycle==='2026-11-01#1').points,40,
+      'Older cycle scores remain archived without being displayed');
+    delete journal.days['2026-11-01#1|2026-11-02'];
     journal.days['2026-12-01#1|2026-12-15']={status:'brouillon',payload:{}};
     assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursScoreThrough('2026-12-01#1','2026-12-01',journal,false))),
       {points:2,missed:1,complete:1,late:0,exempt:0},'An open draft is not penalized');

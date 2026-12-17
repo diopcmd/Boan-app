@@ -3742,16 +3742,11 @@ function _parcoursScoreSnapshot(screen,reward) {
 function _parcoursScorePanel(cycle,startDay,journal,provisional) {
   var score=_parcoursScoreThrough(cycle,startDay,journal,false);
   if (!score) return '';
-  var archives=typeof BoanGerantParcours.cycleScoreArchive==='function'
-    ?BoanGerantParcours.cycleScoreArchive(journal).filter(function(item){return item.cycle!==cycle;}).slice(-5):[];
-  var archiveHtml=archives.length?'<div style="font-size:11px;margin-top:4px">Cycles précédents · '+archives.map(function(item){
-    var match=/#(\d+)$/.exec(item.cycle);return 'Cycle '+(match?match[1]:'archivé')+' : '+item.points+' pts';
-  }).join(' · ')+'</div>':'';
   return '<div class="parcours-score">'
     +'<strong>'+score.points+' points</strong> · '+score.complete+' jour(s) à l’heure · '+score.late+' en retard'
     +(score.missed?' · '+score.missed+' oubli(s)':'')
     +(score.exempt?' · '+score.exempt+' jour(s) sans pénalité':'')
-    +(provisional?'<div style="font-size:11px;margin-top:3px">Points provisoires · synchronisation à vérifier</div>':'')+archiveHtml+'</div>';
+    +(provisional?'<div style="font-size:11px;margin-top:3px">Points provisoires · synchronisation à vérifier</div>':'')+'</div>';
 }
 function _parcoursPhone(value) {
   var raw = String(value || '').trim();
