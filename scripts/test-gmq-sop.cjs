@@ -3036,27 +3036,79 @@ async function checkGerantRgaContact() {
     context.lsSet=(key,value)=>{cache[key]=value;};
     context.r=()=>{};
     let finish;
-    context.sheetsProxy=()=>new Promise(resolve=>{finish=resolve;});
+    context.sheetsProxy=(action,sid,range)=>{
+      assert.equal(action,'readRgaContact');
+      assert.equal(sid,'F');
+      assert.equal(range,'Contacts_Refs!A4:N500','Emergency contact comes from the Founder livrables');
+      return new Promise(resolve=>{finish=resolve;});
+    };
     assert.equal(context._parcoursPhone('77 123 45 67'),'221771234567');
     assert.equal(context._parcoursPhone('+221 78 123 45 67'),'221781234567');
     assert.equal(context._parcoursPhone('javascript:alert(1)'),'');
     context._parcoursEmergencyOpen();
     assert.equal(context.GERANT_PARCOURS_RGA.loading,true);
+    assert.ok(context._parcoursScreenPage().includes('Recherche du numéro dans les livrables'));
+    assert.ok(!context._parcoursScreenPage().includes('href="tel:'),'No call is offered before a number is available');
     finish({ok:true,contact:{name:'RGA fictive',phone:'77 123 45 67',whatsapp:'+221 78 123 45 67'}});
     await Promise.resolve();
     const page=context._parcoursScreenPage();
     assert.ok(page.includes('href="tel:+221771234567"'));
     assert.ok(page.includes('href="https://wa.me/221781234567"'));
+    assert.ok(page.includes('Appeler par téléphone') && page.includes('Appeler via WhatsApp'));
+    assert.ok(page.includes('Dans WhatsApp, touche le téléphone pour appeler'),
+      'WhatsApp opens the contact, not an automatic call');
+    assert.ok(page.includes('Retour au parcours'));
+    context.GERANT_PARCOURS_RGA.contact={name:'<RGA>',phone:'77 123 45 67',whatsapp:''};
+    assert.ok(context._parcoursScreenPage().includes('href="https://wa.me/221771234567"'),
+      'Without a separate WhatsApp number, the validated phone number is used');
+    assert.ok(context._parcoursScreenPage().includes('&lt;RGA&gt;'),'Contact names remain escaped');
+    context.GERANT_PARCOURS_RGA.contact={phone:'javascript:alert(1)',whatsapp:'+221781234567'};
+    assert.ok(!context._parcoursScreenPage().includes('href="tel:'));
+    assert.ok(context._parcoursScreenPage().includes('Appel classique indisponible'));
+    context.GERANT_PARCOURS_RGA.contact={phone:'invalid',whatsapp:'invalid'};
+    const invalid=context._parcoursScreenPage();
+    assert.ok(!invalid.includes('href="tel:') && !invalid.includes('https://wa.me/'));
+    assert.ok(invalid.includes('Numéro RGA indisponible') && invalid.includes('Actualiser le contact'));
     context.ONLINE=false;
     context._parcoursEmergencyOpen();
     assert.equal(context.GERANT_PARCOURS_RGA.cached,true);
     assert.ok(context._parcoursScreenPage().includes('Numéro enregistré sur ce téléphone'));
+    assert.ok(context._parcoursScreenPage().includes('Connexion indisponible'),
+      'Offline status is visible even when a cached number is usable');
+    assert.ok(context._parcoursScreenPage().includes('href="tel:+221771234567"'));
     context.ONLINE=true;
+    context._parcoursEmergencyOpen();
+    finish({ok:false});
+    await Promise.resolve();
+    assert.ok(context._parcoursScreenPage().includes('Contact RGA indisponible'));
+    assert.ok(context._parcoursScreenPage().includes('Actualiser le contact'),'A failed read offers an explicit retry');
+    context._parcoursEmergencyOpen();
+    finish({ok:true,contact:null});
+    await Promise.resolve();
+    assert.equal(cache.parcours_rga_F,null,'A removed contact clears the cached number');
+    assert.ok(!context._parcoursScreenPage().includes('href="tel:'));
+    context._parcoursEmergencyOpen();
+    const staleFinish=finish;
+    context._parcoursEmergencyOpen();
+    finish({ok:true,contact:{name:'Contact actualisé',phone:'772222222'}});
+    await Promise.resolve();
+    staleFinish({ok:true,contact:{name:'Contact périmé',phone:'771111111'}});
+    await Promise.resolve();
+    assert.ok(context._parcoursScreenPage().includes('Contact actualisé'));
+    assert.ok(!context._parcoursScreenPage().includes('Contact périmé'),
+      'An earlier request cannot overwrite a more recently refreshed emergency contact');
     context._parcoursEmergencyOpen();
     context.SID.fondateur='OTHER';
     finish({ok:true,contact:{name:'Ancien contact',phone:'771111111'}});
     await Promise.resolve();
     assert.ok(!context._parcoursScreenPage().includes('Ancien contact'),'A late response cannot expose a previous workbook contact');
+    context.SID.fondateur='F';
+    context.sheetsProxy=async()=>{throw new Error('Simulated network failure');};
+    context._parcoursEmergencyOpen();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(context.GERANT_PARCOURS_RGA.loading,false);
+    assert.ok(context._parcoursScreenPage().includes('Contact RGA indisponible'),
+      'A rejected network request is reported explicitly instead of leaving the loading state');
   } finally {
     context.S=previous.user;context.SID=previous.sid;context.ONLINE=previous.online;context.GERANT_PARCOURS_RGA=previous.rga;
     context.GERANT_PARCOURS_EMERGENCY=previous.emergency;context.lsGet=previous.read;context.lsSet=previous.write;
