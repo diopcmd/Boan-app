@@ -2241,10 +2241,11 @@ async function checkSheetsHandlerProjection() {
     'Gérant receives only the latest active RGA contact and no other contact details');
   const appended=[],journalRows=[],projectedRows=[],projectedSheetRows={},managerSheetRows={};
   let failNextJournalAppend=false,failNextFichePut='',failNextWeeklyUpdate='',failManagerRead=false,scoreDatesTyped=false,simulateLegacyScore=false;
+  let failFounderIncidentPut='';
   const redisValues=new Map();
   const scoreCycleRow=Array(19).fill('');
   scoreCycleRow[0]='2026-12-13';scoreCycleRow[1]='1';scoreCycleRow[13]=JSON.stringify([{id:'SIM01'}]);scoreCycleRow[18]='1';
-  const scoreIncidents=[['14/12/2026','SIM01','Décès à confirmer','3','Signalement fictif',
+  projectedSheetRows.Incidents=[['14/12/2026','SIM01','Décès à confirmer','3','Signalement fictif',
     'Décès non confirmé le 15/12/2026 par le Fondateur; bête réintégrée','OUI']];
   const scoreSourceReads=[],scoreTypedReadUrls=[];
   sheetsContext.fetch=async (url,options)=>{
@@ -2292,7 +2293,7 @@ async function checkSheetsHandlerProjection() {
       return {ok:true,json:async()=>({values:[row]})};
     }
     if(range==='Incidents!A5:G200') {
-      const rows=manager?(activeRows.Incidents||[]):scoreIncidents.concat(activeRows.Incidents||[]);
+      const rows=activeRows.Incidents||[];
       if(scoreDatesTyped&&!formattedDates) return {ok:true,json:async()=>({values:rows.map(row=>[46376,...row.slice(1)])})};
       return {ok:true,json:async()=>({values:rows})};
     }
@@ -2302,11 +2303,20 @@ async function checkSheetsHandlerProjection() {
     if(range==='Ventes_Betes!A4:K') return {ok:true,json:async()=>({values:[]})};
     var sheet=range.split('!')[0];
     if(options && options.method==='PUT') {
-      const match=/^Fiche_Quotidienne!A(\d+):G\1$/.exec(range);
+      const match=/^(Fiche_Quotidienne|Hebdomadaire|SOP_Check|Incidents)!A(\d+):[GH]\2$/.exec(range);
       if (!match) throw new Error('Unexpected simulated overwrite: '+range);
-      if (failNextFichePut==='before') {failNextFichePut='';return {ok:false,json:async()=>({error:{message:'Simulated failure'}})};}
-      activeRows[sheet][Number(match[1])-4]=JSON.parse(options.body).values[0];
-      if (failNextFichePut==='after') {failNextFichePut='';throw new Error('Simulated lost response');}
+      if (sheet==='Fiche_Quotidienne'&&failNextFichePut==='before') {failNextFichePut='';return {ok:false,json:async()=>({error:{message:'Simulated failure'}})};}
+      if (!manager&&sheet==='Incidents'&&failFounderIncidentPut==='before') {
+        failFounderIncidentPut='';return {ok:false,json:async()=>({error:{message:'Simulated Founder incident failure'}})};
+      }
+      const row=JSON.parse(options.body).values[0];
+      activeRows[sheet]=activeRows[sheet]||[];
+      activeRows[sheet][Number(match[2])-(sheet==='Incidents'?5:4)]=row;
+      projectedRows.push({sheet:sheet,row:row,manager:manager,range:range});
+      if (sheet==='Fiche_Quotidienne'&&failNextFichePut==='after') {failNextFichePut='';throw new Error('Simulated lost response');}
+      if (!manager&&sheet==='Incidents'&&failFounderIncidentPut==='after') {
+        failFounderIncidentPut='';throw new Error('Simulated lost Founder incident response');
+      }
       return {ok:true,json:async()=>({updatedRows:1})};
     }
     if(String(url).includes(':append?')) {
@@ -2347,6 +2357,8 @@ async function checkSheetsHandlerProjection() {
   assert.equal((await sendJournal(completeB)).status,409,'A second finish after the first is visible must be rejected');
   assert.equal(projectedSheetRows.Fiche_Quotidienne.length,1,'One completed day projects one existing fiche row');
   assert.equal(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').length,2);
+  assert.ok(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').every(item=>item.range==='Fiche_Quotidienne!A4:G4'),
+    'Both workbooks must receive the report inside their operational table, not a Google-detected append location');
   assert.deepEqual(managerSheetRows.Fiche_Quotidienne,projectedSheetRows.Fiche_Quotidienne,'The manager workbook receives the same daily report');
   const founderDraft=['fixture_founder_manager_draft','2026-12-15#2','2026-12-15','brouillon',JSON.stringify({answers:dailyAnswers})];
   assert.equal((await sendJournal(founderDraft,founderToken)).status,200,'A Founder session can send a manager draft');
@@ -2496,6 +2508,7 @@ async function checkSheetsHandlerProjection() {
   const differentCycle=['fixture_wrong_cycle_finish_01','2026-12-20#3','2026-12-20','termine',typedCycleFinish[4]];
   assert.equal((await sendJournal(differentCycle,founderToken)).status,409,'A genuinely different cycle must remain blocked');
   scoreCycleRow[0]='2026-12-13';scoreCycleRow[18]='1';scoreDatesTyped=false;
+  projectedSheetRows.Incidents=[];
   const incidentFinal=['fixture_event_incident_projection_01','2026-10-01#1','2026-10-04','termine',JSON.stringify({answers:{...dailyAnswers,
     incident:'OUI',incidentType:'sante',incidentId:'SIM01',incidentSeverity:'2',incidentDescription:'Bête blessée'},reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(incidentFinal)).status,200);
@@ -2516,6 +2529,31 @@ async function checkSheetsHandlerProjection() {
   const finalDeath=['fixture_pending_death_finish_01','2026-10-01#1','2026-10-05','termine',JSON.stringify({answers:pendingDeathAnswers,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(finalDeath)).status,200,'Completing the day acknowledges the pending-death projection');
   assert.equal(projectedSheetRows.Incidents.length,2,'A death declared in a draft is not duplicated on finalization');
+  for (const [day,failure] of [['18','before'],['19','after']]) {
+    const entry=['fixture_partial_incident_'+day,'2026-10-01#1','2026-10-'+day,'termine',JSON.stringify({answers:{...dailyAnswers,
+      incident:'OUI',incidentType:'eau',incidentId:'__tous__',incidentSeverity:'2',incidentDescription:'Abreuvoir vide'},
+      reward:{status:'complete',points:4}})];
+    const local={};
+    const queue=gerantParcours.createQueue({getItem:key=>local[key]||null,setItem:(key,value)=>{local[key]=value;}},
+      async event=>(await sendJournal(event)).body);
+    queue.enqueue(entry);
+    failFounderIncidentPut=failure;
+    const failed=await queue.flush(entry[1]);
+    assert.match(failed.error,/Classeur Fondateur/);
+    assert.equal(queue.read().length,1,'A missing Founder confirmation must keep the original questionnaire queued');
+    assert.ok(!journalRows.some(row=>row[0]===entry[0]),'No completed journal event before both workbooks confirm');
+    assert.equal(managerSheetRows.Incidents.filter(row=>row[0]===day+'/10/2026').length,1);
+    assert.equal((await queue.flush(entry[1])).sent,1,'Retry the unchanged report after a partial two-workbook transfer');
+    assert.equal(queue.read().length,0);
+    for (const rows of [managerSheetRows,projectedSheetRows]) {
+      assert.deepEqual(rows.Incidents.filter(row=>row[0]===day+'/10/2026'),[
+        [day+'/10/2026','','Eau','2','Abreuvoir vide','','NON']
+      ],'The incident must reach both workbooks once, with the expected columns');
+      assert.deepEqual(rows.Fiche_Quotidienne.filter(row=>row[0]===day+'/10/2026'),[
+        gerantParcours.dailyFicheRow(entry[2],JSON.parse(entry[4]).answers)
+      ],'The complete daily fiche must also reach both workbooks once');
+    }
+  }
   Array.from(redisValues.keys()).filter(key=>key.indexOf(':day:')>=0).forEach(key=>redisValues.delete(key));
   const afterLockExpiry=['fixture_event_complete_phone_C','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(afterLockExpiry)).status,409,'An existing terminal journal event still blocks a second finish after lock expiry');
@@ -2740,11 +2778,12 @@ async function checkParcoursSheetWriter() {
     }
     const raw=decodeURIComponent(String(url).match(/\/values\/([^?]+)/)[1]);
     const bang=raw.indexOf('!'),sheet=raw.slice(0,bang),range=raw.slice(bang+1);
-    if(request.method==='POST') {
+    if(request.method==='PUT') {
       calls.push({sheet:sheet,range:range});
       sheets[sheet]=sheets[sheet]||[];
-      sheets[sheet].push(JSON.parse(request.body).values[0]);
-      return {ok:true,json:async()=>({updates:{updatedRows:1}})};
+      const rowNumber=Number(/^A(\d+):/.exec(range)[1]);
+      sheets[sheet][rowNumber-(sheet==='Incidents'?5:4)]=JSON.parse(request.body).values[0];
+      return {ok:true,json:async()=>({updatedRows:1})};
     }
     return {ok:true,json:async()=>({values:sheets[sheet]||[]})};
   };
@@ -2771,13 +2810,57 @@ async function checkParcoursSheetWriter() {
   const incidentProjection={sheet:'Incidents',range:'Incidents!A:G',key:'new',values:['03/10/2026','SIM-NEW','Autre','1','Incident','','NON']};
   let fullWrites=0;
   const fullOptions={...singleOptions,projections:[incidentProjection],fetch:async(url,request)=>{
-    if (request.method==='POST') {fullWrites++;throw new Error('Full table must not be written');}
+    if (request.method==='PUT'||request.method==='POST') {fullWrites++;throw new Error('Full table must not be written');}
     return {ok:true,json:async()=>({values:fullIncidentRows})};
   }};
   assert.equal((await writeParcoursProjections(fullOptions)).status,409,'A full incident table must reject a new row');
   assert.equal(fullWrites,0);
   assert.equal((await writeParcoursProjections({...fullOptions,projections:[{...incidentProjection,values:fullIncidentRows[195]}]})).ok,true,
     'An existing row can still be acknowledged when the table is full');
+  for (const [sheet,start,lastColumn] of [['Fiche_Quotidienne',4,'G'],['Incidents',5,'G'],['Hebdomadaire',4,'H'],['SOP_Check',4,'H']]) {
+    const values=sheet==='Hebdomadaire'?['Semaine 3','3','OUI','','NON','OUI','','']
+      :sheet==='Incidents'?incidentProjection.values
+      :sheet==='SOP_Check'?['03/10/2026','OUI','OUI','OUI','OUI','OUI','OUI','']:projection.values;
+    const rows=[['Autre ligne'],['','Note existante'],[],['Autre ligne conservée']];
+    const before=JSON.stringify(rows);
+    const writes=[];
+    const result=await writeParcoursProjections({...singleOptions,projections:[{sheet,key:'fixture',values}],
+      fetch:async(url,request)=>{
+        if(request.method!=='PUT') {
+          assert.ok(url.includes('dateTimeRenderOption=FORMATTED_STRING'),'Read typed Sheets dates as text');
+          return {ok:true,json:async()=>({values:rows})};
+        }
+        assert.ok(!url.includes(':append'),'Template data outside the table must not choose the destination');
+        writes.push({range:decodeURIComponent(url.split('/values/')[1].split('?')[0]),values:JSON.parse(request.body).values});
+        return {ok:true,json:async()=>({updatedRows:1})};
+      }});
+    assert.equal(result.ok,true,JSON.stringify(result));
+    assert.deepEqual(writes,[{range:sheet+'!A'+(start+2)+':'+lastColumn+(start+2),values:[values]}],
+      'Use the first fully empty row; preserve partial rows and later entries');
+    assert.equal(JSON.stringify(rows),before);
+  }
+  for (const sheet of ['Fiche_Quotidienne','Incidents','SOP_Check']) {
+    const values=sheet==='Incidents'?incidentProjection.values
+      :sheet==='SOP_Check'?['03/10/2026','OUI','OUI','OUI','OUI','OUI','OUI','']:projection.values;
+    const existing=['2026-10-03',...values.slice(1)];
+    let written=0;
+    const result=await writeParcoursProjections({...singleOptions,projections:[{sheet,key:'typed-date',values}],
+      fetch:async(url,request)=>{
+        if(request.method==='PUT'||request.method==='POST') {written++;return {ok:true,json:async()=>({updatedRows:1})};}
+        return {ok:true,json:async()=>({values:[[url.includes('dateTimeRenderOption=FORMATTED_STRING')?existing[0]:46298,...existing.slice(1)]]})};
+      }});
+    assert.equal(result.ok,true,JSON.stringify(result));
+    assert.equal(written,0,'A typed date formatted as ISO must match the existing report without duplicating it');
+  }
+  let forbiddenWrite=false;
+  const deniedInsert=await writeParcoursProjections({...singleOptions,
+    authorize:(range,values,action)=>({ok:action!=='write'}),
+    fetch:async(url,request)=>{
+      if(request.method==='PUT') forbiddenWrite=true;
+      return {ok:true,json:async()=>({values:[]})};
+    }});
+  assert.equal(deniedInsert.status,403,'Allocating an empty row also requires targeted write permission');
+  assert.equal(forbiddenWrite,false);
 }
 
 async function checkGerantParcoursAdapter() {
