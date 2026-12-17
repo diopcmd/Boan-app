@@ -3883,12 +3883,12 @@ async function checkGerantMonitor() {
     await new Promise(resolve=>setImmediate(resolve));
     const view=context._parcoursMonitorHtml();
     assert.ok(view.includes('02/10/2026 · En cours'));
-    assert.match(view,/<details class="manager-report"/,'The manager details start in a compact disclosure');
+    assert.match(view,/<details class="manager-report" open/,'The latest manager response is open by default');
     assert.match(view,/<summary>[^<]*En cours[^<]*<span class="manager-report-attention">Vérifications en attente · Action confiée à un tiers<\/span><\/summary>/,
-      'Unverified answers and delegated actions remain visible while details are collapsed');
-    context.S._managerDetailsOpen={'2026-10-02':true};
-    assert.ok(context._parcoursMonitorHtml().includes('<details class="manager-report" open'),
-      'The open details state survives an application rerender');
+      'Unverified answers and delegated actions remain visible in the summary');
+    context.S._managerDetailsOpen={'2026-10-01#1|2026-10-02':false};
+    assert.ok(!context._parcoursMonitorHtml().includes('<details class="manager-report" open'),
+      'The latest response can be collapsed and stays collapsed on rerender');
     context.S._managerDetailsOpen={};
     assert.ok(view.includes('Bêtes comptées: 2'));
     assert.ok(view.includes('Eau: Pas vérifié'));
@@ -3918,7 +3918,7 @@ async function checkGerantMonitor() {
     }
     context.GERANT_PARCOURS_MONITOR.journal.days['2026-10-01#1|2026-10-02'].payload.answers=journalAnswers;
     assert.equal(reads,1);
-    assert.ok(view.includes('Actualiser les points'));
+    assert.ok(view.includes('Actualiser les réponses et les points'));
     context._parcoursMonitorReload();
     context._parcoursMonitorHtml();
     await new Promise(resolve=>setImmediate(resolve));
@@ -3953,6 +3953,58 @@ async function checkGerantMonitor() {
     const errorView=context._parcoursMonitorHtml();
     assert.ok(errorView.includes('indisponibles'));
     assert.ok(!errorView.includes('Aucune réponse'),'A failed read must not be presented as an empty journal');
+
+    context.S.user='fondateur';
+    context.todayISO=()=> '2026-10-05';
+    context.BoanGerantParcours.questionnaireDay=()=> '2026-10-05';
+    let monitorRows=[
+      ['fixture_monitor_oldest_01','2026-10-01#1','2026-10-01','brouillon',JSON.stringify({answers:{water:'NON'}})],
+      ['fixture_monitor_future_01','2026-10-01#1','2026-10-06','brouillon',JSON.stringify({answers:{headcount:'99'}})],
+      ['fixture_monitor_latest_01','2026-10-01#1','2026-10-05','brouillon',JSON.stringify({answers:{headcount:'4'}})],
+      ['fixture_monitor_other_001','2026-09-01#1','2026-10-04','brouillon',JSON.stringify({answers:{headcount:'88'}})],
+      ['fixture_monitor_older_001','2026-10-01#1','2026-10-03','brouillon',JSON.stringify({answers:{
+        incident:'OUI',incidentDescription:'<script>test</script>',water:'NON'}})]
+    ];
+    context.sheetsProxy=async()=>({ok:true,values:monitorRows});
+    async function reloadMonitor() {
+      context._parcoursMonitorReload();context._parcoursMonitorHtml();
+      await new Promise(resolve=>setImmediate(resolve));
+      return context._parcoursMonitorHtml();
+    }
+    const compact=await reloadMonitor();
+    const historyStart=compact.indexOf('<details class="manager-history"');
+    assert.ok(historyStart>0);
+    assert.equal((compact.slice(0,historyStart).match(/<details class="manager-report"/g)||[]).length,1,
+      'Only the latest day is outside the nested history');
+    assert.match(compact.slice(0,historyStart),/<details class="manager-report" open[^>]*><summary>05\/10\/2026/);
+    assert.equal((compact.match(/<details class="manager-report" open/g)||[]).length,1,
+      'Older responses are collapsed by default');
+    assert.match(compact.slice(historyStart),/<details class="manager-history" ontoggle="[^"]*"><summary>Historique du cycle · 2 fiches<span class="manager-report-attention">Incident signalé · Action à suivre<\/span>/,
+      'History starts collapsed and keeps the deduplicated warnings visible');
+    assert.ok(compact.indexOf('03/10/2026')<compact.indexOf('01/10/2026 ·'),
+      'All earlier days of the cycle are ordered newest first, even before yesterday');
+    assert.ok(!compact.includes('Bêtes comptées: 99')&&!compact.includes('Bêtes comptées: 88'),
+      'Future entries and entries from another cycle are excluded');
+    assert.ok(compact.includes('&lt;script&gt;test&lt;/script&gt;')&&!compact.includes('<script>test</script>'),
+      'Answers in the newly accessible history remain escaped');
+    context.S._managerHistoryOpen='2026-10-01#1';
+    context.S._managerDetailsOpen={'2026-10-01#1|2026-10-05':false,'2026-10-01#1|2026-10-01':true};
+    const reopened=await reloadMonitor();
+    assert.ok(reopened.includes('<details class="manager-history" open'),'History stays open after a refresh');
+    assert.match(reopened,/<details class="manager-report" open[^>]*><summary>01\/10\/2026/);
+    assert.doesNotMatch(reopened,/<details class="manager-report" open[^>]*><summary>05\/10\/2026/);
+    context.S._managerDetailsOpen={};context.S._managerHistoryOpen='2026-09-01#1';
+    monitorRows=monitorRows.filter(row=>row[2]!=='2026-10-05');
+    const lastAvailable=await reloadMonitor();
+    assert.match(lastAvailable,/<details class="manager-report" open[^>]*><summary>03\/10\/2026/,
+      'The last available response is shown even without a response today or yesterday');
+    assert.ok(!lastAvailable.includes('<details class="manager-history" open'),'History state is scoped to the current cycle');
+    monitorRows=monitorRows.filter(row=>row[2]==='2026-10-01');
+    const single=await reloadMonitor();
+    assert.ok(single.includes('01/10/2026 ·')&&!single.includes('class="manager-history"'),
+      'A single response needs no empty history disclosure');
+    monitorRows=[];
+    assert.ok((await reloadMonitor()).includes('Aucune réponse du gérant synchronisée pour ce cycle.'));
   } finally {
     context.GERANT_PARCOURS_ENABLED=previous.enabled;context.GERANT_PARCOURS_MONITOR=previous.monitor;context.S=previous.user;
     context.SID=previous.sid;context.CYCLE=previous.cycle;context.LIVE=previous.live;context.BoanGerantParcours=previous.service;
