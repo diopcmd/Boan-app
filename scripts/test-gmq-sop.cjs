@@ -333,6 +333,7 @@ for (const name of [
   '_feedPlanEditorBase', '_nextFeedPlanDate', '_feedPlanEditorValidationError', 'openFeedPlanEditor', 'saveFeedPlanVersion',
   '_parcoursCreateId', '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
   '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds',
+  '_contactPhoneForSheet', '_contactToRowVals', '_cloneContactRef', '_contactDefault', '_contactsNowLabel',
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
@@ -2239,6 +2240,35 @@ async function checkSheetsHandlerProjection() {
   assert.equal(status,200);
   assert.deepEqual(JSON.parse(JSON.stringify(body.contact)),{name:'Responsable',phone:'+221772222222',whatsapp:'+221783333333'},
     'Gérant receives only the latest active RGA contact and no other contact details');
+  const contactPayload=JSON.stringify({login:'rga',role:'rga',exp:Date.now()+3600000});
+  const contactToken=Buffer.from(contactPayload).toString('base64')+'.'
+    +require('node:crypto').createHmac('sha256',secret).update(contactPayload).digest('hex');
+  const contactRow=['fixture_contact_phone_001','RGA','','Responsable','','00221 77 123 45 67','','00221781234567','','','','OUI','rga','17/12/2026 20:00'];
+  let storedContact;
+  sheetsContext.fetch=async(url,options)=>{
+    if(String(url).includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'SIM-TOKEN',expires_in:3600})};
+    assert.ok(String(url).includes('/values/Contacts_Refs!'));
+    if(options.method==='POST'||options.method==='PUT') {
+      assert.ok(String(url).includes('valueInputOption=RAW'),
+        'Contact writes must preserve international prefixes as text instead of formulas or numbers');
+      storedContact=JSON.parse(options.body).values[0];
+      assert.deepEqual(storedContact,contactRow);
+      return {ok:true,json:async()=>({updates:{updatedRows:1}})};
+    }
+    return {ok:true,json:async()=>({values:[storedContact]})};
+  };
+  for(const action of ['append','write']) {
+    await sheetsContext.sheetsHandler({...request,headers:{...request.headers,'x-session-token':contactToken},
+      body:{action,sid:'SIM-FOUNDER',range:action==='append'?'Contacts_Refs!A4:N4':'Contacts_Refs!A4',values:contactRow}},response);
+    assert.equal(status,200);
+    assert.equal(body.ok,true,JSON.stringify(body));
+  }
+  await sheetsContext.sheetsHandler({...request,headers:{...request.headers,'x-session-token':gerantToken},
+    body:{action:'readRgaContact',sid:'SIM-FOUNDER',range:'Contacts_Refs!A4:N500'}},response);
+  assert.equal(status,200);
+  assert.equal(body.contact.phone,contactRow[5],'The emergency reader receives the stored text without losing leading zeros');
+  assert.equal(context._parcoursPhone(body.contact.phone),'221771234567');
+  assert.equal(context._parcoursPhone(body.contact.whatsapp),'221781234567');
   const appended=[],journalRows=[],projectedRows=[],projectedSheetRows={},managerSheetRows={};
   let failNextJournalAppend=false,failNextFichePut='',failNextWeeklyUpdate='',failManagerRead=false,scoreDatesTyped=false,simulateLegacyScore=false;
   let failFounderIncidentPut='';
@@ -3025,10 +3055,21 @@ async function checkGerantParcoursScreen() {
 
 async function checkGerantRgaContact() {
   const previous={user:context.S,sid:context.SID,online:context.ONLINE,rga:context.GERANT_PARCOURS_RGA,
-    emergency:context.GERANT_PARCOURS_EMERGENCY,read:context.lsGet,write:context.lsSet,proxy:context.sheetsProxy,render:context.r,light:context.LIGHT_MODE};
+    emergency:context.GERANT_PARCOURS_EMERGENCY,read:context.lsGet,write:context.lsSet,proxy:context.sheetsProxy,render:context.r,light:context.LIGHT_MODE,
+    today:context.today};
   const cache={};
   try {
     context.S={user:'gerant',sessionToken:'SIM'};
+    context.today=()=> '17/12/2026';
+    const contactRow=context._contactToRowVals({type:'RGA',tel1:'+221 77 123 45 67',tel2:'00221701234567',whatsapp:'+221781234567'});
+    assert.deepEqual(Array.from(contactRow.slice(5,8)),['00221771234567','00221701234567','00221781234567'],
+      'Contact serialization converts +221 to 00221 for phone and WhatsApp without duplicating an existing prefix');
+    const localContact=context._contactToRowVals({type:'RGA',tel1:'77 123 45 67',tel2:'70 123 45 67',whatsapp:'78 123 45 67'});
+    assert.deepEqual(Array.from(localContact.slice(5,8)),['00221771234567','00221701234567','00221781234567'],
+      'Local Senegalese contact numbers receive the full 00221 prefix for all three phone fields');
+    assert.equal(context._contactPhoneForSheet('221771234567'),'00221771234567',
+      'An international number without a plus is not prefixed with a second country code');
+    assert.equal(context._contactToRowVals({type:'RGA'}).slice(5,8).join(''),'','Missing contact numbers stay empty');
     context.SID={fondateur:'F'};
     context.ONLINE=true;
     context.LIGHT_MODE=false;
@@ -3113,6 +3154,7 @@ async function checkGerantRgaContact() {
     context.S=previous.user;context.SID=previous.sid;context.ONLINE=previous.online;context.GERANT_PARCOURS_RGA=previous.rga;
     context.GERANT_PARCOURS_EMERGENCY=previous.emergency;context.lsGet=previous.read;context.lsSet=previous.write;
     context.sheetsProxy=previous.proxy;context.r=previous.render;context.LIGHT_MODE=previous.light;
+    context.today=previous.today;
   }
 }
 

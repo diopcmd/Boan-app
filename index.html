@@ -1628,6 +1628,11 @@ function _cloneContactRef(c) {
     rowIndex: c && c.rowIndex ? parseInt(c.rowIndex) : null
   };
 }
+function _contactPhoneForSheet(value) {
+  var raw = String(value || '').trim();
+  var phone = _parcoursPhone(raw);
+  return phone ? '00' + phone : raw;
+}
 function _contactToRowVals(c) {
   c = _cloneContactRef(c);
   return [
@@ -1636,9 +1641,9 @@ function _contactToRowVals(c) {
     c.referenceCode,
     c.name,
     c.organisation,
-    c.tel1,
-    c.tel2,
-    c.whatsapp,
+    _contactPhoneForSheet(c.tel1),
+    _contactPhoneForSheet(c.tel2),
+    _contactPhoneForSheet(c.whatsapp),
     c.email,
     c.zone,
     c.notes,

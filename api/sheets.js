@@ -96,6 +96,7 @@ export default async function handler(req, res) {
   // ⚠️ Encoder UNIQUEMENT le nom de la feuille, pas la plage A1
   // encodeURIComponent(':') = '%3A' → Sheets API rejette avec "unable to parse range"
   const parts = String(range || '').split('!');
+  const valueInputOption = parts[0] === 'Contacts_Refs' ? 'RAW' : 'USER_ENTERED';
   const enc = encodeURIComponent(parts[0] || '') + (parts[1] ? '!' + parts[1] : '');
   const baseUrl = enc ? `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${enc}` : '';
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
@@ -322,7 +323,7 @@ export default async function handler(req, res) {
         const confirmed=response.ok&&responseData&&!responseData.error&&responseData.updates&&responseData.updates.updatedRows===1;
         return res.status(confirmed?200:502).json({ok:!!confirmed,error:confirmed?undefined:'Ajout commercial non confirmé; relire l’historique avant de réessayer'});
       }
-      response = await fetch(`${baseUrl}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
+      response = await fetch(`${baseUrl}:append?valueInputOption=${valueInputOption}&insertDataOption=INSERT_ROWS`, {
         method: 'POST', headers,
         body: JSON.stringify({ values: [values] }),
       });
@@ -330,7 +331,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
 
     } else if (action === 'write') {
-      response = await fetch(`${baseUrl}?valueInputOption=USER_ENTERED`, {
+      response = await fetch(`${baseUrl}?valueInputOption=${valueInputOption}`, {
         method: 'PUT', headers,
         body: JSON.stringify({ values: [values] }),
       });
@@ -338,7 +339,7 @@ export default async function handler(req, res) {
       if ((!response.ok || (responseData && responseData.error)) && isHistoryGridLimitError(responseData)) {
         const repair = await ensureHistoryGridCapacity(sid, [{ range, values: [values] }], headers);
         if (repair.ok) {
-          response = await fetch(`${baseUrl}?valueInputOption=USER_ENTERED`, {
+          response = await fetch(`${baseUrl}?valueInputOption=${valueInputOption}`, {
             method: 'PUT', headers,
             body: JSON.stringify({ values: [values] }),
           });
