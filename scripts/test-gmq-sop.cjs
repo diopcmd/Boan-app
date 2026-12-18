@@ -357,7 +357,7 @@ for (const name of [
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
-  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal',
+  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryCycleBalance', '_loadTreasuryLedger', '_treasuryAppend', 'sheetsProxy',
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
@@ -390,6 +390,7 @@ const actualTaskBelongsToCurrentCycle=context._taskBelongsToCurrentCycle;
 const actualAppendRow=context.appendRow;
 const actualReplayOfflineWrite=context._replayOfflineWrite;
 const actualSaveMvts=context.saveMvts;
+const actualSheetsProxy=context.sheetsProxy;
 for (const name of ['_readCommercialHistory','loadAlimPrix']) {
   const start=html.indexOf('function '+name+'(');
   let source='';
@@ -1640,7 +1641,7 @@ function checkTreasurySourceConsistency() {
   assert.ok(html.includes('burn rate masqué'),'Ledger must explain why the KPI burn rate is unavailable');
 }
 
-function checkTreasuryLedger() {
+async function checkTreasuryLedger() {
   const event=(id,kind,date,category,amount,extra={})=>Object.assign({
     id:id+'-treasury-entry-0001',kind,date,enteredAt:date+'T12:00:00.000Z',
     role:'fondateur',month:date.slice(0,7),category,amount,label:id,reason:'',linkedId:''
@@ -1740,7 +1741,7 @@ function checkTreasuryLedger() {
   context.todayISO=()=> '2026-12-18';
   context.fmt=value=>String(Math.round(Number(value)||0));
   context.MOCK={treso:250000,tresoSource:'kpi',kpiDate:'18/12/2026'};
-  context.TREASURY_LEDGER_STATE={loaded:true,loading:false,busy:false,error:'',events:entries,savings:[],month:'2026-12',cancelId:'',cancelKind:''};
+  context.TREASURY_LEDGER_STATE={loaded:true,loading:false,busy:false,error:'',events:entries,savings:[],month:'2026-12',cancelId:'',cancelKind:'',salesConfirmed:true,salesRows:[]};
   const rendered=context._treasuryRender();
   assert.match(rendered,/Budget mensuel total/);
   assert.match(rendered,/Pool commun disponible/);
@@ -1753,6 +1754,23 @@ function checkTreasuryLedger() {
   assert.match(founderRender,/Budgétisation/);
   assert.match(founderRender,/Épargnes réservées au Fondateur/);
   assert.match(founderRender,/Consommé au démarrage/);
+  const sale=(date,amount,mode)=>[date,'B01','','','',amount,'','',mode];
+  const salesRows=[sale('30/11/2026',900000,'CASH'),sale('01/12/2026',200000,'CASH'),
+    sale('17/12/2026',40000,'MOBILE_MONEY'),sale('17/12/2026',90000,'CREDIT'),sale('19/12/2026',50000,'CASH')];
+  let flow=context._treasuryCycleBalance(entries,salesRows,'2026-12-01','2026-12-18');
+  assert.equal(flow.sales,240000,'Only current-cycle cash and mobile sales are receipts');
+  assert.equal(flow.expenses,110000,'Only dated actual expenses are deducted, not allocations or opening consumption');
+  assert.equal(flow.balance,130000);
+  flow=context._treasuryCycleBalance(entries.concat(reversal),salesRows,'2026-12-01','2026-12-18');
+  assert.equal(flow.balance,240000,'Reversal restores the cancelled expense once');
+  assert.equal(context._treasuryCycleBalance(entries,salesRows,'2026-12-18','2026-12-18').balance,0,
+    'A new cycle starts at zero without older movements');
+  assert.equal(context._treasuryCycleBalance(entries,[],'2026-12-01','2026-12-18').balance,-110000,
+    'A deficit is not clamped to zero');
+  assert.throws(()=>context._treasuryCycleBalance(entries,[sale('17/12/2026',100,'')],'2026-12-01','2026-12-18'),/Mode de paiement/);
+  assert.throws(()=>context._treasuryCycleBalance(entries,null,'2026-12-01','2026-12-18'),/non confirmée/);
+  context.TREASURY_LEDGER_STATE.salesConfirmed=false;
+  assert.match(context._treasuryRender(),/Lecture des ventes non confirmée/,'Missing sales cannot masquerade as zero');
   const previousDocument=context.document,previousWindow=context.window,previousAppend=context._treasuryAppend;
   var reversalInput=null;
   context.document={getElementById:()=>({value:'Correction de saisie'})};
@@ -1767,6 +1785,104 @@ function checkTreasuryLedger() {
   context.TREASURY_LEDGER_STATE=prior.TREASURY_LEDGER_STATE;
   context.fmt=prior.fmt;
   context.MOCK=prior.MOCK;
+  await checkTreasurySavingsUI();
+  await checkTreasuryCycleLoading();
+}
+
+async function checkTreasuryCycleLoading() {
+  const keys=['S','SID','todayISO','BoanTreasuryLedger','TREASURY_LEDGER_STATE','r','sheetsProxy','_readCommercialHistory'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  try {
+    let confirmed=false;
+    Object.assign(context,{
+      S:{user:'rga',sessionToken:'fixture'},SID:{fondateur:'F'},todayISO:()=> '2026-12-18',
+      BoanTreasuryLedger:treasuryLedger,r:()=>{},
+      TREASURY_LEDGER_STATE:{loaded:false,loading:false,busy:false,error:'',warning:'',events:[],savings:[],month:''},
+      sheetsProxy:async(action)=>action==='readTreasury'?{ok:true,values:[]}:{ok:true},
+      _readCommercialHistory:async()=>confirmed
+        ?{confirmed:true,rows:[['18/12/2026','B01','','','',50000,'','','CASH']]}
+        :{confirmed:false,rows:null,error:'Ventes indisponibles'}
+    });
+    await context._loadTreasuryLedger(true);
+    const state=context.TREASURY_LEDGER_STATE;
+    assert.equal(state.loaded,true,'The budget remains usable when sales are unavailable');
+    assert.equal(state.salesConfirmed,false);
+    assert.match(state.salesError,/Ventes indisponibles/);
+    confirmed=true;
+    await context._loadTreasuryLedger(true);
+    assert.equal(context._treasuryCycleBalance(state.events,state.salesRows,'2026-12-01','2026-12-18').balance,50000);
+    await context._treasuryAppend({id:'expense-test-00000001',kind:'expense',date:'2026-12-18',
+      month:'2026-12',category:'food',amount:12000,label:'Aliment'});
+    assert.equal(context._treasuryCycleBalance(state.events,state.salesRows,'2026-12-01','2026-12-18').balance,38000,
+      'A confirmed new expense immediately changes the cycle balance');
+  } finally { keys.forEach(key=>{context[key]=saved[key];}); }
+}
+
+async function checkTreasurySavingsUI() {
+  const keys=['S','SID','todayISO','BoanTreasuryLedger','TREASURY_LEDGER_STATE','document','r','sheetsProxy','fetch','MOCK','fmt'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const fields={
+    'treasury-savings-kind':{value:'consume'},
+    'treasury-savings-category':{value:'next_cycle'},
+    'treasury-savings-amount':{value:'50000'},
+    'treasury-savings-label':{value:'Paiement'}
+  };
+  const opening=['savings-opening-00000001','opening','2026-12-01','2026-12-01T12:00:00.000Z','fondateur','next_cycle',200000,'Initial'];
+  let rows=[opening],calls=[],failRead=true;
+  try {
+    Object.assign(context,{
+      S:{user:'fondateur'},SID:{fondateur:'F'},todayISO:()=> '2026-12-18',
+      BoanTreasuryLedger:treasuryLedger,fmt:value=>String(Math.round(Number(value)||0)),
+      MOCK:{treso:250000,tresoSource:'sim'},
+      TREASURY_LEDGER_STATE:{loaded:true,busy:false,error:'',warning:'',events:[],savings:treasuryLedger.savingsFromRows(rows),month:'2026-12',openSection:'savings',salesConfirmed:true,salesRows:[]},
+      document:{getElementById:id=>fields[id]},
+      r:()=>{},
+      sheetsProxy:async(action,sid,range,input)=>{
+        calls.push({action,input});
+        if(action==='appendFounderSavings'){
+          if(!rows.some(row=>row[0]===input.id)) rows.push([input.id,input.kind,input.date,'2026-12-18T12:00:00.000Z','fondateur',input.category,input.amount,input.label]);
+          return {ok:true};
+        }
+        if(failRead){failRead=false;return {ok:false,error:'Lecture indisponible'};}
+        return {ok:true,values:rows};
+      }
+    });
+    const state=context.TREASURY_LEDGER_STATE;
+    let result=await context._treasurySavingsAction();
+    assert.equal(result.ok,false,'An unconfirmed reread must not report success');
+    assert.match(state.error,/Lecture indisponible/);
+    assert.match(context._treasuryRender(),/role="alert"[^>]*>Lecture indisponible/,'The error is visible beside the form');
+    assert.equal(state.savingsDraft.amount,'50000','The failed form retains its input');
+    fields['treasury-savings-amount'].value='40000';
+    assert.equal((await context._treasurySavingsAction()).ok,false,'An uncertain write cannot be replaced with a different movement');
+    assert.equal(state.savingsDraft.amount,'50000','The original uncertain submission is restored for retry');
+    assert.equal(calls.length,2);
+    fields['treasury-savings-amount'].value='50000';
+    result=await context._treasurySavingsAction();
+    assert.equal(result.ok,true);
+    assert.equal(calls[0].input.id,calls[2].input.id,'Retry uses the same id after an uncertain result');
+    assert.equal(rows.length,2,'Retry must not duplicate a previously written movement');
+    assert.equal(treasuryLedger.savingsBalances(state.savings).next_cycle.balance,150000);
+    assert.match(context._treasuryRender(),/Mouvement enregistré et solde actualisé/);
+    assert.match(context._treasuryRender(),/Solde des mouvements du cycle/);
+    assert.match(context._treasuryRender(),/Ce n’est pas le solde de caisse réel/);
+
+    fields['treasury-savings-amount'].value='300000';
+    context.sheetsProxy=async()=>({ok:false,status:409,error:'Solde d’épargne insuffisant'});
+    result=await context._treasurySavingsAction();
+    assert.equal(result.ok,false);
+    assert.equal(state.savingsPending,null,'A rejected movement may be corrected');
+    assert.equal(state.savingsDraft.amount,'300000');
+    assert.match(context._treasuryRender(),/Solde d’épargne insuffisant/);
+    state.busy=true;
+    assert.equal((await context._treasurySavingsAction()).ok,false,'A second click cannot start an additional write');
+    context.S={sessionToken:'fixture'};
+    context.fetch=async()=>({status:409,json:async()=>({error:'Solde insuffisant'})});
+    const proxyResult=await actualSheetsProxy('appendFounderSavings','F','Epargne_Fondateur!A:I',{});
+    assert.equal(proxyResult.status,409,'Explicit server rejections remain distinguishable from uncertain network failures');
+  } finally {
+    keys.forEach(key=>{context[key]=saved[key];});
+  }
 }
 
 async function checkFinancialLock() {

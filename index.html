@@ -3312,10 +3312,14 @@ function sheetsProxy(action, sid, range, values, extra) {
     },
     body: JSON.stringify(Object.assign({ action: action, sid: sid, range: range, values: values }, extra || {}))
   })
-  .then(function(res){ return res.json(); })
+  .then(function(res){ return res.json().then(function(data){
+    if(action==='appendFounderSavings' && data && data.error) data.status=res.status;
+    return data;
+  }); })
   .then(function(data){
     if (!data || data.error) {
-      return { ok:false, error:(data && data.error) ? data.error : 'Erreur proxy Sheets' };
+      return { ok:false, error:(data && data.error) ? data.error : 'Erreur proxy Sheets',
+        status:data&&data.status };
     }
     return data;
   })
@@ -12052,7 +12056,7 @@ function _treasuryError(message) {
 }
 function _loadTreasuryLedger(force) {
   var state=TREASURY_LEDGER_STATE;
-  if(state.loading||(!force&&state.loaded&&state.month===_treasuryCurrentMonth())) return;
+  if(state.loading||state.busy||(!force&&state.loaded&&state.month===_treasuryCurrentMonth())) return;
   if(!SID.fondateur||!S.sessionToken) {
     state.error='Session Fondateur indisponible : journal financier non chargé.';
     state.loaded=false;
@@ -12063,17 +12067,21 @@ function _loadTreasuryLedger(force) {
   var setup=S.user==='fondateur'
     ?sheetsProxy('ensureTreasury',SID.fondateur,'Tresorerie!A1:K1')
     :Promise.resolve({ok:true});
-  setup.then(function(result){
+  return setup.then(function(result){
     if(!result||!result.ok) throw new Error(result&&result.error||'Initialisation financière impossible');
     return Promise.all([
       sheetsProxy('readTreasury',SID.fondateur,'Tresorerie!A1:K10000'),
-      S.user==='fondateur'?sheetsProxy('readFounderSavings',SID.fondateur,'Epargne_Fondateur!A1:I10000'):Promise.resolve({ok:true,values:[]})
+      S.user==='fondateur'?sheetsProxy('readFounderSavings',SID.fondateur,'Epargne_Fondateur!A1:I10000'):Promise.resolve({ok:true,values:[]}),
+      _readCommercialHistory('Ventes_Betes!A4:K')
     ]);
   }).then(function(results){
     if(!results[0]||!results[0].ok) throw new Error(results[0]&&results[0].error||'Lecture du journal financier impossible');
     if(!results[1]||!results[1].ok) throw new Error(results[1]&&results[1].error||'Lecture des épargnes impossible');
     state.events=BoanTreasuryLedger.eventsFromRows(results[0].values||[]);
     state.savings=BoanTreasuryLedger.savingsFromRows(results[1].values||[]);
+    state.salesConfirmed=!!(results[2]&&results[2].confirmed);
+    state.salesRows=state.salesConfirmed?results[2].rows:null;
+    state.salesError=state.salesConfirmed?'':(results[2]&&results[2].error||'Lecture des ventes impossible');
     state.loaded=true;state.loading=false;state.error='';state.warning='';state.month=_treasuryCurrentMonth();r();
   }).catch(function(error){
     state.loading=false;state.loaded=false;state.error=error&&error.message||'Lecture du journal financier impossible';r();
@@ -12081,6 +12089,7 @@ function _loadTreasuryLedger(force) {
 }
 function _treasuryAppend(input) {
   var state=TREASURY_LEDGER_STATE;
+  if(state.loading) { _treasuryError('Attends la fin du chargement avant d’enregistrer.');return Promise.resolve({ok:false}); }
   if(state.busy) return Promise.resolve({ok:false,error:'Enregistrement déjà en cours'});
   state.busy=true;state.error='';state.warning='';r();
   return sheetsProxy('appendTreasuryEvents',SID.fondateur,'Tresorerie!A:K',null,{events:[input]}).then(function(result){
@@ -12126,28 +12135,60 @@ function _treasuryAddExpense() {
     amount:value,label:label.value.trim()});
 }
 function _treasurySavingsAction() {
-  if(S.user!=='fondateur') return;
+  var state=TREASURY_LEDGER_STATE;
+  if(S.user!=='fondateur'||state.busy) return Promise.resolve({ok:false});
+  if(state.loading) { _treasuryError('Attends la fin du chargement avant d’enregistrer.');return Promise.resolve({ok:false}); }
   var kind=document.getElementById('treasury-savings-kind');
   var category=document.getElementById('treasury-savings-category');
   var amount=document.getElementById('treasury-savings-amount');
   var label=document.getElementById('treasury-savings-label');
-  if(!kind||!category||!amount||!label) return;
+  if(!kind||!category||!amount||!label) {
+    _treasuryError('Formulaire d’épargne indisponible. Rouvre la section et réessaie.');
+    return Promise.resolve({ok:false});
+  }
+  var draft={kind:kind.value,category:category.value,amount:amount.value,label:label.value};
+  state.savingsDraft=draft;state.savingsMessage='';state.openSection='savings';
   var value=BoanTreasuryLedger.safeAmount(amount.value);
-  if(!value||!label.value.trim()||label.value.trim().length>120){_treasuryError('Saisis un libellé et un montant valide.');return;}
-  TREASURY_LEDGER_STATE.busy=true;TREASURY_LEDGER_STATE.error='';TREASURY_LEDGER_STATE.warning='';r();
+  if(!value||!draft.label.trim()||draft.label.trim().length>120){
+    _treasuryError('Saisis un libellé et un montant valide.');return Promise.resolve({ok:false});
+  }
+  var input={kind:draft.kind,date:state.savingsPending?state.savingsPending.date:todayISO(),category:draft.category,amount:value,label:draft.label.trim()};
+  if(state.savingsPending) {
+    var pending=state.savingsPending;
+    if(pending.kind!==input.kind||pending.date!==input.date||pending.category!==input.category
+      ||pending.amount!==input.amount||pending.label!==input.label) {
+      state.savingsDraft={kind:pending.kind,category:pending.category,amount:String(pending.amount),label:pending.label};
+      _treasuryError('Un mouvement précédent reste à vérifier. Sa saisie a été restaurée : réessaie sans la modifier.');
+      return Promise.resolve({ok:false});
+    }
+    input.id=pending.id;
+  } else {
+    input.id=_treasuryId();
+    state.savingsPending=input;
+  }
+  state.busy=true;state.error='';state.warning='';r();
   var warning='';
-  sheetsProxy('appendFounderSavings',SID.fondateur,'Epargne_Fondateur!A:I',
-    {id:_treasuryId(),kind:kind.value,date:todayISO(),category:category.value,amount:value,label:label.value.trim()})
+  return sheetsProxy('appendFounderSavings',SID.fondateur,'Epargne_Fondateur!A:I',input)
     .then(function(result){
-      if(!result||!result.ok) throw new Error(result&&result.error||'Écriture d’épargne non confirmée');
+      if(!result||!result.ok) {
+        if(result && (result.status===400||result.status===409)) state.savingsPending=null;
+        throw new Error(result&&result.error||'Écriture d’épargne non confirmée');
+      }
       warning=result.warning||'';
-      TREASURY_LEDGER_STATE.busy=false;
       return sheetsProxy('readFounderSavings',SID.fondateur,'Epargne_Fondateur!A1:I10000');
     }).then(function(result){
       if(!result||!result.ok) throw new Error(result&&result.error||'Relecture d’épargne impossible');
-      TREASURY_LEDGER_STATE.savings=BoanTreasuryLedger.savingsFromRows(result.values||[]);
-      TREASURY_LEDGER_STATE.error='';TREASURY_LEDGER_STATE.warning=warning;r();
-    }).catch(function(error){_treasuryError(error&&error.message||'Écriture d’épargne à vérifier');});
+      var savings=BoanTreasuryLedger.savingsFromRows(result.values||[]);
+      if(!savings.some(function(event){return event.id===input.id;})) throw new Error('Mouvement non retrouvé dans le journal après envoi');
+      state.savings=savings;state.savingsPending=null;
+      state.savingsDraft={kind:draft.kind,category:draft.category,amount:'',label:''};
+      state.busy=false;state.error='';state.warning=warning;state.savingsMessage='Mouvement enregistré et solde actualisé.';r();
+      return {ok:true};
+    }).catch(function(error){
+      _treasuryError((error&&error.message||'Écriture d’épargne à vérifier')+(state.savingsPending
+        ?' Ne recharge pas la page : réessaie sans modifier la saisie pour éviter un doublon.':' Vérifie la saisie avant de réessayer.'));
+      return {ok:false,error:state.error};
+    });
 }
 function _treasuryRequestReversal(id,kind) {
   TREASURY_LEDGER_STATE.cancelId=id;
@@ -12156,6 +12197,8 @@ function _treasuryRequestReversal(id,kind) {
 }
 function _treasuryConfirmReversal() {
   var state=TREASURY_LEDGER_STATE,reason=document.getElementById('treasury-reversal-reason');
+  if(state.busy) return;
+  if(state.loading) { _treasuryError('Attends la fin du chargement avant d’enregistrer.');return; }
   var original=state.events.find(function(event){return event.id===state.cancelId;});
   if(S.user!=='fondateur'||!original||!reason||reason.value.trim().length<3) {
     _treasuryError('Un motif d’annulation de 3 caractères minimum est obligatoire.');return;
@@ -12168,6 +12211,29 @@ function _treasuryConfirmReversal() {
   state.cancelId='';state.cancelKind='';
 }
 function _treasuryMoney(amount) { return fmt(Math.round(Number(amount)||0))+' FCFA'; }
+function _treasuryCycleBalance(events,salesRows,start,end) {
+  start=normalizeCycleDate(start);
+  if(!BoanTreasuryLedger.isDay(start)||!BoanTreasuryLedger.isDay(end)) throw new Error('Date de début du cycle indisponible ou invalide');
+  if(!Array.isArray(salesRows)) throw new Error('Lecture des ventes non confirmée');
+  var sales=0,expenses=0,reversed={};
+  events.forEach(function(event){if(event.kind==='reversal') reversed[event.linkedId]=true;});
+  events.forEach(function(event){
+    if(event.kind==='expense' && event.date>=start && event.date<=end && !reversed[event.id]) expenses+=event.amount;
+  });
+  salesRows.forEach(function(row){
+    var day=normalizeCycleDate(row[0]);
+    if(!BoanTreasuryLedger.isDay(day)) throw new Error('Date de vente invalide : vérifie le journal commercial');
+    if(day<start||day>end) return;
+    var mode=String(row[8]||'').trim().toUpperCase();
+    if(mode==='CREDIT') return;
+    if(mode!=='CASH'&&mode!=='MOBILE_MONEY') throw new Error('Mode de paiement d’une vente à vérifier');
+    var amount=Number(row[5]);
+    if(row[5]===''||row[5]===null||row[5]===undefined||!Number.isFinite(amount)||amount<=0) throw new Error('Montant d’une vente à vérifier');
+    sales+=amount;
+  });
+  if(!Number.isFinite(sales)||!Number.isFinite(expenses)||!Number.isFinite(sales-expenses)) throw new Error('Montant du cycle invalide');
+  return {sales:sales,expenses:expenses,balance:sales-expenses};
+}
 function _treasuryRender() {
   var state=TREASURY_LEDGER_STATE;
   var month=state.month&&BoanTreasuryLedger.isMonth(state.month)?state.month:_treasuryCurrentMonth();
@@ -12182,12 +12248,20 @@ function _treasuryRender() {
   if(state.loading) html+='<div class="card">Chargement du journal financier…</div>';
   if(!monthState) html+='<div class="card" role="alert">Calcul financier indisponible : '+_escHtml(projected.error||'journal invalide')+'</div>';
   if(monthState) {
-    var cashSource=MOCK.tresoSource||'capital';
-    var cashLabel=cashSource==='kpi'?'Solde réel (KPI)':cashSource==='sim'?'Solde estimé':'Capital brut';
-    var cashDate=MOCK.kpiDate?' · KPI du '+_escHtml(MOCK.kpiDate):'';
-    var cashOK=Number(MOCK.treso)>=_treasuryFloor();
+    var cycleCash=null,cycleCashError='';
+    if(!state.loaded||state.loading) cycleCashError='Chargement des mouvements…';
+    else if(!state.salesConfirmed) cycleCashError=state.salesError||'Lecture des ventes non confirmée';
+    else {
+      try { cycleCash=_treasuryCycleBalance(state.events,state.salesRows,CYCLE.dateDebut,todayISO()); }
+      catch(error) { cycleCashError=error.message||'Calcul du cycle indisponible'; }
+    }
     html+='<div class="treasury-grid">'
-      +'<div class="treasury-card"><div class="treasury-label">'+cashLabel+'</div><div class="treasury-value" style="color:'+(cashOK?'#71bd74':'#ff8b7b')+'">'+_treasuryMoney(MOCK.treso)+'</div><div class="treasury-note">'+(cashOK?'Seuil minimum respecté':'Sous le seuil de '+_treasuryMoney(_treasuryFloor()))+' · Caisse indépendante des enveloppes'+cashDate+'</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Solde des mouvements du cycle</div>'
+      +(cycleCash?'<div class="treasury-value" style="color:'+(cycleCash.balance>=0?'#71bd74':'#ff8b7b')+'">'+_treasuryMoney(cycleCash.balance)+'</div>'
+        +'<div class="treasury-note">Ventes encaissées : '+_treasuryMoney(cycleCash.sales)+' · Dépenses : '+_treasuryMoney(cycleCash.expenses)+'</div>'
+        :'<div class="treasury-value">—</div><div class="treasury-note" role="status">'+_escHtml(cycleCashError)+'</div>')
+      +'<div class="treasury-note" style="margin-top:5px">Départ à zéro · ventes cash et Mobile Money moins dépenses réelles du journal. Crédit, consommé d’ouverture et épargnes exclus. Ce n’est pas le solde de caisse réel.</div>'
+      +'<button class="treasury-action" style="margin-top:8px" onclick="_loadTreasuryLedger(true)" '+(state.loading||state.busy?'disabled':'')+'>Actualiser les mouvements</button></div>'
       +'<div class="treasury-card"><div class="treasury-label">Budget mensuel total</div><div class="treasury-value">'+_treasuryMoney(monthState.budgetTotal)+'</div><div class="treasury-note">Dotations du mois, hors pool reporté</div></div>'
       +'<div class="treasury-card"><div class="treasury-label">Dépenses enregistrées</div><div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(monthState.spentTotal)+'</div><div class="treasury-note">Ouverture exclue de ce total</div></div>'
       +'<div class="treasury-card"><div class="treasury-label">Disponible dans les postes</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.available-monthState.poolBalance)+'</div><div class="treasury-note">Reliquats avant mutualisation</div></div>'
@@ -12216,12 +12290,12 @@ function _treasuryRender() {
         +'<div class="treasury-form"><label>Poste<select id="treasury-allocation-category">'+categories.map(function(item){return'<option value="'+item.id+'">'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
         +'<label>Mois<input id="treasury-allocation-month" type="month" min="'+_treasuryCurrentMonth()+'" value="'+_treasuryCurrentMonth()+'"></label>'
         +'<label>Montant (FCFA)<input id="treasury-allocation-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="Ex. 150000"></label>'
-        +'<button class="treasury-action" onclick="_treasuryAddAllocation()" '+(state.busy?'disabled':'')+'>Ajouter la dotation</button></div></details>';
+        +'<button class="treasury-action" onclick="_treasuryAddAllocation()" '+(state.busy||state.loading?'disabled':'')+'>Ajouter la dotation</button></div></details>';
       if(month===_treasuryCurrentMonth()) html+='<details class="treasury-card" style="margin-top:10px" ontoggle="TREASURY_LEDGER_STATE.openSection=this.open?\'opening\':\'\'"'+(state.openSection==='opening'?' open':'')+'><summary style="cursor:pointer;font-weight:700">Consommé au démarrage</summary>'
         +'<p class="treasury-note">À utiliser une seule fois par poste pour les dépenses déjà faites avant l’activation. Elles diminuent l’enveloppe sans être déduites à nouveau du solde KPI.</p>'
         +'<div class="treasury-form"><label>Poste<select id="treasury-opening-category">'+categories.filter(function(item){return item.id!=='security';}).map(function(item){return'<option value="'+item.id+'">'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
         +'<label>Montant consommé (FCFA)<input id="treasury-opening-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="Ex. 30000"></label>'
-        +'<button class="treasury-action" onclick="_treasuryAddOpening()" '+(state.busy?'disabled':'')+'>Enregistrer l’ouverture</button></div></details>';
+        +'<button class="treasury-action" onclick="_treasuryAddOpening()" '+(state.busy||state.loading?'disabled':'')+'>Enregistrer l’ouverture</button></div></details>';
     }
     if(month===_treasuryCurrentMonth()) html+='<details class="treasury-card" style="margin-top:10px" ontoggle="TREASURY_LEDGER_STATE.openSection=this.open?\'expense\':\'\'"'+(state.openSection==='expense'?' open':'')+'><summary style="cursor:pointer;font-weight:700">Enregistrer une dépense réelle</summary>'
       +'<p class="treasury-note">Fondateur et RGA · date réelle du mois courant. Le budget propre est utilisé avant le pool. Si le disponible total est insuffisant, l’écriture est refusée.</p>'
@@ -12229,7 +12303,7 @@ function _treasuryRender() {
       +'<label>Montant (FCFA)<input id="treasury-expense-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="Ex. 12500"></label>'
       +'<label>Date réelle<input id="treasury-expense-date" type="date" min="'+month+'-01" max="'+todayISO()+'" value="'+todayISO()+'"></label>'
       +'<label>Libellé court<input id="treasury-expense-label" type="text" maxlength="120" placeholder="Ex. achat médicaments"></label>'
-      +'<button class="treasury-action" onclick="_treasuryAddExpense()" '+(state.busy?'disabled':'')+'>Enregistrer la dépense</button></div></details>';
+      +'<button class="treasury-action" onclick="_treasuryAddExpense()" '+(state.busy||state.loading?'disabled':'')+'>Enregistrer la dépense</button></div></details>';
     else html+='<div class="treasury-card" style="margin-top:10px"><strong>Saisie des dépenses</strong><p class="treasury-note">La saisie est ouverte uniquement pour le mois courant. Sélectionne le mois courant pour enregistrer une dépense réelle.</p></div>';
     html+='<div class="card" style="margin-top:12px"><strong>Journal du mois</strong><div class="treasury-table-wrap"><table class="treasury-table"><thead><tr><th>Date réelle</th><th>Écriture</th><th>Poste</th><th>Montant</th><th>Action</th></tr></thead><tbody>';
     var labels={allocation:'Dotation',opening:'Consommé d’ouverture',expense:'Dépense',reversal:'Annulation de dépense',allocation_reversal:'Annulation de dotation',opening_reversal:'Annulation de l’ouverture'};
@@ -12245,6 +12319,7 @@ function _treasuryRender() {
     html+='</tbody></table></div></div>';
     if(founder){
       var savings=BoanTreasuryLedger.savingsBalances(state.savings);
+      var savingsDraft=state.savingsDraft||(state.savingsDraft={kind:'opening',category:'next_cycle',amount:'',label:''});
       html+='<details class="treasury-card" style="margin-top:12px" ontoggle="TREASURY_LEDGER_STATE.openSection=this.open?\'savings\':\'\'"'+(state.openSection==='savings'?' open':'')+'><summary style="cursor:pointer;font-weight:700">Épargnes réservées au Fondateur</summary>'
         +'<p class="treasury-note">Ces réserves restent séparées du budget opérationnel et du solde KPI. Un décaissement est suivi dans le journal d’épargne.</p><div class="treasury-grid">';
       BoanTreasuryLedger.SAVINGS_CATEGORIES.forEach(function(category){
@@ -12252,14 +12327,16 @@ function _treasuryRender() {
         html+='<div class="treasury-card"><h3>'+_escHtml(category.label)+'</h3><div class="treasury-label">Solde disponible</div><div class="treasury-value">'+_treasuryMoney(item.balance)+'</div>'
           +'<div class="treasury-note">Initial : '+_treasuryMoney(item.initial)+' · Ajouté : '+_treasuryMoney(item.added)+' · Utilisé : '+_treasuryMoney(item.consumed)+'</div></div>';
       });
-      html+='</div><div class="treasury-form"><label>Opération<select id="treasury-savings-kind"><option value="opening">Fixer le montant initial</option><option value="add">Ajouter à l’épargne</option><option value="consume">Utiliser une somme</option></select></label>'
-        +'<label>Épargne<select id="treasury-savings-category">'+BoanTreasuryLedger.SAVINGS_CATEGORIES.map(function(item){return'<option value="'+item.id+'">'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
-        +'<label>Montant (FCFA)<input id="treasury-savings-amount" type="number" min="1" step="1" inputmode="numeric"></label>'
-        +'<label>Motif ou libellé<input id="treasury-savings-label" type="text" maxlength="120" placeholder="Ex. versement du mois"></label>'
-        +'<button class="treasury-action" onclick="_treasurySavingsAction()" '+(state.busy?'disabled':'')+'>Enregistrer le mouvement</button></div></details>';
+      html+='</div><div class="treasury-form"><label>Opération<select id="treasury-savings-kind" '+(state.busy?'disabled ':'')+'onchange="TREASURY_LEDGER_STATE.savingsDraft.kind=this.value">'+[['opening','Fixer le montant initial'],['add','Ajouter à l’épargne'],['consume','Utiliser une somme']].map(function(item){return '<option value="'+item[0]+'"'+(savingsDraft.kind===item[0]?' selected':'')+'>'+item[1]+'</option>';}).join('')+'</select></label>'
+        +'<label>Épargne<select id="treasury-savings-category" '+(state.busy?'disabled ':'')+'onchange="TREASURY_LEDGER_STATE.savingsDraft.category=this.value">'+BoanTreasuryLedger.SAVINGS_CATEGORIES.map(function(item){return'<option value="'+item.id+'"'+(savingsDraft.category===item.id?' selected':'')+'>'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
+        +'<label>Montant (FCFA)<input id="treasury-savings-amount" type="number" min="1" step="1" inputmode="numeric" '+(state.busy?'disabled ':'')+'value="'+_escHtml(String(savingsDraft.amount))+'" oninput="TREASURY_LEDGER_STATE.savingsDraft.amount=this.value"></label>'
+        +'<label>Motif ou libellé<input id="treasury-savings-label" type="text" maxlength="120" placeholder="Ex. versement du mois" '+(state.busy?'disabled ':'')+'value="'+_escHtml(savingsDraft.label)+'" oninput="TREASURY_LEDGER_STATE.savingsDraft.label=this.value"></label>'
+        +(state.error&&state.openSection==='savings'?'<div role="alert" class="treasury-note" style="color:#ffb5b5">'+_escHtml(state.error)+'</div>':'')
+        +(state.savingsMessage?'<div role="status" class="treasury-note" style="color:#a7df9c">'+_escHtml(state.savingsMessage)+'</div>':'')
+        +'<button class="treasury-action" onclick="_treasurySavingsAction()" '+(state.busy||state.loading?'disabled':'')+'>'+(state.busy?'Enregistrement…':'Enregistrer le mouvement')+'</button></div></details>';
     }
     if(founder&&state.cancelId) html+='<div class="card" style="margin-top:12px"><strong>Motif obligatoire pour annuler</strong><div class="treasury-form"><label>Motif<input id="treasury-reversal-reason" type="text" maxlength="300" placeholder="Correction de la saisie…"></label>'
-      +'<button class="treasury-action" onclick="_treasuryConfirmReversal()">Confirmer l’annulation</button><button class="treasury-action" onclick="TREASURY_LEDGER_STATE.cancelId=\'\';TREASURY_LEDGER_STATE.cancelKind=\'\';r()">Garder l’écriture</button></div></div>';
+      +'<button class="treasury-action" onclick="_treasuryConfirmReversal()" '+(state.busy||state.loading?'disabled':'')+'>Confirmer l’annulation</button><button class="treasury-action" onclick="TREASURY_LEDGER_STATE.cancelId=\'\';TREASURY_LEDGER_STATE.cancelKind=\'\';r()">Garder l’écriture</button></div></div>';
   }
   return '<div class="cnt">'+html+'</div>';
 }
