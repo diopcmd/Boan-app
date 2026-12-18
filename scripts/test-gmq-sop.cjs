@@ -338,7 +338,7 @@ for (const name of [
   '_venteCnaasTaskKey', '_venteCnaasMatches', '_taskBelongsToCurrentCycle', '_cloneVenteCnaasTask', '_mergeVenteCnaasTasks', '_getVenteCnaasTasks', '_getVenteCnaasPendingTasks', '_queueVenteCnaasTask', '_resolveVenteCnaasTaskRowIndex', '_updateVenteCnaasTaskInSheet', '_markVenteCnaasDone',
   'ensureTypedWeighingSheet',
   '_replayOfflineWrite', '_offlinePendingResult', 'appendRow',
-  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
+  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
@@ -351,7 +351,7 @@ for (const name of [
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
-  '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal',
+  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal',
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
@@ -1388,6 +1388,8 @@ async function checkSopRouting() {
   context.HISTORY=[];
   const checklist={date:'2026-10-27',net:'OUI',des:'NON',rat:'OUI',eau:'OUI',stk:'OUI',san:'OUI',prob:'',sopStep:0};
   for (const type of ['sante','pesee']) {
+    context.CYCLE._lastSopDate='';
+    context.HISTORY=[];
     const event={id:'SIM-SOP',type,label:'Acte fictif',note:'Note fictive',j:26};
     context._getSopProtocol=()=>[event];
     context.S={fs:{...checklist},fsa:{},sub:'sop'};
@@ -1657,13 +1659,13 @@ function checkTreasuryLedger() {
   assert.equal(rollover.month.budgetTotal,25000,'Carry-forward is not counted in the new monthly allocation total');
   assert.equal(rollover.month.available,55000,'Previous month remainder carries forward once');
 
-  const reversed=treasuryLedger.replay(entries.concat([
-    event('reversal','reversal','2026-12-14','salaries',110000,{linkedId:entries[3].id,reason:'Correction'})
-  ]),'2026-12');
+  const reversal=event('reversal','reversal','2026-12-14','salaries',110000,{linkedId:entries[3].id,reason:'Correction'});
+  const reversed=treasuryLedger.replay(entries.concat([reversal]),'2026-12');
   assert.equal(reversed.ok,true);
   assert.equal(reversed.month.spentTotal,0,'A linked reversal cancels the original expense without rewriting it');
   assert.equal(reversed.month.poolBalance,50000);
   assert.equal(treasuryLedger.replay(entries.concat([
+    reversal,
     event('duplicate-reversal','reversal','2026-12-14','salaries',110000,{linkedId:entries[3].id,reason:'Correction'})
   ]),'2026-12').ok,false,'An event cannot be reversed twice');
 
@@ -2768,7 +2770,7 @@ async function checkSheetsHandlerProjection() {
   projectedSheetRows.Hebdomadaire=projectedSheetRows.Hebdomadaire.filter(row=>row[0]!==duplicateWeek);
   const monthlyFinal=['fixture_event_monthly_projection_01','2026-04-01#1','2026-05-01','termine',JSON.stringify({answers:{...dailyAnswers,
     weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',facility_fence:'OUI',facility_waterers:'OUI',facility_feeders:'OUI',
-    facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'},reward:{status:'complete',points:4}})];
+    facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'},sopDue:true,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(monthlyFinal)).status,200);
   assert.equal(projectedSheetRows.SOP_Check.length,1);
   const scoreSeed=['fixture_score_seed_00001','2026-12-13#1','2026-12-13','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
@@ -3450,7 +3452,7 @@ async function checkGerantFacilityEmergency() {
       const answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON',
         weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'NON',facility_fence:'NON'};
       const questions=gerantParcours.questionsForDay(answers,['SIM01'],'2026-05-01',[],[],true);
-      context.GERANT_PARCOURS_SCREEN={day:'2026-05-01',cycle:'2026-04-01#1',animals:['SIM01'],answers:answers,
+      context.GERANT_PARCOURS_SCREEN={day:'2026-05-01',cycle:'2026-04-01#1',animals:['SIM01'],answers:answers,sopDue:true,
         step:questions.findIndex(question=>question.key==='facility_fence_severity'),loading:false,busy:false,finished:false,conflict:false,revision:0};
     }
     context._parcoursSaveDraft=async(day,answers)=>({ok:true,data:{journal:{days:{['2026-04-01#1|'+day]:{status:'brouillon',payload:{answers:answers}}},conflicts:[]},pending:1,confirmed:false}});
@@ -3466,7 +3468,7 @@ async function checkGerantFacilityEmergency() {
     assert.equal(emergencyCount,2,'A storage failure must not block emergency contact');
     const incidentAnswers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'OUI'};
     const incidentQuestions=gerantParcours.questionsForDay(incidentAnswers,['SIM01'],'2026-05-01',[],[],true);
-    context.GERANT_PARCOURS_SCREEN={day:'2026-05-01',cycle:'2026-04-01#1',animals:['SIM01'],answers:incidentAnswers,
+    context.GERANT_PARCOURS_SCREEN={day:'2026-05-01',cycle:'2026-04-01#1',animals:['SIM01'],answers:incidentAnswers,sopDue:true,
       step:incidentQuestions.findIndex(question=>question.key==='incidentType'),loading:false,busy:false,finished:false,conflict:false,revision:0};
     assert.equal((await context._parcoursScreenAnswer('incidentType','deces')).ok,false);
     assert.equal(emergencyCount,3,'A reported death must offer emergency contact even if local storage fails');

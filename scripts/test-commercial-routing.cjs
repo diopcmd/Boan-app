@@ -68,6 +68,9 @@ async function checkCommercialRouting() {
     createSign:()=>({update(){},sign:()=> 'fictional-signature'}),
     process:{env},isAllowedOrigin:()=>true,
     projectionModule:projection,sheetWriterModule:require('../api/parcours-sheet-writer.cjs'),
+    idempotencyModule:require('../api/parcours-idempotency.cjs'),
+    financialLockModule:require('../api/financial-lock.cjs'),
+    treasuryLedger:require('../services/treasury-ledger.js'),randomUUID:crypto.randomUUID,
     commercialHistory:history,
     fetch:async(url,options={})=>{
       if (url.includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'fictional-token',expires_in:3600})};
