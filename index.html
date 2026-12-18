@@ -8118,12 +8118,13 @@ function chTab(t){
   r();
   _animateTabContent('tab');
   if(t==='dashboard' && (S.user==='fondateur'||S.user==='rga')) _loadTreasuryLedger(true);
+  if(t==='livrables' && S.sub==='treso') _loadTreasuryLedger(true);
 }
 function chSub(s){
   if (s==='protocole' && S.user !== 'fondateur') return;
   S.sub=_normalizeSubForTab(S.tab, s, S.user); S.msg=''; r(); _animateTabContent('sub');
   _saveNavState();
-  if (S.tab==='livrables'&&S.sub==='treso') _loadTreasuryLedger(false);
+  if (S.tab==='livrables'&&S.sub==='treso') _loadTreasuryLedger(true);
   // Auto-sync SOP_Protocol sheet à la première ouverture de l'onglet SOP Véto
   if ((s==='sopvet'||s==='protocole') && !S._sopSyncDone) {
     S._sopSyncDone = true;
@@ -12489,16 +12490,17 @@ function _treasuryDashboardCard() {
 }
 function _treasuryRender() {
   var state=TREASURY_LEDGER_STATE;
-  var month=state.month&&BoanTreasuryLedger.isMonth(state.month)?state.month:_treasuryCurrentMonth();
-  var projected=BoanTreasuryLedger.replay(state.events,month);
-  var monthState=projected.ok?projected.month:null;
-  var categories=BoanTreasuryLedger.CATEGORIES;
-  var founder=S.user==='fondateur';
   var html='';
   if(state.error) html+='<div class="card" role="alert" style="border-color:#9c4a4a;color:#ffb5b5;margin-bottom:12px">'+_escHtml(state.error)
     +'<button class="treasury-action" style="margin-left:10px" onclick="_loadTreasuryLedger(true)">Réessayer</button></div>';
   if(state.warning) html+='<div class="card" role="status" style="border-color:#a88b4a;color:#f4d28a;margin-bottom:12px">'+_escHtml(state.warning)+'</div>';
   if(state.loading) html+='<div class="card">Chargement du journal financier…</div>';
+  if(state.loading||!state.loaded) return html;
+  var month=state.month&&BoanTreasuryLedger.isMonth(state.month)?state.month:_treasuryCurrentMonth();
+  var projected=BoanTreasuryLedger.replay(state.events,month);
+  var monthState=projected.ok?projected.month:null;
+  var categories=BoanTreasuryLedger.CATEGORIES;
+  var founder=S.user==='fondateur';
   if(!monthState) html+='<div class="card" role="alert">Calcul financier indisponible : '+_escHtml(projected.error||'journal invalide')+'</div>';
   if(monthState) {
     var cycleSnapshot=_treasuryCycleSnapshot(),cycleCash=cycleSnapshot.value;
@@ -12509,7 +12511,7 @@ function _treasuryRender() {
         :'<div class="treasury-value">—</div><div class="treasury-note" role="status">'+_escHtml(cycleSnapshot.error)+'</div>')
       +'<button class="treasury-action" style="margin-top:8px" onclick="_loadTreasuryLedger(true)" '+(state.loading||state.busy?'disabled':'')+'>Actualiser les mouvements</button></div>'
       +'<div class="treasury-card"><div class="treasury-label">Budget mensuel total</div><div class="treasury-value">'+_treasuryMoney(monthState.budgetTotal)+'</div><div class="treasury-note">Dotations du mois, hors pool reporté</div></div>'
-      +'<div class="treasury-card"><div class="treasury-label">Dépenses enregistrées</div><div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(monthState.spentTotal)+'</div><div class="treasury-note">Ouverture exclue de ce total</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Dépenses enregistrées · '+month+'</div><div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(monthState.spentTotal)+'</div><div class="treasury-note">Ouverture exclue de ce total</div></div>'
       +'<div class="treasury-card"><div class="treasury-label">Disponible dans les postes</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.available-monthState.poolBalance)+'</div><div class="treasury-note">Reliquats avant mutualisation</div></div>'
       +'<div class="treasury-card"><div class="treasury-label">Pool commun disponible</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.poolBalance)+'</div><div class="treasury-note">Réserve de sécurité, pool reporté et reliquats passés</div></div>'
       +'</div>';
@@ -12585,7 +12587,7 @@ function _treasuryRender() {
     if(founder&&state.cancelId) html+='<div class="card" style="margin-top:12px"><strong>Motif obligatoire pour annuler</strong><div class="treasury-form"><label>Motif<input id="treasury-reversal-reason" type="text" maxlength="300" placeholder="Correction de la saisie…"></label>'
       +'<button class="treasury-action" onclick="_treasuryConfirmReversal()" '+(state.busy||state.loading?'disabled':'')+'>Confirmer l’annulation</button><button class="treasury-action" onclick="TREASURY_LEDGER_STATE.cancelId=\'\';TREASURY_LEDGER_STATE.cancelKind=\'\';r()">Garder l’écriture</button></div></div>';
   }
-  return '<div class="cnt">'+html+'</div>';
+  return html;
 }
 
 function _projectionConfidenceLabel(projectedMargin, score) {
@@ -13856,7 +13858,7 @@ function viewLiv(){
   var stabs=subs.map(function(s){return'<div class="stab '+(S.sub===s[0]?'on':'')+'" onclick="chSub(\''+s[0]+'\')">'+s[1]+'</div>';}).join('');
   var view='';
   if(S.sub==='treso'){
-    if(!TREASURY_LEDGER_STATE.loaded&&!TREASURY_LEDGER_STATE.loading) _loadTreasuryLedger(false);
+    if(!TREASURY_LEDGER_STATE.loaded&&!TREASURY_LEDGER_STATE.loading&&!TREASURY_LEDGER_STATE.error) _loadTreasuryLedger(false);
     view=_treasuryRender();
   } else if(S.sub==='treso'){
     // Badge de fraîcheur — critique pour le rôle comptable du RGA

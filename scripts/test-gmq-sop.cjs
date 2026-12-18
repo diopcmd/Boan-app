@@ -1927,6 +1927,8 @@ async function checkTreasuryLedger() {
   context.CYCLE={dateDebut:'2026-12-01'};
   context.TREASURY_LEDGER_STATE={loaded:true,loading:false,busy:false,error:'',events:entries,savings:[],month:'2026-12',cancelId:'',cancelKind:'',salesConfirmed:true,salesRows:[]};
   const rendered=context._treasuryRender();
+  assert.ok(!rendered.startsWith('<div class="cnt">'),
+    'Treasury content shares the Livrables container instead of adding extra padding');
   assert.match(rendered,/Budget mensuel total/);
   assert.match(rendered,/Pool commun disponible/);
   assert.match(rendered,/Consommé/);
@@ -2028,6 +2030,32 @@ async function checkTreasuryCycleLoading() {
     assert.equal(context._treasuryCycleBalance(state.events,state.salesRows,'2026-12-01','2026-12-18').balance,38000,
       'A confirmed new expense immediately changes the cycle balance');
     assert.match(context._treasuryDashboardCard(),/38000 FCFA/,'Dashboard updates with the confirmed expense');
+    let rendered=context._treasuryRender();
+    assert.match(rendered,/Dépenses enregistrées · 2026-12<\/div><div[^>]*>12000 FCFA/);
+    assert.match(rendered,/Solde des mouvements du cycle[\s\S]*?38000 FCFA/);
+    context.sheetsProxy=async(action)=>action==='readTreasury'?{ok:false,error:'Journal indisponible'}:{ok:true};
+    await context._loadTreasuryLedger(true);
+    rendered=context._treasuryRender();
+    assert.match(rendered,/Journal indisponible/);
+    assert.doesNotMatch(rendered,/Dépenses enregistrées|38000 FCFA|0 FCFA/,
+      'A failed read must not display stale or invented totals');
+    let resolveRead;
+    context.sheetsProxy=(action)=>action==='readTreasury'?new Promise(resolve=>{resolveRead=resolve;}):Promise.resolve({ok:true});
+    const loading=context._loadTreasuryLedger(true);
+    await Promise.resolve();
+    rendered=context._treasuryRender();
+    assert.match(rendered,/Chargement du journal financier/);
+    assert.doesNotMatch(rendered,/Dépenses enregistrées|38000 FCFA|0 FCFA/,
+      'The totals are not confirmed during refresh');
+    resolveRead({ok:true,values:[
+      ['allocation-test-000001','allocation','2026-12-01','2026-12-01T12:00:00.000Z','fondateur','2026-12','food',100000,'Budget'],
+      ['expense-other-00000001','expense','2026-12-18','2026-12-18T12:00:00.000Z','rga','2026-12','food',20000,'Aliment']
+    ]});
+    await loading;
+    rendered=context._treasuryRender();
+    assert.match(rendered,/Dépenses enregistrées · 2026-12<\/div><div[^>]*>20000 FCFA/);
+    assert.match(rendered,/Solde des mouvements du cycle[\s\S]*?30000 FCFA/,
+      'Refreshing reads expenses recorded on another device');
   } finally { keys.forEach(key=>{context[key]=saved[key];}); }
 }
 
