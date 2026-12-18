@@ -444,9 +444,11 @@
     return {status:status,points:dayPoints(status)};
   }
 
-  function weatherNotice(now, forecasts) {
+  function weatherNotice(now, forecasts, endExclusive) {
     var time=Number(now);
     if (!isFinite(time) || !Array.isArray(forecasts)) throw new TypeError('Prévisions météo indisponibles');
+    var bounded=endExclusive!==undefined, end=bounded?Number(endExclusive):time+12*3600000+1;
+    if (!isFinite(end)) throw new TypeError('Période météo invalide');
     var byHour=Object.create(null);
     forecasts.forEach(function(item) {
       if (!item || typeof item.time!=='string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:00$/.test(item.time)) return;
@@ -454,8 +456,8 @@
       if (!isFinite(instant) || new Date(instant).toISOString().slice(0,16)!==item.time) return;
       byHour[instant]=item;
     });
-    var firstHour=Math.ceil(time/3600000)*3600000, notice=null, incomplete=false;
-    for (var hour=firstHour; hour<=time+12*3600000; hour+=3600000) {
+    var firstHour=(bounded?Math.floor(time/3600000):Math.ceil(time/3600000))*3600000, notice=null, incomplete=false;
+    for (var hour=firstHour; hour<end; hour+=3600000) {
       var forecast=byHour[hour];
       if (!forecast) {incomplete=true;continue;}
       var rainKnown=typeof forecast.rain==='number' && isFinite(forecast.rain) && forecast.rain>=0;

@@ -224,6 +224,19 @@ assert.equal(gerantParcours.weatherNotice(weatherNow,weatherHours),null,'Rain be
 assert.throws(()=>gerantParcours.weatherNotice(weatherNow,weatherHours.slice(0,12)),/incomplètes/);
 weatherHours[1].rain=5;
 assert.match(gerantParcours.weatherNotice(weatherNow,weatherHours.slice(0,12)).text,/Forte pluie.*Météo incomplète/);
+const eveningForecast=Array.from({length:25},(_,index)=>({
+time:new Date(weatherNow+index*3600000).toISOString().slice(0,16),rain:0,code:0
+}));
+const eveningEnd=weatherNow+24*3600000;
+eveningForecast[23].code=95;
+assert.match(gerantParcours.weatherNotice(weatherNow,eveningForecast,eveningEnd).text,/Orage prévu demain vers 17 h/);
+eveningForecast[23].code=0;eveningForecast[24].rain=5;
+assert.equal(gerantParcours.weatherNotice(weatherNow,eveningForecast,eveningEnd),null,'The following 18 h is outside the 24-hour window');
+eveningForecast[0].rain=5;
+assert.match(gerantParcours.weatherNotice(weatherNow+1800000,eveningForecast,eveningEnd).text,/Forte pluie prévue vers 18 h/,
+'An ongoing alert in the current hour is included');
+eveningForecast[0].rain=0;
+assert.throws(()=>gerantParcours.weatherNotice(weatherNow,eveningForecast.slice(0,23),eveningEnd),/incomplètes/);
 assert.deepEqual(gerantParcours.dailyFicheRow('2026-10-03',dailyAnswers),['03/10/2026','3','OUI','OUI','OUI','NON',''],
   'Daily answers map exactly to the existing seven Fiche_Quotidienne columns');
 assert.deepEqual(gerantParcours.dailyFicheRow('2026-10-03',{...dailyAnswers,afternoon:'NON',resolutions:{afternoon:'third_party'}}),
@@ -327,6 +340,7 @@ const context = vm.createContext({
   _configAppSyncQueue: Promise.resolve(),
   _nowDakar: () => ({year:2026,month:12,day:13,hour:12,minute:0,weekday:0}),
   BoanWeightEstimation: weightEstimation,
+  GERANT_RATION_SYNC: {loading:false,error:'',versions:null,key:''},
   GERANT_PARCOURS_INVENTORY: {open:false}
 });
 for (const name of [
@@ -357,14 +371,14 @@ for (const name of [
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
-  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryCycleBalance', '_loadTreasuryLedger', '_treasuryAppend', 'sheetsProxy',
+  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryCycleBalance', '_treasuryCycleSnapshot', '_treasuryDashboardCard', '_loadTreasuryLedger', '_treasuryAppend', 'sheetsProxy',
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
   '_parcoursHasPendingSourceWrites', '_parcoursWeighingRows', '_parcoursScreenContext', '_parcoursScreenCurrent', '_parcoursScreenNext', '_parcoursScreenApply', '_parcoursScreenOpen', '_parcoursScreenSave', '_parcoursScreenFinish', '_parcoursScreenAnswer', '_parcoursScreenResolve', '_parcoursScreenSync',
   '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput',
   '_parcoursScreenRebase',
-  '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
+  '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationKey', '_parcoursRationOpen', '_parcoursRationRefresh', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
   '_parcoursScreenWaitWeighing', '_parcoursRefreshWeighingMethod', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing', '_parcoursWeatherRefresh',
   'toggleLight', 'applyLight', 'fetchMeteo',
   'saveMvts', '_parcoursInventoryTypes', '_parcoursInventoryKey', '_parcoursInventoryOpen', '_parcoursInventoryChanged',
@@ -1364,6 +1378,81 @@ async function checkFeedPlanVersions() {
     context.FEED_PLAN_FEEDS=previous.feeds;
     context.FEED_PLAN_VERSION=previous.version;
   }
+  await checkGerantRationSync();
+}
+
+async function checkGerantRationSync() {
+  const keys=['CYCLE','todayISO','S','SID','ONLINE','r','readSheet','lsSet','appendRow','sheetsProxy',
+    'FEED_PLAN_MONTH_1','FEED_PLAN_MONTH_2','FEED_PLAN_FEEDS','FEED_PLAN_VERSION',
+    'GERANT_PARCOURS_RATION','GERANT_RATION_SYNC','GERANT_PARCOURS_SCREEN'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  try {
+    context.FEED_PLAN_FEEDS=['Ripas','Maïs pilé','Koray','Ruminant'];
+    context.FEED_PLAN_MONTH_1=[{name:'Matin',items:[{type:'Ripas',kg:2}]}];
+    context.FEED_PLAN_MONTH_2=context.FEED_PLAN_MONTH_1;
+    context.FEED_PLAN_VERSION='boan-meals-v1';
+    const phase={'Ripas':6,'Maïs pilé':0,'Koray':0,'Ruminant':1};
+    let versions=[{id:'new',effectiveFrom:'2026-11-15',phases:{M1:phase,'M2+':phase}}];
+    let day='2026-11-14',row=Array(19).fill('');row[0]='2026-11-01';row[18]=1;
+    const config=value=>[['feedPlanVersions',value],['cycleDebut',JSON.stringify('2026-11-01')],['numCycle','1']];
+    context.todayISO=()=>day;
+    context.CYCLE={initialized:true,dateDebut:'2026-11-01',numCycle:1,feedPlanVersions:[]};
+    context.S={user:'gerant',sessionToken:'session'};
+    context.SID={fondateur:'SIM_F'};context.ONLINE=true;context.r=()=>{};context.lsSet=()=>{};
+    context.GERANT_PARCOURS_SCREEN={answers:{water:'OUI'}};
+    context.appendRow=()=>{throw new Error('Ration must never write to Sheets');};
+    context.sheetsProxy=()=>{throw new Error('Ration must never write to Sheets');};
+    context.readSheet=async(sid,range,options)=>{
+      assert.equal(sid,'SIM_F');assert.equal(options.force,true);
+      return range==='Config_Cycle!A1:S1'?[row]:config(JSON.stringify(versions));
+    };
+    assert.equal((await context._parcoursRationOpen()).ok,true);
+    assert.equal(context._feedPlanForDate(day,undefined,context.GERANT_RATION_SYNC.versions).perHead.Ruminant,0,
+      'A newly published future plan must not change today’s ration');
+    assert.match(context._parcoursRationHtml(),/Changement prévu le 15\/11\/2026/);
+    day='2026-11-15';
+    assert.equal((await context._parcoursRationRefresh()).ok,true);
+    assert.equal(context._feedPlanForDate(day,undefined,context.GERANT_RATION_SYNC.versions).perHead.Ruminant,1);
+    versions=[{id:'updated',effectiveFrom:day,phases:{M1:{...phase,Ruminant:3},'M2+':phase}}];
+    assert.equal((await context._parcoursRationRefresh()).ok,true);
+    assert.equal(context._feedPlanForDate(day,undefined,context.GERANT_RATION_SYNC.versions).perHead.Ruminant,3,
+      'An open manager session must pick up a newly published plan');
+    assert.equal(context.GERANT_PARCOURS_SCREEN.answers.water,'OUI');
+    context.readSheet=async()=>null;
+    assert.equal((await context._parcoursRationRefresh()).ok,false);
+    assert.match(context._parcoursRationHtml(),/non confirmé/i);
+    assert.match(context._parcoursRationHtml(),/Actualiser la ration/);
+    context.readSheet=async(sid,range)=>range==='Config_Cycle!A1:S1'?[row]:config('invalid');
+    assert.equal((await context._parcoursRationRefresh()).ok,false);
+    assert.match(context._parcoursRationHtml(),/illisible/);
+    context.readSheet=async(sid,range)=>range==='Config_Cycle!A1:S1'?[row]:config(JSON.stringify([{...versions[0],effectiveFrom:'2026-02-30'}]));
+    assert.equal((await context._parcoursRationRefresh()).ok,false,'An invalid effective date must not be accepted');
+    context.readSheet=async(sid,range)=>range==='Config_Cycle!A1:S1'?[row]:[...config(JSON.stringify(versions)),['numCycle','2']];
+    assert.equal((await context._parcoursRationRefresh()).ok,false,'Ambiguous cycle metadata must not be accepted');
+    context.readSheet=async(sid,range)=>range==='Config_Cycle!A1:S1'?[row]:[['feedPlanVersions',JSON.stringify(versions)],['cycleDebut',JSON.stringify('2026-10-01')],['numCycle','1']];
+    assert.equal((await context._parcoursRationRefresh()).ok,false,'A plan from another cycle must not be accepted');
+    context.readSheet=async(sid,range)=>range==='Config_Cycle!A1:S1'?[row]:config(JSON.stringify(versions));
+    row[18]=2;
+    assert.equal((await context._parcoursRationRefresh()).ok,false,'A different cycle must not be accepted');
+    row[18]=1;
+    assert.equal((await context._parcoursRationRefresh()).ok,true,'Retry succeeds when the source is restored');
+    let resolveConfig;
+    context.readSheet=(sid,range)=>range==='Config_Cycle!A1:S1'?Promise.resolve([row]):new Promise(resolve=>{resolveConfig=resolve;});
+    const pending=context._parcoursRationRefresh();
+    context.GERANT_PARCOURS_RATION=false;
+    resolveConfig(config(JSON.stringify([{...versions[0],id:'late'}])));
+    assert.equal((await pending).ok,false);
+    assert.equal(context.CYCLE.feedPlanVersions[0].id,'updated','Late results after closing cannot overwrite the plan');
+    context.GERANT_PARCOURS_RATION=true;
+    const changedCycle=context._parcoursRationRefresh();
+    context.CYCLE.numCycle=2;
+    resolveConfig(config(JSON.stringify([{...versions[0],id:'wrong-cycle'}])));
+    assert.equal((await changedCycle).ok,false);
+    assert.equal(context.CYCLE.feedPlanVersions[0].id,'updated','Late results after a cycle change cannot overwrite the plan');
+    assert.equal(context.GERANT_PARCOURS_SCREEN.answers.water,'OUI');
+  } finally {
+    keys.forEach(key=>{context[key]=previous[key];});
+  }
 }
 
 async function checkSopRouting() {
@@ -1735,12 +1824,13 @@ async function checkTreasuryLedger() {
   ]),/dupliqué/,'Each savings category can only have one opening balance');
 
   const prior={S:context.S,todayISO:context.todayISO,BoanTreasuryLedger:context.BoanTreasuryLedger,
-    TREASURY_LEDGER_STATE:context.TREASURY_LEDGER_STATE,fmt:context.fmt,MOCK:context.MOCK};
+    TREASURY_LEDGER_STATE:context.TREASURY_LEDGER_STATE,fmt:context.fmt,MOCK:context.MOCK,CYCLE:context.CYCLE};
   context.BoanTreasuryLedger=treasuryLedger;
   context.S={user:'rga'};
   context.todayISO=()=> '2026-12-18';
   context.fmt=value=>String(Math.round(Number(value)||0));
   context.MOCK={treso:250000,tresoSource:'kpi',kpiDate:'18/12/2026'};
+  context.CYCLE={dateDebut:'2026-12-01'};
   context.TREASURY_LEDGER_STATE={loaded:true,loading:false,busy:false,error:'',events:entries,savings:[],month:'2026-12',cancelId:'',cancelKind:'',salesConfirmed:true,salesRows:[]};
   const rendered=context._treasuryRender();
   assert.match(rendered,/Budget mensuel total/);
@@ -1761,6 +1851,16 @@ async function checkTreasuryLedger() {
   assert.equal(flow.sales,240000,'Only current-cycle cash and mobile sales are receipts');
   assert.equal(flow.expenses,110000,'Only dated actual expenses are deducted, not allocations or opening consumption');
   assert.equal(flow.balance,130000);
+  context.TREASURY_LEDGER_STATE.salesRows=salesRows;
+  const dashboard=context._treasuryDashboardCard();
+  assert.match(dashboard,/130000 FCFA/,'Dashboard shows the same cycle balance');
+  assert.match(context._treasuryRender(),/130000 FCFA/,'Treasury uses the same cycle balance');
+  context.S={user:'rga'};
+  assert.match(context._treasuryDashboardCard(),/130000 FCFA/,'RGA can see the shared cycle balance');
+  context.S={user:'commerciale'};
+  assert.doesNotMatch(context._treasuryDashboardCard(),/130000|Solde du cycle/,'Commerciale cannot see the financial balance');
+  context.S={user:'fondateur'};
+  context.TREASURY_LEDGER_STATE.salesRows=[];
   flow=context._treasuryCycleBalance(entries.concat(reversal),salesRows,'2026-12-01','2026-12-18');
   assert.equal(flow.balance,240000,'Reversal restores the cancelled expense once');
   assert.equal(context._treasuryCycleBalance(entries,salesRows,'2026-12-18','2026-12-18').balance,0,
@@ -1771,6 +1871,8 @@ async function checkTreasuryLedger() {
   assert.throws(()=>context._treasuryCycleBalance(entries,null,'2026-12-01','2026-12-18'),/non confirmée/);
   context.TREASURY_LEDGER_STATE.salesConfirmed=false;
   assert.match(context._treasuryRender(),/Lecture des ventes non confirmée/,'Missing sales cannot masquerade as zero');
+  assert.match(context._treasuryDashboardCard(),/Lecture des ventes non confirmée/,'Dashboard also flags missing sales');
+  assert.doesNotMatch(context._treasuryDashboardCard(),/0 FCFA/,'An unconfirmed balance is not shown as zero');
   const previousDocument=context.document,previousWindow=context.window,previousAppend=context._treasuryAppend;
   var reversalInput=null;
   context.document={getElementById:()=>({value:'Correction de saisie'})};
@@ -1785,20 +1887,24 @@ async function checkTreasuryLedger() {
   context.TREASURY_LEDGER_STATE=prior.TREASURY_LEDGER_STATE;
   context.fmt=prior.fmt;
   context.MOCK=prior.MOCK;
+  context.CYCLE=prior.CYCLE;
   await checkTreasurySavingsUI();
   await checkTreasuryCycleLoading();
 }
 
 async function checkTreasuryCycleLoading() {
-  const keys=['S','SID','todayISO','BoanTreasuryLedger','TREASURY_LEDGER_STATE','r','sheetsProxy','_readCommercialHistory'];
+  const keys=['S','SID','CYCLE','fmt','todayISO','BoanTreasuryLedger','TREASURY_LEDGER_STATE','r','sheetsProxy','_readCommercialHistory'];
   const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
   try {
     let confirmed=false;
     Object.assign(context,{
-      S:{user:'rga',sessionToken:'fixture'},SID:{fondateur:'F'},todayISO:()=> '2026-12-18',
+      S:{user:'rga',sessionToken:'fixture'},SID:{fondateur:'F'},CYCLE:{dateDebut:'2026-12-01'},
+      fmt:value=>String(Math.round(Number(value)||0)),todayISO:()=> '2026-12-18',
       BoanTreasuryLedger:treasuryLedger,r:()=>{},
       TREASURY_LEDGER_STATE:{loaded:false,loading:false,busy:false,error:'',warning:'',events:[],savings:[],month:''},
-      sheetsProxy:async(action)=>action==='readTreasury'?{ok:true,values:[]}:{ok:true},
+      sheetsProxy:async(action)=>action==='readTreasury'?{ok:true,values:[
+        ['allocation-test-000001','allocation','2026-12-01','2026-12-01T12:00:00.000Z','fondateur','2026-12','food',100000,'Budget']
+      ]}:{ok:true},
       _readCommercialHistory:async()=>confirmed
         ?{confirmed:true,rows:[['18/12/2026','B01','','','',50000,'','','CASH']]}
         :{confirmed:false,rows:null,error:'Ventes indisponibles'}
@@ -1808,6 +1914,7 @@ async function checkTreasuryCycleLoading() {
     assert.equal(state.loaded,true,'The budget remains usable when sales are unavailable');
     assert.equal(state.salesConfirmed,false);
     assert.match(state.salesError,/Ventes indisponibles/);
+    assert.match(context._treasuryDashboardCard(),/Ventes indisponibles/);
     confirmed=true;
     await context._loadTreasuryLedger(true);
     assert.equal(context._treasuryCycleBalance(state.events,state.salesRows,'2026-12-01','2026-12-18').balance,50000);
@@ -1815,6 +1922,7 @@ async function checkTreasuryCycleLoading() {
       month:'2026-12',category:'food',amount:12000,label:'Aliment'});
     assert.equal(context._treasuryCycleBalance(state.events,state.salesRows,'2026-12-01','2026-12-18').balance,38000,
       'A confirmed new expense immediately changes the cycle balance');
+    assert.match(context._treasuryDashboardCard(),/38000 FCFA/,'Dashboard updates with the confirmed expense');
   } finally { keys.forEach(key=>{context[key]=saved[key];}); }
 }
 
@@ -1865,7 +1973,7 @@ async function checkTreasurySavingsUI() {
     assert.equal(treasuryLedger.savingsBalances(state.savings).next_cycle.balance,150000);
     assert.match(context._treasuryRender(),/Mouvement enregistré et solde actualisé/);
     assert.match(context._treasuryRender(),/Solde des mouvements du cycle/);
-    assert.match(context._treasuryRender(),/Ce n’est pas le solde de caisse réel/);
+    assert.doesNotMatch(context._treasuryRender(),/Départ à zéro · ventes cash/,'The balance card does not show the long explanation');
 
     fields['treasury-savings-amount'].value='300000';
     context.sheetsProxy=async()=>({ok:false,status:409,error:'Solde d’épargne insuffisant'});
@@ -4206,13 +4314,14 @@ async function checkGerantIncompleteDisplay() {
   const previous={screen:context.GERANT_PARCOURS_SCREEN,current:context._parcoursScreenCurrent,contextFn:context._parcoursScreenContext,
     service:context.BoanGerantParcours,light:context.LIGHT_MODE,emergency:context.GERANT_PARCOURS_EMERGENCY,sid:context.SID,
     online:context.ONLINE,saveFinished:context._parcoursSaveFinished,render:context.r,meteo:context.METEO,today:context.todayISO,
-    weather:context.GERANT_PARCOURS_WEATHER,weatherRefresh:context._parcoursWeatherRefresh,
+    weather:context.GERANT_PARCOURS_WEATHER,weatherRefresh:context._parcoursWeatherRefresh,weatherHtml:context._parcoursWeatherHtml,
     flush:context._parcoursFlush,read:context._parcoursRead,ration:context.GERANT_PARCOURS_RATION,cycle:context.CYCLE,live:context.LIVE,feedPlan:context._feedPlanForDate,
     scoreStart:context.GERANT_PARCOURS_SCORE_START,user:context.S,offlineWrites:context._offlineWrites,submit:context.doSubmit};
   try {
     context.BoanGerantParcours=Object.assign({},gerantParcours,{questionnaireDay:()=> '2026-10-03'});
     context.GERANT_PARCOURS_WEATHER={loading:false,error:'Météo indisponible. Réessaie.',loadedAt:0,hours:[]};
     context._parcoursWeatherRefresh=()=>{};
+    context._parcoursWeatherHtml=()=>'<div>ALERTE TEST</div>';
     context.LIGHT_MODE=false;context.GERANT_PARCOURS_EMERGENCY=false;context.SID={fondateur:'F'};
     context.ONLINE=false;context.r=()=>{};context.METEO={loaded:false,error:false,week:[]};context.todayISO=()=> '2026-10-03';
     context.GERANT_PARCOURS_SCORE_START='2026-10-01';context.LIVE={beteIds:['SIM01'],deceased:[],incidents:[],sold:[],ventes:[]};
@@ -4224,11 +4333,13 @@ async function checkGerantIncompleteDisplay() {
     assert.ok(context._parcoursScreenPage().includes('parcours-answer-text'));
     assert.ok(context._parcoursScreenPage().includes('Continuer'));
     assert.ok(!context._parcoursScreenPage().includes('Tes réponses sont enregistrées.'));
+    assert.ok(!context._parcoursScreenPage().includes('ALERTE TEST'),'No weather alert during questions');
     screen.answers={...answers,incident:'NON',weighings:[{id:'SIM01',value:'NON'}]};screen.step=7;
     assert.ok(context._parcoursScreenPage().includes('Pesée à vérifier quand le réseau revient.'));
     screen.answers={...answers,incident:'NON',protocols:[{eventId:'ACT',animalId:'SIM01',value:'NON'}]};
     assert.ok(context._parcoursScreenPage().includes('Soin à vérifier quand le réseau revient.'));
     screen.finished=true;screen.reward={points:4,message:'Merci pour ton travail.'};screen.confirmed=true;screen.pending=0;
+    assert.ok(context._parcoursScreenPage().includes('ALERTE TEST'),'Weather alert appears at completion');
     assert.ok(context._parcoursScreenPage().includes('+4 points'));
     assert.ok(context._parcoursScreenPage().includes('Fiche envoyée.'));
     assert.ok(!context._parcoursScreenPage().includes('Points à confirmer.'));
@@ -4237,6 +4348,7 @@ async function checkGerantIncompleteDisplay() {
     assert.ok(context._parcoursScreenPage().includes('Gardées sur ce téléphone. Envoi à vérifier.'));
     assert.ok(!context._parcoursScreenPage().includes('Fiche envoyée.'));
     screen.uncertain=true;
+    assert.ok(!context._parcoursScreenPage().includes('ALERTE TEST'),'An incomplete report is not treated as finished');
     assert.ok(!context._parcoursScreenPage().includes('+4 points'),'An uncertain report must not show a reward');
     screen.uncertain=false;screen.reward=null;
     assert.ok(!context._parcoursScreenPage().includes('+4 points'),'No points may be invented without reward metadata');
@@ -4320,12 +4432,12 @@ async function checkGerantIncompleteDisplay() {
     assert.equal(screen.extraForm,false);
     assert.equal(context.S.tab,'dashboard');
     assert.equal(context.S.sub,'fiche','Returning to the questionnaire restores navigation');
-    assert.ok(context._parcoursScreenPage().includes('Météo indisponible'),'Failed forecasts remain visible without blocking completion');
+    assert.ok(!context._parcoursScreenPage().includes('Météo indisponible'),'The manager interface no longer shows weather');
     const firstHour=Math.ceil(Date.now()/3600000)*3600000;
     context.GERANT_PARCOURS_WEATHER={loading:false,error:'',loadedAt:Date.now(),hours:Array.from({length:13},(_,index)=>({
       time:new Date(firstHour+index*3600000).toISOString().slice(0,16),rain:index===1?5:0,code:0
     }))};
-    assert.ok(context._parcoursScreenPage().includes('Forte pluie prévue'));
+    assert.ok(!context._parcoursScreenPage().includes('Forte pluie prévue'),'Weather alerts remain hidden in the manager interface');
     context.GERANT_PARCOURS_WEATHER.hours[1].rain=0;
     assert.ok(!context._parcoursScreenPage().includes('Forte pluie prévue'));
     context.CYCLE={initialized:true,dateDebut:'2026-10-01'};
@@ -4333,7 +4445,13 @@ async function checkGerantIncompleteDisplay() {
     context._feedPlanForDate=()=>({effectiveFrom:'2026-10-01',meals:[{name:'Matin',items:[{type:'Ripas',kg:2}]},{name:'Après-midi',roughage:true,items:[]}],dailyItems:[]});
     context.BoanGerantParcours=Object.assign({},gerantParcours,{questionnaireDay:()=>null});
     context.GERANT_PARCOURS_RATION=false;
-    assert.ok(context._parcoursScreenPage().includes('Ration du jour'),'The ration remains accessible before 18 h');
+    const managerHome=context._parcoursScreenPage();
+    assert.ok(managerHome.includes('Ration du jour'),'The ration remains accessible before 18 h');
+    assert.doesNotMatch(managerHome,/Stock aliments|_parcoursInventoryOpen|Météo · Thiès/,'Stock and weather are absent from the manager home');
+    context.GERANT_PARCOURS_INVENTORY.open=true;
+    assert.doesNotMatch(context._parcoursScreenPage(),/STOCK ALIMENTS · RELEVÉ|Ce qu’il reste réellement/,
+      'A stale inventory state cannot reopen the removed manager screen');
+    context.GERANT_PARCOURS_INVENTORY.open=false;
     context.GERANT_PARCOURS_RATION=true;
     const rationPage=context._parcoursScreenPage();
     assert.ok(rationPage.includes('Ration pour 1 bête'));
@@ -4350,7 +4468,7 @@ async function checkGerantIncompleteDisplay() {
     context.GERANT_PARCOURS_SCREEN=previous.screen;context._parcoursScreenCurrent=previous.current;context._parcoursScreenContext=previous.contextFn;
     context.BoanGerantParcours=previous.service;context.LIGHT_MODE=previous.light;context.GERANT_PARCOURS_EMERGENCY=previous.emergency;context.SID=previous.sid;
     context.ONLINE=previous.online;context._parcoursSaveFinished=previous.saveFinished;context.r=previous.render;context.METEO=previous.meteo;context.todayISO=previous.today;
-    context.GERANT_PARCOURS_WEATHER=previous.weather;context._parcoursWeatherRefresh=previous.weatherRefresh;
+    context.GERANT_PARCOURS_WEATHER=previous.weather;context._parcoursWeatherRefresh=previous.weatherRefresh;context._parcoursWeatherHtml=previous.weatherHtml;
     context._parcoursFlush=previous.flush;context._parcoursRead=previous.read;
     context.GERANT_PARCOURS_RATION=previous.ration;context.CYCLE=previous.cycle;context.LIVE=previous.live;context._feedPlanForDate=previous.feedPlan;
     context.GERANT_PARCOURS_SCORE_START=previous.scoreStart;
@@ -4671,6 +4789,28 @@ async function checkGerantDailyInventory() {
 
 async function checkParcoursWeather() {
   await checkGerantDailyInventory();
+  let fakeTime=Date.parse('2026-10-04T01:30:00Z'),refreshCount=0;
+  const fakeDate=class extends Date {static now(){return fakeTime;}};
+  const display=vm.createContext({
+    Date:fakeDate,BoanGerantParcours:gerantParcours,
+    GERANT_PARCOURS_WEATHER:{loading:false,error:'',loadedAt:fakeTime,hours:eveningForecast.map(item=>({...item,rain:0,code:0}))},
+    _parcoursWeatherRefresh:()=>{refreshCount++;},_escHtml:value=>value,console
+  });
+  new vm.Script(context._parcoursWeatherHtml.toString()).runInContext(display);
+  const weatherScreen={requestedDay:'2026-10-03'};
+  display.GERANT_PARCOURS_WEATHER.hours[1].code=95;
+  assert.equal(display._parcoursWeatherHtml(weatherScreen),'','A past storm is not presented as upcoming');
+  display.GERANT_PARCOURS_WEATHER.hours[20].rain=5;
+  assert.match(display._parcoursWeatherHtml(weatherScreen),/Forte pluie prévue.*14 h/);
+  display.GERANT_PARCOURS_WEATHER.hours[20].rain=0;
+  display.GERANT_PARCOURS_WEATHER.hours[24].code=95;
+  assert.equal(display._parcoursWeatherHtml(weatherScreen),'','The next 18 h is outside the window');
+  display.GERANT_PARCOURS_WEATHER.error='Météo indisponible';
+  assert.match(display._parcoursWeatherHtml(weatherScreen),/Météo indisponible.*Réessayer/);
+  fakeTime=eveningEnd;
+  const before=refreshCount;
+  assert.equal(display._parcoursWeatherHtml(weatherScreen),'');
+  assert.equal(refreshCount,before,'An expired window does not fetch forecasts');
   const previous={weather:context.GERANT_PARCOURS_WEATHER,fetch:context.fetch,render:context.r,
     online:context.ONLINE,service:context.BoanGerantParcours};
   try {

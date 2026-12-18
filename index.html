@@ -747,7 +747,10 @@ var USERS = {
   rga:       {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables']},
   commerciale:    {name:'Commerciale',            tabs:['dashboard','marche']},
 };
-var TREASURY_LEDGER_STATE = {loaded:false,loading:false,busy:false,error:'',warning:'',events:[],savings:[],month:'',cancelId:'',cancelKind:'',savingCategory:'next_cycle',openSection:''};
+function _newTreasuryLedgerState() {
+  return {loaded:false,loading:false,busy:false,error:'',warning:'',events:[],savings:[],month:'',cancelId:'',cancelKind:'',savingCategory:'next_cycle',openSection:''};
+}
+var TREASURY_LEDGER_STATE = _newTreasuryLedgerState();
 
 // RAPPORTS — Système centralisé de rapports par acteur
 var RAPPORTS = {
@@ -952,10 +955,10 @@ function _feedPlanDefaults(month) {
   });
   return totals;
 }
-function _feedPlanVersionForDate(dateISO) {
+function _feedPlanVersionForDate(dateISO, versions) {
   var date=normalizeCycleDate(dateISO||todayISO())||todayISO();
   var selected=null,selectedDate='';
-  (CYCLE.feedPlanVersions||[]).forEach(function(version){
+  (versions||CYCLE.feedPlanVersions||[]).forEach(function(version){
     if(!version||!version.phases||typeof version.phases!=='object') return;
     var effective=normalizeCycleDate(version.effectiveFrom);
     if(!effective||effective>date) return;
@@ -966,13 +969,13 @@ function _feedPlanVersionForDate(dateISO) {
   });
   return selected;
 }
-function _feedPlanForDate(dateISO, startISO) {
+function _feedPlanForDate(dateISO, startISO, versions) {
   var targetDate=normalizeCycleDate(dateISO||todayISO())||todayISO();
   var month = _feedCycleMonth(targetDate,startISO);
   var phase=month===1?'M1':'M2+';
   var legacyMeals=month===1?FEED_PLAN_MONTH_1:FEED_PLAN_MONTH_2;
   var defaults=_feedPlanDefaults(month);
-  var version=_feedPlanVersionForDate(targetDate);
+  var version=_feedPlanVersionForDate(targetDate,versions);
   var configured=version&&version.phases?version.phases[phase]:null;
   var perHead={};
   FEED_PLAN_FEEDS.forEach(function(type){
@@ -2822,6 +2825,8 @@ setInterval(function() {
   }
   if (S.user==='gerant' && S.page==='app' && GERANT_PARCOURS_SCREEN && GERANT_PARCOURS_SCREEN.finished
     && !GERANT_PARCOURS_SCREEN.extraForm && !GERANT_PARCOURS_EMERGENCY && !GERANT_PARCOURS_RATION) r();
+  if (S.user==='gerant' && S.page==='app' && GERANT_PARCOURS_RATION && ONLINE
+    && _now-LAST_ACTIVITY<30*60*1000 && !GERANT_RATION_SYNC.loading) _parcoursRationRefresh();
 }, 60000);
 
 // Statut connexion
@@ -3243,6 +3248,7 @@ function doLogin() {
     if (!USERS[role]) { S.lerr = 'Rôle inconnu : ' + role; r(); return; }
     S.sessionToken = data.sessionToken;
     S.user = role;
+    TREASURY_LEDGER_STATE = _newTreasuryLedgerState();
     S.lerr = '';
     // Peupler SID depuis la réponse serveur — data.sid est un objet {fondateur, gerant, ...}
     if (data.sid && typeof data.sid === 'object') {
@@ -3265,6 +3271,7 @@ function doLogin() {
     _flushOfflineWrites().then(function(){ return loadLiveData(); }).then(function(){
       loadPrix(true);
       loadAlimPrix(true);
+      if (S.page==='app' && S.tab==='dashboard' && (S.user==='fondateur'||S.user==='rga')) _loadTreasuryLedger(true);
     });
     setTimeout(rebuildAlimList, 50);
     r();
@@ -3436,25 +3443,22 @@ function _parcoursInventoryHtml() {
     +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(state.busy?'disabled ':'')
       +'onclick="GERANT_PARCOURS_INVENTORY.open=false;r()">Retour</button>';
 }
-function _parcoursWeatherHtml() {
+function _parcoursWeatherHtml(screen) {
+  var start=Date.parse(String(screen.requestedDay||'')+'T18:00:00Z'),now=Date.now(),end=start+24*3600000;
+  if (!isFinite(start)||now>=end) return '';
   _parcoursWeatherRefresh(false);
-  var state=GERANT_PARCOURS_WEATHER,text='Météo : recherche en cours…',notice=null,failed=!!state.error;
-  if (!state.loading) {
-    if (state.error) text=state.error;
-    else if (state.loadedAt) {
-      try {
-        notice=BoanGerantParcours.weatherNotice(Date.now(),state.hours);
-        text=notice?notice.text:'Pas d’orage ni de forte pluie prévus dans les 12 prochaines heures.';
-      } catch (error) {
-        console.error('[parcours] prévisions météo incomplètes',error);
-        text='Météo indisponible. Réessaie.';failed=true;
-      }
+  var state=GERANT_PARCOURS_WEATHER,notice=null,error=state.error;
+  if (state.loading) return '';
+  if (!error && state.loadedAt) {
+    try { notice=BoanGerantParcours.weatherNotice(Math.max(now,start),state.hours,end); }
+    catch (failure) {
+      console.error('[parcours] prévisions météo incomplètes',failure);
+      error='Météo indisponible. Réessaie.';
     }
   }
-  return '<details class="card" style="padding:12px;margin:12px 0 0"'+(notice?' open':'')+'><summary style="min-height:44px;cursor:pointer;font-weight:700">Météo · Thiès'+(failed?' · indisponible':'')+'</summary>'
-    +'<div style="margin-top:8px" role="status">'+_escHtml(text)+'</div>'
-    +(!state.loading?'<button type="button" class="btn-sec" style="min-height:44px;margin-top:8px" onclick="_parcoursWeatherRefresh(true);r()">Actualiser la météo</button>':'')
-    +'</details>';
+  if (error) return '<div class="al al-o" role="status">'+_escHtml(error)
+    +' <button type="button" class="btn-sec" onclick="_parcoursWeatherRefresh(true);r()">Réessayer</button></div>';
+  return notice?'<div class="al al-r" role="alert" style="margin-top:12px;font-weight:700">⚠️ '+_escHtml(notice.text)+'</div>':'';
 }
 function _parcoursWeatherRefresh(force) {
   var state=GERANT_PARCOURS_WEATHER;
@@ -3473,7 +3477,6 @@ function _parcoursWeatherRefresh(force) {
       var hours=hourly.time.map(function(time,index){
         return {time:time,rain:hourly.precipitation[index],code:hourly.weather_code[index]};
       });
-      BoanGerantParcours.weatherNotice(Date.now(),hours);
       state.hours=hours;
       state.loadedAt=Date.now();
       state.loading=false;
@@ -3831,6 +3834,7 @@ function _parcoursSetCurrentWeighingMethod(method) {
 var GERANT_PARCOURS_SCREEN = null;
 var GERANT_PARCOURS_EMERGENCY = false;
 var GERANT_PARCOURS_RATION = false;
+var GERANT_RATION_SYNC = {loading:false,error:'',versions:null,key:''};
 var GERANT_PARCOURS_RGA = {sid:'',loading:false,contact:null,cached:false,error:''};
 var GERANT_PARCOURS_SCORE_START = typeof BoanGerantParcours!=='undefined'&&BoanGerantParcours.scoreActivationDay
   ? BoanGerantParcours.scoreActivationDay : '2026-12-13';
@@ -4654,9 +4658,78 @@ function _parcoursExtraHtml(screen) {
   }
   return html+'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(disabled?'disabled ':'')+'onclick="_parcoursCloseExtra()">Retour au questionnaire</button>';
 }
+function _parcoursRationKey() {
+  return String(SID.fondateur||'')+'|'+normalizeCycleDate(CYCLE.dateDebut)+'#'+Number(CYCLE.numCycle||1)+'|'+todayISO();
+}
+function _parcoursRationOpen() {
+  GERANT_PARCOURS_RATION=true;
+  GERANT_RATION_SYNC={loading:false,error:'',versions:null,key:_parcoursRationKey()};
+  r();
+  return _parcoursRationRefresh();
+}
+function _parcoursRationRefresh() {
+  var state=GERANT_RATION_SYNC,sid=SID.fondateur,start=normalizeCycleDate(CYCLE.dateDebut),number=Number(CYCLE.numCycle||1),key=_parcoursRationKey(),token=S.sessionToken;
+  if(state.loading) return Promise.resolve({ok:false,error:'Vérification en cours'});
+  state.key=key;state.versions=null;
+  if(!ONLINE||!sid||!token||!CYCLE.initialized||!start) {
+    state.error='Plan non confirmé. Vérifie la connexion et contacte la direction.';r();return Promise.resolve({ok:false,error:state.error});
+  }
+  state.loading=true;state.error='';r();
+  function current(){return GERANT_RATION_SYNC===state&&GERANT_PARCOURS_RATION&&S.user==='gerant'&&CYCLE.initialized
+    &&S.sessionToken===token&&_parcoursRationKey()===key;}
+  return Promise.all([readSheet(sid,'Config_Cycle!A1:S1',{force:true}),readSheet(sid,'Config_App!A:B',{force:true})])
+    .then(function(results){
+      if(!current()) {
+        state.loading=false;state.error='Cycle ou session modifié. Actualise la ration.';
+        if(GERANT_RATION_SYNC===state&&GERANT_PARCOURS_RATION) r();
+        return {ok:false,error:state.error};
+      }
+      var row=Array.isArray(results[0])&&results[0][0],rows=results[1];
+      if(!row||normalizeCycleDate(row[0])!==start||Number(row[18]||1)!==number||!Array.isArray(rows))
+        throw new Error('Cycle ou programme non confirmé. Actualise et contacte la direction.');
+      var matches=rows.filter(function(item){return item&&item[0]==='feedPlanVersions';});
+      if(matches.length!==1) throw new Error('Programme alimentaire indisponible ou ambigu. Contacte la direction.');
+      var starts=rows.filter(function(item){return item&&item[0]==='cycleDebut';});
+      var numbers=rows.filter(function(item){return item&&item[0]==='numCycle';});
+      if(starts.length!==1||numbers.length!==1) throw new Error('Cycle du programme non confirmé. Contacte la direction.');
+      var versions,configStart,configNumber;
+      try {
+        versions=JSON.parse(matches[0][1]);
+        configStart=JSON.parse(starts[0][1]);configNumber=JSON.parse(numbers[0][1]);
+      }
+      catch(error) {throw new Error('Programme alimentaire illisible. Contacte la direction.');}
+      if(normalizeCycleDate(configStart)!==start||Number(configNumber)!==number)
+        throw new Error('Cycle du programme différent. Contacte la direction.');
+      if(!Array.isArray(versions)||versions.some(function(version){
+        if(!version||!version.phases) return true;
+        var date=normalizeCycleDate(version.effectiveFrom),parsed=date&&new Date(date+'T00:00:00Z');
+        if(!parsed||isNaN(parsed.getTime())||parsed.toISOString().slice(0,10)!==date) return true;
+        return ['M1','M2+'].some(function(phase){
+          return !version.phases[phase]||FEED_PLAN_FEEDS.some(function(type){
+            var value=version.phases[phase][type],amount=Number(value);
+            return (typeof value!=='number'&&typeof value!=='string')||String(value).trim()===''||!isFinite(amount)||amount<0;
+          });
+        });
+      })) throw new Error('Programme alimentaire incomplet. Contacte la direction.');
+      state.versions=versions;state.loading=false;state.error='';
+      CYCLE.feedPlanVersions=versions;lsSet('cycle',CYCLE);r();
+      return {ok:true};
+    }).catch(function(error){
+      if(!current()) {
+        state.loading=false;state.error='Cycle ou session modifié. Actualise la ration.';
+        if(GERANT_RATION_SYNC===state&&GERANT_PARCOURS_RATION) r();
+        return {ok:false,error:state.error};
+      }
+      state.loading=false;state.error=error&&error.message||'Programme non confirmé. Contacte la direction.';r();
+      return {ok:false,error:state.error};
+    });
+}
 function _parcoursRationHtml() {
   if (!CYCLE.initialized || !normalizeCycleDate(CYCLE.dateDebut)) return '<div>Ration indisponible. Appelle la direction.</div>';
-  var day=todayISO(), plan=_feedPlanForDate(day);
+  var state=GERANT_RATION_SYNC,confirmed=state.key===_parcoursRationKey()&&Array.isArray(state.versions)&&!state.loading&&!state.error;
+  var day=todayISO(),versions=confirmed?state.versions:CYCLE.feedPlanVersions,plan=_feedPlanForDate(day,undefined,versions);
+  var future=confirmed?versions.map(function(version){return normalizeCycleDate(version.effectiveFrom);})
+    .filter(function(date){return date>day;}).sort()[0]:'';
   function amount(item) {
     var quantity=String(Math.round(item.kg*100)/100).replace('.',',');
     return _escHtml(item.type)+' : '+quantity+' kg';
@@ -4668,16 +4741,17 @@ function _parcoursRationHtml() {
   rows+=(plan.dailyItems||[]).map(function(item){return '<div style="padding:8px 0"><strong>Chaque jour</strong><div>'+amount(item)+'</div></div>';}).join('');
   return '<div class="stitle">Ration pour 1 bête</div><div>'+_escHtml(isoToFr(day))+'</div>'
     +(plan.effectiveFrom?'<div style="font-size:12px">Plan depuis le '+_escHtml(isoToFr(plan.effectiveFrom))+'</div>':'<div style="font-size:12px">Plan habituel</div>')
-    +(LIVE.source!=='live'?'<div class="al al-o">Plan sur ce téléphone. Vérifie avec la direction.</div>':'')+rows;
+    +(future?'<div style="font-size:12px">Changement prévu le '+_escHtml(isoToFr(future))+'</div>':'')
+    +(state.loading?'<div class="al al-o" role="status">Vérification du programme…</div>'
+      :!confirmed?'<div class="al al-o" role="alert">'+_escHtml(state.error||'Plan sur ce téléphone. Vérifie avec la direction.')+'</div>':'')
+    +rows
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(state.loading?'disabled ':'')+'onclick="_parcoursRationRefresh()">Actualiser la ration</button>';
 }
 function _parcoursScreenPage() {
   var themeLabel = LIGHT_MODE ? 'Passer au thème sombre' : 'Passer au thème clair';
   var header = '<div class="hdr hdr-gerant"><div class="logo"><div class="logo-b">B</div><div class="hdr-title">BOANR</div></div>'
     +'<button type="button" class="btn-sec" aria-label="'+themeLabel+'" title="'+themeLabel+'" onclick="toggleLight()" style="width:44px;min-width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:20px"><span aria-hidden="true">'+(LIGHT_MODE?'&#9789;':'&#9728;')+'</span></button></div>';
   var emergencyButton = '<button type="button" class="btn-sec" style="width:100%;margin-top:14px;min-height:54px" onclick="_parcoursEmergencyOpen()">Urgence · contacter la RGA</button>';
-  if (GERANT_PARCOURS_INVENTORY.open) {
-    return header+'<main class="cnt"><section class="card">'+_parcoursInventoryHtml()+'</section>'+emergencyButton+'</main>';
-  }
   if (GERANT_PARCOURS_EMERGENCY) {
     var rgaState = GERANT_PARCOURS_RGA.sid===SID.fondateur ? GERANT_PARCOURS_RGA : {error:'Contact RGA indisponible'};
     var contact = rgaState.contact;
@@ -4723,10 +4797,8 @@ function _parcoursScreenPage() {
     }
     return header+'<main class="cnt"><div class="card">'+_parcoursExtraHtml(GERANT_PARCOURS_SCREEN)+'</div>'+emergencyButton+'</main>';
   }
-  header+='<div class="cnt" style="padding-bottom:0"><div style="display:flex;gap:8px">'
-    +'<button type="button" class="btn-sec" style="flex:1;min-width:0;min-height:54px" onclick="GERANT_PARCOURS_RATION=true;r()">Ration du jour</button>'
-    +'<button type="button" class="btn-sec" style="flex:1;min-width:0;min-height:54px" onclick="_parcoursInventoryOpen()">Stock aliments<br><span style="font-size:11px;font-weight:400">'+_escHtml(_parcoursInventoryStatus())+'</span></button></div>'
-    +_parcoursWeatherHtml()+'</div>';
+  header+='<div class="cnt" style="padding-bottom:0">'
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:54px" onclick="_parcoursRationOpen()">Ration du jour</button></div>';
   if (LIVE._salesError) header+='<div class="cnt"><div class="al al-o">'+_escHtml(LIVE._salesError)+' — statut vendu à vérifier</div></div>';
   if (typeof BoanGerantParcours === 'undefined') return header+'<main class="cnt"><div class="al al-r">Impossible de continuer. Appelle la direction.</div>'+emergencyButton+'</main>';
   var day = BoanGerantParcours.questionnaireDay(Date.now());
@@ -4751,6 +4823,7 @@ function _parcoursScreenPage() {
         :'<div class="stitle">Réponses enregistrées</div><div>Gardées sur ce téléphone. Envoi à vérifier.</div>';
       if (screen.reward) body+='<div class="parcours-points'+(screen._celebrateUntil>Date.now()?' parcours-points-celebrate':'')+'">+'+screen.reward.points+' points</div>'
         +((!screen.confirmed||screen.pending)?'<div style="font-size:12px;margin-top:6px">Points à confirmer.</div>':'');
+      body+=_parcoursWeatherHtml(screen);
     }
   }
   else if (screen.confirmUnknown) body='<div class="stitle">Fiche de la veille</div><div>Tu ne connais plus cette réponse ?</div>'
@@ -7755,7 +7828,7 @@ function refreshActorData(forcePrices) {
   return Promise.resolve(loadLiveData()).then(function(){
     if (['fondateur','rga'].indexOf(S.user)!==-1) {
       GERANT_PARCOURS_MONITOR=null;
-      if (S.page==='app' && S.tab==='dashboard') r();
+      if (S.page==='app' && S.tab==='dashboard') { _loadTreasuryLedger(true); r(); }
     }
     if (['fondateur','commerciale','rga'].indexOf(S.user)!==-1) {
       loadPrix(!!forcePrices);
@@ -7895,6 +7968,7 @@ function chTab(t){
   if(t==='marche' && !S.fm.date)    S.fm.date    = todayISO();
   r();
   _animateTabContent('tab');
+  if(t==='dashboard' && (S.user==='fondateur'||S.user==='rga')) _loadTreasuryLedger(true);
 }
 function chSub(s){
   if (s==='protocole' && S.user !== 'fondateur') return;
@@ -11128,7 +11202,6 @@ function pageApp(){
   // Conditions d'alerte par acteur
   var _alertFiche  = S.user==='gerant' && _heure>=14 && !_fichOk;
   var _alertSOP    = S.user==='gerant' && _heure>=20 && !_sopOk;
-  var _alertStock  = (S.user==='gerant'||S.user==='fondateur') && _parcoursInventoryStatus()==='À relever aujourd’hui';
   var _cycleStart=normalizeCycleDate(CYCLE.dateDebut);
   var _cycleAge=_cycleStart?_jourDepuis(isoToFr(_cycleStart)):null;
   var _peseeBanner=CYCLE.initialized?_weighingBannerText(_dernPesee,_cycleAge,CYCLE.peseeFreq||30):'';
@@ -11171,7 +11244,7 @@ function pageApp(){
   var _alertStockCrit = _stockCoverageStatus(MOCK.stock,_hasStockData())==='crit' || !_hasStockData();
 
   // Badge ☰
-  var hasAlert = _alertStockCrit || _alertFiche || _alertSOP || _alertStock || _alertPesee || _alertBilan
+  var hasAlert = _alertStockCrit || _alertFiche || _alertSOP || _alertPesee || _alertBilan
     || _alertBilanRetard || _alertFinCycle || _alertMeteo || _alertGmqChute;
 
   // Badge nouvelles données (fondateur uniquement — entrées Sheets plus récentes que dernière visite)
@@ -11199,8 +11272,6 @@ function pageApp(){
     bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'sop\')">📋 Contrôle périodique SOP dû — échéance tous les 14 jours, jusqu’à validation</div>';
   if (_alertBilan)
     bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'bilan\')">📊 Bilan hebdo à envoyer ce vendredi — Tap pour saisir</div>';
-  if (_alertStock)
-    bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'stock\')">' + '🌾 Relevé quotidien du stock attendu — voir les aliments</div>';
   if (_alertPesee)
     bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'pesee\')">⚖️ '+_peseeBanner+' — Tap pour enregistrer</div>';
 
@@ -12234,6 +12305,27 @@ function _treasuryCycleBalance(events,salesRows,start,end) {
   if(!Number.isFinite(sales)||!Number.isFinite(expenses)||!Number.isFinite(sales-expenses)) throw new Error('Montant du cycle invalide');
   return {sales:sales,expenses:expenses,balance:sales-expenses};
 }
+function _treasuryCycleSnapshot() {
+  var state=TREASURY_LEDGER_STATE;
+  if(state.loading) return {error:'Chargement…'};
+  if(!state.loaded) return {error:state.error||'Données indisponibles'};
+  if(!state.salesConfirmed) return {error:state.salesError||'Lecture des ventes non confirmée'};
+  var projected=BoanTreasuryLedger.replay(state.events,_treasuryCurrentMonth());
+  if(!projected.ok) return {error:projected.error||'Journal invalide'};
+  try { return {value:_treasuryCycleBalance(state.events,state.salesRows,CYCLE.dateDebut,todayISO())}; }
+  catch(error) { return {error:error.message||'Calcul du cycle indisponible'}; }
+}
+function _treasuryDashboardCard() {
+  if(S.user!=='fondateur'&&S.user!=='rga') return '<div class="kcard"><div style="font-size:12px;color:#88bb88;margin-bottom:4px">Finances</div>'
+    +'<div style="font-size:20px;font-weight:700">Masquées</div>'
+    +'<div style="font-size:11px;margin-top:4px;color:#88aa88">Aucun montant affiché</div></div>';
+  var snapshot=_treasuryCycleSnapshot(),value=snapshot.value;
+  return '<div class="kcard" role="button" tabindex="0" onclick="chTab(\'livrables\');chSub(\'treso\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();chTab(\'livrables\');chSub(\'treso\')}" style="cursor:pointer">'
+    +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">Solde du cycle</div>'
+    +'<div style="font-size:20px;font-weight:700;overflow-wrap:anywhere;color:'+(value?(value.balance>=0?'#71bd74':'#ff8b7b'):'#ffb56b')+'">'+(value?_treasuryMoney(value.balance):'—')+'</div>'
+    +(value?'':'<div role="status" style="font-size:11px;margin-top:4px;color:#ffb56b">'+_escHtml(snapshot.error)+'</div>')
+    +'</div>';
+}
 function _treasuryRender() {
   var state=TREASURY_LEDGER_STATE;
   var month=state.month&&BoanTreasuryLedger.isMonth(state.month)?state.month:_treasuryCurrentMonth();
@@ -12248,19 +12340,12 @@ function _treasuryRender() {
   if(state.loading) html+='<div class="card">Chargement du journal financier…</div>';
   if(!monthState) html+='<div class="card" role="alert">Calcul financier indisponible : '+_escHtml(projected.error||'journal invalide')+'</div>';
   if(monthState) {
-    var cycleCash=null,cycleCashError='';
-    if(!state.loaded||state.loading) cycleCashError='Chargement des mouvements…';
-    else if(!state.salesConfirmed) cycleCashError=state.salesError||'Lecture des ventes non confirmée';
-    else {
-      try { cycleCash=_treasuryCycleBalance(state.events,state.salesRows,CYCLE.dateDebut,todayISO()); }
-      catch(error) { cycleCashError=error.message||'Calcul du cycle indisponible'; }
-    }
+    var cycleSnapshot=_treasuryCycleSnapshot(),cycleCash=cycleSnapshot.value;
     html+='<div class="treasury-grid">'
       +'<div class="treasury-card"><div class="treasury-label">Solde des mouvements du cycle</div>'
       +(cycleCash?'<div class="treasury-value" style="color:'+(cycleCash.balance>=0?'#71bd74':'#ff8b7b')+'">'+_treasuryMoney(cycleCash.balance)+'</div>'
         +'<div class="treasury-note">Ventes encaissées : '+_treasuryMoney(cycleCash.sales)+' · Dépenses : '+_treasuryMoney(cycleCash.expenses)+'</div>'
-        :'<div class="treasury-value">—</div><div class="treasury-note" role="status">'+_escHtml(cycleCashError)+'</div>')
-      +'<div class="treasury-note" style="margin-top:5px">Départ à zéro · ventes cash et Mobile Money moins dépenses réelles du journal. Crédit, consommé d’ouverture et épargnes exclus. Ce n’est pas le solde de caisse réel.</div>'
+        :'<div class="treasury-value">—</div><div class="treasury-note" role="status">'+_escHtml(cycleSnapshot.error)+'</div>')
       +'<button class="treasury-action" style="margin-top:8px" onclick="_loadTreasuryLedger(true)" '+(state.loading||state.busy?'disabled':'')+'>Actualiser les mouvements</button></div>'
       +'<div class="treasury-card"><div class="treasury-label">Budget mensuel total</div><div class="treasury-value">'+_treasuryMoney(monthState.budgetTotal)+'</div><div class="treasury-note">Dotations du mois, hors pool reporté</div></div>'
       +'<div class="treasury-card"><div class="treasury-label">Dépenses enregistrées</div><div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(monthState.spentTotal)+'</div><div class="treasury-note">Ouverture exclue de ce total</div></div>'
@@ -12572,9 +12657,7 @@ function viewDash(){
           +'<div class="sparkline-wrap">'+sparkline(SPARK.betes,_scCol)+'</div>'
           +'</div>';
       }
-      return '<div class="kcard"><div style="font-size:12px;color:#88bb88;margin-bottom:4px">Finances</div>'
-        +'<div style="font-size:20px;font-weight:700">Masquées</div>'
-        +'<div style="font-size:11px;margin-top:4px;color:#88aa88">Aucun montant affiché</div></div>';
+      return _treasuryDashboardCard();
     })()
     +'</div>'
     +'<div class="card">'
