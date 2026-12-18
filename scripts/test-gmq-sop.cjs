@@ -130,8 +130,8 @@ assert.equal(unverified.canScore,true,'Non vérifié is an explicit answer and d
 assert.equal(unverified.legacy.eau,'NON','The current views display non vérifié as NON');
 assert.equal(gerantParcours.assessDaily({...dailyAnswers,morning:'NON'},{activeCount:3}).state,'actions_pending');
 assert.equal(gerantParcours.assessDaily({...dailyAnswers,morning:'NON',resolutions:{morning:'third_party'}},{activeCount:3}).canScore,true);
-assert.ok(gerantParcours.assessDaily({...dailyAnswers,facility_fence:'NON',facility_fence_severity:'2'},{activeCount:3}).outstanding.includes('facility_fence'));
-assert.equal(gerantParcours.assessDaily({...dailyAnswers,facility_fence:'NON',facility_fence_severity:'2',resolutions:{facility_fence:'third_party'}},{activeCount:3}).canScore,true);
+assert.ok(gerantParcours.assessDaily({...dailyAnswers,facility_equipment:'NON',facility_equipment_severity:'2'},{activeCount:3}).outstanding.includes('facility_equipment'));
+assert.equal(gerantParcours.assessDaily({...dailyAnswers,facility_equipment:'NON',facility_equipment_severity:'2',resolutions:{facility_equipment:'third_party'}},{activeCount:3}).canScore,true);
 assert.deepEqual(gerantParcours.assessDaily({...dailyAnswers,weighings:[{id:'SIM01',value:'NON'}]},{activeCount:3}).outstandingWeighings,['SIM01']);
 assert.equal(gerantParcours.assessDaily({...dailyAnswers,weighings:[{id:'SIM01',value:'NON',resolution:'third_party'}]},{activeCount:3}).canScore,true);
 assert.deepEqual(gerantParcours.assessDaily({...dailyAnswers,protocols:[{eventId:'acte_A',animalId:'SIM01',value:'NON'}]},{activeCount:3}).outstandingProtocols,[{eventId:'acte_A',animalId:'SIM01'}]);
@@ -387,7 +387,7 @@ for (const name of [
   '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput',
   '_parcoursScreenRebase',
   '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationKey', '_parcoursRationOpen', '_parcoursRationRefresh', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
-  '_parcoursScreenWaitWeighing', '_parcoursRefreshWeighingMethod', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing', '_parcoursWeatherRefresh',
+  '_parcoursScreenWaitWeighing', '_parcoursRefreshWeighingMethod', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursExtraCompletedAnimals', '_parcoursExtraPendingAnimals', '_parcoursPreviousTapeValues', '_parcoursExtraWeighingSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing', '_parcoursWeatherRefresh',
   'toggleLight', 'applyLight', 'fetchMeteo',
   'saveMvts', '_parcoursInventoryTypes', '_parcoursInventoryKey', '_parcoursInventoryOpen', '_parcoursInventoryChanged',
   '_parcoursInventoryStatus', '_parcoursSaveInventory', '_parcoursInventoryHtml', '_parcoursWeatherHtml',
@@ -1118,6 +1118,7 @@ async function checkTypedWeighing() {
   const previous={
     cycle:context.CYCLE,live:context.LIVE,todayISO:context.todayISO,nowDakar:context._nowDakar,
     sid:context.SID,user:context.S,mock:context.MOCK,spark:context.SPARK,offline:context._offlineWrites,ui:context.WEIGHING_UI,appendRow:context.appendRow,
+    screen:context.GERANT_PARCOURS_SCREEN,
     loadHistory:context.loadTypedWeighingHistory,readShared:context._readSharedRows,render:context.r,
     readSheet:context.readSheet,batchUpdate:context.sheetsProxyBatchUpdateSpreadsheet,
     sheetsProxy:context.sheetsProxy,ready:context._typedWeighingSheetReady,
@@ -1189,6 +1190,14 @@ async function checkTypedWeighing() {
     assert.deepEqual(writes.slice(2).map(write=>write.values[3]),['ESTIMÉE','ESTIMÉE']);
     assert.equal(writes[2].values[4],249,'tape estimates are saved rounded to the displayed kilogram');
     assert.equal(writes[3].values[4],249,'the mirrored tape estimate uses the same rounded weight');
+    const simulatedAppend=context.appendRow;
+    context.appendRow=async sid=>sid==='SIM-F'?{ok:false,err:'Feuille indisponible'}:{ok:true};
+    assert.equal((await context._appendTypedWeighingRow(writes[0].values)).uncertain,true,
+      'A manager copy saved without the founder copy requires verification');
+    context.appendRow=async()=>{throw new Error('Panne fictive');};
+    assert.equal((await context._appendTypedWeighingRow(writes[0].values)).uncertain,true,
+      'An unexpected write rejection requires verification');
+    context.appendRow=simulatedAppend;
     assert.equal(context.LIVE.pesees.length,2,'measured and tape records both enter the shared GMQ series');
     assert.ok(context.LIVE.pesees.some(function(reading){return reading.method==='ESTIMÉE';}));
     assert.equal(context.MOCK.gmq,context._gmqSummary(context.LIVE.pesees).value);
@@ -1245,6 +1254,63 @@ async function checkTypedWeighing() {
     assert.equal(context.LIVE._parcoursData.schedulePesees.length,2,'A weighing refresh updates both sources used for scheduled questions');
     assert.equal(context.LIVE._parcoursData.schedulePesees[0].sopId,'event_1');
     assert.equal(context.LIVE._parcoursData.schedulePesees[1].cycleStart,'2026-10-01');
+    assert.equal(context.LIVE._parcoursData.schedulePesees[1].method,'ESTIMÉE');
+    assert.equal(context.LIVE._parcoursData.schedulePesees[1].tp,151);
+    assert.equal(context.LIVE._parcoursData.schedulePesees[1].length,121);
+    context.LIVE._parcoursData.schedulePesees.push({date:'25/09/2026',id:'B02',method:'ESTIMÉE',tp:160,length:130,cycleStart:'2026-09-01'});
+    assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursPreviousTapeValues('B02','2026-10-27'))),{tp:'160',length:'130'},
+      'previous tape values remain available across cycles');
+    context.LIVE._parcoursData.schedulePesees.pop();
+
+    const extraScreen={animals:['B01','B02'],day:'2026-10-27',cycle:'cycle-test',weighingMethod:'ruban',
+      extraForm:'pesee',extraWeighingDate:'2026-10-27',extraWeighedDate:'2026-10-27',extraWeighed:['B02']};
+    context.LIVE._parcoursData.schedulePesees.push({date:'27/10/2026',id:'B01',method:'ESTIMÉE',tp:151,length:121,poids:''});
+    assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursExtraCompletedAnimals({
+      animals:['B01'],extraWeighingDate:'2026-10-27',extraWeighedDate:'2026-10-27',extraWeighed:[]
+    }))),[],'an incomplete weighing row does not hide an animal');
+    context.LIVE._parcoursData.schedulePesees.pop();
+    context.GERANT_PARCOURS_SCREEN=extraScreen;
+    context.WEIGHING_UI={mode:'',saving:false,error:'',message:'',
+      balance:{id:'',weight:'',date:'2026-10-27'},tape:{id:'',tp:'',length:'',date:'2026-10-27'},
+      history:{id:'',loading:false,error:'',records:[],requestId:0}};
+    context._parcoursExtraWeighingSelect('B01');
+    assert.equal(context.WEIGHING_UI.tape.tp,'151','the latest known tape girth is prefilled');
+    assert.equal(context.WEIGHING_UI.tape.length,'121','the latest known body length is prefilled');
+    let extraHtml=context._parcoursExtraHtml(extraScreen);
+    assert.ok(!extraHtml.includes('<option value="B02"'),'a completed animal is removed from the selection');
+
+    const previousScreenContext=context._parcoursScreenContext;
+    const previousSaveTape=context.saveTapeEstimate;
+    const previousOfflineWrites=context._offlineWrites;
+    try {
+      context._parcoursScreenContext=()=>({cycle:'cycle-test',weighingMethod:'ruban',animals:extraScreen.animals});
+      context.saveTapeEstimate=()=>Promise.resolve({ok:true});
+      context._offlineWrites=()=>[];
+      context.WEIGHING_UI.tape.id='B01';
+      context.WEIGHING_UI.tape.tp='151';
+      context.WEIGHING_UI.tape.length='121';
+      await context._parcoursSaveExtraWeighing();
+      assert.ok(extraScreen.extraWeighed.includes('B01'),'a saved animal is marked complete');
+      assert.equal(context.WEIGHING_UI.tape.id,'','the next animal can be selected immediately');
+      extraHtml=context._parcoursExtraHtml(extraScreen);
+      assert.ok(extraHtml.includes('Dernière estimation pour B01'));
+      assert.ok(extraHtml.includes('Toutes les bêtes actives ont une pesée saisie aujourd’hui.'));
+      context._offlineWrites=()=>[{sid:'SIM-F',range:'Pesees_Suivi!A:I',vals:['27/10/2026','','B01','ESTIMÉE',250]}];
+      assert.match(context._parcoursExtraHtml(extraScreen),/Synchronisation en attente pour : B01/);
+      context._offlineWrites=()=>[];
+      assert.doesNotMatch(context._parcoursExtraHtml(extraScreen),/Synchronisation en attente pour : B01/);
+      extraScreen.extraWeighed=['B02'];
+      context.WEIGHING_UI.tape.id='B01';
+      context.saveTapeEstimate=()=>Promise.resolve({ok:false,uncertain:true,err:'Panne fictive'});
+      const uncertain=await context._parcoursSaveExtraWeighing();
+      assert.equal(uncertain.ok,false);
+      assert.match(context._parcoursExtraHtml(extraScreen),/Envoi partiel ou incertain/);
+      assert.equal((await context._parcoursSaveExtraWeighing()).ok,false,'An uncertain write cannot be resubmitted');
+    } finally {
+      context._parcoursScreenContext=previousScreenContext;
+      context.saveTapeEstimate=previousSaveTape;
+      context._offlineWrites=previousOfflineWrites;
+    }
 
     context.WEIGHING_UI={mode:'',saving:false,error:'',message:'',balance:{},tape:{},history:{id:'',loading:false,error:'',records:[],requestId:0}};
     context._readSharedRows=async range=>({confirmed:true,rows:range.indexOf('Pesees!')===0
@@ -1302,6 +1368,7 @@ async function checkTypedWeighing() {
     context.SPARK=previous.spark;
     context._offlineWrites=previous.offline;
     context.WEIGHING_UI=previous.ui;
+    context.GERANT_PARCOURS_SCREEN=previous.screen;
     context.appendRow=previous.appendRow;
     context.loadTypedWeighingHistory=previous.loadHistory;
     context._readSharedRows=previous.readShared;
@@ -1489,15 +1556,15 @@ async function checkSopRouting() {
   try {
     context.todayISO=()=> '2026-12-18';
     context._nowDakar=()=>({year:2026,month:12,day:18});
-    context.CYCLE={dateDebut:'2026-10-01',_lastSopDate:'15/12/2026'};
-    context.HISTORY=[{type:'sop',date:'15/12/2026'}];
+    context.CYCLE={dateDebut:'2026-10-01',_lastSopDate:'18/12/2026'};
+    context.HISTORY=[{type:'sop',date:'18/12/2026'}];
     context.S={fs:{date:'2026-12-18',net:'OUI',des:'OUI',rat:'OUI',eau:'OUI',stk:'OUI',san:'OUI',prob:'',sopStep:0},
       fsa:{},sub:'sop',sending:false,msg:''};
     context.appendRow=async()=>{duplicateWrites++;return {ok:true};};
     context.r=()=>{};
     await context.doSubmit('sop');
-    assert.equal(duplicateWrites,0,'A recent checklist cannot be resubmitted or used to bypass the interval via a protocol step');
-    assert.match(context.S.msg,/Prochaine échéance dans 11 jours/);
+    assert.equal(duplicateWrites,0,'A checklist cannot be resubmitted on the same day via a protocol step');
+    assert.match(context.S.msg,/Prochaine échéance demain/);
   } finally {
     context.CYCLE=previous.cycle;context.HISTORY=previous.history;context.todayISO=previous.todayISO;context._nowDakar=previous.now;
     context.S=previous.state;context.appendRow=previous.appendRow;context.r=previous.render;
@@ -2966,7 +3033,7 @@ async function checkSheetsHandlerProjection() {
       }
       const row=JSON.parse(options.body).values[0];
       activeRows[sheet]=activeRows[sheet]||[];
-      activeRows[sheet][Number(match[2])-(['Incidents','Stock_Nourriture'].includes(sheet)?5:4)]=row;
+      activeRows[sheet][Number(match[2])-(['Fiche_Quotidienne','Incidents','Stock_Nourriture'].includes(sheet)?5:4)]=row;
       projectedRows.push({sheet:sheet,row:row,manager:manager,range:range});
       if (sheet==='Fiche_Quotidienne'&&failNextFichePut==='after') {failNextFichePut='';throw new Error('Simulated lost response');}
       if (!manager&&sheet==='Incidents'&&failFounderIncidentPut==='after') {
@@ -3453,7 +3520,7 @@ async function checkParcoursSheetWriter() {
       calls.push({sheet:sheet,range:range});
       sheets[sheet]=sheets[sheet]||[];
       const rowNumber=Number(/^A(\d+):/.exec(range)[1]);
-      sheets[sheet][rowNumber-(sheet==='Incidents'?5:4)]=JSON.parse(request.body).values[0];
+      sheets[sheet][rowNumber-(['Fiche_Quotidienne','Incidents'].includes(sheet)?5:4)]=JSON.parse(request.body).values[0];
       return {ok:true,json:async()=>({updatedRows:1})};
     }
     return {ok:true,json:async()=>({values:sheets[sheet]||[]})};
@@ -3811,21 +3878,21 @@ async function checkGerantFacilityEmergency() {
     context.r=()=>{};
     function setup() {
       const answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON',
-        weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'NON',facility_fence:'NON'};
+        weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'NON',facility_equipment:'NON'};
       const questions=gerantParcours.questionsForDay(answers,['SIM01'],'2026-05-01',[],[],true);
       context.GERANT_PARCOURS_SCREEN={day:'2026-05-01',cycle:'2026-04-01#1',animals:['SIM01'],answers:answers,sopDue:true,
-        step:questions.findIndex(question=>question.key==='facility_fence_severity'),loading:false,busy:false,finished:false,conflict:false,revision:0};
+        step:questions.findIndex(question=>question.key==='facility_equipment_severity'),loading:false,busy:false,finished:false,conflict:false,revision:0};
     }
     context._parcoursSaveDraft=async(day,answers)=>({ok:true,data:{journal:{days:{['2026-04-01#1|'+day]:{status:'brouillon',payload:{answers:answers}}},conflicts:[]},pending:1,confirmed:false}});
     setup();
-    assert.equal((await context._parcoursScreenAnswer('facility_fence_severity','3')).ok,true);
+    assert.equal((await context._parcoursScreenAnswer('facility_equipment_severity','3')).ok,true);
     assert.equal(emergencyCount,1,'Urgent facility damage must offer the RGA contact');
     setup();
-    assert.equal((await context._parcoursScreenAnswer('facility_fence_severity','2')).ok,true);
+    assert.equal((await context._parcoursScreenAnswer('facility_equipment_severity','2')).ok,true);
     assert.equal(emergencyCount,1,'Non-urgent damage must not automatically open the emergency contact');
     setup();
     context._parcoursSaveDraft=async()=>({ok:false,error:'storage unavailable'});
-    assert.equal((await context._parcoursScreenAnswer('facility_fence_severity','3')).ok,false);
+    assert.equal((await context._parcoursScreenAnswer('facility_equipment_severity','3')).ok,false);
     assert.equal(emergencyCount,2,'A storage failure must not block emergency contact');
     const incidentAnswers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'OUI'};
     const incidentQuestions=gerantParcours.questionsForDay(incidentAnswers,['SIM01'],'2026-05-01',[],[],true);

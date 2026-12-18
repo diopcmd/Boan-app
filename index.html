@@ -739,7 +739,7 @@ window.addEventListener('error', function(event) {
 // USERS — credentials gérés par /api/auth (Vercel Environment Variables)
 // Structure conservée côté client pour la navigation (sans les mots de passe)
 var USERS = {
-  fondateur: {name:'Direction',              tabs:['dashboard','saisie','livrables','marche','rapports']},
+  fondateur: {name:'Direction',              tabs:['dashboard','saisie','livrables','marche']},
   gerant:    {name:'Gerant terrain',         tabs:['dashboard','saisie','guide']},
   rga:       {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables']},
   commerciale:    {name:'Commerciale',            tabs:['dashboard','marche']},
@@ -3960,9 +3960,9 @@ function _parcoursHasPendingSourceWrites() {
 }
 function _parcoursWeighingRows(legacyRows, typedRows) {
   return (legacyRows||[]).filter(function(row){return row&&row[0];}).map(function(row){
-    return {date:row[0],id:String(row[1]||'').trim(),poids:row[3],sopLabel:row[7]||'',sopId:row[8]||''};
+    return {date:row[0],id:String(row[1]||'').trim(),poids:row[3],method:'INCONNUE',tp:'',length:'',sopLabel:row[7]||'',sopId:row[8]||''};
   }).concat((typedRows||[]).filter(function(row){return row&&row[0]&&['RÉELLE','ESTIMÉE'].indexOf(row[3])>=0;}).map(function(row){
-    return {date:row[0],id:String(row[2]||'').trim(),poids:row[4],
+    return {date:row[0],time:row[1]||'',id:String(row[2]||'').trim(),poids:row[4],method:row[3],tp:row[5]||'',length:row[6]||'',
       cycleStart:row[8]?(normalizeCycleDate(row[8])||String(row[8])):''};
   }));
 }
@@ -4529,12 +4529,27 @@ function _parcoursOpenExtra(tab) {
   } else {
     var method=screen.weighingMethod==='ruban'?'tape':'balance';
     var form=WEIGHING_UI[method];
-    if (screen.extraSaved) {
-      form.id=''; form.weight=''; form.tp=''; form.length=''; form.observation='';
+    var extraDate=todayISO();
+    if (screen.extraWeighingDate!==extraDate) {
+      screen.extraWeighingDate=extraDate;
+      screen.extraWeighedDate=extraDate;
+      screen.extraWeighed=[];
+      screen.extraTapeDrafts={};
+      screen.extraVerifyPending=false;
+      screen.extraVerifyPendingId='';
+      screen.extraLastSaved=null;
+      form.id=''; form.weight=''; form.tp=''; form.length=''; form.observation=''; form.result=null;
+      WEIGHING_UI.message='';
     }
-    form.date=todayISO();
+    screen.extraTapeDrafts=screen.extraTapeDrafts||{};
+    var completed=_parcoursExtraCompletedAnimals(screen);
+    if (form.id&&completed.indexOf(form.id)>=0) {
+      form.id=''; form.weight=''; form.tp=''; form.length=''; form.observation=''; form.result=null;
+    }
+    WEIGHING_UI.tape.date=extraDate;
+    WEIGHING_UI.balance.date=extraDate;
+    form.date=extraDate;
     if (method==='balance') form.time=_currentDakarTime();
-    screen.extraSaved=false;
     WEIGHING_UI.error='';
     if (!screen.weighingMethod) refresh=_parcoursRefreshWeighingMethod(screen);
   }
@@ -4550,7 +4565,7 @@ function _parcoursCloseExtra() {
 }
 function _parcoursSaveExtraWeighing() {
   var screen=GERANT_PARCOURS_SCREEN;
-  if (!screen || screen.extraForm!=='pesee' || WEIGHING_UI.saving || screen.extraSaving || screen.extraSaved) return Promise.resolve({ok:false});
+  if (!screen || screen.extraForm!=='pesee' || WEIGHING_UI.saving || screen.extraSaving || screen.extraVerifyPending) return Promise.resolve({ok:false});
   var current=_parcoursScreenContext(screen.day);
   if (!current || current.cycle!==screen.cycle || current.weighingMethod!==screen.weighingMethod) {
     WEIGHING_UI.error='Les données ont changé. Reviens au questionnaire puis réessaie.';
@@ -4563,24 +4578,55 @@ function _parcoursSaveExtraWeighing() {
     r();
     return Promise.resolve({ok:false,err:WEIGHING_UI.error});
   }
+  var completed=_parcoursExtraCompletedAnimals(screen);
+  if (completed.indexOf(form.id)>=0) {
+    WEIGHING_UI.error='Cette bête a déjà été pesée aujourd’hui.';
+    r();
+    return Promise.resolve({ok:false,err:WEIGHING_UI.error});
+  }
   if (_offlineWrites().some(function(item){
     return item && (item.sid===SID.fondateur||item.sid===SID.gerant) && item.range==='Pesees_Suivi!A:I'
       && Array.isArray(item.vals) && item.vals[0]===isoToFr(form.date) && item.vals[2]===form.id;
   })) {
-    WEIGHING_UI.error='Une pesée de cette bête attend déjà son envoi.';
+    var pendingId=form.id;
+    if (completed.indexOf(pendingId)<0) completed.push(pendingId);
+    screen.extraWeighed=completed;
+    delete screen.extraTapeDrafts[pendingId];
+    form.id=''; form.weight=''; form.tp=''; form.length=''; form.observation=''; form.result=null;
+    WEIGHING_UI.error='';
+    WEIGHING_UI.message='Pesée conservée, synchronisation en attente.';
     r();
-    return Promise.resolve({ok:false,pending:true});
+    return Promise.resolve({ok:true,pending:true});
   }
   screen.extraSaving=true;
+  var weighingId=form.id;
   return (method==='tape'?saveTapeEstimate():saveBalanceWeighing()).then(function(result){
     screen.extraSaving=false;
-    if (result&&result.ok&&GERANT_PARCOURS_SCREEN===screen) screen.extraSaved=true;
+    if (result&&result.uncertain&&GERANT_PARCOURS_SCREEN===screen) {
+      screen.extraVerifyPending=true;
+      screen.extraVerifyPendingId=weighingId;
+      WEIGHING_UI.message='Envoi partiel ou incertain pour '+weighingId+' : vérifier auprès de la direction avant de ressaisir cette pesée.';
+    }
+    if (result&&result.ok&&GERANT_PARCOURS_SCREEN===screen) {
+      completed=_parcoursExtraCompletedAnimals(screen);
+      if (completed.indexOf(weighingId)<0) completed.push(weighingId);
+      screen.extraWeighed=completed;
+      delete screen.extraTapeDrafts[weighingId];
+      screen.extraLastSaved=method==='tape'
+        ?{id:weighingId,weight:Math.round(BoanWeightEstimation.estimateWeightFromTape(form.tp,form.length))}:null;
+      form.id=''; form.weight=''; form.tp=''; form.length=''; form.observation=''; form.result=null;
+      screen.extraVerifyPending=false;
+      screen.extraVerifyPendingId='';
+    }
     r();
     return result;
   }).catch(function(error){
     screen.extraSaving=false;
-    screen.extraSaved=true;
-    WEIGHING_UI.message='Envoi à vérifier auprès de la direction avant de ressaisir la pesée.';
+    if (GERANT_PARCOURS_SCREEN===screen) {
+      screen.extraVerifyPending=true;
+      screen.extraVerifyPendingId=weighingId;
+      WEIGHING_UI.message='Envoi à vérifier auprès de la direction avant de ressaisir cette pesée.';
+    }
     r();
     return {ok:false,err:error&&error.message||'Pesée à vérifier'};
   });
@@ -4604,10 +4650,102 @@ function _parcoursSaveExtraCare() {
   }
   return doSubmit('sante');
 }
-function _parcoursExtraAnimalSelect(screen,id,stateKey) {
-  return '<label>Bête<select style="width:100%;min-height:48px;margin:6px 0 12px" onchange="'+stateKey+'=this.value">'
+function _parcoursExtraCompletedAnimals(screen) {
+  if (!screen) return [];
+  var animals=Array.isArray(screen.animals)?screen.animals:[];
+  var date=normalizeCycleDate(screen.extraWeighingDate||todayISO())||todayISO();
+  if (screen.extraWeighedDate!==date) {
+    screen.extraWeighedDate=date;
+    screen.extraWeighed=[];
+  }
+  var completed=Array.isArray(screen.extraWeighed)?screen.extraWeighed.filter(function(id){
+    return animals.indexOf(id)>=0;
+  }):[];
+  var start=normalizeCycleDate(CYCLE.dateDebut);
+  var readings=[];
+  if (LIVE._parcoursData&&Array.isArray(LIVE._parcoursData.schedulePesees)) readings=readings.concat(LIVE._parcoursData.schedulePesees);
+  if (Array.isArray(LIVE.pesees)) readings=readings.concat(LIVE.pesees);
+  readings.forEach(function(reading){
+    if (!reading) return;
+    var readingDate=normalizeCycleDate(reading.date),id=String(reading.id||'').trim();
+    if (!readingDate||readingDate!==date||animals.indexOf(id)<0||(start&&readingDate<start)) return;
+    var weight=Number(String(reading.poids!==undefined?reading.poids:reading.weight||'').replace(',','.'));
+    if (!isFinite(weight)||weight<=0) return;
+    var readingStart=normalizeCycleDate(reading.cycleStart);
+    if (reading.cycleStart&&start&&readingStart!==start) return;
+    if (completed.indexOf(id)<0) completed.push(id);
+  });
+  _parcoursExtraPendingAnimals(screen).forEach(function(id){
+    if (completed.indexOf(id)<0) completed.push(id);
+  });
+  screen.extraWeighed=completed;
+  return completed;
+}
+function _parcoursExtraPendingAnimals(screen) {
+  var date=normalizeCycleDate(screen.extraWeighingDate||todayISO())||todayISO(), pending=[];
+  _offlineWrites().forEach(function(item){
+    if (!item||[SID.fondateur,SID.gerant].indexOf(item.sid)<0||item.range!=='Pesees_Suivi!A:I'
+      ||!Array.isArray(item.vals)||normalizeCycleDate(item.vals[0])!==date) return;
+    if (item.vals[8]&&normalizeCycleDate(item.vals[8])!==normalizeCycleDate(CYCLE.dateDebut)) return;
+    var id=String(item.vals[2]||'').trim();
+    if (screen.animals.indexOf(id)>=0&&pending.indexOf(id)<0) pending.push(id);
+  });
+  return pending;
+}
+function _parcoursPreviousTapeValues(id,date) {
+  var target=normalizeCycleDate(date||todayISO())||todayISO();
+  var readings=[];
+  if (LIVE._parcoursData&&Array.isArray(LIVE._parcoursData.schedulePesees)) readings=readings.concat(LIVE._parcoursData.schedulePesees);
+  if (Array.isArray(LIVE.pesees)) readings=readings.concat(LIVE.pesees);
+  var latest=null,latestDate='',latestTime='';
+  readings.forEach(function(reading){
+    if (!reading||String(reading.id||'').trim()!==id||(reading.method||reading.type)!=='ESTIMÉE') return;
+    var readingDate=normalizeCycleDate(reading.date);
+    if (!readingDate||readingDate>=target) return;
+    var tp=String(reading.tp||'').trim(),length=String(reading.length||'').trim();
+    if ((!tp||!isFinite(Number(tp.replace(',','.'))))&&(!length||!isFinite(Number(length.replace(',','.'))))) return;
+    var time=String(reading.time||'');
+    if (latest&&((readingDate<latestDate)||(readingDate===latestDate&&time<latestTime))) return;
+    latest=reading;
+    latestDate=readingDate;
+    latestTime=time;
+  });
+  return latest?{tp:String(latest.tp||''),length:String(latest.length||'')}:{tp:'',length:''};
+}
+function _parcoursExtraWeighingSelect(id) {
+  var screen=GERANT_PARCOURS_SCREEN;
+  if (!screen||screen.extraForm!=='pesee') return;
+  var tape=screen.weighingMethod==='ruban',form=WEIGHING_UI[tape?'tape':'balance'];
+  if (form.id===id) return;
+  screen.extraTapeDrafts=screen.extraTapeDrafts||{};
+  if (tape&&form.id) screen.extraTapeDrafts[form.id]={tp:form.tp||'',length:form.length||''};
+  if (id&&_parcoursExtraCompletedAnimals(screen).indexOf(id)>=0) {
+    WEIGHING_UI.error='Cette bête a déjà été pesée aujourd’hui.';
+    r();
+    return;
+  }
+  form.id=id||'';
+  WEIGHING_UI.error='';
+  WEIGHING_UI.message='';
+  if (tape) {
+    var draft=id&&screen.extraTapeDrafts[id],previous=draft||_parcoursPreviousTapeValues(id,screen.extraWeighingDate);
+    form.tp=previous.tp||'';
+    form.length=previous.length||'';
+    form.result=null;
+  } else {
+    form.weight='';
+  }
+  r();
+}
+function _parcoursExtraAnimalSelect(screen,id,onchange,excludeCompleted) {
+  var animals=screen.animals;
+  if (excludeCompleted) {
+    var completed=_parcoursExtraCompletedAnimals(screen);
+    animals=animals.filter(function(animal){return completed.indexOf(animal)<0;});
+  }
+  return '<label>Bête<select style="width:100%;min-height:48px;margin:6px 0 12px" onchange="'+onchange+'">'
     +'<option value="">Choisir une bête</option>'
-    +screen.animals.map(function(animal){
+    +animals.map(function(animal){
       return '<option value="'+_escHtml(animal)+'"'+(id===animal?' selected':'')+'>'+_escHtml(animal)+'</option>';
     }).join('')+'</select></label>';
 }
@@ -4619,7 +4757,7 @@ function _parcoursExtraHtml(screen) {
     if (!care.date) care.date=todayISO();
     if (!care.res) care.res='En cours';
     care.dec='NON';
-    html+=_parcoursExtraAnimalSelect(screen,care.id,'S.fsa.id')
+    html+=_parcoursExtraAnimalSelect(screen,care.id,'S.fsa.id=this.value')
       +'<label>Quel problème ?<input style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(care.sym)+'" oninput="S.fsa.sym=this.value"></label>'
       +'<label>Quel soin a été fait ?<input style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(care.tra)+'" oninput="S.fsa.tra=this.value"></label>'
       +'<div style="font-size:12px">Pour signaler un décès, reviens au questionnaire et indique un problème.</div>'
@@ -4631,17 +4769,33 @@ function _parcoursExtraHtml(screen) {
         +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursRefreshWeighingMethod(GERANT_PARCOURS_SCREEN)">Vérifier le choix</button>';
   } else {
     var tape=screen.weighingMethod==='ruban',name=tape?'tape':'balance',form=WEIGHING_UI[name];
-    if (screen.extraSaved) {
-      html+='<div>'+_escHtml(WEIGHING_UI.message)+'</div>'
-        +(tape?'<div style="margin-top:8px">Poids estimé au ruban : '+_escHtml(String(Math.round(BoanWeightEstimation.estimateWeightFromTape(form.tp,form.length))))+' kg</div>':'');
+    var completed=_parcoursExtraCompletedAnimals(screen);
+    var pending=_parcoursExtraPendingAnimals(screen);
+    var message=WEIGHING_UI.message||'';
+    if (!pending.length&&/synchronisation en attente/i.test(message)) message='';
+    var remaining=screen.animals.filter(function(animal){return completed.indexOf(animal)<0;});
+    if (screen.extraLastSaved) {
+      html+='<div style="font-size:13px;margin:6px 0">Dernière estimation pour '+_escHtml(screen.extraLastSaved.id)+' : '
+        +_escHtml(String(screen.extraLastSaved.weight))+' kg.</div>';
+    }
+    if (pending.length) {
+      html+='<div class="al al-r">Synchronisation en attente pour : '+_escHtml(pending.join(', '))+'.</div>';
+    }
+    if (screen.extraVerifyPending) {
+      html+='<div class="al al-r">'+_escHtml(WEIGHING_UI.message||'Envoi à vérifier auprès de la direction avant de ressaisir cette pesée.')+'</div>';
+    } else if (!remaining.length) {
+      html+='<div class="al al-g">Toutes les bêtes actives ont une pesée saisie aujourd’hui.</div>'
+        +(message?'<div style="margin-top:8px">'+_escHtml(message)+'</div>':'');
     } else {
       html+=(tape?'<div style="margin-bottom:8px">Estimation au ruban</div>':'')
-        +_parcoursExtraAnimalSelect(screen,form.id,'WEIGHING_UI.'+name+'.id')
+        +_parcoursExtraAnimalSelect(screen,form.id,'_parcoursExtraWeighingSelect(this.value)',true)
         +(tape
           ?'<label>Tour de poitrine (cm)<input type="number" inputmode="decimal" style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(form.tp)+'" oninput="WEIGHING_UI.tape.tp=this.value"></label>'
             +'<label>Longueur du corps (cm)<input type="number" inputmode="decimal" style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(form.length)+'" oninput="WEIGHING_UI.tape.length=this.value"></label>'
+            +'<div style="font-size:12px;margin:-4px 0 12px">Les dernières valeurs connues sont préremplies si disponibles ; vérifie-les avant d’enregistrer.</div>'
           :'<label>Poids (kg)<input type="number" inputmode="decimal" style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(form.weight)+'" oninput="WEIGHING_UI.balance.weight=this.value"></label>')
         +(WEIGHING_UI.error?'<div class="al al-r">'+_escHtml(WEIGHING_UI.error)+'</div>':'')
+        +(message?'<div style="margin-top:8px">'+_escHtml(message)+'</div>':'')
         +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(disabled?'disabled ':'')+'onclick="_parcoursSaveExtraWeighing()">Enregistrer</button>';
     }
   }
@@ -6392,10 +6546,14 @@ function _appendTypedWeighingRow(values) {
     .then(function(results){
       var founderIndex=sids.indexOf(SID.fondateur);
       var founderResult=results[founderIndex];
-      if (!founderResult||!founderResult.ok) return founderResult||{ok:false,err:'Écriture du suivi des pesées échouée'};
+      if (!founderResult||!founderResult.ok) return {
+        ok:false,
+        err:founderResult&&founderResult.err||'Écriture du suivi des pesées échouée',
+        uncertain:results.some(function(result,index){return index!==founderIndex&&result&&result.ok;})
+      };
       var failures=results.filter(function(result,index){return index!==founderIndex&&(!result||!result.ok);});
       return {ok:true,pending:results.some(function(result){return result&&result.pending;}),err:failures.length?'Copie Gérant non enregistrée; contacter la direction':''};
-    }).catch(function(error){return{ok:false,err:error&&error.message||'Erreur de synchronisation'};});
+    }).catch(function(error){return{ok:false,uncertain:true,err:error&&error.message||'Erreur de synchronisation'};});
 }
 
 function saveBalanceWeighing() {
@@ -7609,7 +7767,8 @@ function _mergeGmqPesees(legacyRows, typedRows) {
     var key=record.id+'|'+date;
     var current=selected[key];
     if (current&&(current.priority>priority||(current.priority===priority&&String(current.record.time||'')>=String(record.time||'')))) return;
-    selected[key]={priority:priority,record:{date:record.date,id:record.id,race:record.race||'',poids:weight,time:record.time||'',method:method,cycleStart:record.cycleStart||'',source:record.source||''}};
+    selected[key]={priority:priority,record:{date:record.date,id:record.id,race:record.race||'',poids:weight,time:record.time||'',method:method,
+      tp:record.tp||'',length:record.length||'',cycleStart:record.cycleStart||'',source:record.source||''}};
   }
   (legacyRows||[]).forEach(function(row){
     if (!row) return;
@@ -7617,7 +7776,8 @@ function _mergeGmqPesees(legacyRows, typedRows) {
   });
   (typedRows||[]).forEach(function(row){
     if (!row||['RÉELLE','ESTIMÉE'].indexOf(row[3])<0) return;
-    add({date:row[0],time:row[1]||'',id:String(row[2]||'').trim(),poids:row[4],method:row[3],cycleStart:normalizeCycleDate(row[8])||'',source:'Pesees_Suivi'});
+    add({date:row[0],time:row[1]||'',id:String(row[2]||'').trim(),poids:row[4],method:row[3],
+      tp:row[5]||'',length:row[6]||'',cycleStart:normalizeCycleDate(row[8])||'',source:'Pesees_Suivi'});
   });
   return Object.keys(selected).map(function(key){return selected[key].record;}).sort(function(a,b){
     var da=normalizeCycleDate(a.date)||'',db=normalizeCycleDate(b.date)||'';
