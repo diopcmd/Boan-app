@@ -718,7 +718,7 @@ async function checkDeviceSync() {
     assert.equal(range,'Ventes_Betes!A4:K');
     return centralAvailable?{ok:true,values:[]}:{ok:false,error:'Classeur Fondateur : Ventes_Betes indisponible'};
   };
-  context.S = {user:'fondateur',page:'login'};
+  context.S = {user:'fondateur',page:'login',_parcoursMethodError:'Connexion et synchronisation du cycle et des pesées requises. Réessaie.'};
   context.FEED_PLAN_VERSION = 'test';
   context._LIVE_LOADING = false;
   context._offlineWrites = () => [];
@@ -791,6 +791,7 @@ async function checkDeviceSync() {
     };
   }
   const first = await phone('2026-10-25',99,999);
+  assert.equal(context.S._parcoursMethodError,'','A confirmed cycle method clears a stale synchronization warning');
   const second = await phone('2026-09-01',1,12);
   assert.deepEqual(first,second,'Two different phone caches must converge');
   const rga = await phone('2026-10-25',77,300,'rga');

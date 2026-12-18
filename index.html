@@ -5699,6 +5699,7 @@ function loadLiveData() {
               var _confirmedMethod=_parcoursMethodConfig(appRowsBySid[0],normalizeCycleDate(CYCLE.dateDebut),Number(CYCLE.numCycle||1));
               CYCLE.peseeMethode=_confirmedMethod.method;
               LIVE._weighingMethodConfirmed={key:_parcoursMethodKey(),method:_confirmedMethod.method};
+              S._parcoursMethodError='';
             } catch (methodError) {
               CYCLE.peseeMethode='';
               LIVE._weighingMethodConfirmed=null;
