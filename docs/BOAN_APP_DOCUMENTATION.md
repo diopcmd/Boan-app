@@ -660,7 +660,7 @@ Gérés par `S.sub`, changement via `chSub(s)`.
 | Formulaire | Rôle principal | Anti-doublon | Champs clés |
 |---|---|---|---|
 | **Fiche quotidienne** | Gérant | 1x/jour | Date, nb bêtes, nourris/eau/enclos/incident (OUI/NON) |
-| **SOP Check** | Gérant | 1x/14j | 6 points sanitaires OUI/NON + score conformité |
+| **Contrôle périodique SOP** | Gérant | Tous les 14 jours après la dernière validation | Nettoyage approfondi, désinfection, ration conforme au plan, abreuvoirs propres, stock et santé. S’ajoute à la fiche quotidienne et reste dû jusqu’à validation. |
 | **Stock** | Gérant | Multi/jour (type unique) | Select natif aliments (6 défauts + personnalisés) + quantité + ration/j |
 | **Incident** | Gérant | 1x/bête/type | **Bête optionnelle** + type + gravité (1-3) + description + action |
 | **Pesée** | Gérant | 1x/bête/semaine | Bête + race + poids actuel + auto-fill précédent → calcul gain/GMQ |
@@ -670,14 +670,18 @@ Gérés par `S.sub`, changement via `chSub(s)`.
 
 ### 10.3 Livrables (`viewLiv()`)
 
-8 sous-onglets d'analyse :
+Trésorerie est disponible à la Direction et à la RGA : budgets/dotations et consommé d’ouverture Direction uniquement, dépenses réelles Direction/RGA, épargnes Direction uniquement. Le journal est append-only et le pool commun mutualise les reliquats sans les recompter dans le budget mensuel total.
+
+Sous-onglets d'analyse (selon le rôle) :
 
 | Sous-onglet | Contenu |
 |---|---|
-| **Trésorerie** | Solde actuel + flux détaillé (Fondateur uniquement) |
+| **Trésorerie** | Budget mensuel par poste, pool commun reporté, dépenses réelles (Direction/RGA) et épargnes privées Direction |
 | **KPI** | Barres Actuel vs Objectif (GMQ, stock, bêtes, poids) + CA projeté + coût/kg + marge/bête |
 | **Bêtes** | Courbe de croissance SVG par animal + poids/projection + seuil rentabilité + IC + date vente projetée |
 | **Incidents** | Liste incidents ouverts/clôturés + interface de clôture + synthèse statistique |
+| **Ventes** | Livrables, ventes et suivi des tâches commerciales |
+| **Contacts** | Références opérationnelles, dont le contact RGA |
 | **Go/No-Go** | 8 critères (Fondateur uniquement) : véto, CNAAS, incidents, cash, bêtes, contrats, infra, sécurité |
 | **Objectifs** | Éditeur d'objectifs zootechniques + financiers + marché (persistés Config_App) |
 | **SOP Véto** | Éditeur de protocole vétérinaire + calendrier fusionné + historique validations |
@@ -1079,7 +1083,11 @@ if (!S.fp.poids || S.fp.poids <= 0) { S.msg = 'err:Poids invalide'; r(); return;
 | `SA_PRIVATE_KEY` | auth, token, sheets, change-password | Clé privée RSA Service Account Google |
 | `SA_CLIENT_EMAIL` | auth, token, sheets, change-password | Email Service Account Google |
 | `SESSION_SECRET` | tous les endpoints | Secret HMAC-SHA256 pour session tokens |
+| `UPSTASH_REDIS_REST_URL` | sheets | URL REST Upstash pour sérialiser les écritures financières |
+| `UPSTASH_REDIS_REST_TOKEN` | sheets | Jeton REST Upstash; requis avec l’URL |
 | `ANTHROPIC_API_KEY` | ai.js | Clé API Anthropic Claude |
+
+Les écritures de trésorerie et d’épargne sont refusées si le verrou partagé Upstash est absent ou indisponible. Aucun repli non atomique vers Google Sheets n’est effectué.
 
 ### 15.2 Notifications CNAAS (état réel)
 

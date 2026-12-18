@@ -16,8 +16,8 @@ function parseEntry(entry) {
       values:parcours.weeklyFicheRow(day,answers,cycleStart)});
   }
   if (parcours.scheduledChecks(day,payload.sopDue).facilities) {
-    projected.push({sheet:'SOP_Check',range:'SOP_Check!A:H',key:parcours.monthlySopRow(day,answers)[0],
-      values:parcours.monthlySopRow(day,answers)});
+    var sopRow=parcours.sopChecklistRow(day,answers);
+    projected.push({sheet:'SOP_Check',range:'SOP_Check!A:H',key:sopRow[0],values:sopRow});
   }
   var incident=parcours.incidentFicheRow(day,answers);
   if (incident) projected.push({sheet:'Incidents',range:'Incidents!A:G',key:JSON.stringify([incident[0],incident[1],incident[2]]),values:incident});

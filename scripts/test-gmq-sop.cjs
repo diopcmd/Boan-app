@@ -6,9 +6,11 @@ const passwordHash = require('../api/password-hash.cjs');
 const weightEstimation = require('../services/weight-estimation.js');
 const gerantParcours = require('../services/gerant-parcours.js');
 const {createIdempotencyStore}=require('../api/parcours-idempotency.cjs');
+const {runLocked}=require('../api/financial-lock.cjs');
 const {parseEntry:projectParcoursEntry,parsePendingDeathEntry:projectPendingDeathEntry,expectedCycleTotal:expectedParcoursCycleTotal,
   noHerdExemptRanges:serverNoHerdExemptRanges,normalizeSheetDay}=require('../api/parcours-projection.cjs');
 const {writeProjections:writeParcoursProjections}=require('../api/parcours-sheet-writer.cjs');
+const treasuryLedger=require('../services/treasury-ledger.js');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const previewHtml = fs.readFileSync(path.join(__dirname, '..', 'simulation-parcours.html'), 'utf8');
@@ -23,13 +25,17 @@ assert.equal(gerantParcours.questionnaireDay('2027-01-01T01:00:00Z'),'2026-12-31
 assert.equal(normalizeSheetDay('1/12/2026'),'2026-12-01','Sheets may format dates without a leading zero');
 assert.equal(normalizeSheetDay('31/2/2026'),'','Invalid dates remain rejected');
 assert.throws(()=>gerantParcours.questionnaireDay(null),RangeError);
-assert.deepEqual(gerantParcours.scheduledChecks('2026-05-01'),{weekly:true,veterinaryFollowUp:false,facilities:true});
+assert.deepEqual(gerantParcours.scheduledChecks('2026-05-01'),{weekly:true,veterinaryFollowUp:false,facilities:false},
+  'An SOP check is never inferred from the calendar day');
+assert.deepEqual(gerantParcours.scheduledChecks('2026-05-01',true),{weekly:true,veterinaryFollowUp:false,facilities:true});
 assert.deepEqual(gerantParcours.scheduledChecks('2026-05-03'),{weekly:false,veterinaryFollowUp:true,facilities:false});
 assert.equal(gerantParcours.cycleWeekNumber('2026-10-01','2026-10-02'),1);
 assert.equal(gerantParcours.cycleWeekNumber('2026-10-01','2026-10-05'),2);
 assert.throws(()=>gerantParcours.scheduledChecks('2026-02-30'),RangeError);
 assert.equal(gerantParcours.sopDue('2026-12-14','2026-12-01',['01/12/2026']),false,'Checklist is not due at J+13');
 assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',['01/12/2026']),true,'Checklist is due at J+14');
+assert.equal(gerantParcours.sopDue('2026-12-16','2026-12-01',['15/12/2026']),false,'A completed checklist is not due again the next day');
+assert.equal(gerantParcours.sopDue('2026-12-29','2026-12-01',['15/12/2026']),true,'The next checklist is due 14 days after completion');
 assert.equal(gerantParcours.sopDue('2027-01-01','2026-12-01',['25/12/2026']),false,'The first of the month does not override the 14-day interval');
 assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',['16/12/2026','01/12/2026']),true,'A later checklist cannot close an earlier day');
 assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',[]),true,'No recorded checklist requires an initial one');
@@ -48,13 +54,17 @@ assert.equal(dailyQuestions[10].type,'text');
 assert.equal(gerantParcours.dailyQuestions({incident:'NON'},['SIM01']).length,7);
 assert.throws(()=>gerantParcours.dailyQuestions({},['SIM01','']),TypeError);
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-03').length,7,'An ordinary day contains only the daily questions');
+assert.ok(!gerantParcours.questionsForDay({},['SIM01'],'2026-10-03',[],[],false).some(question=>question.key.indexOf('facility_')===0),
+  'A daily response does not include SOP controls before their 14-day due date');
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-02').length,10,'Friday includes the weekly questions');
-assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-05-01').length,16,'A Friday on the first includes weekly checks and six monthly SOP fields');
+assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-05-01').length,10,'The first of the month does not add periodic SOP questions');
+assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-05-01',[],[],true).length,16,
+  'A due SOP check is added to, not substituted for, the daily and weekly questions');
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-12-15',[],[],true).filter(q=>q.key.indexOf('facility_')===0).length,6);
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2027-01-01',[],[],false).filter(q=>q.key.indexOf('facility_')===0).length,0);
-const damagedFacilities=gerantParcours.questionsForDay({facility_fence:'NON'},['SIM01'],'2026-10-01');
+const damagedFacilities=gerantParcours.questionsForDay({facility_fence:'NON'},['SIM01'],'2026-10-01',[],[],true);
 assert.ok(damagedFacilities.some(question=>question.key==='facility_fence_severity'),'A damaged installation requires its severity');
-assert.ok(!gerantParcours.questionsForDay({facility_fence:'NON_VERIFIE'},['SIM01'],'2026-10-01').some(question=>question.key==='facility_fence_severity'));
+assert.ok(!gerantParcours.questionsForDay({facility_fence:'NON_VERIFIE'},['SIM01'],'2026-10-01',[],[],true).some(question=>question.key==='facility_fence_severity'));
 const weighingFixture=[{id:'SIM01',date:'30/10/2026',poids:307,method:'ESTIMÉE',cycleStart:'2026-10-01'},
   {id:'SIM02',date:'30/09/2026',poids:500},{id:'SIM03',date:'01/11/2026',poids:300}];
 assert.deepEqual(gerantParcours.weighingStatus('2026-10-30','2026-10-01',30,['SIM01','SIM02','SIM03'],weighingFixture).due,[]);
@@ -154,13 +164,13 @@ assert.deepEqual(gerantParcours.completionResult({...fridayAnswers,weeklyInciden
 assert.deepEqual(gerantParcours.weeklyFicheRow('2026-10-02',{headcount:'3',weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',weekNumber:1}),
   ['Semaine 1','3','OUI','','NON','OUI','',''],'Weekly answers map to the existing Hebdomadaire columns without filling stock');
 assert.throws(()=>gerantParcours.weeklyFicheRow('2026-10-03',{headcount:'3',weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',weekNumber:1}),/vendredi/);
-assert.deepEqual(gerantParcours.monthlySopRow('2026-05-01',{
+assert.deepEqual(gerantParcours.sopChecklistRow('2026-12-15',{
   facility_fence:'OUI',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'
-}),['01/05/2026','OUI','OUI','OUI','OUI','OUI','OUI',''],'Monthly answers map to the existing SOP_Check columns');
-assert.deepEqual(gerantParcours.monthlySopRow('2026-05-01',{
+}),['15/12/2026','OUI','OUI','OUI','OUI','OUI','OUI',''],'Periodic answers map to the existing SOP_Check columns');
+assert.deepEqual(gerantParcours.sopChecklistRow('2026-12-15',{
   facility_fence:'NON',facility_fence_severity:'3',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI',facility_problem:'Clôture cassée'
-}),['01/05/2026','NON','OUI','OUI','OUI','OUI','OUI','Nettoyage enclos (urgence 3); Clôture cassée']);
-assert.throws(()=>gerantParcours.monthlySopRow('2026-05-01',{
+}),['15/12/2026','NON','OUI','OUI','OUI','OUI','OUI','Nettoyage approfondi enclos (urgence 3); Clôture cassée']);
+assert.throws(()=>gerantParcours.sopChecklistRow('2026-12-15',{
   facility_fence:'NON',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'
 }),/Niveau d’urgence manquant/);
 assert.deepEqual(projectParcoursEntry(['fixture_projection_daily_01','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers})]),[
@@ -169,17 +179,21 @@ assert.deepEqual(projectParcoursEntry(['fixture_projection_daily_01','2026-10-01
 const projectedFriday=projectParcoursEntry(['fixture_projection_weekly_01','2026-10-01#1','2026-10-02','termine',JSON.stringify({answers:fridayAnswers})]);
 assert.deepEqual(projectedFriday.map(item=>item.sheet),['Fiche_Quotidienne','Hebdomadaire']);
 assert.deepEqual(projectedFriday[1].values,['Semaine 1','3','OUI','','NON','OUI','','']);
-const monthlyAnswers={...dailyAnswers,weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',facility_fence:'OUI',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'};
+const periodicAnswers={...dailyAnswers,weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',facility_fence:'OUI',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'};
 assert.equal(gerantParcours.completionResult(dailyAnswers,{day:'2026-12-15',animals:['SIM01','SIM02','SIM03'],sopDue:true}),null,
   'A due checklist must be completed before the daily report');
-assert.deepEqual(gerantParcours.completionResult(monthlyAnswers,{day:'2026-12-15',animals:['SIM01','SIM02','SIM03'],sopDue:true}),
+assert.deepEqual(gerantParcours.completionResult(periodicAnswers,{day:'2026-12-15',animals:['SIM01','SIM02','SIM03'],sopDue:true}),
   {status:'complete',points:4});
-assert.deepEqual(projectParcoursEntry(['fixture_sop_fortnight_001','2026-12-01#1','2026-12-15','termine',JSON.stringify({answers:monthlyAnswers,sopDue:true})])
+assert.deepEqual(projectParcoursEntry(['fixture_sop_fortnight_001','2026-12-01#1','2026-12-15','termine',JSON.stringify({answers:periodicAnswers,sopDue:true})])
   .map(item=>item.sheet),['Fiche_Quotidienne','SOP_Check'],'A due checklist projects on a non-monthly date');
 assert.deepEqual(projectParcoursEntry(['fixture_sop_not_due_0001','2027-01-01#1','2027-01-01','termine',JSON.stringify({answers:fridayAnswers,sopDue:false})])
   .map(item=>item.sheet),['Fiche_Quotidienne','Hebdomadaire'],'An unscheduled checklist must not be invented on the first');
-assert.deepEqual(projectParcoursEntry(['fixture_projection_monthly_01','2026-05-01#1','2026-05-01','termine',JSON.stringify({answers:monthlyAnswers})]).map(item=>item.sheet),
-  ['Fiche_Quotidienne','Hebdomadaire','SOP_Check']);
+const projectedDailyAfterSop=projectParcoursEntry(['fixture_sop_daily_after_01','2026-12-15#1','2026-12-16','termine',
+  JSON.stringify({answers:dailyAnswers,sopDue:false})]);
+assert.deepEqual(projectedDailyAfterSop.map(item=>item.sheet),['Fiche_Quotidienne'],
+  'The daily sheet is still written when the periodic SOP is not due');
+assert.deepEqual(projectParcoursEntry(['fixture_projection_periodic_01','2026-05-01#1','2026-05-01','termine',
+  JSON.stringify({answers:periodicAnswers,sopDue:true})]).map(item=>item.sheet),['Fiche_Quotidienne','Hebdomadaire','SOP_Check']);
 const projectedIncident=projectParcoursEntry(['fixture_projection_incident_01','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:{...dailyAnswers,
   incident:'OUI',incidentType:'sante',incidentId:'SIM01',incidentSeverity:'2',incidentDescription:'Bête blessée'}})]);
 assert.deepEqual(projectedIncident.map(item=>item.sheet),['Fiche_Quotidienne','Incidents']);
@@ -337,6 +351,7 @@ for (const name of [
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
+  '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal',
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
@@ -1348,6 +1363,29 @@ async function checkSopRouting() {
   context.setStatusMsg=()=>{};
   context._syncConfigApp=async()=>({ok:true});
   context.loadLiveData=async()=>{};
+  const previous={cycle:context.CYCLE,history:context.HISTORY,todayISO:context.todayISO,now:context._nowDakar,
+    state:context.S,appendRow:context.appendRow,render:context.r};
+  let duplicateWrites=0;
+  try {
+    context.todayISO=()=> '2026-12-18';
+    context._nowDakar=()=>({year:2026,month:12,day:18});
+    context.CYCLE={dateDebut:'2026-10-01',_lastSopDate:'15/12/2026'};
+    context.HISTORY=[{type:'sop',date:'15/12/2026'}];
+    context.S={fs:{date:'2026-12-18',net:'OUI',des:'OUI',rat:'OUI',eau:'OUI',stk:'OUI',san:'OUI',prob:'',sopStep:0},
+      fsa:{},sub:'sop',sending:false,msg:''};
+    context.appendRow=async()=>{duplicateWrites++;return {ok:true};};
+    context.r=()=>{};
+    await context.doSubmit('sop');
+    assert.equal(duplicateWrites,0,'A recent checklist cannot be resubmitted or used to bypass the interval via a protocol step');
+    assert.match(context.S.msg,/Prochaine échéance dans 11 jours/);
+  } finally {
+    context.CYCLE=previous.cycle;context.HISTORY=previous.history;context.todayISO=previous.todayISO;context._nowDakar=previous.now;
+    context.S=previous.state;context.appendRow=previous.appendRow;context.r=previous.render;
+  }
+  context.todayISO=()=> '2026-10-27';
+  context._nowDakar=()=>({year:2026,month:10,day:27});
+  context.CYCLE=Object.assign({},context.CYCLE||{},{dateDebut:'2026-10-01',_lastSopDate:''});
+  context.HISTORY=[];
   const checklist={date:'2026-10-27',net:'OUI',des:'NON',rat:'OUI',eau:'OUI',stk:'OUI',san:'OUI',prob:'',sopStep:0};
   for (const type of ['sante','pesee']) {
     const event={id:'SIM-SOP',type,label:'Acte fictif',note:'Note fictive',j:26};
@@ -1367,6 +1405,21 @@ function checkSopDashboardBoundary() {
   assert.equal(context._sopWithinInterval(13),true);
   assert.equal(context._sopWithinInterval(14),false);
   assert.equal(context._sopWithinInterval(15),false);
+  const previous={cycle:context.CYCLE,history:context.HISTORY,now:context._nowDakar};
+  try {
+    context._nowDakar=()=>({year:2026,month:12,day:18});
+    context.CYCLE={_lastSopDate:'01/12/2026'};
+    context.HISTORY=[{type:'sante',date:'18/12/2026',sopLabel:'Soin vétérinaire'}];
+    assert.equal(context.joursSince('sop'),17,'A veterinary protocol act must not reset the checklist interval');
+    assert.equal(context.sopDejaFait(),false,'The periodic checklist remains due without a checklist row');
+    context.HISTORY=[{type:'sop',date:'15/12/2026'}];
+    assert.equal(context.joursSince('sop'),3,'Only a confirmed checklist resets the interval');
+    assert.equal(context.sopDejaFait(),true);
+  } finally {
+    context.CYCLE=previous.cycle;
+    context.HISTORY=previous.history;
+    context._nowDakar=previous.now;
+  }
 }
 
 function checkDashboardFreshnessMarkers() {
@@ -1562,6 +1615,179 @@ function checkTreasurySourceConsistency() {
   assert.equal(estimated.hasRealTreso,false);
   assert.equal(estimated.expenses,120000);
   assert.ok(html.includes('burn rate masqué'),'Ledger must explain why the KPI burn rate is unavailable');
+}
+
+function checkTreasuryLedger() {
+  const event=(id,kind,date,category,amount,extra={})=>Object.assign({
+    id:id+'-treasury-entry-0001',kind,date,enteredAt:date+'T12:00:00.000Z',
+    role:'fondateur',month:date.slice(0,7),category,amount,label:id,reason:'',linkedId:''
+  },extra);
+  const entries=[
+    event('salary-allocation','allocation','2026-12-01','salaries',100000),
+    event('security-allocation','allocation','2026-12-01','security',50000),
+    event('opening','opening','2026-12-01','salaries',10000),
+    event('expense','expense','2026-12-14','salaries',110000)
+  ];
+  const current=treasuryLedger.replay(entries,'2026-12');
+  assert.equal(current.ok,true);
+  assert.equal(current.month.budgetTotal,150000,'Monthly budget sums allocations but not opening consumption');
+  assert.equal(current.month.spentTotal,110000);
+  assert.equal(current.month.openingTotal,10000);
+  assert.equal(current.month.categories.salaries.remaining,0);
+  assert.equal(current.month.categories.salaries.poolUsed,20000,'Post expense draws the shortfall from the shared pool');
+  assert.equal(current.month.poolBalance,30000);
+  assert.equal(current.month.available,30000);
+
+  const backdated=treasuryLedger.replay(entries.concat([
+    event('late-expense','expense','2026-12-05','salaries',60000,{enteredAt:'2026-12-18T12:00:00.000Z'})
+  ]),'2026-12');
+  assert.equal(backdated.ok,false,'Backdated spend must be replayed and rejected if it exceeds available funds');
+  const addedTranche=treasuryLedger.replay(entries.concat([
+    event('new-tranche','allocation','2026-12-18','salaries',40000,{enteredAt:'2026-12-18T13:00:00.000Z'})
+  ]),'2026-12');
+  assert.equal(addedTranche.ok,true);
+  assert.equal(addedTranche.month.categories.salaries.remaining,20000,'Additional allocation preserves the previous available remainder');
+  assert.equal(addedTranche.month.poolBalance,50000);
+
+  const rollover=treasuryLedger.replay(entries.concat([
+    event('next-month','allocation','2027-01-03','wifi',25000)
+  ]),'2027-01');
+  assert.equal(rollover.ok,true);
+  assert.equal(rollover.month.poolStart,30000);
+  assert.equal(rollover.month.budgetTotal,25000,'Carry-forward is not counted in the new monthly allocation total');
+  assert.equal(rollover.month.available,55000,'Previous month remainder carries forward once');
+
+  const reversed=treasuryLedger.replay(entries.concat([
+    event('reversal','reversal','2026-12-14','salaries',110000,{linkedId:entries[3].id,reason:'Correction'})
+  ]),'2026-12');
+  assert.equal(reversed.ok,true);
+  assert.equal(reversed.month.spentTotal,0,'A linked reversal cancels the original expense without rewriting it');
+  assert.equal(reversed.month.poolBalance,50000);
+  assert.equal(treasuryLedger.replay(entries.concat([
+    event('duplicate-reversal','reversal','2026-12-14','salaries',110000,{linkedId:entries[3].id,reason:'Correction'})
+  ]),'2026-12').ok,false,'An event cannot be reversed twice');
+
+  const reversedOpening=treasuryLedger.replay(entries.concat([
+    event('opening-reversal','opening_reversal','2026-12-01','salaries',10000,{linkedId:entries[2].id,reason:'Correction'})
+  ]),'2026-12');
+  assert.equal(reversedOpening.ok,true,'Opening consumption can be reversed on its original effective date');
+  assert.equal(reversedOpening.month.openingTotal,0);
+  const reversedAllocation=treasuryLedger.replay([
+    entries[0],entries[1],event('allocation-reversal','allocation_reversal','2026-12-01','security',50000,
+      {linkedId:entries[1].id,reason:'Correction'})
+  ],'2026-12');
+  assert.equal(reversedAllocation.ok,true,'An allocation can be reversed on its original effective date');
+  assert.equal(reversedAllocation.month.budgetTotal,100000);
+  assert.throws(()=>treasuryLedger.eventsFromRows([['incomplete-row']]),/Ligne de trésorerie invalide/);
+
+  const savingsEvent=(id,kind,date,amount)=>({
+    id:id+'-treasury-entry-0001',kind,date,enteredAt:date+'T12:00:00.000Z',
+    role:'fondateur',category:'next_cycle',amount,label:id,linkedId:''
+  });
+  const savingsEvents=[
+    savingsEvent('savings-opening','opening','2026-12-01',200000),
+    savingsEvent('savings-add','add','2026-12-02',30000),
+    savingsEvent('savings-consume','consume','2026-12-03',50000)
+  ];
+  const savings=treasuryLedger.savingsBalances(savingsEvents);
+  assert.equal(savings.next_cycle.balance,180000,'Founder savings are kept in a separate ledger');
+  assert.throws(()=>treasuryLedger.savingsFromRows([
+    ['savings-invalid-000001','unknown','2026-12-01','2026-12-01T12:00:00.000Z','fondateur','next_cycle',200000,'Initial']
+  ]),/Ligne d’épargne invalide/,'Unknown savings event kinds must stop extraction');
+  assert.throws(()=>treasuryLedger.savingsFromRows([
+    ['savings-invalid-000002','opening','2026-12-01','2026-12-01T12:00:00.000Z','fondateur','other',200000,'Initial']
+  ]),/Ligne d’épargne invalide/,'Unknown savings categories must stop extraction');
+  assert.deepEqual(treasuryLedger.savingsFromRows([
+    ['savings-valid-000001','opening','2026-12-01','2026-12-01T12:00:00.000Z','fondateur','next_cycle',200000,'Initial']
+  ]).map(item=>item.amount),[200000],'Well-formed Google Sheets savings rows round-trip');
+  assert.throws(()=>treasuryLedger.savingsBalances([
+    savingsEvent('savings-opening-overdraw','opening','2026-12-01',100),
+    savingsEvent('savings-consume-overdraw','consume','2026-12-02',150),
+    savingsEvent('savings-late-add','add','2026-12-03',100)
+  ]),/Solde d’épargne insuffisant/,'Savings history must not hide an overdraft behind a later deposit');
+  assert.throws(()=>treasuryLedger.savingsBalances([
+    savingsEvent('savings-opening-dup-1','opening','2026-12-01',100),
+    savingsEvent('savings-opening-dup-2','opening','2026-12-02',100)
+  ]),/dupliqué/,'Each savings category can only have one opening balance');
+
+  const prior={S:context.S,todayISO:context.todayISO,BoanTreasuryLedger:context.BoanTreasuryLedger,
+    TREASURY_LEDGER_STATE:context.TREASURY_LEDGER_STATE,fmt:context.fmt,MOCK:context.MOCK};
+  context.BoanTreasuryLedger=treasuryLedger;
+  context.S={user:'rga'};
+  context.todayISO=()=> '2026-12-18';
+  context.fmt=value=>String(Math.round(Number(value)||0));
+  context.MOCK={treso:250000,tresoSource:'kpi',kpiDate:'18/12/2026'};
+  context.TREASURY_LEDGER_STATE={loaded:true,loading:false,busy:false,error:'',events:entries,savings:[],month:'2026-12',cancelId:'',cancelKind:''};
+  const rendered=context._treasuryRender();
+  assert.match(rendered,/Budget mensuel total/);
+  assert.match(rendered,/Pool commun disponible/);
+  assert.match(rendered,/Consommé/);
+  assert.match(rendered,/Date réelle/);
+  assert.doesNotMatch(rendered,/Épargnes réservées au Fondateur/,'RGA must not see the founder-only savings section');
+  assert.match(rendered,/Enregistrer une dépense réelle/,'RGA can access operational expense entry');
+  context.S={user:'fondateur'};
+  const founderRender=context._treasuryRender();
+  assert.match(founderRender,/Budgétisation/);
+  assert.match(founderRender,/Épargnes réservées au Fondateur/);
+  assert.match(founderRender,/Consommé au démarrage/);
+  const previousDocument=context.document,previousWindow=context.window,previousAppend=context._treasuryAppend;
+  var reversalInput=null;
+  context.document={getElementById:()=>({value:'Correction de saisie'})};
+  context.window={confirm:()=>true};
+  context._treasuryAppend=input=>{reversalInput=input;return Promise.resolve({ok:true});};
+  context.TREASURY_LEDGER_STATE={events:[entries[3]],cancelId:entries[3].id,cancelKind:'expense'};
+  context._treasuryConfirmReversal();
+  assert.equal(reversalInput.date,entries[3].date,'The UI submits a reversal with the source entry date');
+  context.document=previousDocument;context.window=previousWindow;context._treasuryAppend=previousAppend;
+  context.S=prior.S;context.todayISO=prior.todayISO;
+  context.BoanTreasuryLedger=prior.BoanTreasuryLedger;
+  context.TREASURY_LEDGER_STATE=prior.TREASURY_LEDGER_STATE;
+  context.fmt=prior.fmt;
+  context.MOCK=prior.MOCK;
+}
+
+async function checkFinancialLock() {
+  let owner=null,releaseOperation;
+  const store={
+    reserve:async function(key,record){
+      if(owner) return {state:'conflict'};
+      owner=JSON.stringify(record);
+      return {state:'reserved',value:owner};
+    },
+    release:async function(key,value){
+      if(owner!==value) return false;
+      owner=null;
+      return true;
+    }
+  };
+  let started;
+  const startedPromise=new Promise(resolve=>{started=resolve;});
+  const gate=new Promise(resolve=>{releaseOperation=resolve;});
+  const first=runLocked({store,key:'treasury',record:{eventId:'first'},ttlSeconds:60},async function(){
+    started();
+    await gate;
+    return {ok:true};
+  });
+  await startedPromise;
+  let secondRan=false;
+  const second=await runLocked({store,key:'treasury',record:{eventId:'second'},ttlSeconds:60},async function(){
+    secondRan=true;
+    return {ok:true};
+  });
+  assert.equal(second.ok,false,'A second financial write cannot enter while the first holds the lock');
+  assert.equal(second.status,409);
+  assert.equal(secondRan,false);
+  releaseOperation();
+  assert.deepEqual(await first,{ok:true});
+  assert.equal(owner,null,'The distributed lock is released after the operation');
+  const releaseFailure=await runLocked({store:{reserve:async()=>({state:'reserved',value:'held'}),release:async()=>false},
+    key:'treasury',record:{eventId:'release-failure'}},async()=>({ok:true}));
+  assert.equal(releaseFailure.ok,true);
+  assert.match(releaseFailure.warning,/verrou expirera/,'A confirmed write with a stuck lease is surfaced as a warning');
+  const unavailable=await runLocked({store:{reserve:async()=>{throw new Error('unavailable');},release:async()=>true},
+    key:'treasury',record:{eventId:'unavailable'}},async()=>({ok:true}));
+  assert.equal(unavailable.ok,false);
+  assert.equal(unavailable.status,503,'An unavailable lock fails closed without writing');
 }
 
 function checkTreasuryProjectionAccuracy() {
@@ -1893,6 +2119,13 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('commerciale','F','Pesees_Suivi!A4','append',{values:['09/11/2026','13:30','SIM-B01','ESTIMÉE',290,150,120,'Simulation','2026-10-01']}).ok,false);
   assert.equal(authorize('commerciale','F','Pesees_Suivi!A4','append',{values:['09/11/2026','13:30','SIM-B01','ESTIMÉE',290,150,120,'Simulation','2026-10-01']}).ok,false);
   assert.equal(authorize('fondateur','F','KPI_Mensuels!A4:K50','read').ok,true);
+  assert.equal(authorize('rga','F','Tresorerie!A1:K10000','readTreasury').ok,true,'RGA can read only the dedicated operational treasury ledger');
+  assert.equal(authorize('rga','F','Tresorerie!A:K','appendTreasuryEvents',{events:[{}]}).ok,true,'RGA can append through the validated expense action');
+  assert.equal(authorize('rga','G','Tresorerie!A:K','appendTreasuryEvents',{events:[{}]}).ok,false,'RGA writes use the canonical Founder ledger only');
+  assert.equal(authorize('gerant','F','Tresorerie!A1:K10000','readTreasury').ok,false,'Gérant cannot read financial records');
+  assert.equal(authorize('rga','F','Epargne_Fondateur!A1:I10000','readFounderSavings').ok,false,'RGA cannot read founder savings');
+  assert.equal(authorize('rga','F','Epargne_Fondateur!A:I','appendFounderSavings',{values:{}}).ok,false,'RGA cannot write founder savings');
+  assert.equal(authorize('rga','F','Tresorerie!A2:K2','append',{values:['direct']}).ok,false,'Generic Sheets actions cannot bypass treasury validation');
   assert.equal(authorize('fondateur','F','Config_Passwords!A:D','read').ok,false);
   assert.equal(authorize('fondateur','F','Config_Passwords!A:D','append').ok,false);
   assert.equal(authorize('rga','F','Contacts_Refs!A4:N500','read').ok,true);
@@ -2137,6 +2370,8 @@ async function checkSheetsHandlerProjection() {
       UPSTASH_REDIS_REST_TOKEN:'SIM-REDIS-TOKEN'
     } },
     idempotencyModule:{createIdempotencyStore:createIdempotencyStore},
+    financialLockModule:require('../api/financial-lock.cjs'),
+    randomUUID:require('node:crypto').randomUUID,
     projectionModule:{parseEntry:projectParcoursEntry,parsePendingDeathEntry:projectPendingDeathEntry,expectedCycleTotal:expectedParcoursCycleTotal,
       normalizeSheetDay:require('../api/parcours-projection.cjs').normalizeSheetDay,noHerdExemptRanges:require('../api/parcours-projection.cjs').noHerdExemptRanges,
       scoreActivationDay:gerantParcours.scoreActivationDay},
@@ -2148,6 +2383,20 @@ async function checkSheetsHandlerProjection() {
   });
   installSecurityHelpers(sheetsContext);
   new vm.Script(source).runInContext(sheetsContext);
+  const savedRedisUrl=sheetsContext.process.env.UPSTASH_REDIS_REST_URL;
+  const savedRedisToken=sheetsContext.process.env.UPSTASH_REDIS_REST_TOKEN;
+  sheetsContext.process.env.UPSTASH_REDIS_REST_URL='';
+  sheetsContext.process.env.UPSTASH_REDIS_REST_TOKEN='';
+  let unprotectedWrite=false;
+  const missingLock=await sheetsContext.withFinancialLock('SIM-FOUNDER','Tresorerie',async function(){
+    unprotectedWrite=true;
+    return {ok:true};
+  });
+  assert.equal(missingLock.ok,false,'Financial writes must fail closed when Upstash is not configured');
+  assert.equal(missingLock.status,503);
+  assert.equal(unprotectedWrite,false);
+  sheetsContext.process.env.UPSTASH_REDIS_REST_URL=savedRedisUrl;
+  sheetsContext.process.env.UPSTASH_REDIS_REST_TOKEN=savedRedisToken;
   let status = 0;
   let body = null;
   const response = {
@@ -3171,7 +3420,7 @@ async function checkGerantFacilityEmergency() {
     function setup() {
       const answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON',
         weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'NON',facility_fence:'NON'};
-      const questions=gerantParcours.questionsForDay(answers,['SIM01'],'2026-05-01');
+      const questions=gerantParcours.questionsForDay(answers,['SIM01'],'2026-05-01',[],[],true);
       context.GERANT_PARCOURS_SCREEN={day:'2026-05-01',cycle:'2026-04-01#1',animals:['SIM01'],answers:answers,
         step:questions.findIndex(question=>question.key==='facility_fence_severity'),loading:false,busy:false,finished:false,conflict:false,revision:0};
     }
@@ -3187,7 +3436,7 @@ async function checkGerantFacilityEmergency() {
     assert.equal((await context._parcoursScreenAnswer('facility_fence_severity','3')).ok,false);
     assert.equal(emergencyCount,2,'A storage failure must not block emergency contact');
     const incidentAnswers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'OUI'};
-    const incidentQuestions=gerantParcours.questionsForDay(incidentAnswers,['SIM01'],'2026-05-01');
+    const incidentQuestions=gerantParcours.questionsForDay(incidentAnswers,['SIM01'],'2026-05-01',[],[],true);
     context.GERANT_PARCOURS_SCREEN={day:'2026-05-01',cycle:'2026-04-01#1',animals:['SIM01'],answers:incidentAnswers,
       step:incidentQuestions.findIndex(question=>question.key==='incidentType'),loading:false,busy:false,finished:false,conflict:false,revision:0};
     assert.equal((await context._parcoursScreenAnswer('incidentType','deces')).ok,false);
@@ -3996,7 +4245,7 @@ async function checkGerantMonitor() {
     assert.ok(view.includes('Gravité de l’incident: Important'));
     assert.ok(view.includes('Repas de la semaine: Oui'));
     assert.ok(view.includes('Urgence nettoyage: Urgent'));
-    assert.ok(view.includes('Nettoyage enclos : En attente d’un tiers'));
+    assert.ok(view.includes('Nettoyage approfondi enclos : En attente d’un tiers'));
     assert.ok(view.includes('Pesée déclarée SIM01 : Oui · mesure à vérifier'));
     assert.ok(view.includes('Pesée déclarée SIM02 : Pas vérifié'));
     const journalAnswers=context.GERANT_PARCOURS_MONITOR.journal.days['2026-10-01#1|2026-10-02'].payload.answers;
@@ -4318,7 +4567,7 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -4335,6 +4584,7 @@ checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(check
   console.log('PASS: commercial market/feed prices and animal sales reject invalid values and dates');
   console.log('PASS: RGA projection confidence cannot be green when projected margin is non-positive');
   console.log('PASS: treasury expense calculations preserve ledger source and reconciliation rules');
+  console.log('PASS: treasury reversals, strict savings history and distributed financial write locks');
   console.log('PASS: new cycle clears fiche/bilan/SOP markers and forms before Config_App sync');
   console.log('PASS: simulator defaults use entry weight + GMQ, ration cost and health budget');
   console.log('PASS: CNAAS premium, mortality risk net of indemnity and break-even price');

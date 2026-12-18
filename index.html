@@ -110,6 +110,28 @@ body.light .rga-call-copy span,body.light .rga-emergency-hint{color:#557755}
 @keyframes parcoursPoints{0%{opacity:0;transform:scale(.85)}65%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
 @media (prefers-reduced-motion: reduce){.parcours-points-celebrate{animation:none}}
 .subtabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.treasury-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:12px 0}
+.treasury-card{background:#142714;border:1px solid #2a4a2a;border-radius:12px;padding:14px;min-width:0}
+.treasury-card h3{margin:0 0 9px;font-size:14px;color:#d9eed9}
+.treasury-label{font-size:11px;color:#91ad91}
+.treasury-value{font-size:20px;font-weight:800;margin:3px 0 7px;overflow-wrap:anywhere}
+.treasury-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:9px;align-items:end}
+.treasury-form label{display:block;font-size:11px;color:#aac0aa}
+.treasury-form input,.treasury-form select,.treasury-form textarea{width:100%;margin-top:4px;padding:10px;border:1px solid #385938;border-radius:8px;background:#0d1b0d;color:#eef6ee;font:inherit;min-height:42px}
+.treasury-action{min-height:42px;border:1px solid #4d784d;border-radius:8px;padding:9px 13px;background:#245024;color:#eff8ef;font-weight:700;cursor:pointer}
+.treasury-action:disabled{opacity:.55;cursor:wait}
+.treasury-track{height:8px;background:#253b25;border-radius:99px;overflow:hidden;margin:8px 0}
+.treasury-track span{height:100%;display:block;background:#71bd74;border-radius:99px}
+.treasury-note{font-size:11px;color:#9bb39b;line-height:1.45}
+.treasury-table-wrap{width:100%;overflow:auto}
+.treasury-table{width:100%;border-collapse:collapse;min-width:540px}
+.treasury-table th,.treasury-table td{padding:9px 8px;border-bottom:1px solid #2b452b;text-align:left;font-size:12px}
+.treasury-table th{color:#93b393;font-size:10px;text-transform:uppercase;letter-spacing:.04em}
+body.light .treasury-card{background:#f7fbf7;border-color:#cddfcd}
+body.light .treasury-card h3{color:#1d3c1d}
+body.light .treasury-label,body.light .treasury-note,body.light .treasury-form label{color:#496649}
+body.light .treasury-form input,body.light .treasury-form select,body.light .treasury-form textarea{background:#fff;color:#1a2e1a;border-color:#b7cbb7}
+body.light .treasury-table th,body.light .treasury-table td{border-color:#d5e2d5}
 .stab{padding:6px 13px;border-radius:16px;font-size:12px;cursor:pointer;border:1px solid #2a4a2a;color:#88aa88;background:linear-gradient(180deg,rgba(26,46,26,.7),rgba(13,22,13,.9));box-shadow:inset 0 1px 0 rgba(160,200,160,.06)}
 .stab:hover{border-color:#3d7a3d;color:#b8ddb8}
 .stab.on{background:linear-gradient(145deg,#2d6a2d,#3a7a3a);color:#fff;border-color:#4f9150;box-shadow:0 4px 12px rgba(45,106,45,.22),inset 0 1px 0 rgba(210,240,210,.16)}
@@ -712,6 +734,7 @@ window.addEventListener('error', function(event) {
 </script>
 <script src="services/weight-estimation.js"></script>
 <script src="services/gerant-parcours.js"></script>
+<script src="services/treasury-ledger.js"></script>
 <script>
 // SA credentials — supprimés du code, gérés par Vercel Environment Variables
 // Les jetons Google restent côté serveur; le client utilise uniquement le proxy /api/sheets.
@@ -724,6 +747,7 @@ var USERS = {
   rga:       {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables']},
   commerciale:    {name:'Commerciale',            tabs:['dashboard','marche']},
 };
+var TREASURY_LEDGER_STATE = {loaded:false,loading:false,busy:false,error:'',warning:'',events:[],savings:[],month:'',cancelId:'',cancelKind:'',savingCategory:'next_cycle',openSection:''};
 
 // RAPPORTS — Système centralisé de rapports par acteur
 var RAPPORTS = {
@@ -2531,15 +2555,7 @@ function peseeDejaFaite(id) {
 
 // Jours écoulés depuis la dernière saisie d'un type donné (depuis HISTORY)
 function joursSince(type) {
-  var h = HISTORY.filter(function(x){
-    if (!x) return false;
-    if (x.type === type) return true;
-    // SOP Vet: considérer aussi les actes santé/pesée liés au protocole SOP.
-    if (type === 'sop' && x.sopLabel !== undefined && x.sopLabel !== null && String(x.sopLabel).trim() !== '') {
-      return true;
-    }
-    return false;
-  });
+  var h = HISTORY.filter(function(x){ return x && x.type === type; });
   var lastDate = null;
   if (h.length) {
     lastDate = h[0].date; // HISTORY trié desc — premièr = le plus récent
@@ -2675,9 +2691,9 @@ function calBadge(done, msg, resetFn) {
     return '<div style="display:flex;align-items:center;justify-content:space-between;'
       +'background:'+(_lt?'#e8f5e8':'#0a2a0a')+';border:1px solid '+(_lt?'#88bb88':'#2d6a2d')+';border-radius:8px;padding:8px 12px;margin-bottom:10px">'
       +'<span style="font-size:12px;color:'+(_lt?'#1a7a1a':'#4caf50')+'">✅ '+msg+'</span>'
-      +'<button type="button" onclick="'+resetFn+'" '
-      +'style="font-size:11px;padding:3px 10px;border-radius:6px;background:'+(_lt?'#d0e8d0':'#1a3a1a')+';'
-      +'color:'+(_lt?'#2d6a2d':'#88aa88')+';border:1px solid '+(_lt?'#88bb88':'#2a4a2a')+';cursor:pointer">Réinitialiser</button>'
+      +(resetFn?'<button type="button" onclick="'+resetFn+'" '
+        +'style="font-size:11px;padding:3px 10px;border-radius:6px;background:'+(_lt?'#d0e8d0':'#1a3a1a')+';'
+        +'color:'+(_lt?'#2d6a2d':'#88aa88')+';border:1px solid '+(_lt?'#88bb88':'#2a4a2a')+';cursor:pointer">Réinitialiser</button>':'')
       +'</div>';
   }
   return '<div style="font-size:12px;color:'+(_lt?'#4a7a4a':'#88aa88')+';background:'+(_lt?'#f0f5f0':'#0f1f0f')+';border-radius:8px;'
@@ -3161,7 +3177,7 @@ function _getSubtabsForTab(tab, user) {
     var _canObj = (user === 'fondateur' || user === 'rga');
     var _l = ['kpi','betes','incidents'];
     if (_canObj) _l = _l.concat(['ventes','objectifs','contacts','sopvet','cycles']);
-    if (user === 'rga') return _l;
+    if (user === 'rga') { _l.unshift('treso'); return _l; }
     _l.unshift('treso');
     _l.push('gonogo');
     return _l;
@@ -3494,7 +3510,7 @@ function _parcoursMonitorHtml() {
   var labels={headcount:'Bêtes comptées',morning:'Repas matin',afternoon:'Fourrage après-midi',evening:'Repas soir',water:'Eau',enclosure:'Enclos',incident:'Incident',
     incidentType:'Type de problème',incidentAnimal:'Bête concernée',incidentSeverity:'Gravité de l’incident',incidentDescription:'Description',
     weeklyFeed:'Repas de la semaine',weeklyIncidents:'Incidents de la semaine',weeklyIncidentDescription:'Problème de la semaine',weeklyWeight:'Poids vérifié cette semaine',
-    facility_fence:'Nettoyage enclos',facility_waterers:'Désinfection',facility_feeders:'Ration',facility_shelters:'Eau vérifiée',facility_equipment:'Stock vérifié',facility_health:'Santé vérifiée',facility_problem:'Problème SOP',
+    facility_fence:'Nettoyage approfondi enclos',facility_waterers:'Désinfection',facility_feeders:'Ration conforme au plan',facility_shelters:'Abreuvoirs propres',facility_equipment:'Stock vérifié',facility_health:'Santé vérifiée',facility_problem:'Problème SOP',
     facility_fence_severity:'Urgence nettoyage',facility_waterers_severity:'Urgence désinfection',facility_feeders_severity:'Urgence ration',
     facility_shelters_severity:'Urgence eau',facility_equipment_severity:'Urgence stock',facility_health_severity:'Urgence santé'};
   var incidentLabels={sante:'Bête malade ou blessée',absente:'Bête absente',deces:'Bête morte',eau:'Eau',aliment:'Alimentation',materiel:'Enclos ou matériel',autre:'Autre problème'};
@@ -4641,7 +4657,7 @@ function _parcoursScreenPage() {
       if (assessment.outstanding.length) {
         var field=assessment.outstanding[0];
         var labels={morning:'Le repas du matin',afternoon:'Le fourrage de l’après-midi',evening:'Le repas du soir',water:'L’eau',enclosure:'Le nettoyage de l’enclos',
-          facility_fence:'Le nettoyage de l’enclos',facility_waterers:'La désinfection',facility_feeders:'La ration',facility_shelters:'La vérification de l’eau',facility_equipment:'La vérification du stock',facility_health:'La vérification de la santé',
+          facility_fence:'Le nettoyage approfondi de l’enclos',facility_waterers:'La désinfection',facility_feeders:'La ration conforme au plan',facility_shelters:'La propreté des abreuvoirs',facility_equipment:'La vérification du stock',facility_health:'La vérification de la santé',
           weeklyFeed:'L’alimentation de la semaine',weeklyIncidents:'Le problème de la semaine',weeklyWeight:'La pesée de la semaine'};
         body='<div class="stitle">À suivre</div><h2 style="font-size:22px;line-height:1.3;margin:0 0 16px">'+_escHtml(labels[field])+' : où en est-on ?</h2>'
           +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenResolve(\''+field+'\',\'done\')">C’est fait</button>'
@@ -4690,8 +4706,14 @@ function _parcoursScreenPage() {
       var currentLabel=current.key==='weighing'
         ? (screen.weighingMethod==='ruban'?'As-tu noté le tour de poitrine et la longueur de '+current.animalId+' dans ton cahier ?':'As-tu noté le poids de '+current.animalId+' ?')
         : current.label;
+      var isFacilityQuestion=current.key.indexOf('facility_')===0;
+      var isWeeklyQuestion=current.key.indexOf('weekly')===0;
+      var questionSection=isFacilityQuestion?'Contrôle périodique SOP · tous les 14 jours'
+        :isWeeklyQuestion?'Point hebdomadaire':current.key==='weighing'?'Pesée planifiée'
+          :current.key==='protocol'?'Soin vétérinaire planifié':'Fiche quotidienne';
       body=(screen.day!==screen.requestedDay?'<div class="al al-o">Fiche du '+_escHtml(isoToFr(screen.day))+' à terminer.</div>':'')
-        +'<div class="stitle">Question '+(screen.step+1)+' / '+questions.length+'</div>'
+        +'<div class="stitle">'+questionSection+' · Question '+(screen.step+1)+' / '+questions.length+'</div>'
+        +(current.key==='facility_fence'?'<div class="al al-o" style="margin-bottom:10px">La fiche quotidienne reste obligatoire chaque jour. Ce contrôle s’y ajoute tous les 14 jours; s’il est reporté, il reste dû jusqu’à validation.</div>':'')
         +'<h2 style="font-size:22px;line-height:1.3;margin:0 0 16px">'+_escHtml(currentLabel)+'</h2>'
         +(current.type==='text'
           ?'<textarea id="parcours-answer-text" rows="3" maxlength="500" style="width:100%;min-height:88px;margin-top:8px;padding:12px;border:1px solid #486b48;border-radius:6px;background:#102010;color:inherit;font:inherit" placeholder="Ex. : bête blessée à la patte">'+_escHtml(screen.answers[current.key]||'')+'</textarea>'
@@ -6497,6 +6519,15 @@ function doSubmit(type) {
     if (saleError) { S.msg='err:'+saleError; r(); return; }
   }
 
+  // SOP : pas de nouvelle checklist avant la prochaine échéance de 14 jours.
+  if (type==='sop' && sopDejaFait()) {
+    var daysSinceSop=joursSince('sop');
+    var daysUntilSop=Math.max(1,14-daysSinceSop);
+    S.msg='err:Contrôle SOP déjà validé. Prochaine échéance dans '+daysUntilSop+' jour'+(daysUntilSop>1?'s':'')+'.';
+    r();
+    return;
+  }
+
   if (type==='sop' && typeof S.fs.sopStep === 'number' && S.fs.sopStep >= 0) {
     var _evt = _getSopProtocol()[S.fs.sopStep];
     if (_evt) {
@@ -6543,14 +6574,6 @@ function doSubmit(type) {
   if (type==='bilan' && bilanDejaFaitCetteSemaine(S.fb.sem)) {
     showConfirm('📊 Bilan de la semaine '+S.fb.sem+' déjà envoyé.\nEnvoyer un 2ème bilan quand même ?', function(){
       _submitActual('bilan');
-    });
-    return;
-  }
-
-  // SOP : 1 seul tous les 14 jours
-  if (type==='sop' && sopDejaFait()) {
-    showConfirm('✅ SOP déjà soumis il y a moins de 14 jours.\nSoumettre quand même ?', function(){
-      _submitActual('sop');
     });
     return;
   }
@@ -7721,6 +7744,7 @@ function chSub(s){
   if (s==='protocole' && S.user !== 'fondateur') return;
   S.sub=_normalizeSubForTab(S.tab, s, S.user); S.msg=''; r(); _animateTabContent('sub');
   _saveNavState();
+  if (S.tab==='livrables'&&S.sub==='treso') _loadTreasuryLedger(false);
   // Auto-sync SOP_Protocol sheet à la première ouverture de l'onglet SOP Véto
   if ((s==='sopvet'||s==='protocole') && !S._sopSyncDone) {
     S._sopSyncDone = true;
@@ -9427,7 +9451,7 @@ function partagerRapportJourWhatsApp(){
     '📅 '+dateLabel+' — Sem. '+calcSemaine(),
     '─────────────────────',
     '📋 Fiche journalière : '+(fiche ? '✅ Soumise' : '❌ Non soumise'),
-    '✅ Checklist SOP : '+(sop ? '✅ Validée' : '❌ Non validée'),
+    '✅ Contrôle SOP (14 j) : '+(sop ? '✅ Validé' : '❌ À faire'),
     '📦 Stock : '+(stocks.length ? '✅ Mis à jour' : '— Pas de mouvement')
   ];
 
@@ -11016,7 +11040,7 @@ function pageApp(){
   if (_alertFiche)
     bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'fiche\')">⚠️ Fiche du jour non remplie — Tap pour saisir</div>';
   if (_alertSOP)
-    bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'sop\')">📋 Checklist SOP non validée ce soir — Tap pour saisir</div>';
+    bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'sop\')">📋 Contrôle périodique SOP dû — échéance tous les 14 jours, jusqu’à validation</div>';
   if (_alertBilan)
     bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'bilan\')">📊 Bilan hebdo à envoyer ce vendredi — Tap pour saisir</div>';
   if (_alertStock)
@@ -11867,6 +11891,230 @@ function _treasuryExpenseMetrics(capital, salesTotal, balance, source, simulated
   return {baseCapital:baseCapital,kpiSurplus:kpiSurplus,hasRealTreso:hasRealTreso,expenses:expenses,oneShot:oneShot,oneShotMismatch:oneShotMismatch,recurringExpenses:recurringExpenses};
 }
 
+function _treasuryId() {
+  return 'treasury_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,14);
+}
+function _treasuryCurrentMonth() { return todayISO().slice(0,7); }
+function _treasuryError(message) {
+  TREASURY_LEDGER_STATE.error=String(message||'Erreur financière');
+  TREASURY_LEDGER_STATE.warning='';
+  TREASURY_LEDGER_STATE.busy=false;
+  r();
+}
+function _loadTreasuryLedger(force) {
+  var state=TREASURY_LEDGER_STATE;
+  if(state.loading||(!force&&state.loaded&&state.month===_treasuryCurrentMonth())) return;
+  if(!SID.fondateur||!S.sessionToken) {
+    state.error='Session Fondateur indisponible : journal financier non chargé.';
+    state.loaded=false;
+    r();
+    return;
+  }
+  state.loading=true;state.error='';state.warning='';state.month=_treasuryCurrentMonth();r();
+  var setup=S.user==='fondateur'
+    ?sheetsProxy('ensureTreasury',SID.fondateur,'Tresorerie!A1:K1')
+    :Promise.resolve({ok:true});
+  setup.then(function(result){
+    if(!result||!result.ok) throw new Error(result&&result.error||'Initialisation financière impossible');
+    return Promise.all([
+      sheetsProxy('readTreasury',SID.fondateur,'Tresorerie!A1:K10000'),
+      S.user==='fondateur'?sheetsProxy('readFounderSavings',SID.fondateur,'Epargne_Fondateur!A1:I10000'):Promise.resolve({ok:true,values:[]})
+    ]);
+  }).then(function(results){
+    if(!results[0]||!results[0].ok) throw new Error(results[0]&&results[0].error||'Lecture du journal financier impossible');
+    if(!results[1]||!results[1].ok) throw new Error(results[1]&&results[1].error||'Lecture des épargnes impossible');
+    state.events=BoanTreasuryLedger.eventsFromRows(results[0].values||[]);
+    state.savings=BoanTreasuryLedger.savingsFromRows(results[1].values||[]);
+    state.loaded=true;state.loading=false;state.error='';state.warning='';state.month=_treasuryCurrentMonth();r();
+  }).catch(function(error){
+    state.loading=false;state.loaded=false;state.error=error&&error.message||'Lecture du journal financier impossible';r();
+  });
+}
+function _treasuryAppend(input) {
+  var state=TREASURY_LEDGER_STATE;
+  if(state.busy) return Promise.resolve({ok:false,error:'Enregistrement déjà en cours'});
+  state.busy=true;state.error='';state.warning='';r();
+  return sheetsProxy('appendTreasuryEvents',SID.fondateur,'Tresorerie!A:K',null,{events:[input]}).then(function(result){
+    if(!result||!result.ok) { _treasuryError(result&&result.error||'Écriture financière non confirmée');return result||{ok:false}; }
+    state.events.push({id:input.id,kind:input.kind,date:input.date,enteredAt:new Date().toISOString(),role:S.user,
+      month:input.month,category:input.category,amount:Number(input.amount),label:input.label||'',reason:input.reason||'',linkedId:input.linkedId||''});
+    state.busy=false;state.error='';state.warning=result.warning||'';r();return result;
+  }).catch(function(error){_treasuryError(error&&error.message||'Écriture financière à vérifier');return {ok:false,error:error&&error.message};});
+}
+function _treasuryAddAllocation() {
+  var category=document.getElementById('treasury-allocation-category');
+  var amount=document.getElementById('treasury-allocation-amount');
+  var month=document.getElementById('treasury-allocation-month');
+  if(!category||!amount||!month) return;
+  var value=BoanTreasuryLedger.safeAmount(amount.value),selectedMonth=month.value,today=todayISO();
+  if(!value||!BoanTreasuryLedger.isMonth(selectedMonth)||selectedMonth<_treasuryCurrentMonth()) {
+    _treasuryError('Choisis un mois courant ou futur et un montant entier supérieur à zéro.');return;
+  }
+  _treasuryAppend({id:_treasuryId(),kind:'allocation',date:selectedMonth===_treasuryCurrentMonth()?today:selectedMonth+'-01',
+    month:selectedMonth,category:category.value,amount:value,label:'Dotation mensuelle'});
+}
+function _treasuryAddOpening() {
+  var category=document.getElementById('treasury-opening-category');
+  var amount=document.getElementById('treasury-opening-amount');
+  if(!category||!amount) return;
+  var value=BoanTreasuryLedger.safeAmount(amount.value),month=_treasuryCurrentMonth();
+  if(!value){_treasuryError('Saisis un montant entier supérieur à zéro.');return;}
+  _treasuryAppend({id:_treasuryId(),kind:'opening',date:month+'-01',month:month,category:category.value,
+    amount:value,label:'Consommé avant la mise en service'});
+}
+function _treasuryAddExpense() {
+  var category=document.getElementById('treasury-expense-category');
+  var amount=document.getElementById('treasury-expense-amount');
+  var date=document.getElementById('treasury-expense-date');
+  var label=document.getElementById('treasury-expense-label');
+  if(!category||!amount||!date||!label) return;
+  var value=BoanTreasuryLedger.safeAmount(amount.value),today=todayISO(),month=_treasuryCurrentMonth();
+  if(!value||!BoanTreasuryLedger.isDay(date.value)||date.value.slice(0,7)!==month||date.value>today
+    ||!label.value.trim()||label.value.trim().length>120) {
+    _treasuryError('Saisis une dépense datée dans le mois courant, avec un libellé et un montant valide.');return;
+  }
+  _treasuryAppend({id:_treasuryId(),kind:'expense',date:date.value,month:month,category:category.value,
+    amount:value,label:label.value.trim()});
+}
+function _treasurySavingsAction() {
+  if(S.user!=='fondateur') return;
+  var kind=document.getElementById('treasury-savings-kind');
+  var category=document.getElementById('treasury-savings-category');
+  var amount=document.getElementById('treasury-savings-amount');
+  var label=document.getElementById('treasury-savings-label');
+  if(!kind||!category||!amount||!label) return;
+  var value=BoanTreasuryLedger.safeAmount(amount.value);
+  if(!value||!label.value.trim()||label.value.trim().length>120){_treasuryError('Saisis un libellé et un montant valide.');return;}
+  TREASURY_LEDGER_STATE.busy=true;TREASURY_LEDGER_STATE.error='';TREASURY_LEDGER_STATE.warning='';r();
+  var warning='';
+  sheetsProxy('appendFounderSavings',SID.fondateur,'Epargne_Fondateur!A:I',
+    {id:_treasuryId(),kind:kind.value,date:todayISO(),category:category.value,amount:value,label:label.value.trim()})
+    .then(function(result){
+      if(!result||!result.ok) throw new Error(result&&result.error||'Écriture d’épargne non confirmée');
+      warning=result.warning||'';
+      TREASURY_LEDGER_STATE.busy=false;
+      return sheetsProxy('readFounderSavings',SID.fondateur,'Epargne_Fondateur!A1:I10000');
+    }).then(function(result){
+      if(!result||!result.ok) throw new Error(result&&result.error||'Relecture d’épargne impossible');
+      TREASURY_LEDGER_STATE.savings=BoanTreasuryLedger.savingsFromRows(result.values||[]);
+      TREASURY_LEDGER_STATE.error='';TREASURY_LEDGER_STATE.warning=warning;r();
+    }).catch(function(error){_treasuryError(error&&error.message||'Écriture d’épargne à vérifier');});
+}
+function _treasuryRequestReversal(id,kind) {
+  TREASURY_LEDGER_STATE.cancelId=id;
+  TREASURY_LEDGER_STATE.cancelKind=kind;
+  r();
+}
+function _treasuryConfirmReversal() {
+  var state=TREASURY_LEDGER_STATE,reason=document.getElementById('treasury-reversal-reason');
+  var original=state.events.find(function(event){return event.id===state.cancelId;});
+  if(S.user!=='fondateur'||!original||!reason||reason.value.trim().length<3) {
+    _treasuryError('Un motif d’annulation de 3 caractères minimum est obligatoire.');return;
+  }
+  var kind=state.cancelKind==='allocation'?'allocation_reversal':state.cancelKind==='opening'?'opening_reversal':'reversal';
+  var ok=window.confirm('Confirmer l’annulation de '+fmt(original.amount)+' FCFA ? Une nouvelle écriture sera ajoutée.');
+  if(!ok)return;
+  _treasuryAppend({id:_treasuryId(),kind:kind,date:original.date,month:original.month,category:original.category,
+    amount:original.amount,label:'Annulation — '+original.label,reason:reason.value.trim(),linkedId:original.id});
+  state.cancelId='';state.cancelKind='';
+}
+function _treasuryMoney(amount) { return fmt(Math.round(Number(amount)||0))+' FCFA'; }
+function _treasuryRender() {
+  var state=TREASURY_LEDGER_STATE;
+  var month=state.month&&BoanTreasuryLedger.isMonth(state.month)?state.month:_treasuryCurrentMonth();
+  var projected=BoanTreasuryLedger.replay(state.events,month);
+  var monthState=projected.ok?projected.month:null;
+  var categories=BoanTreasuryLedger.CATEGORIES;
+  var founder=S.user==='fondateur';
+  var html='';
+  if(state.error) html+='<div class="card" role="alert" style="border-color:#9c4a4a;color:#ffb5b5;margin-bottom:12px">'+_escHtml(state.error)
+    +'<button class="treasury-action" style="margin-left:10px" onclick="_loadTreasuryLedger(true)">Réessayer</button></div>';
+  if(state.warning) html+='<div class="card" role="status" style="border-color:#a88b4a;color:#f4d28a;margin-bottom:12px">'+_escHtml(state.warning)+'</div>';
+  if(state.loading) html+='<div class="card">Chargement du journal financier…</div>';
+  if(!monthState) html+='<div class="card" role="alert">Calcul financier indisponible : '+_escHtml(projected.error||'journal invalide')+'</div>';
+  if(monthState) {
+    var cashSource=MOCK.tresoSource||'capital';
+    var cashLabel=cashSource==='kpi'?'Solde réel (KPI)':cashSource==='sim'?'Solde estimé':'Capital brut';
+    var cashDate=MOCK.kpiDate?' · KPI du '+_escHtml(MOCK.kpiDate):'';
+    var cashOK=Number(MOCK.treso)>=_treasuryFloor();
+    html+='<div class="treasury-grid">'
+      +'<div class="treasury-card"><div class="treasury-label">'+cashLabel+'</div><div class="treasury-value" style="color:'+(cashOK?'#71bd74':'#ff8b7b')+'">'+_treasuryMoney(MOCK.treso)+'</div><div class="treasury-note">'+(cashOK?'Seuil minimum respecté':'Sous le seuil de '+_treasuryMoney(_treasuryFloor()))+' · Caisse indépendante des enveloppes'+cashDate+'</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Budget mensuel total</div><div class="treasury-value">'+_treasuryMoney(monthState.budgetTotal)+'</div><div class="treasury-note">Dotations du mois, hors pool reporté</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Dépenses enregistrées</div><div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(monthState.spentTotal)+'</div><div class="treasury-note">Ouverture exclue de ce total</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Disponible dans les postes</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.available-monthState.poolBalance)+'</div><div class="treasury-note">Reliquats avant mutualisation</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Pool commun disponible</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.poolBalance)+'</div><div class="treasury-note">Réserve de sécurité, pool reporté et reliquats passés</div></div>'
+      +'</div>';
+    html+='<div class="card" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'
+      +'<div><strong>Suivi des enveloppes</strong><div class="treasury-note">Mois par mois · FCFA</div></div>'
+      +'<label class="treasury-form" style="display:flex;align-items:center;gap:8px;font-size:12px">Mois <input id="treasury-month" type="month" value="'+month+'" onchange="TREASURY_LEDGER_STATE.month=this.value;r()"></label></div>'
+      +'<div class="treasury-grid">';
+    categories.forEach(function(category){
+      var item=monthState.categories[category.id],available=item.remaining;
+      var total=item.allocated,consumed=item.opening+item.spent;
+      var pct=total>0?Math.min(100,Math.round(consumed/total*100)):0;
+      html+='<div class="treasury-card"><h3>'+_escHtml(category.label)+'</h3>'
+        +'<div style="display:flex;justify-content:space-between;gap:8px"><span class="treasury-label">Alloué</span><strong>'+_treasuryMoney(item.allocated)+'</strong></div>'
+        +'<div style="display:flex;justify-content:space-between;gap:8px;margin-top:5px"><span class="treasury-label">Consommé</span><strong style="color:#ff9b8c">'+_treasuryMoney(consumed)+'</strong></div>'
+        +'<div class="treasury-track" role="progressbar" aria-label="Consommation '+_escHtml(category.label)+'" aria-valuenow="'+pct+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+pct+'%"></span></div>'
+        +'<div style="display:flex;justify-content:space-between;gap:8px"><span class="treasury-label">Reliquat propre</span><strong style="color:#a7df9c">'+_treasuryMoney(available)+'</strong></div>'
+        +(item.poolUsed?'<div class="treasury-note" style="margin-top:5px">Financé par le pool : '+_treasuryMoney(item.poolUsed)+'</div>':'')
+        +(category.id==='security'?'<div class="treasury-note" style="margin-top:5px">Alimente directement le pool commun.</div>':'')+'</div>';
+    });
+    html+='</div>';
+    if(founder) {
+      html+='<details class="treasury-card" style="margin-top:12px" ontoggle="TREASURY_LEDGER_STATE.openSection=this.open?\'allocation\':\'\'"'+(state.openSection==='allocation'?' open':'')+'><summary style="cursor:pointer;font-weight:700">Budgétisation · ajouter une tranche</summary>'
+        +'<p class="treasury-note">Une nouvelle dotation s’ajoute au disponible, sans remplacer le reliquat. Les dotations futures ne sont pas dépensables avant leur mois.</p>'
+        +'<div class="treasury-form"><label>Poste<select id="treasury-allocation-category">'+categories.map(function(item){return'<option value="'+item.id+'">'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
+        +'<label>Mois<input id="treasury-allocation-month" type="month" min="'+_treasuryCurrentMonth()+'" value="'+_treasuryCurrentMonth()+'"></label>'
+        +'<label>Montant (FCFA)<input id="treasury-allocation-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="Ex. 150000"></label>'
+        +'<button class="treasury-action" onclick="_treasuryAddAllocation()" '+(state.busy?'disabled':'')+'>Ajouter la dotation</button></div></details>';
+      if(month===_treasuryCurrentMonth()) html+='<details class="treasury-card" style="margin-top:10px" ontoggle="TREASURY_LEDGER_STATE.openSection=this.open?\'opening\':\'\'"'+(state.openSection==='opening'?' open':'')+'><summary style="cursor:pointer;font-weight:700">Consommé au démarrage</summary>'
+        +'<p class="treasury-note">À utiliser une seule fois par poste pour les dépenses déjà faites avant l’activation. Elles diminuent l’enveloppe sans être déduites à nouveau du solde KPI.</p>'
+        +'<div class="treasury-form"><label>Poste<select id="treasury-opening-category">'+categories.filter(function(item){return item.id!=='security';}).map(function(item){return'<option value="'+item.id+'">'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
+        +'<label>Montant consommé (FCFA)<input id="treasury-opening-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="Ex. 30000"></label>'
+        +'<button class="treasury-action" onclick="_treasuryAddOpening()" '+(state.busy?'disabled':'')+'>Enregistrer l’ouverture</button></div></details>';
+    }
+    if(month===_treasuryCurrentMonth()) html+='<details class="treasury-card" style="margin-top:10px" ontoggle="TREASURY_LEDGER_STATE.openSection=this.open?\'expense\':\'\'"'+(state.openSection==='expense'?' open':'')+'><summary style="cursor:pointer;font-weight:700">Enregistrer une dépense réelle</summary>'
+      +'<p class="treasury-note">Fondateur et RGA · date réelle du mois courant. Le budget propre est utilisé avant le pool. Si le disponible total est insuffisant, l’écriture est refusée.</p>'
+      +'<div class="treasury-form"><label>Poste<select id="treasury-expense-category">'+categories.filter(function(item){return item.id!=='security';}).map(function(item){return'<option value="'+item.id+'">'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
+      +'<label>Montant (FCFA)<input id="treasury-expense-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="Ex. 12500"></label>'
+      +'<label>Date réelle<input id="treasury-expense-date" type="date" min="'+month+'-01" max="'+todayISO()+'" value="'+todayISO()+'"></label>'
+      +'<label>Libellé court<input id="treasury-expense-label" type="text" maxlength="120" placeholder="Ex. achat médicaments"></label>'
+      +'<button class="treasury-action" onclick="_treasuryAddExpense()" '+(state.busy?'disabled':'')+'>Enregistrer la dépense</button></div></details>';
+    else html+='<div class="treasury-card" style="margin-top:10px"><strong>Saisie des dépenses</strong><p class="treasury-note">La saisie est ouverte uniquement pour le mois courant. Sélectionne le mois courant pour enregistrer une dépense réelle.</p></div>';
+    html+='<div class="card" style="margin-top:12px"><strong>Journal du mois</strong><div class="treasury-table-wrap"><table class="treasury-table"><thead><tr><th>Date réelle</th><th>Écriture</th><th>Poste</th><th>Montant</th><th>Action</th></tr></thead><tbody>';
+    var labels={allocation:'Dotation',opening:'Consommé d’ouverture',expense:'Dépense',reversal:'Annulation de dépense',allocation_reversal:'Annulation de dotation',opening_reversal:'Annulation de l’ouverture'};
+    var entries=state.events.filter(function(event){return event.month===month;}).sort(function(a,b){return a.date>b.date?-1:a.date<b.date?1:a.enteredAt>b.enteredAt?-1:1;});
+    html+=entries.length?entries.map(function(event){
+      var category=categories.find(function(item){return item.id===event.category;});
+      var cancelled=state.events.some(function(item){return item.linkedId===event.id&&(item.kind==='reversal'||item.kind==='allocation_reversal'||item.kind==='opening_reversal');});
+      var action=founder&&(event.kind==='expense'||event.kind==='allocation'||event.kind==='opening')&&!cancelled
+        ?'<button class="treasury-action" style="min-height:32px;padding:5px 8px;font-size:10px" onclick="_treasuryRequestReversal(\''+_escHtml(event.id)+'\',\''+event.kind+'\')">Annuler</button>':'';
+      return '<tr><td>'+_escHtml(event.date)+'</td><td>'+_escHtml(labels[event.kind]||event.kind)+(cancelled?' · annulée':'')+'<div class="treasury-note">'+_escHtml(event.label)+'</div></td>'
+        +'<td>'+_escHtml(category?category.label:event.category)+'</td><td>'+_treasuryMoney(event.amount)+'</td><td>'+action+'</td></tr>';
+    }).join(''):'<tr><td colspan="5" class="treasury-note">Aucune écriture pour ce mois.</td></tr>';
+    html+='</tbody></table></div></div>';
+    if(founder){
+      var savings=BoanTreasuryLedger.savingsBalances(state.savings);
+      html+='<details class="treasury-card" style="margin-top:12px" ontoggle="TREASURY_LEDGER_STATE.openSection=this.open?\'savings\':\'\'"'+(state.openSection==='savings'?' open':'')+'><summary style="cursor:pointer;font-weight:700">Épargnes réservées au Fondateur</summary>'
+        +'<p class="treasury-note">Ces réserves restent séparées du budget opérationnel et du solde KPI. Un décaissement est suivi dans le journal d’épargne.</p><div class="treasury-grid">';
+      BoanTreasuryLedger.SAVINGS_CATEGORIES.forEach(function(category){
+        var item=savings[category.id];
+        html+='<div class="treasury-card"><h3>'+_escHtml(category.label)+'</h3><div class="treasury-label">Solde disponible</div><div class="treasury-value">'+_treasuryMoney(item.balance)+'</div>'
+          +'<div class="treasury-note">Initial : '+_treasuryMoney(item.initial)+' · Ajouté : '+_treasuryMoney(item.added)+' · Utilisé : '+_treasuryMoney(item.consumed)+'</div></div>';
+      });
+      html+='</div><div class="treasury-form"><label>Opération<select id="treasury-savings-kind"><option value="opening">Fixer le montant initial</option><option value="add">Ajouter à l’épargne</option><option value="consume">Utiliser une somme</option></select></label>'
+        +'<label>Épargne<select id="treasury-savings-category">'+BoanTreasuryLedger.SAVINGS_CATEGORIES.map(function(item){return'<option value="'+item.id+'">'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
+        +'<label>Montant (FCFA)<input id="treasury-savings-amount" type="number" min="1" step="1" inputmode="numeric"></label>'
+        +'<label>Motif ou libellé<input id="treasury-savings-label" type="text" maxlength="120" placeholder="Ex. versement du mois"></label>'
+        +'<button class="treasury-action" onclick="_treasurySavingsAction()" '+(state.busy?'disabled':'')+'>Enregistrer le mouvement</button></div></details>';
+    }
+    if(founder&&state.cancelId) html+='<div class="card" style="margin-top:12px"><strong>Motif obligatoire pour annuler</strong><div class="treasury-form"><label>Motif<input id="treasury-reversal-reason" type="text" maxlength="300" placeholder="Correction de la saisie…"></label>'
+      +'<button class="treasury-action" onclick="_treasuryConfirmReversal()">Confirmer l’annulation</button><button class="treasury-action" onclick="TREASURY_LEDGER_STATE.cancelId=\'\';TREASURY_LEDGER_STATE.cancelKind=\'\';r()">Garder l’écriture</button></div></div>';
+  }
+  return '<div class="cnt">'+html+'</div>';
+}
+
 function _projectionConfidenceLabel(projectedMargin, score) {
   projectedMargin=Number(projectedMargin);
   if (!isFinite(projectedMargin)) return '🔴 Projection à vérifier';
@@ -12260,9 +12508,9 @@ function viewDash(){
 
 function getSaisieSubtabs(){
   if (S.user==='fondateur') {
-    return [['fiche','Fiche du jour'],['sop','SOP'],['stock','Aliments'],['inc','Incident'],['pesee','Pesée'],['sante','Santé'],['bilan','Bilan'],['protocole','📅 SOP Véto']];
+    return [['fiche','Fiche du jour'],['sop','SOP · 14 j'],['stock','Aliments'],['inc','Incident'],['pesee','Pesée'],['sante','Santé'],['bilan','Bilan'],['protocole','📅 SOP Véto']];
   }
-  return [['fiche','Fiche du jour'],['stock','Aliments'],['pesee','Pesée'],['sante','Santé'],['inc','Incident'],['sop','SOP'],['bilan','Bilan']];
+  return [['fiche','Fiche du jour'],['stock','Aliments'],['pesee','Pesée'],['sante','Santé'],['inc','Incident'],['sop','SOP · 14 j'],['bilan','Bilan']];
 }
 
 function viewSaisie(){
@@ -12297,11 +12545,7 @@ function viewSaisie(){
     form='<div class="card">'+prog
       +(function(){
         var dernSop = (function(){
-          var h=HISTORY.filter(function(x){
-            if(!x) return false;
-            if(x.type==='sop') return true;
-            return x.sopLabel !== undefined && x.sopLabel !== null && String(x.sopLabel).trim() !== '';
-          });
+          var h=HISTORY.filter(function(x){return x&&x.type==='sop';});
           if(!h.length){
             var fb = CYCLE._lastSopDate || '';
             var pf = fb.split('/');
@@ -12315,7 +12559,7 @@ function viewSaisie(){
         var msg = fait
           ? (joursDepuis===0?'SOP soumis aujourd\'hui \u2014 prochain dans 14 j':('SOP soumis il y a '+joursDepuis+' j \u2014 '+((14-joursDepuis)===0?'à faire aujourd\'hui !':(14-joursDepuis===1?'prochain demain !':'prochain dans '+(14-joursDepuis)+' j'))))
           : (joursDepuis===null ? 'Premier SOP à enregistrer' : 'SOP à soumettre ('+joursDepuis+' j depuis le dernier)');
-        return calBadge(fait, msg, 'resetSop()');
+        return calBadge(fait, msg, null);
       })()
       +fl('Date','<input type="date" value="'+f.date+'" oninput="S.fs.date=this.value">',f.date)
       +'<div class="fg"><label>Étape protocole SOP</label>'
@@ -12332,10 +12576,10 @@ function viewSaisie(){
       +((f.sopStep>=0 && (CYCLE.sopProtocol||SOP_PROTOCOL_DEFAULT)[f.sopStep].type==='sante')
         ? '<div class="al al-o" style="font-size:11px;margin-bottom:10px;line-height:1.4">Vous avez choisi une étape santé du protocole. Après validation, le système proposera d’enregistrer l’acte vétérinaire pour le troupeau, ce qui rendra la validation visible dans Livrables > SOP Véto.</div>'
         : '')
-      +'<div class="fg"><label>Nettoyage enclos</label>'+yn(f.net,'net','fs')+'</div>'
+      +'<div class="fg"><label>Nettoyage approfondi de l’enclos effectué ?</label>'+yn(f.net,'net','fs')+'</div>'
       +'<div class="fg"><label>Desinfection</label>'+yn(f.des,'des','fs')+'</div>'
-      +'<div class="fg"><label>Ration respectee</label>'+yn(f.rat,'rat','fs')+'</div>'
-      +'<div class="fg"><label>Eau OK</label>'+yn(f.eau,'eau','fs')+'</div>'
+      +'<div class="fg"><label>Ration conforme au plan du cycle ?</label>'+yn(f.rat,'rat','fs')+'</div>'
+      +'<div class="fg"><label>Abreuvoirs propres ?</label>'+yn(f.eau,'eau','fs')+'</div>'
       +'<div class="fg"><label>Stock verifie</label>'+yn(f.stk,'stk','fs')+'</div>'
       +'<div class="fg"><label>Sante check</label>'+yn(f.san,'san','fs')+'</div>'
       +fl('Problème (laisser vide si aucun)','<input placeholder=" " value="'+f.prob+'" oninput="S.fs.prob=this.value">',f.prob)
@@ -13140,11 +13384,14 @@ function viewLiv(){
   var _canObj=(S.user==='fondateur'||S.user==='rga');
   var subs=[['kpi','KPI'],['betes','Bêtes'],['incidents','Incidents']];
   if(_canObj) subs.push(['ventes','💰 Ventes'],['objectifs','Objectifs'],['contacts','📞 Contacts'],['sopvet','📅 SOP Véto'],['cycles','📜 Cycles']);
-  if(S.user==='fondateur') subs.unshift(['treso','Trésorerie']);
+  if (S.user==='fondateur'||S.user==='rga') subs.unshift(['treso','Trésorerie']);
   if(S.user==='fondateur') subs.push(['gonogo','Go/No-Go']);
   var stabs=subs.map(function(s){return'<div class="stab '+(S.sub===s[0]?'on':'')+'" onclick="chSub(\''+s[0]+'\')">'+s[1]+'</div>';}).join('');
   var view='';
   if(S.sub==='treso'){
+    if(!TREASURY_LEDGER_STATE.loaded&&!TREASURY_LEDGER_STATE.loading) _loadTreasuryLedger(false);
+    view=_treasuryRender();
+  } else if(S.sub==='treso'){
     // Badge de fraîcheur — critique pour le rôle comptable du RGA
     var _kpiDate      = MOCK.kpiDate || null;
     var _kpiAgeDays   = (function(){
@@ -15344,7 +15591,7 @@ function viewGuide(){
       + '<div style="font-size:11px;color:#4caf50;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px;font-weight:700">📍 Situation aujourd\'hui</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:8px">'
       + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:'+(_ficheFaitGG?'#4caf50':'#ff9800')+'">'+(_ficheFaitGG?'✅ Fiche envoyée':'⏳ Fiche à saisir')+'</div>'
-      + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:'+(_sopFaitGG?'#4caf50':'#88aa88')+'">'+(_sopFaitGG?'✅ SOP à jour (14 j)':'⬜ SOP à saisir (14 j)')+'</div>'
+      + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:'+(_sopFaitGG?'#4caf50':'#88aa88')+'">'+(_sopFaitGG?'✅ Contrôle SOP à jour':'⬜ Contrôle SOP dû (14 j)')+'</div>'
       + (!_hasStockData() ? '<div style="background:#2e1a0a;border-radius:8px;padding:7px 12px;font-size:12px;color:#ff9800">⚠️ Stock inconnu</div>'
         : _stockSemGG < 2 ? '<div style="background:#2e1010;border-radius:8px;padding:7px 12px;font-size:12px;color:#f44336">🔴 Stock '+_stockSemGG+' sem.</div>'
         : _stockSemGG < 4 ? '<div style="background:#2e1a0a;border-radius:8px;padding:7px 12px;font-size:12px;color:#ff9800">⚠️ Stock '+_stockSemGG+' sem.</div>'
@@ -15358,7 +15605,7 @@ function viewGuide(){
       ['🚨','Incident grave → saisir + appeler','Saisir > Incidents ET appeler la Direction.']
     ]);
     view += _card('✅','Tous les 14 jours',[
-      ['✅','Checklist SOP','Nettoyage, désinfection, ration, eau, stock et santé. Saisir > SOP.']
+      ['✅','Contrôle SOP — tous les 14 jours','En retard, il reste dû jusqu’à validation. Puis la prochaine échéance est 14 jours après. Nettoyage approfondi, désinfection, ration conforme, abreuvoirs, stock et santé. Saisir > SOP.']
     ]);
     view += _card('📅','Chaque vendredi soir',[
       ['📊','Bilan hebdomadaire','Résumé bêtes + nourriture + incidents + message Direction. Avant 20h.'],
@@ -15578,8 +15825,8 @@ function pageGuide() {
     : ['🌅', 'Fiche du matin', 'Comptez les bêtes. Eau ? Nourriture ? Enclos OK ? Signalez tout problème.', 'chTab(\'saisie\');chSub(\'fiche\')'];
 
   var _tacheSop = _guideSopFait
-    ? ['✅', 'Checklist SOP — ✓ À jour', 'Checklist validée pour la période de 14 jours.', null]
-    : ['✅', 'Checklist SOP', 'Nettoyage, désinfection, ration, eau, stock et santé.', 'chTab(\'saisie\');chSub(\'sop\')'];
+    ? ['✅', 'Contrôle SOP — ✓ À jour', 'Contrôle validé pour la période de 14 jours.', null]
+    : ['✅', 'Contrôle SOP — tous les 14 jours', 'En retard, il reste dû jusqu’à validation; la prochaine échéance est 14 jours après. Nettoyage approfondi, désinfection, ration conforme, abreuvoirs, stock et santé.', 'chTab(\'saisie\');chSub(\'sop\')'];
 
   var _tacheBilan = _guideBilanFait
     ? ['✅', 'Bilan Sem. '+calcSemaine()+' — ✓ Envoyé', 'Bilan de la semaine bien reçu. Prochain bilan vendredi prochain.', null]
@@ -15611,7 +15858,7 @@ function pageGuide() {
       'linear-gradient(135deg,#0a2010,#0f2a15)',
       '#3a9a4a',
       '#1a4a20','#88ee99',
-      '✅','CHECKLIST SOP','Tous les 14 jours',
+      '✅','CONTRÔLE SOP','Tous les 14 jours',
       [_tacheSop]
     )
 

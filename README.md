@@ -160,9 +160,9 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 
 ## Fonctionnalités
 
-### Saisies quotidiennes (gérant / fondateur)
+### Saisies et contrôles terrain (gérant / fondateur)
 - **Fiche journalière** — nb bêtes, alimentation, eau, état enclos, alertes si nourris=NON ou eau=NON
-- **Checklist SOP** — vérification procédures (nettoyage, désinfection, quarantaine…) + score compliance X/6
+- **Contrôle SOP périodique** — nettoyage approfondi, désinfection, ration conforme au plan, abreuvoirs propres, stock et santé ; dû tous les 14 jours, distinct de la fiche quotidienne
 - **Mouvements de stock** — arrivages et correction d’inventaire à la quantité réellement pesée; la correction remplace le solde estimé de l’aliment, sans être comptée comme un nouvel arrivage
 - **Plan alimentaire** — M1 : 4 kg Ripas + 2 kg Maïs pilé/tête/jour; M2 et suivants : 3 kg de chaque (Ripas, Maïs pilé, Koray). Matin et soir sont détaillés; le fourrage de l’après-midi est à volonté, non chiffré et exclu des pesées.
 - **Consommation planifiée** — prépare les quantités du jour selon la phase et les bêtes actives; les ajouts et consommations manuels restent disponibles.
@@ -183,7 +183,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - **Analyse IA** — Claude Sonnet (fondateur uniquement)
 
 ### Livrables (fondateur / RGA)
-- **Trésorerie** *(Fondateur uniquement)* — flux réels (frais santé datés, achat veaux, burn rate vs cible, projection fin cycle)
+- **Trésorerie** *(Direction et RGA)* — budgets mensuels, dépenses réelles et pool commun ; les budgets/épargnes restent réservés à la Direction
 - **KPI** — barres GMQ / stock / bêtes / poids / projection CA vs objectifs configurables
 - **Bêtes** — courbes de croissance individuelle, IC (indice consommation), GMQ prédictif (régression linéaire), seuil rentabilité/bête
 - **Incidents** — liste avec gravité, statut, clôture
@@ -285,7 +285,7 @@ Boan-app/
 | `Config_App` A:B | Fondateur | Clé-valeur : objectifs, prix, **feedPlanVersion**, protocole SOP, dates de cycle, **numCnaas**, **numCycle** |
 | `Historique_Cycles` A:AC | Fondateur | A:AB : synthèse de clôture (28 colonnes); AC : snapshot JSON complet de `CYCLE` et des données de clôture |
 | `Fiche_Quotidienne` A:G | Gérant + Fondateur | Date, nombre de bêtes, nourris, eau, enclos, incident, description |
-| `SOP_Check` A:H | Gérant + Fondateur | Checklist SOP quotidienne |
+| `SOP_Check` A:H | Gérant + Fondateur | Contrôle SOP périodique, tous les 14 jours |
 | `Pesees` A:I | Gérant + Fondateur | Date, ID, race, poids actuel, poids précédent, gain (kg), statut, sopLabel, sopId |
 | `Stock_Nourriture` A:G | Gérant + Fondateur | Date, aliment, quantité (kg), ration troupeau/jour, semaines, alerte, type de mouvement (`INVENTAIRE` pour une correction) |
 | `Incidents` | Gérant + Fondateur | Signalements incidents |
@@ -318,6 +318,8 @@ SA_PRIVATE_KEY    Clé privée RSA Service Account (\n pour les sauts de ligne)
 SA_CLIENT_EMAIL   Email du Service Account Google
 
 SESSION_SECRET    Secret HMAC session (>= 32 caractères aléatoires)
+UPSTASH_REDIS_REST_URL   URL REST Upstash Redis — verrou atomique des journaux financiers
+UPSTASH_REDIS_REST_TOKEN Jeton REST Upstash Redis — requis avec l’URL ci-dessus
 ALLOWED_ORIGINS   Optionnel: liste CSV d'origines additionnelles autorisées (ex: https://boan.example.com,https://staging.example.com)
 ANTHROPIC_API_KEY Clé Anthropic (optionnel — IA fondateur)
 
@@ -331,6 +333,8 @@ NOTIFY_TO             Optionnel: liste CSV additionnelle de destinataires
 # Optionnel: alias destinataires global
 SENDGRID_TO         Optionnel: liste CSV de destinataires
 ```
+
+Les écritures de trésorerie et d’épargne échouent volontairement si le verrou Upstash n’est pas configuré ou indisponible; elles ne passent jamais en mode non verrouillé.
 
 ---
 

@@ -58,7 +58,7 @@
     return {
       weekly: date.getUTCDay() === 5,
       veterinaryFollowUp: date.getUTCDay() === 0,
-      facilities: typeof sopDue === 'boolean' ? sopDue : sopDue===null ? false : date.getUTCDate() === 1
+      facilities: sopDue === true
     };
   }
 
@@ -146,10 +146,10 @@
     }
     if (checks.facilities) {
       [
-        ['fence','L’enclos a été nettoyé ?'],
+        ['fence','Le nettoyage approfondi de l’enclos a été fait ?'],
         ['waterers','La désinfection a été faite ?'],
-        ['feeders','La ration a été respectée ?'],
-        ['shelters','L’eau a été vérifiée ?'],
+        ['feeders','La ration a respecté le plan du cycle ?'],
+        ['shelters','Les abreuvoirs sont propres ?'],
         ['equipment','Le stock a été vérifié ?'],
         ['health','La santé des bêtes a été vérifiée ?']
       ].forEach(function(item){
@@ -552,7 +552,7 @@
     return ['Semaine '+weekNumber,String(count),answers.weeklyFeed,'',answers.weeklyIncidents,answers.weeklyWeight,'',description];
   }
 
-  function monthlySopRow(day, answers) {
+  function sopChecklistRow(day, answers) {
     parseDay(day);
     answers=answers||{};
     var keys=['facility_fence','facility_waterers','facility_feeders','facility_shelters','facility_equipment','facility_health'];
@@ -560,7 +560,7 @@
       if (['OUI','NON'].indexOf(answers[key])<0) throw new RangeError('Checklist SOP incomplète');
       return answers[key];
     });
-    var fieldLabels=['Nettoyage enclos','Désinfection','Ration','Eau','Stock','Santé'];
+    var fieldLabels=['Nettoyage approfondi enclos','Désinfection','Ration conforme au plan','Abreuvoirs propres','Stock','Santé'];
     var problemItems=[];
     keys.forEach(function(key,index){
       if (answers[key]!=='NON') return;
@@ -886,7 +886,7 @@
     incidentFicheRow: incidentFicheRow,
     pendingDeathAnimalIds: pendingDeathAnimalIds,
     weeklyFicheRow: weeklyFicheRow,
-    monthlySopRow: monthlySopRow,
+    sopChecklistRow: sopChecklistRow,
     cycleScore: cycleScore,
     scoreThrough: scoreThrough,
     readJournal: readJournal,

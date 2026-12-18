@@ -34,7 +34,7 @@ Google OAuth reste côté serveur : le navigateur ne reçoit aucun access token.
 - Exécuter `node scripts/test-gmq-sop.cjs` avant publication. Le test couvre la syntaxe et les scénarios métier avec Sheets simulé ; il ne remplace pas un contrôle de production authentifié.
 
 - Guide intégré : Gérant uniquement.
-- Trésorerie et Go/No-Go : Fondateur uniquement.
+- Trésorerie : Direction et RGA ; budgets et épargnes Direction uniquement, dépenses enregistrables par les deux rôles. Go/No-Go : Fondateur uniquement.
 - Cycles : cycle actif visible et cycles clôturés archivés.
 - Rapports : aucun chargement Marché dans le rendu ; `chTab()` ferme `_rapportOpen` et `_rapportData`.
 - Cycle : aucune suppression opérationnelle avant confirmation de l’archive précédente.
