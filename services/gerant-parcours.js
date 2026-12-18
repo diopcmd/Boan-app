@@ -57,7 +57,6 @@
     var date = parseDay(day);
     return {
       weekly: date.getUTCDay() === 5,
-      veterinaryFollowUp: date.getUTCDay() === 0,
       facilities: sopDue === true
     };
   }

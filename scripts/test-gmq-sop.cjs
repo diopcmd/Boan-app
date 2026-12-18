@@ -25,10 +25,15 @@ assert.equal(gerantParcours.questionnaireDay('2027-01-01T01:00:00Z'),'2026-12-31
 assert.equal(normalizeSheetDay('1/12/2026'),'2026-12-01','Sheets may format dates without a leading zero');
 assert.equal(normalizeSheetDay('31/2/2026'),'','Invalid dates remain rejected');
 assert.throws(()=>gerantParcours.questionnaireDay(null),RangeError);
-assert.deepEqual(gerantParcours.scheduledChecks('2026-05-01'),{weekly:true,veterinaryFollowUp:false,facilities:false},
+assert.deepEqual(gerantParcours.scheduledChecks('2026-05-01'),{weekly:true,facilities:false},
   'An SOP check is never inferred from the calendar day');
-assert.deepEqual(gerantParcours.scheduledChecks('2026-05-01',true),{weekly:true,veterinaryFollowUp:false,facilities:true});
-assert.deepEqual(gerantParcours.scheduledChecks('2026-05-03'),{weekly:false,veterinaryFollowUp:true,facilities:false});
+assert.deepEqual(gerantParcours.scheduledChecks('2026-05-01',true),{weekly:true,facilities:true});
+assert.deepEqual(gerantParcours.scheduledChecks('2026-05-03'),{weekly:false,facilities:false});
+assert.equal(gerantParcours.protocolTasks('2026-10-04','2026-10-01',['SIM01'],[],[]).length,0,
+  'Sunday never invents a veterinary visit without a Founder protocol');
+assert.equal(gerantParcours.protocolTasks('2026-10-04','2026-10-01',['SIM01'],[
+  {id:'founder-care',j:3,type:'sante',label:'Soin du plan'}
+],[])[0].id,'founder-care','A Founder protocol act is requested on its actual due day, including Sunday');
 assert.equal(gerantParcours.cycleWeekNumber('2026-10-01','2026-10-02'),1);
 assert.equal(gerantParcours.cycleWeekNumber('2026-10-01','2026-10-05'),2);
 assert.throws(()=>gerantParcours.scheduledChecks('2026-02-30'),RangeError);
@@ -321,7 +326,8 @@ const context = vm.createContext({
   _parcoursMethodRevision: 0,
   _configAppSyncQueue: Promise.resolve(),
   _nowDakar: () => ({year:2026,month:12,day:13,hour:12,minute:0,weekday:0}),
-  BoanWeightEstimation: weightEstimation
+  BoanWeightEstimation: weightEstimation,
+  GERANT_PARCOURS_INVENTORY: {open:false}
 });
 for (const name of [
   'lsGet', 'lsSet', 'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
@@ -361,6 +367,8 @@ for (const name of [
   '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
   '_parcoursScreenWaitWeighing', '_parcoursRefreshWeighingMethod', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing', '_parcoursWeatherRefresh',
   'toggleLight', 'applyLight', 'fetchMeteo',
+  'saveMvts', '_parcoursInventoryTypes', '_parcoursInventoryKey', '_parcoursInventoryOpen', '_parcoursInventoryChanged',
+  '_parcoursInventoryStatus', '_parcoursSaveInventory', '_parcoursInventoryHtml', '_parcoursWeatherHtml',
   '_gerantPreviewEnabled', '_gerantPreviewLoad', '_gerantPreviewSave', '_gerantPreviewBack', '_gerantPreviewRestart',
   '_gerantPreviewApplyTheme', '_gerantPreviewToggleTheme',
   '_gerantPreviewQuestions', '_gerantPreviewAnswer', '_gerantPreviewTextAnswer', '_gerantPreviewResolve', '_gerantPreviewPage'
@@ -380,6 +388,8 @@ for (const name of [
 }
 const actualTaskBelongsToCurrentCycle=context._taskBelongsToCurrentCycle;
 const actualAppendRow=context.appendRow;
+const actualReplayOfflineWrite=context._replayOfflineWrite;
+const actualSaveMvts=context.saveMvts;
 for (const name of ['_readCommercialHistory','loadAlimPrix']) {
   const start=html.indexOf('function '+name+'(');
   let source='';
@@ -1591,6 +1601,17 @@ function checkManualOffPlanConsumption() {
   assert.equal(byType.Ruminant.consumed,8);
   assert.equal(byType.Ruminant.inPlan,false);
   assert.equal(byType.Ripas.kg,94,'Manual consumption of a planned feed is ignored (ration already deducted)');
+  const evening=[
+    {date:'25/10/2026',type:'Ripas',mode:'ajouter',kg:100},
+    {date:'26/10/2026',type:'Ripas',mode:'corriger',kg:40,afterMeals:true}
+  ];
+  assert.equal(context._feedStockStatus(evening,1,'2026-10-26').items[0].kg,40,
+    'An evening count is already after the daily ration: never deduct meals twice');
+  assert.equal(context._feedStockStatus(evening,1,'2026-10-27').items[0].kg,38);
+  assert.equal(context._feedStockStatus(evening.concat([{...evening[1],kg:0}]),1,'2026-10-26').items[0].kg,0,
+    'An explicit empty inventory remains zero');
+  assert.equal(context._feedStockStatus([{...evening[1],afterMeals:false}],1,'2026-10-26').items[0].kg,38,
+    'Existing before-meals inventories preserve their calculation');
   Object.assign(context,{CYCLE:saved.CYCLE,todayISO:saved.todayISO,_feedPlanForDate:saved.plan,FEED_PLAN_MONTH_1:saved.m1,FEED_PLAN_MONTH_2:saved.m2,_feedStockStatus:saved.status,_feedIso:saved.iso,_feedCanonicalType:saved.canon});
   assert.ok(/mode === 'ajouter' && S\.user !== 'fondateur'/.test(html),'Only the Founder records feed arrivals');
 }
@@ -2071,6 +2092,7 @@ function checkSheetsAuthorization() {
   assert.ok(start>=0&&end>start,'Sheets authorization policy must exist');
   const policy=vm.createContext({
     process:{env:{SID_FONDATEUR:'F',SID_GERANT:'G',SID_RGA:'R',SID_FALLOU:'C'}},
+    projectionModule:require('../api/parcours-projection.cjs'),
     columnNumber:letters=>letters.split('').reduce((number,letter)=>number*26+letter.charCodeAt(0)-64,0)
   });
   new vm.Script(sheetsApi.slice(start,end)).runInContext(policy);
@@ -2141,6 +2163,19 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('commerciale','F','Ventes_CNAAS!A4:A500','read').ok,true);
   assert.equal(authorize('commerciale','F','Ventes_CNAAS!A4:I500','read').ok,false);
   assert.equal(authorize('gerant','G','Stock_Nourriture!A5:G500','clear').ok,false);
+  const eveningInventory=['01/10/2026','Ripas',0,'','','','INVENTAIRE_SOIR'];
+  assert.equal(authorize('gerant','G','Stock_Nourriture!A:G','append',{values:eveningInventory}).ok,true);
+  assert.equal(authorize('gerant','F','Stock_Nourriture!A:G','append',{values:eveningInventory}).ok,true);
+  for (const invalid of [
+    [...eveningInventory.slice(0,2),-1,...eveningInventory.slice(3)],
+    [...eveningInventory.slice(0,2),'',...eveningInventory.slice(3)],
+    ['31/02/2026',...eveningInventory.slice(1)],
+    [...eveningInventory.slice(0,6),''],
+    [...eveningInventory.slice(0,6),'INVENTAIRE'],
+    [...eveningInventory.slice(0,3),500,'','','INVENTAIRE_SOIR']
+  ]) assert.equal(authorize('gerant','F','Stock_Nourriture!A:G','append',{values:invalid}).ok,false);
+  assert.equal(authorize('gerant','F','Stock_Nourriture!A5:G5','write',{values:eveningInventory}).ok,false,
+    'The manager cannot overwrite an existing inventory row');
   assert.equal(authorize('gerant','G','Stock_Nourriture!A5','write',{values:['01/10/2026','Ruminant',5,18,'','NON','CONSOMMATION']}).ok,false,'Gérant cannot add, correct or consume stock');
   assert.equal(authorize('fondateur','F','Stock_Nourriture!A5','write',{values:['01/10/2026','Ruminant',5,18,'','NON','CONSOMMATION']}).ok,true,'Founder retains stock control');
   assert.equal(authorize('gerant','G','Stock_Nourriture!A1','write',{values:['overwrite header']}).ok,false);
@@ -2613,7 +2648,7 @@ async function checkSheetsHandlerProjection() {
     if(range==='Ventes_Betes!A4:K') return {ok:true,json:async()=>({values:[]})};
     var sheet=range.split('!')[0];
     if(options && options.method==='PUT') {
-      const match=/^(Fiche_Quotidienne|Hebdomadaire|SOP_Check|Incidents)!A(\d+):[GH]\2$/.exec(range);
+      const match=/^(Fiche_Quotidienne|Hebdomadaire|SOP_Check|Incidents|Stock_Nourriture)!A(\d+):[GH]\2$/.exec(range);
       if (!match) throw new Error('Unexpected simulated overwrite: '+range);
       if (sheet==='Fiche_Quotidienne'&&failNextFichePut==='before') {failNextFichePut='';return {ok:false,json:async()=>({error:{message:'Simulated failure'}})};}
       if (!manager&&sheet==='Incidents'&&failFounderIncidentPut==='before') {
@@ -2621,7 +2656,7 @@ async function checkSheetsHandlerProjection() {
       }
       const row=JSON.parse(options.body).values[0];
       activeRows[sheet]=activeRows[sheet]||[];
-      activeRows[sheet][Number(match[2])-(sheet==='Incidents'?5:4)]=row;
+      activeRows[sheet][Number(match[2])-(['Incidents','Stock_Nourriture'].includes(sheet)?5:4)]=row;
       projectedRows.push({sheet:sheet,row:row,manager:manager,range:range});
       if (sheet==='Fiche_Quotidienne'&&failNextFichePut==='after') {failNextFichePut='';throw new Error('Simulated lost response');}
       if (!manager&&sheet==='Incidents'&&failFounderIncidentPut==='after') {
@@ -2651,6 +2686,22 @@ async function checkSheetsHandlerProjection() {
       body:{action:'appendParcoursJournal',sid:'SIM-FOUNDER',range:'Parcours_Gerant!A:E',values:entry}},res);
     return result;
   }
+  async function sendInventory(values,sid) {
+    const result={};
+    const res={setHeader:()=>{},status:function(code){result.status=code;return this;},json:function(value){result.body=value;return this;}};
+    await sheetsContext.sheetsHandler({method:'POST',headers:{origin:'https://boan-app-9u5e.vercel.app','x-session-token':gerantToken},
+      body:{action:'append',sid:sid||'SIM-FOUNDER',range:'Stock_Nourriture!A:G',values:values}},res);
+    return result;
+  }
+  const inventoryRow=['01/10/2026','Ripas',0,'','','','INVENTAIRE_SOIR'];
+  assert.equal((await sendInventory(inventoryRow)).status,200);
+  assert.equal((await sendInventory(inventoryRow)).status,200);
+  assert.equal(projectedSheetRows.Stock_Nourriture.length,1,'An inventory retry must not duplicate the spreadsheet row');
+  assert.equal((await sendInventory(['01/10/2026','Koray',12,'','','','INVENTAIRE_SOIR'])).status,200,
+    'Different foods have separate same-day inventory identities');
+  assert.equal((await sendInventory([...inventoryRow.slice(0,2),1,...inventoryRow.slice(3)])).status,409,
+    'A differing same-day inventory is refused instead of silently overwriting the first count');
+  assert.equal(projectedSheetRows.Stock_Nourriture[0][2],0);
   const parallel=await Promise.all([
     sendJournal(['fixture_event_phone_A_01','2026-10-01#1','2026-10-02','brouillon','{"answer":"=raw"}']),
     sendJournal(['fixture_event_phone_B_01','2026-10-01#1','2026-10-02','brouillon','{"answer":"NON"}'])
@@ -4417,7 +4468,93 @@ async function checkFarmWeather() {
   }
 }
 
+async function checkGerantDailyInventory() {
+  const keys=['CYCLE','SID','STOCK_MVTS','GERANT_PARCOURS_INVENTORY','todayISO','_feedPlanForDate',
+    '_offlineWrites','lsGet','lsSet','appendRow','r','saveMvts'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  try {
+    const storage=new Map(),writes=[];
+    context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,stockLines:[{type:'Ripas',kg:100},{type:'Koray',kg:50}]};
+    context.SID={fondateur:'F',gerant:'G'};
+    context.STOCK_MVTS=[];
+    context.GERANT_PARCOURS_INVENTORY={open:false};
+    context.todayISO=()=> '2026-10-03';
+    context._feedPlanForDate=()=>({perHead:{Ripas:2,Koray:1}});
+    context._offlineWrites=()=>[];
+    context.lsGet=key=>storage.has(key)?JSON.parse(storage.get(key)):null;
+    context.lsSet=(key,value)=>{storage.set(key,JSON.stringify(value));return true;};
+    context.saveMvts=actualSaveMvts;
+    context.r=()=>{};
+    context.appendRow=async(sid,range,row)=>{writes.push({sid,range,row});return {ok:true};};
+    context._parcoursInventoryOpen();
+    assert.match(context._parcoursInventoryHtml(),/Stock aliments/);
+    assert.match(context._parcoursInventoryHtml(),/après les repas/);
+    assert.equal((await context._parcoursSaveInventory()).ok,false,'Blank fields cannot silently record zero');
+    assert.equal(writes.length,0);
+    context._parcoursInventoryChanged(0,'0');
+    context._parcoursInventoryChanged(1,'12,5');
+    context._parcoursInventoryOpen();
+    assert.equal(context.GERANT_PARCOURS_INVENTORY.values.Koray,'12,5','A locally saved draft survives reopening');
+    assert.equal((await context._parcoursSaveInventory()).ok,true);
+    assert.equal(writes.length,4,'The same measured counts go to Founder and Manager, never financial KPIs');
+    assert.deepEqual(writes.map(item=>item.sid),['F','G','F','G']);
+    assert.deepEqual(Array.from(writes[0].row),['03/10/2026','Ripas',0,'','','','INVENTAIRE_SOIR']);
+    assert.equal(writes[2].row[2],12.5);
+    assert.equal(context._parcoursInventoryStatus(),'Relevé enregistré');
+    context._parcoursInventoryOpen();
+    assert.equal(context.GERANT_PARCOURS_INVENTORY.saved,true,'Reopening a saved count prevents accidental duplicate entry');
+    assert.doesNotMatch(context._parcoursInventoryHtml(),/>Enregistrer le relevé</);
+    context.todayISO=()=> '2026-10-04';
+    assert.equal(context._parcoursInventoryStatus(),'À relever aujourd’hui','The reminder becomes due again every day, including Sunday');
+    context._parcoursInventoryOpen();
+    assert.equal(Object.keys(context.GERANT_PARCOURS_INVENTORY.values).length,0,'Yesterday’s quantities are not presented as today’s measurement');
+    context._parcoursInventoryChanged(0,'-1');
+    context._parcoursInventoryChanged(1,'2');
+    assert.equal((await context._parcoursSaveInventory()).ok,false);
+    context._parcoursInventoryChanged(0,'2');
+    context.appendRow=async()=>({ok:true,pending:true});
+    assert.equal((await context._parcoursSaveInventory()).pending,true);
+    assert.match(context.GERANT_PARCOURS_INVENTORY.message,/Envoi en attente/);
+    context._offlineWrites=()=>[{sid:'F',range:'Stock_Nourriture!A:G',vals:['04/10/2026','Ripas',2,'','','','INVENTAIRE_SOIR']}];
+    assert.equal(context._parcoursInventoryStatus(),'Envoi en attente');
+    assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-04',[],[],false).length,7,
+      'Inventory is a separate interface: no new stock question is injected in the daily questionnaire');
+    context.todayISO=()=> '2026-10-05';
+    context._parcoursInventoryOpen();
+    context._parcoursInventoryChanged(0,'2');
+    context._parcoursInventoryChanged(1,'2');
+    context.appendRow=async()=>({ok:false,err:'Échec simulé'});
+    assert.equal((await context._parcoursSaveInventory()).ok,false);
+    assert.equal(context.GERANT_PARCOURS_INVENTORY.values.Ripas,'2','A failed send preserves measured quantities');
+    assert.match(context.GERANT_PARCOURS_INVENTORY.error,/Échec simulé/);
+  } finally {Object.assign(context,saved);}
+  const queue=[];
+  let outbound=0;
+  const inventoryQueue=vm.createContext({
+    ONLINE:false,SID:{fondateur:'F',gerant:'G'},TABLE_RANGES:{Stock_Nourriture:{start:5,end:500}},
+    _enqueueOfflineWrite:(sid,range,vals)=>{const item={id:'inventory-queued',sid,range,vals};queue.push(item);return item;},
+    _offlinePendingResult:(item,error)=>({ok:true,pending:true,err:error}),
+    _sessionReady:async()=>true,
+    _removeOfflineWrite:id=>{const index=queue.findIndex(item=>item.id===id);if(index>=0)queue.splice(index,1);},
+    _clearSheetReadCache:()=>{},
+    sheetsProxy:async(action,sid,range,row)=>{
+      outbound++;
+      assert.equal(action,'append','Offline inventory replay must use the same idempotent server path, never a generic overwrite');
+      assert.equal(row[2],0);
+      return {ok:true};
+    }
+  });
+  new vm.Script(actualAppendRow.toString()+'\n'+actualReplayOfflineWrite.toString()).runInContext(inventoryQueue);
+  assert.equal((await inventoryQueue.appendRow('F','Stock_Nourriture!A:G',['03/10/2026','Ripas',0,'','','','INVENTAIRE_SOIR'])).pending,true);
+  assert.equal(outbound,0);
+  inventoryQueue.ONLINE=true;
+  assert.equal((await inventoryQueue._replayOfflineWrite(queue[0])).ok,true);
+  assert.equal(outbound,1);
+  assert.equal(queue.length,0);
+}
+
 async function checkParcoursWeather() {
+  await checkGerantDailyInventory();
   const previous={weather:context.GERANT_PARCOURS_WEATHER,fetch:context.fetch,render:context.r,
     online:context.ONLINE,service:context.BoanGerantParcours};
   try {

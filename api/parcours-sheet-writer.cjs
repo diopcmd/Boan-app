@@ -6,6 +6,7 @@ const BOUNDS={
   Fiche_Quotidienne:{start:4,end:500,lastColumn:'G'},
   Hebdomadaire:{start:4,end:200,lastColumn:'H'},
   SOP_Check:{start:4,end:200,lastColumn:'H'},
+  Stock_Nourriture:{start:5,end:500,lastColumn:'G'},
   Incidents:{start:5,end:200,lastColumn:'G'}
 };
 
@@ -24,6 +25,7 @@ function sameIdentity(sheet,left,right) {
     : !!normalizeSheetDay(left[0]) && normalizeSheetDay(left[0])===normalizeSheetDay(right[0]);
   if (sheet==='Incidents') return samePeriod
     && String(left[1]||'')===String(right[1]||'') && String(left[2]||'')===String(right[2]||'');
+  if (sheet==='Stock_Nourriture') return samePeriod && left[1]===right[1] && left[6]===right[6];
   return samePeriod;
 }
 
@@ -79,10 +81,10 @@ async function writeProjections(options) {
       if (sameIdentity(projection.sheet,rows[rowIndex],projection.values)) {
         existingIndex=rowIndex;
         identityCount++;
-        if (projection.sheet!=='Fiche_Quotidienne'&&projection.sheet!=='Hebdomadaire') break;
+        if (['Fiche_Quotidienne','Hebdomadaire','Stock_Nourriture'].indexOf(projection.sheet)<0) break;
       }
     }
-    if (identityCount>1 && (projection.sheet==='Fiche_Quotidienne'||projection.sheet==='Hebdomadaire')) {
+    if (identityCount>1 && ['Fiche_Quotidienne','Hebdomadaire','Stock_Nourriture'].indexOf(projection.sheet)>=0) {
       return {ok:false,status:409,error:'Plusieurs fiches existent pour cette période; vérification requise'};
     }
     if (existingIndex>=0) {

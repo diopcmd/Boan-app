@@ -14,9 +14,11 @@
 
 Alimentation, eau, enclos et incident commencent sans réponse ; chaque OUI/NON est obligatoire avant envoi. Contrôles simulés : champs incomplets bloqués sans écriture, envoi identique aux classeurs Gérant/Fondateur, confirmation avant doublon, annulation du doublon sans nouvel envoi.
 
+L'interface guidée dispose aussi d'un accès « Stock aliments », distinct du questionnaire : relevé réel quotidien en kg après les repas, zéro accepté, brouillon et file hors ligne, copies Fondateur/Gérant sans KPI financier. Les reprises identiques ne créent pas de deuxième ligne ; une quantité différente pour le même relevé demande une vérification par la direction. Le stock du soir n'est pas diminué à nouveau de la ration du jour. Le panneau météo est consultable avant et après le questionnaire. La fiche reste quotidienne le dimanche ; les soins demandés suivent uniquement le plan SOP Véto du Fondateur.
+
 ### Autres onglets Gérant — revue locale
 
-- Aliments : quantité vide refusée ; zéro accepté pour un inventaire, pas pour un arrivage ; envois multi-aliments et date future vérifiés. L'inventaire est mesuré avant les repas du jour, dont la ration reste déduite.
+- Aliments, formulaire historique Fondateur : quantité vide refusée ; zéro accepté pour un inventaire, pas pour un arrivage ; envois multi-aliments et date future vérifiés. Cet inventaire reste mesuré avant les repas du jour, contrairement au relevé du soir de l'interface guidée Gérant.
 - Pesée : envoi et calcul du GMQ vérifiés dans le navigateur. Les nouvelles bornes de poids, date et animal actif sont couvertes par les tests automatisés.
 - Santé / Incident : soin, décès confirmé avec exclusion de l'animal actif, création et clôture d'incident testés sur Sheets simulé. Le résultat Santé démarre sur « En cours » ; Décès exige un OUI/NON explicite. Pour G3, Annuler ne produit aucune écriture ; Confirmer enregistre l'incident et le KPI G3. L'écran demande d'appeler la Direction ; cette saisie ne déclenche pas de notification automatique.
 - SOP : six OUI/NON obligatoires, NON accepté. Fréquence confirmée : tous les 14 jours, distincte du calendrier des actes vétérinaires. La checklist confirmée ouvre le soin associé ; les transitions Santé/Pesée et l'échec d'envoi sont couverts par les tests automatisés.

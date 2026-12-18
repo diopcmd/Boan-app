@@ -1352,12 +1352,13 @@ function _feedStockStatus(mvts, heads, asOfISO) {
     if(d<start) d=start;
     if(m.mode==='consommer'&&(_feedPlanForDate(d).perHead[t]||0)>0) return;
     if(types.indexOf(t)===-1) types.push(t);
-    (events[d]=events[d]||[]).push({type:t,mode:m.mode,kg:Math.max(0,parseFloat(m.kg)||0)});
+    (events[d]=events[d]||[]).push({type:t,mode:m.mode,kg:Math.max(0,parseFloat(m.kg)||0),afterMeals:m.afterMeals===true});
     if(m.mode==='ajouter') received[t]=(received[t]||0)+(Math.max(0,parseFloat(m.kg)||0));
   });
   var bal={};
-  function applyEvents(iso){
+  function applyEvents(iso,afterMeals){
     (events[iso]||[]).forEach(function(e){
+      if(e.afterMeals!==afterMeals) return;
       if(e.mode==='corriger') {
         bal[e.type]=e.kg;
         consumed[e.type]=0;
@@ -1373,13 +1374,14 @@ function _feedStockStatus(mvts, heads, asOfISO) {
   var date=parseISO(start);
   for(var guard=0; date && _feedIso(date)<=today && guard<1000; guard++){
     var iso=_feedIso(date);
-    applyEvents(iso);
+    applyEvents(iso,false);
     var perHead=_feedPlanForDate(iso).perHead;
     Object.keys(perHead).forEach(function(t){
       var need=perHead[t]*count;
       consumed[t]=(consumed[t]||0)+need;
       bal[t]=Math.max(0,(bal[t]||0)-need);
     });
+    applyEvents(iso,true);
     date.setDate(date.getDate()+1);
   }
   var items=types.map(function(t){
@@ -1575,7 +1577,7 @@ var STOCK_MVTS = (function(){
   }
   return mvts;
 })();
-function saveMvts(){ lsSet('stock_mvts', STOCK_MVTS); }
+function saveMvts(){ return lsSet('stock_mvts', STOCK_MVTS); }
 function rebuildBeteList() {
   var beteIds = (CYCLE.betes&&CYCLE.betes.length
     ? CYCLE.betes.map(function(b){return b.id;})
@@ -2137,7 +2139,10 @@ function _feedMovementSummary(movements) {
     if(m.mode==='consommer') consos[type]=(consos[type]||0)+kg;
     else if(m.mode==='corriger') {
       var date=normalizeCycleDate(m.date)||'';
-      if(!inventaires[type]||date>=inventaires[type].date) inventaires[type]={kg:kg,date:date};
+      if(!inventaires[type]||date>inventaires[type].date
+        || (date===inventaires[type].date && (m.afterMeals===true || !inventaires[type].afterMeals))) {
+        inventaires[type]={kg:kg,date:date,afterMeals:m.afterMeals===true};
+      }
     } else if(m.mode==='ajouter') ajouts[type]=(ajouts[type]||0)+kg;
   });
   return {
@@ -3319,6 +3324,134 @@ function sheetsProxy(action, sid, range, values, extra) {
 
 var GERANT_PARCOURS_ENABLED = true;
 var GERANT_PARCOURS_WEATHER = {loading:false,error:'',loadedAt:0,hours:[]};
+var GERANT_PARCOURS_INVENTORY = {open:false};
+function _parcoursInventoryTypes() {
+  var types=_feedPlanTypes().concat((CYCLE.stockLines||[]).map(function(item){return item.type;}),
+    (STOCK_MVTS||[]).map(function(item){return item.type;}),CYCLE.alimentTypes||[]).map(_feedCanonicalType);
+  return types.filter(function(type,index){return type && types.indexOf(type)===index;});
+}
+function _parcoursInventoryKey() {
+  return 'parcours_inventory_'+SID.fondateur+'|'+CYCLE.dateDebut+'#'+CYCLE.numCycle+'|'+todayISO();
+}
+function _parcoursInventoryOpen() {
+  var state=GERANT_PARCOURS_INVENTORY;
+  if (state.busy) return;
+  var key=_parcoursInventoryKey(),draft=lsGet(key);
+  GERANT_PARCOURS_INVENTORY={open:true,key:key,date:todayISO(),values:draft&&draft.values||{},error:'',message:''};
+  if (_parcoursInventoryStatus()==='Relevé enregistré') {
+    STOCK_MVTS.forEach(function(item){
+      if (normalizeCycleDate(item.date)===todayISO() && item.mode==='corriger' && item.afterMeals===true) {
+        GERANT_PARCOURS_INVENTORY.values[_feedCanonicalType(item.type)]=String(item.kg);
+      }
+    });
+    GERANT_PARCOURS_INVENTORY.saved=true;
+    GERANT_PARCOURS_INVENTORY.message='Le relevé du jour est enregistré. Pour une correction, contacte la direction.';
+  }
+  r();
+}
+function _parcoursInventoryChanged(index,value) {
+  var state=GERANT_PARCOURS_INVENTORY,type=_parcoursInventoryTypes()[index];
+  if (!state.open || state.busy || state.saved || !type || state.key!==_parcoursInventoryKey()) return;
+  state.values[type]=value;
+  if (!lsSet(state.key,{values:state.values}) || JSON.stringify(lsGet(state.key))!==JSON.stringify({values:state.values})) {
+    state.error='Enregistrement local impossible. Libère de l’espace ou appelle la direction.';r();
+  }
+}
+function _parcoursInventoryStatus() {
+  var types=_parcoursInventoryTypes(),day=todayISO();
+  var pending=_offlineWrites().some(function(item){return (item.sid===SID.fondateur||item.sid===SID.gerant) && item.range==='Stock_Nourriture!A:G'
+    && Array.isArray(item.vals) && normalizeCycleDate(item.vals[0])===day && item.vals[6]==='INVENTAIRE_SOIR';});
+  if (pending) return 'Envoi en attente';
+  var complete=types.length && types.every(function(type){return (STOCK_MVTS||[]).some(function(item){
+    return normalizeCycleDate(item.date)===day && _feedCanonicalType(item.type)===type && item.mode==='corriger' && item.afterMeals===true;
+  });});
+  return complete?'Relevé enregistré':'À relever aujourd’hui';
+}
+function _parcoursSaveInventory() {
+  var state=GERANT_PARCOURS_INVENTORY,types=_parcoursInventoryTypes(),sids=[SID.fondateur,SID.gerant];
+  if (!state.open || state.busy || state.saved) return Promise.resolve({ok:false});
+  var error=state.key!==_parcoursInventoryKey()?'Le jour ou le cycle a changé. Rouvre le stock.':
+    !CYCLE.initialized || !types.length?'Aucun aliment configuré. Contacte la direction.':
+      sids.some(function(sid){return !sid;})?'Classeurs non configurés. Contacte la direction.':'';
+  var quantities=types.map(function(type){
+    var raw=String(state.values[type]===undefined?'':state.values[type]).trim().replace(',','.');
+    if (!/^\d+(?:\.\d{1,3})?$/.test(raw) || !isFinite(Number(raw)) || Number(raw)>10000000) {
+      error='Indique la quantité réelle de chaque aliment en kg, y compris 0 si le stock est épuisé.';
+    }
+    return Number(raw);
+  });
+  if (error) {state.error=error;r();return Promise.resolve({ok:false,error:error});}
+  state.busy=true;state.error='';state.message='';r();
+  var targets=sids.filter(function(sid,index){return sids.indexOf(sid)===index;}),pending=false;
+  var chain=Promise.resolve();
+  types.forEach(function(type,index){
+    targets.forEach(function(sid){
+      chain=chain.then(function(){
+        return appendRow(sid,'Stock_Nourriture!A:G',[isoToFr(state.date),type,quantities[index],'','','','INVENTAIRE_SOIR']);
+      }).then(function(result){
+        if (!result || !result.ok) throw new Error(result&&result.err||'Enregistrement du stock à vérifier');
+        pending=pending||result.pending===true;
+      });
+    });
+  });
+  return chain.then(function(){
+    if (state.key!==_parcoursInventoryKey()) throw new Error('Stock enregistré pour le jour précédent. Rouvre le stock du jour.');
+    types.forEach(function(type,index){
+      STOCK_MVTS=STOCK_MVTS.filter(function(item){return !(normalizeCycleDate(item.date)===state.date
+        && _feedCanonicalType(item.type)===type && item.mode==='corriger' && item.afterMeals===true);});
+      STOCK_MVTS.push({date:state.date,type:type,mode:'corriger',kg:quantities[index],afterMeals:true,cycleDebut:CYCLE.dateDebut});
+    });
+    if (!saveMvts()) throw new Error('Stock envoyé mais sauvegarde locale à vérifier. Actualise les données avant toute ressaisie.');
+    state.busy=false;
+    state.message=pending?'Relevé gardé sur ce téléphone. Envoi en attente.':'Relevé envoyé dans les classeurs Gérant et Fondateur.';
+    state.saved=true;r();
+    return {ok:true,pending:pending};
+  }).catch(function(failure){
+    console.error('[parcours] inventaire à vérifier',failure);
+    state.busy=false;state.error=failure.message+' Les quantités sont conservées; une reprise réutilise les lignes identiques.';r();
+    return {ok:false,error:state.error};
+  });
+}
+function _parcoursInventoryHtml() {
+  var state=GERANT_PARCOURS_INVENTORY,types=_parcoursInventoryTypes();
+  return '<div class="stitle">Stock aliments · relevé quotidien</div><h2 style="margin-top:0">Ce qu’il reste réellement</h2>'
+    +'<p>'+_escHtml(isoToFr(state.date))+' · Quantités après les repas du jour. La ration ne sera pas déduite une seconde fois.</p>'
+    +'<p style="font-size:13px">Saisis des kg, pas des sacs. Indique 0 si un aliment est épuisé. Les arrivages restent gérés par la direction.</p>'
+    +(!types.length?'<div class="al al-o">Aucun aliment configuré. Contacte la direction.</div>':'')
+    +types.map(function(type,index){
+      var value=state.values[type]===undefined?'':state.values[type];
+      return '<label style="display:block;margin:16px 0">'+_escHtml(type)+' · kg restants'
+        +'<input aria-label="'+_escHtml(type)+' : kg restants" type="number" inputmode="decimal" min="0" max="10000000" step="0.001"'
+        +' style="display:block;width:100%;min-height:48px;margin-top:6px" value="'+_escHtml(String(value))+'" '
+        +(state.busy||state.saved?'disabled ':'')+'oninput="_parcoursInventoryChanged('+index+',this.value)"></label>';
+    }).join('')
+    +(state.error?'<div class="al al-o" role="alert">'+_escHtml(state.error)+'</div>':'')
+    +(state.message?'<div class="al al-o" role="status">'+_escHtml(state.message)+'</div>':'')
+    +(!state.saved?'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '
+      +(state.busy||!types.length?'disabled ':'')+'onclick="_parcoursSaveInventory()">'+(state.busy?'Enregistrement…':'Enregistrer le relevé')+'</button>':'')
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(state.busy?'disabled ':'')
+      +'onclick="GERANT_PARCOURS_INVENTORY.open=false;r()">Retour</button>';
+}
+function _parcoursWeatherHtml() {
+  _parcoursWeatherRefresh(false);
+  var state=GERANT_PARCOURS_WEATHER,text='Météo : recherche en cours…',notice=null,failed=!!state.error;
+  if (!state.loading) {
+    if (state.error) text=state.error;
+    else if (state.loadedAt) {
+      try {
+        notice=BoanGerantParcours.weatherNotice(Date.now(),state.hours);
+        text=notice?notice.text:'Pas d’orage ni de forte pluie prévus dans les 12 prochaines heures.';
+      } catch (error) {
+        console.error('[parcours] prévisions météo incomplètes',error);
+        text='Météo indisponible. Réessaie.';failed=true;
+      }
+    }
+  }
+  return '<details class="card" style="padding:12px;margin:12px 0 0"'+(notice?' open':'')+'><summary style="min-height:44px;cursor:pointer;font-weight:700">Météo · Thiès'+(failed?' · indisponible':'')+'</summary>'
+    +'<div style="margin-top:8px" role="status">'+_escHtml(text)+'</div>'
+    +(!state.loading?'<button type="button" class="btn-sec" style="min-height:44px;margin-top:8px" onclick="_parcoursWeatherRefresh(true);r()">Actualiser la météo</button>':'')
+    +'</details>';
+}
 function _parcoursWeatherRefresh(force) {
   var state=GERANT_PARCOURS_WEATHER;
   if (state.loading || (!force && (state.error || (state.loadedAt && Date.now()-state.loadedAt<1800000)))) return;
@@ -4538,6 +4671,9 @@ function _parcoursScreenPage() {
   var header = '<div class="hdr hdr-gerant"><div class="logo"><div class="logo-b">B</div><div class="hdr-title">BOANR</div></div>'
     +'<button type="button" class="btn-sec" aria-label="'+themeLabel+'" title="'+themeLabel+'" onclick="toggleLight()" style="width:44px;min-width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:20px"><span aria-hidden="true">'+(LIGHT_MODE?'&#9789;':'&#9728;')+'</span></button></div>';
   var emergencyButton = '<button type="button" class="btn-sec" style="width:100%;margin-top:14px;min-height:54px" onclick="_parcoursEmergencyOpen()">Urgence · contacter la RGA</button>';
+  if (GERANT_PARCOURS_INVENTORY.open) {
+    return header+'<main class="cnt"><section class="card">'+_parcoursInventoryHtml()+'</section>'+emergencyButton+'</main>';
+  }
   if (GERANT_PARCOURS_EMERGENCY) {
     var rgaState = GERANT_PARCOURS_RGA.sid===SID.fondateur ? GERANT_PARCOURS_RGA : {error:'Contact RGA indisponible'};
     var contact = rgaState.contact;
@@ -4583,7 +4719,10 @@ function _parcoursScreenPage() {
     }
     return header+'<main class="cnt"><div class="card">'+_parcoursExtraHtml(GERANT_PARCOURS_SCREEN)+'</div>'+emergencyButton+'</main>';
   }
-  header+='<div class="cnt"><button type="button" class="btn-sec" style="width:100%;min-height:54px" onclick="GERANT_PARCOURS_RATION=true;r()">Ration du jour</button></div>';
+  header+='<div class="cnt" style="padding-bottom:0"><div style="display:flex;gap:8px">'
+    +'<button type="button" class="btn-sec" style="flex:1;min-width:0;min-height:54px" onclick="GERANT_PARCOURS_RATION=true;r()">Ration du jour</button>'
+    +'<button type="button" class="btn-sec" style="flex:1;min-width:0;min-height:54px" onclick="_parcoursInventoryOpen()">Stock aliments<br><span style="font-size:11px;font-weight:400">'+_escHtml(_parcoursInventoryStatus())+'</span></button></div>'
+    +_parcoursWeatherHtml()+'</div>';
   if (LIVE._salesError) header+='<div class="cnt"><div class="al al-o">'+_escHtml(LIVE._salesError)+' — statut vendu à vérifier</div></div>';
   if (typeof BoanGerantParcours === 'undefined') return header+'<main class="cnt"><div class="al al-r">Impossible de continuer. Appelle la direction.</div>'+emergencyButton+'</main>';
   var day = BoanGerantParcours.questionnaireDay(Date.now());
@@ -4608,21 +4747,6 @@ function _parcoursScreenPage() {
         :'<div class="stitle">Réponses enregistrées</div><div>Gardées sur ce téléphone. Envoi à vérifier.</div>';
       if (screen.reward) body+='<div class="parcours-points'+(screen._celebrateUntil>Date.now()?' parcours-points-celebrate':'')+'">+'+screen.reward.points+' points</div>'
         +((!screen.confirmed||screen.pending)?'<div style="font-size:12px;margin-top:6px">Points à confirmer.</div>':'');
-      _parcoursWeatherRefresh(false);
-      var weatherState=GERANT_PARCOURS_WEATHER;
-      if (weatherState.loading) body+='<div class="al al-o" style="margin-top:14px">Météo : recherche en cours…</div>';
-      else if (weatherState.error) body+='<div class="al al-o" style="margin-top:14px">'+_escHtml(weatherState.error)
-        +'<button type="button" class="btn-sec" style="display:block;margin-top:8px;min-height:44px" onclick="_parcoursWeatherRefresh(true);r()">Réessayer</button></div>';
-      else if (weatherState.loadedAt) {
-        try {
-          var weatherNotice=BoanGerantParcours.weatherNotice(Date.now(),weatherState.hours);
-          if (weatherNotice) body+='<div class="al al-o" style="margin-top:14px">⚠️ '+_escHtml(weatherNotice.text)+'</div>';
-        } catch (weatherError) {
-          console.error('[parcours] prévisions météo incomplètes',weatherError);
-          body+='<div class="al al-o" style="margin-top:14px">Météo indisponible. Réessaie.'
-            +'<button type="button" class="btn-sec" style="display:block;margin-top:8px;min-height:44px" onclick="_parcoursWeatherRefresh(true);r()">Réessayer</button></div>';
-        }
-      }
     }
   }
   else if (screen.confirmUnknown) body='<div class="stitle">Fiche de la veille</div><div>Tu ne connais plus cette réponse ?</div>'
@@ -4896,6 +5020,25 @@ var _cycleContinueAfterPendingSync = false;
 function appendRow(sid, range, vals) {
   if (!sid) return Promise.resolve({ok:false, err:'SID spreadsheet non configuré — vérifier les variables SID_* dans Vercel'});
   var sheetName = range.split('!')[0];
+  if (sheetName==='Stock_Nourriture' && vals[6]==='INVENTAIRE_SOIR') {
+    var inventoryWrite=_enqueueOfflineWrite(sid,range,vals,null);
+    if (!inventoryWrite) return Promise.resolve({ok:false,err:'Impossible de conserver le relevé sur ce téléphone'});
+    if (!ONLINE) return Promise.resolve(_offlinePendingResult(inventoryWrite,'appareil hors ligne'));
+    return _sessionReady().then(function(ready){
+      if (!ready) return _offlinePendingResult(inventoryWrite,'session indisponible');
+      return _replayOfflineWrite(inventoryWrite).then(function(result){
+        if (result&&result.ok) return result;
+        if (!ONLINE || /fetch|network|connexion|timeout/i.test(result&&result.err||'')) {
+          return _offlinePendingResult(inventoryWrite,result&&result.err);
+        }
+        return {ok:false,err:result&&result.err||'Relevé non confirmé; envoi à vérifier'};
+      });
+    }).catch(function(error){
+      console.error('[stock] envoi du relevé à vérifier',error);
+      return !ONLINE || /fetch|network|connexion|timeout/i.test(error.message)
+        ? _offlinePendingResult(inventoryWrite,error.message) : {ok:false,err:error.message||'Envoi du relevé à vérifier'};
+    });
+  }
   if (sheetName==='Ventes_Betes'||sheetName==='Suivi_Aliments') {
     if (sid!==SID.commerciale) return Promise.resolve({ok:false,err:'Saisies commerciales limitées au classeur Commercial'});
     if (!ONLINE) return Promise.resolve({ok:false,err:'Connexion requise pour vérifier et ajouter à l’historique commercial; saisie non envoyée'});
@@ -5016,6 +5159,14 @@ function _replayOfflineWrite(item, retriedMissingSheet, typedSheetReady) {
   if (!tableRange || !item.sid || !Array.isArray(item.vals)) return Promise.resolve({ok:false});
   if (Object.keys(SID).every(function(key){return SID[key]!==item.sid;})) {
     return Promise.resolve({ok:false,skipped:true});
+  }
+  if (tableName==='Stock_Nourriture' && item.vals[6]==='INVENTAIRE_SOIR') {
+    return sheetsProxy('append',item.sid,'Stock_Nourriture!A:G',item.vals).then(function(result){
+      if (!result||!result.ok) return {ok:false,err:result&&result.error||'Relevé de stock non confirmé'};
+      _removeOfflineWrite(item.id);
+      _clearSheetReadCache();
+      return {ok:true};
+    });
   }
   if (tableName==='Pesees_Suivi'&&!typedSheetReady) {
     return ensureTypedWeighingSheet(item.sid).then(function(result){
@@ -5743,11 +5894,12 @@ function loadLiveData() {
         rowsStock.forEach(function(row) {
           if (!row[0] || !row[1] || !apresDebut(row[0])) return;
           var kgRow = safeNum(row[2]);
-          var isInv = String(row[6]||'').toUpperCase()==='INVENTAIRE';
+          var isEveningInv = String(row[6]||'').toUpperCase()==='INVENTAIRE_SOIR';
+          var isInv = isEveningInv || String(row[6]||'').toUpperCase()==='INVENTAIRE';
           var isConso = String(row[6]||'').toUpperCase()==='CONSOMMATION';
           // Les anciennes lignes négatives (consommation manuelle) sont remplacées par la ration du plan.
           if (kgRow === null || kgRow < 0 || (kgRow === 0 && !isInv)) return;
-          sheetMvts.push({ date: row[0], type: _feedCanonicalType(row[1]), mode: isInv ? 'corriger' : isConso ? 'consommer' : 'ajouter', kg: kgRow, cycleDebut: cycleDebut });
+          sheetMvts.push({ date: row[0], type: _feedCanonicalType(row[1]), mode: isInv ? 'corriger' : isConso ? 'consommer' : 'ajouter', kg: kgRow, cycleDebut: cycleDebut, afterMeals:isEveningInv });
         });
         var stockReadPartial = LIVE._readWarnings.indexOf('Stock_Nourriture!A5:G500') !== -1;
         if (!stockReadPartial) {
@@ -10972,7 +11124,7 @@ function pageApp(){
   // Conditions d'alerte par acteur
   var _alertFiche  = S.user==='gerant' && _heure>=14 && !_fichOk;
   var _alertSOP    = S.user==='gerant' && _heure>=20 && !_sopOk;
-  var _alertStock  = (S.user==='gerant'||S.user==='fondateur') && _dernStock > 14;
+  var _alertStock  = (S.user==='gerant'||S.user==='fondateur') && _parcoursInventoryStatus()==='À relever aujourd’hui';
   var _cycleStart=normalizeCycleDate(CYCLE.dateDebut);
   var _cycleAge=_cycleStart?_jourDepuis(isoToFr(_cycleStart)):null;
   var _peseeBanner=CYCLE.initialized?_weighingBannerText(_dernPesee,_cycleAge,CYCLE.peseeFreq||30):'';
@@ -11044,7 +11196,7 @@ function pageApp(){
   if (_alertBilan)
     bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'bilan\')">📊 Bilan hebdo à envoyer ce vendredi — Tap pour saisir</div>';
   if (_alertStock)
-    bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'stock\')">' + '🌾 Stock non vérifié depuis '+_dernStock+' j — Tap pour saisir (onglet Aliments)</div>';
+    bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'stock\')">' + '🌾 Relevé quotidien du stock attendu — voir les aliments</div>';
   if (_alertPesee)
     bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'pesee\')">⚖️ '+_peseeBanner+' — Tap pour enregistrer</div>';
 
@@ -11269,15 +11421,12 @@ function buildSidebar(){
 
           // ── Évaluation du jour ──
           var hasFiche = HISTORY.some(function(h){ return h.type==='fiche' && h.date===dateStr; });
-          // Un dimanche (i=6) : pas de fiche obligatoire → neutre si passé
-          var isSunday = (i === 6);
           // Un vendredi (i=4) : bilan hebdo attendu
           var isFriday = (i === 4);
           var hasBilan = isFriday ? bilanDejaFaitCetteSemaine() : true; // bilan = 1/semaine pas 1/jour
 
           var dayOk;
           if(isFuture)        { dayOk = null; }   // futur → neutre
-          else if(isSunday)   { dayOk = null; }   // dimanche → neutre (pas d'obligation)
           else if(isToday)    { dayOk = hasFiche; } // aujourd'hui → selon fiche faite ou non
           else                { dayOk = hasFiche; } // passé → vert si fiche présente, rouge sinon
 

@@ -551,6 +551,16 @@ export default async function handler(req, res) {
         values: projectReadValues(normalizeRole(sessionPayload.role), parts[0] || '', responseData.values || []),
       });
     } else if (action === 'append') {
+      if (parts[0]==='Stock_Nourriture' && values[6]==='INVENTAIRE_SOIR') {
+        const inventoryResult=await writeParcoursProjections({
+          sid:sid,cycle:'inventory',fetch:fetch,headers:headers,
+          projections:[{sheet:'Stock_Nourriture',key:JSON.stringify([values[0],values[1],values[6]]),values:values}],
+          authorize:function(unused,rowValues){
+            return authorizeSheetsAccess(sessionPayload,sid,'Stock_Nourriture!A:G','append',{values:rowValues});
+          }
+        });
+        return res.status(inventoryResult.ok?200:inventoryResult.status||502).json(inventoryResult);
+      }
       if (commercialHistory.ranges[parts[0]]) {
         let history;
         try {
@@ -1192,6 +1202,18 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   var sheet = extractSheetName(range);
   if (!sheet || KNOWN_SHEETS.indexOf(sheet) === -1) {
     return { ok: false, err: 'Feuille non autorisée' };
+  }
+  if (role==='gerant' && sheet==='Stock_Nourriture' && action!=='read') {
+    var inventory=extra.values;
+    var inventoryDate=Array.isArray(inventory)?projectionModule.normalizeSheetDay(inventory[0]):'';
+    var today=new Date().toISOString().slice(0,10);
+    return action==='append' && range==='Stock_Nourriture!A:G'
+      && Array.isArray(inventory) && inventory.length===7
+      && inventoryDate && inventoryDate<=today
+      && typeof inventory[1]==='string' && inventory[1].trim() && inventory[1].length<=100
+      && typeof inventory[2]==='number' && Number.isFinite(inventory[2]) && inventory[2]>=0 && inventory[2]<=10000000
+      && inventory.slice(3,6).every(function(value){return value==='';}) && inventory[6]==='INVENTAIRE_SOIR'
+      ? {ok:true} : {ok:false,err:'Seul le relevé de stock après les repas est autorisé pour le Gérant'};
   }
   if (['Tresorerie','Epargne_Fondateur'].indexOf(sheet)>=0) {
     return {ok:false,err:'Utilisez l’action financière dédiée pour ce journal'};
