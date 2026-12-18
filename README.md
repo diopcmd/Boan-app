@@ -320,6 +320,7 @@ SA_CLIENT_EMAIL   Email du Service Account Google
 SESSION_SECRET    Secret HMAC session (>= 32 caractères aléatoires)
 UPSTASH_REDIS_REST_URL   URL REST Upstash Redis — verrou atomique des journaux financiers
 UPSTASH_REDIS_REST_TOKEN Jeton REST Upstash Redis — requis avec l’URL ci-dessus
+KV_REST_API_URL, KV_REST_API_TOKEN Alternative fournie automatiquement par Upstash via Vercel Marketplace
 ALLOWED_ORIGINS   Optionnel: liste CSV d'origines additionnelles autorisées (ex: https://boan.example.com,https://staging.example.com)
 ANTHROPIC_API_KEY Clé Anthropic (optionnel — IA fondateur)
 

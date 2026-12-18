@@ -2395,6 +2395,35 @@ async function checkSheetsHandlerProjection() {
   assert.equal(missingLock.ok,false,'Financial writes must fail closed when Upstash is not configured');
   assert.equal(missingLock.status,503);
   assert.equal(unprotectedWrite,false);
+  const savedFetch=sheetsContext.fetch;
+  const redisCalls=[];
+  sheetsContext.process.env.KV_REST_API_URL='https://vercel-redis.example.invalid';
+  sheetsContext.process.env.KV_REST_API_TOKEN='SIM-VERCEL-REDIS-TOKEN';
+  sheetsContext.fetch=async function(url,options){
+    redisCalls.push({url,authorization:options.headers.Authorization});
+    const command=JSON.parse(options.body);
+    assert.ok(command[0]==='SET'||command[0]==='EVAL','Only acquire/release commands are expected');
+    return {ok:true,json:async()=>({result:command[0]==='SET'?'OK':1})};
+  };
+  const marketplaceLock=await sheetsContext.withFinancialLock('SIM-FOUNDER','Tresorerie',async()=>({ok:true}));
+  assert.equal(marketplaceLock.ok,true,'Vercel Marketplace variables must configure the financial lock');
+  assert.equal(redisCalls.length,2);
+  assert.ok(redisCalls.every(call=>call.url==='https://vercel-redis.example.invalid'
+    &&call.authorization==='Bearer SIM-VERCEL-REDIS-TOKEN'));
+  sheetsContext.process.env.UPSTASH_REDIS_REST_URL=savedRedisUrl;
+  const partialLock=await sheetsContext.withFinancialLock('SIM-FOUNDER','Tresorerie',async()=>{
+    assert.fail('An incomplete direct configuration must not borrow a Marketplace token');
+  });
+  assert.equal(partialLock.status,503);
+  sheetsContext.process.env.UPSTASH_REDIS_REST_TOKEN=savedRedisToken;
+  redisCalls.length=0;
+  assert.equal((await sheetsContext.withFinancialLock('SIM-FOUNDER','Tresorerie',async()=>({ok:true}))).ok,true);
+  assert.equal(redisCalls.length,2);
+  assert.ok(redisCalls.every(call=>call.url===savedRedisUrl&&call.authorization==='Bearer '+savedRedisToken),
+    'Direct Upstash configuration takes precedence over Marketplace variables');
+  delete sheetsContext.process.env.KV_REST_API_URL;
+  delete sheetsContext.process.env.KV_REST_API_TOKEN;
+  sheetsContext.fetch=savedFetch;
   sheetsContext.process.env.UPSTASH_REDIS_REST_URL=savedRedisUrl;
   sheetsContext.process.env.UPSTASH_REDIS_REST_TOKEN=savedRedisToken;
   let status = 0;

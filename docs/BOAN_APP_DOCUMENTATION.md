@@ -1085,6 +1085,7 @@ if (!S.fp.poids || S.fp.poids <= 0) { S.msg = 'err:Poids invalide'; r(); return;
 | `SESSION_SECRET` | tous les endpoints | Secret HMAC-SHA256 pour session tokens |
 | `UPSTASH_REDIS_REST_URL` | sheets | URL REST Upstash pour sérialiser les écritures financières |
 | `UPSTASH_REDIS_REST_TOKEN` | sheets | Jeton REST Upstash; requis avec l’URL |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | sheets | Alternative fournie par Upstash via Vercel Marketplace; utilisée uniquement si les deux variables `UPSTASH_REDIS_REST_*` sont absentes |
 | `ANTHROPIC_API_KEY` | ai.js | Clé API Anthropic Claude |
 
 Les écritures de trésorerie et d’épargne sont refusées si le verrou partagé Upstash est absent ou indisponible. Aucun repli non atomique vers Google Sheets n’est effectué.

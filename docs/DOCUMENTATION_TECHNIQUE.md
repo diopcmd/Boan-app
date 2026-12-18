@@ -997,6 +997,7 @@ SA_CLIENT_EMAIL, SA_PRIVATE_KEY   # SA_PRIVATE_KEY avec \n pour les newlines
 SESSION_SECRET    # >= 32 caractères aléatoires, HMAC SHA-256
 ALLOWED_ORIGINS   # optionnel, CSV d'origines supplémentaires autorisées
 UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN  # verrou atomique des journaux financiers
+KV_REST_API_URL, KV_REST_API_TOKEN              # alternative Vercel Marketplace si aucune variable UPSTASH_REDIS_REST_* n'est renseignée
 
 # IA (optionnel)
 ANTHROPIC_API_KEY

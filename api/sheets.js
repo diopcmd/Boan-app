@@ -119,9 +119,10 @@ async function appendSheetRows(sid,range,rows,headers) {
 async function withFinancialLock(sid,ledger,operation) {
   let store;
   try {
+    const directConfig=process.env.UPSTASH_REDIS_REST_URL||process.env.UPSTASH_REDIS_REST_TOKEN;
     store=createIdempotencyStore({
-      url:process.env.UPSTASH_REDIS_REST_URL,
-      token:process.env.UPSTASH_REDIS_REST_TOKEN,
+      url:directConfig?process.env.UPSTASH_REDIS_REST_URL:process.env.KV_REST_API_URL,
+      token:directConfig?process.env.UPSTASH_REDIS_REST_TOKEN:process.env.KV_REST_API_TOKEN,
       fetch:fetch
     });
   } catch (error) {
