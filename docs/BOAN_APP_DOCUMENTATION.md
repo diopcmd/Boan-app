@@ -299,8 +299,8 @@ Le Fondateur peut remplacer toute la configuration. Le RGA peut lire l'onglet et
 
 | Onglet | Colonnes | Plage de saisie | Contenu |
 |---|---|---|---|
-| `Fiche_Quotidienne` | A:G | A4:G500 (en-tête ligne 3) | Date, nombre de bêtes, nourris, eau, enclos, incident, description |
-| `SOP_Check` | A:H | A4:H200 (en-tête ligne 3) | Date, nettoyage, désinfection, ration, eau, stock, sanitaire, problème |
+| `Fiche_Quotidienne` | A:G | A5:G9999 (en-tête ligne 4) | Date, nombre de bêtes, nourris, eau, enclos, incident, renvoi vers l’onglet Incidents |
+| `SOP_Check` | A:D | A4:D200 (en-tête ligne 3) | Date, désinfection, stock vérifié, santé vérifiée |
 | `Stock_Nourriture` | A:G | A5:G500 (en-tête ligne 4) | Date, aliment, quantité kg (ajout ou solde réel si inventaire), ration troupeau/jour, semaines, alerte, type de mouvement (`INVENTAIRE` ou vide) |
 | `Incidents` | A:G | A5:G200 (en-tête ligne 4) | Date, ID bête, type, gravité, description, action, clôturé |
 | `Pesees` | A:I | A4:I200 (en-tête ligne 3) | Date, ID, race, poids actuel, poids précédent, gain kg, statut, sopLabel, sopId |
@@ -329,7 +329,7 @@ Plages définies dans `TABLE_RANGES` :
 
 | Sheet | Start | End |
 |---|---|---|
-| Fiche_Quotidienne | A4 | A500 |
+| Fiche_Quotidienne | A5 | A9999 |
 | SOP_Check | A4 | A200 |
 | Stock_Nourriture | A5 | A500 |
 | Incidents | A5 | A200 |
@@ -660,7 +660,7 @@ Gérés par `S.sub`, changement via `chSub(s)`.
 | Formulaire | Rôle principal | Anti-doublon | Champs clés |
 |---|---|---|---|
 | **Fiche quotidienne** | Gérant | 1x/jour | Date, nb bêtes, nourris/eau/enclos/incident (OUI/NON) |
-| **Contrôle périodique SOP** | Gérant | Tous les 14 jours après la dernière validation | Nettoyage approfondi, désinfection, ration conforme au plan, abreuvoirs propres, stock et santé. S’ajoute à la fiche quotidienne et reste dû jusqu’à validation. |
+| **Contrôle quotidien SOP** | Gérant | Chaque jour, une validation au maximum | Désinfection, vérification du stock et de la santé. S’ajoute à la fiche quotidienne et reste dû jusqu’à validation. |
 | **Stock** | Gérant | Multi/jour (type unique) | Select natif aliments (6 défauts + personnalisés) + quantité + ration/j |
 | **Incident** | Gérant | 1x/bête/type | **Bête optionnelle** + type + gravité (1-3) + description + action |
 | **Pesée** | Gérant | 1x/bête/semaine | Bête + race + poids actuel + auto-fill précédent → calcul gain/GMQ |
@@ -670,7 +670,7 @@ Gérés par `S.sub`, changement via `chSub(s)`.
 
 ### 10.3 Livrables (`viewLiv()`)
 
-Trésorerie est disponible à la Direction et à la RGA : budgets/dotations et consommé d’ouverture Direction uniquement, dépenses réelles Direction/RGA, épargnes Direction uniquement. Le journal est append-only et le pool commun mutualise les reliquats sans les recompter dans le budget mensuel total.
+Trésorerie est disponible à la Direction et à la RGA : budgets/dotations et consommé d’ouverture Direction uniquement, dépenses réelles Direction/RGA, épargnes Direction uniquement. Le journal est append-only et le pool commun mutualise les reliquats sans les recompter dans le budget mensuel total. Le détail du suivi des enveloppes et le journal du mois sont repliables indépendamment.
 
 Sous-onglets d'analyse (selon le rôle) :
 
@@ -898,7 +898,7 @@ configuration de cycle suivent leur mécanisme distinct de reprise.
 |---|---|---|
 | `ficheDejaSoumise()` | 874 | Vérifie si fiche déjà soumise aujourd'hui |
 | `marquerFicheAujourdhui()` | 882 | Marque fiche comme faite |
-| `sopDejaFait()` | 940 | SOP soumis dans les 14 derniers jours |
+| `sopDejaFait()` | 940 | Vérifie si le SOP est déjà soumis aujourd’hui |
 | `bilanDejaFaitCetteSemaine()` | 946 | Bilan soumis cette semaine |
 | `peseeDejaFaite(id)` | 821 | Bête déjà pesée cette semaine |
 | `faitAujourdhui(type)` | 848 | Type soumis aujourd'hui |
@@ -1017,7 +1017,7 @@ r(); // re-rendu complet
 ```js
 // writeAll() écrit vers plusieurs sheets en parallèle
 writeAll([SID.gerant, SID.fondateur], 'Fiche_Quotidienne!A:G', [
-  today(), S.fi.nb, S.fi.nourris, S.fi.eau, S.fi.enclos, S.fi.incident, S.fi.desc
+  today(), S.fi.nb, S.fi.nourris, S.fi.eau, S.fi.enclos, S.fi.incident, S.fi.incident === 'OUI' ? 'Voir onglet Incidents' : ''
 ]);
 ```
 

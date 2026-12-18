@@ -250,8 +250,8 @@ Fusionne 7 onglets Sheets avec HISTORY local. Déduplication par clé `type|date
 
 | Onglet exact | Spreadsheets | Colonnes |
 |---|---|---|
-| `Fiche_Quotidienne` | Gérant + Fondateur | **A:G**, ligne 4+ : Date, NbBetes, Nourris, Eau, Enclos, Incident, Description |
-| `SOP_Check` | Gérant + Fondateur | **A:H**, ligne 4+ : Date, Net, Des, Rat, Eau, Stk, San, Prob |
+| `Fiche_Quotidienne` | Gérant + Fondateur | **A5:G9999**, en-tête A4:G4 : Date, NbBetes, Nourris, Eau, Enclos, Incident, renvoi vers Incidents |
+| `SOP_Check` | Gérant + Fondateur | **A:D**, ligne 4+ : Date, désinfection, stock vérifié, santé vérifiée |
 | `Stock_Nourriture` | Gérant + Fondateur | **A:G**, ligne 5+ : Date, aliment, quantité kg, ration/jour, semaines, alerte, mouvement (`INVENTAIRE` pour correction; vide pour mouvement normal) |
 | `Incidents` | Gérant + Fondateur | **A:G**, ligne 5+ : Date, IdBete, Type, Gravite(1-3), Description, Action, Cloture |
 | `Pesees` | Gérant + Fondateur | **A:I**, ligne 4+ : Date, IdBete, Race, Poids, PoidsPrec, Gain, Statut, sopLabel, sopId |
@@ -636,7 +636,7 @@ if (_pendingArch && _pendingArch.dateDebut && SID.fondateur) {
 
 ### Reset cycle
 - Réinitialise : HISTORY, STOCK_MVTS, LIVE, MOCK, _lastSyncTS, _lastFondVisitTS, MOCK._tresoFromSante
-- Vide les onglets Sheets depuis : **A4** (Fiche_Quotidienne, SOP_Check, Pesees, Hebdomadaire, KPI_*) | **A5** (Stock_Nourriture, Incidents, Sante_Mortalite — ligne 4 protégée)
+- Vide les onglets Sheets depuis : **A5** (Fiche_Quotidienne — en-tête ligne 4), **A4** (SOP_Check, Pesees, Hebdomadaire, KPI_*) | **A5** (Stock_Nourriture, Incidents, Sante_Mortalite — ligne 4 protégée)
 - Recharge CYCLE depuis Config_Cycle Sheets après reset
 
 ### Go/No-Go (Livrables — fondateur/rga)

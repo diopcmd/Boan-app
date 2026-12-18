@@ -17,7 +17,7 @@ function parseEntry(entry) {
   }
   if (parcours.scheduledChecks(day,payload.sopDue).facilities) {
     var sopRow=parcours.sopChecklistRow(day,answers);
-    projected.push({sheet:'SOP_Check',range:'SOP_Check!A:H',key:sopRow[0],values:sopRow});
+    projected.push({sheet:'SOP_Check',range:'SOP_Check!A:D',key:sopRow[0],values:sopRow});
   }
   var incident=parcours.incidentFicheRow(day,answers);
   if (incident) projected.push({sheet:'Incidents',range:'Incidents!A:G',key:JSON.stringify([incident[0],incident[1],incident[2]]),values:incident});

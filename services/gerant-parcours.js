@@ -71,7 +71,7 @@
       var date=parseDay(match?match[3]+'-'+match[2]+'-'+match[1]:text);
       if (date>=start && date<=current && (!latest || date>latest)) latest=date;
     });
-    return !latest || current.getTime()-latest.getTime()>=14*86400000;
+    return !latest || current>latest;
   }
 
   function cycleWeekNumber(startDay, day) {
@@ -145,10 +145,7 @@
     }
     if (checks.facilities) {
       [
-        ['fence','Le nettoyage approfondi de l’enclos a été fait ?'],
         ['waterers','La désinfection a été faite ?'],
-        ['feeders','La ration a respecté le plan du cycle ?'],
-        ['shelters','Les abreuvoirs sont propres ?'],
         ['equipment','Le stock a été vérifié ?'],
         ['health','La santé des bêtes a été vérifiée ?']
       ].forEach(function(item){
@@ -158,9 +155,6 @@
           ['1','Non, c’est petit'],['2','Oui, c’est important'],['3','Oui, urgence']
         ]});
       });
-      if (['fence','waterers','feeders','shelters','equipment','health'].some(function(item){return answers['facility_'+item]==='NON';})) {
-        questions.push({key:'facility_problem',type:'text',label:'Quel problème faut-il signaler ?'});
-      }
     }
     if (dueWeighings !== undefined && dueWeighings !== null) {
       if (!Array.isArray(dueWeighings) || dueWeighings.some(function(id,index){
@@ -341,7 +335,7 @@
         if (answers[field] === 'NON' && resolution !== 'done' && resolution !== 'third_party') outstanding.push(field);
       });
     }
-    ['facility_fence','facility_waterers','facility_feeders','facility_shelters','facility_equipment','facility_health'].forEach(function(field) {
+    ['facility_waterers','facility_equipment','facility_health'].forEach(function(field) {
       var resolution = answers.resolutions && answers.resolutions[field];
       if (answers[field] === 'NON' && resolution !== 'done' && resolution !== 'third_party') outstanding.push(field);
     });
@@ -483,13 +477,11 @@
     ['morning','afternoon','evening','water','enclosure','incident'].forEach(function(field){
       if (['OUI','NON'].indexOf(answers[field])<0) throw new RangeError('Réponse quotidienne incomplète');
     });
-    var description='';
     if (answers.incident==='OUI') {
       if (typeof answers.incidentId!=='string' || !answers.incidentId.trim()
         || typeof answers.incidentDescription!=='string' || !answers.incidentDescription.trim()) {
         throw new RangeError('Description de l’incident requise');
       }
-      description=answers.incidentId.trim()+': '+answers.incidentDescription.trim();
     }
     return [
       ('0'+date.getUTCDate()).slice(-2)+'/'+('0'+(date.getUTCMonth()+1)).slice(-2)+'/'+date.getUTCFullYear(),
@@ -498,7 +490,7 @@
       answers.water,
       answers.enclosure,
       answers.incident,
-      description
+      answers.incident==='OUI'?'Voir onglet Incidents':''
     ];
   }
 
@@ -556,25 +548,18 @@
   function sopChecklistRow(day, answers) {
     parseDay(day);
     answers=answers||{};
-    var keys=['facility_fence','facility_waterers','facility_feeders','facility_shelters','facility_equipment','facility_health'];
+    var keys=['facility_waterers','facility_equipment','facility_health'];
     var values=keys.map(function(key){
       if (['OUI','NON'].indexOf(answers[key])<0) throw new RangeError('Checklist SOP incomplète');
       return answers[key];
     });
-    var fieldLabels=['Nettoyage approfondi enclos','Désinfection','Ration conforme au plan','Abreuvoirs propres','Stock','Santé'];
-    var problemItems=[];
-    keys.forEach(function(key,index){
+    keys.forEach(function(key){
       if (answers[key]!=='NON') return;
       if (['1','2','3'].indexOf(answers[key+'_severity'])<0) throw new RangeError('Niveau d’urgence manquant');
-      problemItems.push(fieldLabels[index]+' (urgence '+answers[key+'_severity']+')');
     });
-    var hasProblem=values.indexOf('NON')>=0;
-    var problem=String(answers.facility_problem||'').trim();
-    if (hasProblem&&!problem) throw new RangeError('Description du problème SOP requise');
-    if (problemItems.length) problemItems.push(problem);
     return [
       ('0'+Number(day.slice(8,10))).slice(-2)+'/'+('0'+Number(day.slice(5,7))).slice(-2)+'/'+day.slice(0,4),
-      values[0],values[1],values[2],values[3],values[4],values[5],problemItems.join('; ')
+      values[0],values[1],values[2]
     ];
   }
 

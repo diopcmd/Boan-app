@@ -3,9 +3,9 @@
 const {normalizeSheetDay}=require('./parcours-projection.cjs');
 
 const BOUNDS={
-  Fiche_Quotidienne:{start:4,end:500,lastColumn:'G'},
+  Fiche_Quotidienne:{start:5,end:9999,lastColumn:'G'},
   Hebdomadaire:{start:4,end:200,lastColumn:'H'},
-  SOP_Check:{start:4,end:200,lastColumn:'H'},
+  SOP_Check:{start:4,end:200,lastColumn:'D'},
   Stock_Nourriture:{start:5,end:500,lastColumn:'G'},
   Incidents:{start:5,end:200,lastColumn:'G'}
 };

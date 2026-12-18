@@ -37,14 +37,16 @@ assert.equal(gerantParcours.protocolTasks('2026-10-04','2026-10-01',['SIM01'],[
 assert.equal(gerantParcours.cycleWeekNumber('2026-10-01','2026-10-02'),1);
 assert.equal(gerantParcours.cycleWeekNumber('2026-10-01','2026-10-05'),2);
 assert.throws(()=>gerantParcours.scheduledChecks('2026-02-30'),RangeError);
-assert.equal(gerantParcours.sopDue('2026-12-14','2026-12-01',['01/12/2026']),false,'Checklist is not due at J+13');
-assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',['01/12/2026']),true,'Checklist is due at J+14');
-assert.equal(gerantParcours.sopDue('2026-12-16','2026-12-01',['15/12/2026']),false,'A completed checklist is not due again the next day');
-assert.equal(gerantParcours.sopDue('2026-12-29','2026-12-01',['15/12/2026']),true,'The next checklist is due 14 days after completion');
-assert.equal(gerantParcours.sopDue('2027-01-01','2026-12-01',['25/12/2026']),false,'The first of the month does not override the 14-day interval');
+assert.equal(gerantParcours.sopDue('2026-12-14','2026-12-01',['14/12/2026']),false,'A checklist already recorded today is not due again');
+assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',['14/12/2026']),true,'The checklist is due again the following day');
+assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-14',['13/12/2026']),true,'A prior-cycle checklist does not satisfy today’s check');
+assert.equal(gerantParcours.sopDue('2026-12-16','2026-12-01',['15/12/2026']),true,'A completed checklist is due again the next day');
+assert.equal(gerantParcours.sopDue('2026-12-29','2026-12-01',['15/12/2026']),true,'A previous checklist does not defer a daily check');
+assert.equal(gerantParcours.sopDue('2027-01-01','2026-12-01',['25/12/2026']),true,'A previous-month checklist does not defer a daily check');
 assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',['16/12/2026','01/12/2026']),true,'A later checklist cannot close an earlier day');
 assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',[]),true,'No recorded checklist requires an initial one');
 assert.throws(()=>gerantParcours.sopDue('2026-12-15','2026-12-01',['invalid']),RangeError);
+assert.throws(()=>gerantParcours.sopDue('2026-12-15','2026-12-01',['2026-02-30']),RangeError);
 assert.equal(gerantParcours.previousDraftDay('2026-10-01#1','2026-10-02',{days:{}}),null);
 assert.equal(gerantParcours.previousDraftDay('2026-10-01#1','2026-10-02',{days:{'2026-10-01#1|2026-10-01':{status:'brouillon'}}}),'2026-10-01');
 assert.equal(gerantParcours.previousDraftDay('2026-10-01#1','2026-10-02',{days:{'2026-10-01#1|2026-10-01':{status:'termine'}}}),null);
@@ -58,18 +60,23 @@ assert.equal(dailyQuestions[10].key,'incidentDescription');
 assert.equal(dailyQuestions[10].type,'text');
 assert.equal(gerantParcours.dailyQuestions({incident:'NON'},['SIM01']).length,7);
 assert.throws(()=>gerantParcours.dailyQuestions({},['SIM01','']),TypeError);
-assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-03').length,7,'An ordinary day contains only the daily questions');
+assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-03',[],[],false).length,7,
+  'A completed SOP check is not asked twice on the same day');
 assert.ok(!gerantParcours.questionsForDay({},['SIM01'],'2026-10-03',[],[],false).some(question=>question.key.indexOf('facility_')===0),
-  'A daily response does not include SOP controls before their 14-day due date');
+  'A daily response omits SOP controls when the SOP source says today is already complete');
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-02').length,10,'Friday includes the weekly questions');
-assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-05-01').length,10,'The first of the month does not add periodic SOP questions');
-assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-05-01',[],[],true).length,16,
-  'A due SOP check is added to, not substituted for, the daily and weekly questions');
-assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-12-15',[],[],true).filter(q=>q.key.indexOf('facility_')===0).length,6);
+assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-05-01',[],[],true).length,13,
+  'A daily SOP check is included on the first of the month');
+assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-03',[],[],true).length,10,
+  'A daily SOP check is added to ordinary daily questions');
+assert.deepEqual(gerantParcours.questionsForDay({},['SIM01'],'2026-12-15',[],[],true)
+  .filter(q=>q.key.indexOf('facility_')===0).map(q=>q.key),['facility_waterers','facility_equipment','facility_health']);
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2027-01-01',[],[],false).filter(q=>q.key.indexOf('facility_')===0).length,0);
-const damagedFacilities=gerantParcours.questionsForDay({facility_fence:'NON'},['SIM01'],'2026-10-01',[],[],true);
-assert.ok(damagedFacilities.some(question=>question.key==='facility_fence_severity'),'A damaged installation requires its severity');
-assert.ok(!gerantParcours.questionsForDay({facility_fence:'NON_VERIFIE'},['SIM01'],'2026-10-01',[],[],true).some(question=>question.key==='facility_fence_severity'));
+const damagedFacilities=gerantParcours.questionsForDay({facility_equipment:'NON'},['SIM01'],'2026-10-01',[],[],true);
+assert.ok(damagedFacilities.some(question=>question.key==='facility_equipment_severity'),'A failed stock check requires its severity');
+assert.ok(!gerantParcours.questionsForDay({facility_equipment:'NON_VERIFIE'},['SIM01'],'2026-10-01',[],[],true).some(question=>question.key==='facility_equipment_severity'));
+assert.ok(!gerantParcours.questionsForDay({facility_fence:'NON'},['SIM01'],'2026-10-01',[],[],true)
+  .some(question=>question.key==='facility_fence'),'Removed SOP checks are not asked again');
 const weighingFixture=[{id:'SIM01',date:'30/10/2026',poids:307,method:'ESTIMÉE',cycleStart:'2026-10-01'},
   {id:'SIM02',date:'30/09/2026',poids:500},{id:'SIM03',date:'01/11/2026',poids:300}];
 assert.deepEqual(gerantParcours.weighingStatus('2026-10-30','2026-10-01',30,['SIM01','SIM02','SIM03'],weighingFixture).due,[]);
@@ -170,13 +177,13 @@ assert.deepEqual(gerantParcours.weeklyFicheRow('2026-10-02',{headcount:'3',weekl
   ['Semaine 1','3','OUI','','NON','OUI','',''],'Weekly answers map to the existing Hebdomadaire columns without filling stock');
 assert.throws(()=>gerantParcours.weeklyFicheRow('2026-10-03',{headcount:'3',weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',weekNumber:1}),/vendredi/);
 assert.deepEqual(gerantParcours.sopChecklistRow('2026-12-15',{
-  facility_fence:'OUI',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'
-}),['15/12/2026','OUI','OUI','OUI','OUI','OUI','OUI',''],'Periodic answers map to the existing SOP_Check columns');
+  facility_waterers:'OUI',facility_equipment:'OUI',facility_health:'OUI'
+}),['15/12/2026','OUI','OUI','OUI'],'Daily answers map to the remaining SOP_Check columns');
 assert.deepEqual(gerantParcours.sopChecklistRow('2026-12-15',{
-  facility_fence:'NON',facility_fence_severity:'3',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI',facility_problem:'Clôture cassée'
-}),['15/12/2026','NON','OUI','OUI','OUI','OUI','OUI','Nettoyage approfondi enclos (urgence 3); Clôture cassée']);
+  facility_waterers:'NON',facility_waterers_severity:'3',facility_equipment:'OUI',facility_health:'OUI'
+}),['15/12/2026','NON','OUI','OUI'],'The SOP sheet stores only its remaining checks');
 assert.throws(()=>gerantParcours.sopChecklistRow('2026-12-15',{
-  facility_fence:'NON',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'
+  facility_waterers:'OUI',facility_equipment:'NON',facility_health:'OUI'
 }),/Niveau d’urgence manquant/);
 assert.deepEqual(projectParcoursEntry(['fixture_projection_daily_01','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers})]),[
   {sheet:'Fiche_Quotidienne',range:'Fiche_Quotidienne!A:G',key:'2026-10-03',values:['03/10/2026','3','OUI','OUI','OUI','NON','']}
@@ -184,21 +191,21 @@ assert.deepEqual(projectParcoursEntry(['fixture_projection_daily_01','2026-10-01
 const projectedFriday=projectParcoursEntry(['fixture_projection_weekly_01','2026-10-01#1','2026-10-02','termine',JSON.stringify({answers:fridayAnswers})]);
 assert.deepEqual(projectedFriday.map(item=>item.sheet),['Fiche_Quotidienne','Hebdomadaire']);
 assert.deepEqual(projectedFriday[1].values,['Semaine 1','3','OUI','','NON','OUI','','']);
-const periodicAnswers={...dailyAnswers,weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',facility_fence:'OUI',facility_waterers:'OUI',facility_feeders:'OUI',facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'};
+const dailySopAnswers={...dailyAnswers,weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',facility_waterers:'OUI',facility_equipment:'OUI',facility_health:'OUI'};
 assert.equal(gerantParcours.completionResult(dailyAnswers,{day:'2026-12-15',animals:['SIM01','SIM02','SIM03'],sopDue:true}),null,
   'A due checklist must be completed before the daily report');
-assert.deepEqual(gerantParcours.completionResult(periodicAnswers,{day:'2026-12-15',animals:['SIM01','SIM02','SIM03'],sopDue:true}),
+assert.deepEqual(gerantParcours.completionResult(dailySopAnswers,{day:'2026-12-15',animals:['SIM01','SIM02','SIM03'],sopDue:true}),
   {status:'complete',points:4});
-assert.deepEqual(projectParcoursEntry(['fixture_sop_fortnight_001','2026-12-01#1','2026-12-15','termine',JSON.stringify({answers:periodicAnswers,sopDue:true})])
+assert.deepEqual(projectParcoursEntry(['fixture_sop_daily_001','2026-12-01#1','2026-12-15','termine',JSON.stringify({answers:dailySopAnswers,sopDue:true})])
   .map(item=>item.sheet),['Fiche_Quotidienne','SOP_Check'],'A due checklist projects on a non-monthly date');
-assert.deepEqual(projectParcoursEntry(['fixture_sop_not_due_0001','2027-01-01#1','2027-01-01','termine',JSON.stringify({answers:fridayAnswers,sopDue:false})])
-  .map(item=>item.sheet),['Fiche_Quotidienne','Hebdomadaire'],'An unscheduled checklist must not be invented on the first');
+assert.deepEqual(projectParcoursEntry(['fixture_sop_already_done_001','2027-01-01#1','2027-01-01','termine',JSON.stringify({answers:fridayAnswers,sopDue:false})])
+  .map(item=>item.sheet),['Fiche_Quotidienne','Hebdomadaire'],'Projection follows the explicit daily SOP status');
 const projectedDailyAfterSop=projectParcoursEntry(['fixture_sop_daily_after_01','2026-12-15#1','2026-12-16','termine',
-  JSON.stringify({answers:dailyAnswers,sopDue:false})]);
-assert.deepEqual(projectedDailyAfterSop.map(item=>item.sheet),['Fiche_Quotidienne'],
-  'The daily sheet is still written when the periodic SOP is not due');
+  JSON.stringify({answers:dailySopAnswers,sopDue:true})]);
+assert.deepEqual(projectedDailyAfterSop.map(item=>item.sheet),['Fiche_Quotidienne','SOP_Check'],
+  'The next day can write another SOP checklist after yesterday’s check');
 assert.deepEqual(projectParcoursEntry(['fixture_projection_periodic_01','2026-05-01#1','2026-05-01','termine',
-  JSON.stringify({answers:periodicAnswers,sopDue:true})]).map(item=>item.sheet),['Fiche_Quotidienne','Hebdomadaire','SOP_Check']);
+  JSON.stringify({answers:dailySopAnswers,sopDue:true})]).map(item=>item.sheet),['Fiche_Quotidienne','Hebdomadaire','SOP_Check']);
 const projectedIncident=projectParcoursEntry(['fixture_projection_incident_01','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:{...dailyAnswers,
   incident:'OUI',incidentType:'sante',incidentId:'SIM01',incidentSeverity:'2',incidentDescription:'Bête blessée'}})]);
 assert.deepEqual(projectedIncident.map(item=>item.sheet),['Fiche_Quotidienne','Incidents']);
@@ -242,7 +249,8 @@ assert.deepEqual(gerantParcours.dailyFicheRow('2026-10-03',dailyAnswers),['03/10
 assert.deepEqual(gerantParcours.dailyFicheRow('2026-10-03',{...dailyAnswers,afternoon:'NON',resolutions:{afternoon:'third_party'}}),
   ['03/10/2026','3','NON','OUI','OUI','NON',''],'Any missed meal maps to the existing single nourris field');
 assert.deepEqual(gerantParcours.dailyFicheRow('2026-10-03',{...dailyAnswers,incident:'OUI',incidentId:'SIM01',incidentDescription:'Bête blessée'}),
-  ['03/10/2026','3','OUI','OUI','OUI','OUI','SIM01: Bête blessée']);
+  ['03/10/2026','3','OUI','OUI','OUI','OUI','Voir onglet Incidents'],
+  'Incident details are recorded once in Incidents; the daily sheet only points to the register');
 assert.deepEqual(gerantParcours.incidentFicheRow('2026-10-03',{incident:'OUI',incidentId:'SIM01',incidentType:'sante',incidentSeverity:'2',incidentDescription:'Bête blessée'}),
   ['03/10/2026','SIM01','Bête malade ou blessée','2','Bête blessée','','NON']);
 assert.deepEqual(gerantParcours.incidentFicheRow('2026-10-03',{incident:'OUI',incidentId:'SIM01',incidentType:'deces',incidentSeverity:'3',incidentDescription:'Signalé à la RGA'}),
@@ -358,7 +366,7 @@ for (const name of [
   '_venteCnaasTaskKey', '_venteCnaasMatches', '_taskBelongsToCurrentCycle', '_cloneVenteCnaasTask', '_mergeVenteCnaasTasks', '_getVenteCnaasTasks', '_getVenteCnaasPendingTasks', '_queueVenteCnaasTask', '_resolveVenteCnaasTaskRowIndex', '_updateVenteCnaasTaskInSheet', '_markVenteCnaasDone',
   'ensureTypedWeighingSheet',
   '_replayOfflineWrite', '_offlinePendingResult', 'appendRow',
-  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopWithinInterval', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
+  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
@@ -1026,6 +1034,17 @@ function checkFiche() {
   assert.equal(context._ficheValidationError({...complete,nourris:'NON',incident:'OUI'}),'');
 }
 
+async function checkIncidentDescriptionRequired() {
+  const previous={S:context.S,r:context.r};
+  context.S={user:'gerant',fin:{type:'Eau',desc:'  '},msg:''};
+  context.r=()=>{};
+  const result=await context.doSubmit('inc');
+  assert.equal(result,undefined);
+  assert.equal(context.S.msg,'err:Décrire brièvement l’incident');
+  context.S=previous.S;
+  context.r=previous.r;
+}
+
 async function checkFieldBounds() {
   context.CYCLE = {dateDebut:'2026-10-01',nbBetes:2,poidsDepart:270,alimentTypes:['Ripas'],betes:[
     {id:'B01',dateIntro:'2026-10-01',poidsEntree:270},
@@ -1067,9 +1086,9 @@ async function checkFieldBounds() {
   context.addStockLigne('corriger');
   assert.equal(context.S.fst.mvts.length,1);
   assert.equal(context.S.fst.mvts[0].kg,0);
-  const sop={date:'2026-10-27',net:'OUI',des:'NON',rat:'OUI',eau:'OUI',stk:'OUI',san:'OUI'};
+  const sop={date:'2026-10-27',des:'NON',stk:'OUI',san:'OUI'};
   assert.equal(context._sopValidationError(sop),'');
-  for (const field of ['net','des','rat','eau','stk','san']) assert.ok(context._sopValidationError({...sop,[field]:''}));
+  for (const field of ['des','stk','san']) assert.ok(context._sopValidationError({...sop,[field]:''}));
   assert.ok(context._sopValidationError({...sop,date:'2027-01-01'}));
   context.S={user:'gerant'};
   assert.equal(context._bilanValidationError({nb:2,stk:'',sem:'2'}),'','Gerant may submit a weekly report without entering stock');
@@ -1504,19 +1523,23 @@ async function checkSopRouting() {
 }
 
 function checkSopDashboardBoundary() {
-  assert.equal(context._sopWithinInterval(13),true);
-  assert.equal(context._sopWithinInterval(14),false);
-  assert.equal(context._sopWithinInterval(15),false);
+  assert.equal(context._sopDoneToday(0),true);
+  assert.equal(context._sopDoneToday(1),false);
+  assert.equal(context._sopDoneToday(14),false);
+  assert.equal(context._sopDoneToday(null),false);
   const previous={cycle:context.CYCLE,history:context.HISTORY,now:context._nowDakar};
   try {
     context._nowDakar=()=>({year:2026,month:12,day:18});
     context.CYCLE={_lastSopDate:'01/12/2026'};
     context.HISTORY=[{type:'sante',date:'18/12/2026',sopLabel:'Soin vétérinaire'}];
-    assert.equal(context.joursSince('sop'),17,'A veterinary protocol act must not reset the checklist interval');
-    assert.equal(context.sopDejaFait(),false,'The periodic checklist remains due without a checklist row');
+    assert.equal(context.joursSince('sop'),17,'A veterinary protocol act must not count as a checklist submission');
+    assert.equal(context.sopDejaFait(),false,'Today’s checklist remains due without a checklist row');
     context.HISTORY=[{type:'sop',date:'15/12/2026'}];
-    assert.equal(context.joursSince('sop'),3,'Only a confirmed checklist resets the interval');
-    assert.equal(context.sopDejaFait(),true);
+    assert.equal(context.joursSince('sop'),3,'The checklist history remains available to dashboards');
+    assert.equal(context.sopDejaFait(),false,'Yesterday’s checklist does not satisfy today’s check');
+    context.HISTORY=[{type:'sop',date:'18/12/2026'}];
+    assert.equal(context.joursSince('sop'),0);
+    assert.equal(context.sopDejaFait(),true,'A confirmed checklist satisfies today’s check');
   } finally {
     context.CYCLE=previous.cycle;
     context.HISTORY=previous.history;
@@ -1586,14 +1609,14 @@ function checkCycleResetClearsSubmissions() {
   const lsSet=context.lsSet;
   context.lsSet=(key,value)=>{store[key]=value;};
   context.CYCLE=Object.assign({},context.CYCLE,{_lastFicheDate:'27/10/2026',_lastBilanSem:'9',_lastSopDate:'27/10/2026',_lastStockDate:'x',_lastPeseeDate:'x',_lastIncDate:'x',_lastSanteDate:'x'});
-  context.S=Object.assign({},context.S,{fi:{date:'2026-10-27',nb:'3',desc:'ancien'},fb:{sem:'9',msg:'ancien'},_sopInlineData:{a:1}});
+  context.S=Object.assign({},context.S,{fi:{date:'2026-10-27',nb:'3'},fb:{sem:'9',msg:'ancien'},_sopInlineData:{a:1}});
   context.WEIGHING_UI={mode:'tape',message:'old',history:{id:'OLD-1',records:[{weight:307}],requestId:7}};
   context._clearCycleActivityMarkers();
   context._resetCycleForms();
   context.lsSet=lsSet;
   for (const key of ['_lastFicheDate','_lastBilanSem','_lastSopDate','_lastStockDate','_lastPeseeDate','_lastIncDate','_lastSanteDate']) assert.equal(context.CYCLE[key],'');
   assert.equal(store.last_fiche,null);
-  assert.equal(context.S.fi.desc,'');
+  assert.equal(Object.prototype.hasOwnProperty.call(context.S.fi,'desc'),false);
   assert.equal(context.S.fi.nb,'');
   assert.equal(context.S.fb.sem,'');
   assert.equal(Object.keys(context.S._sopInlineData).length,0);
@@ -1837,6 +1860,12 @@ async function checkTreasuryLedger() {
   assert.match(rendered,/Pool commun disponible/);
   assert.match(rendered,/Consommé/);
   assert.match(rendered,/Date réelle/);
+  assert.match(rendered,/<details class="treasury-card" style="margin-bottom:12px" ontoggle="TREASURY_LEDGER_STATE.envelopesOpen=this.open"><summary[^>]*>Suivi des enveloppes/,
+    'Monthly envelope tracking is independently collapsible');
+  assert.match(rendered,/<details class="treasury-card" style="margin-top:12px" ontoggle="TREASURY_LEDGER_STATE.journalOpen=this.open"><summary[^>]*>Journal du mois/,
+    'The monthly ledger is independently collapsible');
+  assert.doesNotMatch(rendered,/<details class="treasury-card"[^>]* open>/,
+    'The detailed treasury sections start collapsed');
   assert.doesNotMatch(rendered,/Épargnes réservées au Fondateur/,'RGA must not see the founder-only savings section');
   assert.match(rendered,/Enregistrer une dépense réelle/,'RGA can access operational expense entry');
   context.S={user:'fondateur'};
@@ -1844,6 +1873,11 @@ async function checkTreasuryLedger() {
   assert.match(founderRender,/Budgétisation/);
   assert.match(founderRender,/Épargnes réservées au Fondateur/);
   assert.match(founderRender,/Consommé au démarrage/);
+  context.TREASURY_LEDGER_STATE.envelopesOpen=true;
+  const expandedEnvelopes=context._treasuryRender();
+  assert.ok(expandedEnvelopes.includes('TREASURY_LEDGER_STATE.envelopesOpen=this.open" open>'));
+  assert.ok(!expandedEnvelopes.includes('TREASURY_LEDGER_STATE.journalOpen=this.open" open>'),
+    'Envelope and journal disclosures keep independent state');
   const sale=(date,amount,mode)=>[date,'B01','','','',amount,'','',mode];
   const salesRows=[sale('30/11/2026',900000,'CASH'),sale('01/12/2026',200000,'CASH'),
     sale('17/12/2026',40000,'MOBILE_MONEY'),sale('17/12/2026',90000,'CREDIT'),sale('19/12/2026',50000,'CASH')];
@@ -2406,6 +2440,14 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('gerant','G','Stock_Nourriture!A5:G500','write',{values:['bad range']}).ok,false);
   assert.equal(authorize('gerant','G','Incidents!A5:G5','batchUpdateValues',{data:[{range:'Incidents!A5:G5',values:[['01/10/2026','SIM-B01','Fixture','1','','','OUI']]}]}).ok,true);
   assert.equal(authorize('gerant','G','Incidents!A1:G500','batchUpdateValues',{data:[{range:'Incidents!A1:G500',values:[['overwrite headers']]}]}).ok,false);
+  const dailyFiche=['02/10/2026','4','OUI','OUI','OUI','NON',''];
+  assert.equal(authorize('gerant','G','Fiche_Quotidienne!A5:G5','write',{values:dailyFiche}).ok,true,
+    'Gérant writes daily data below the row-4 header');
+  assert.equal(authorize('gerant','G','Fiche_Quotidienne!A4:G4','write',{values:dailyFiche}).ok,false,
+    'Gérant cannot overwrite the row-4 header');
+  const sopRow=['01/10/2026','OUI','NON','OUI'];
+  assert.equal(authorize('gerant','G','SOP_Check!A4:D4','write',{values:sopRow}).ok,true,'Gérant can write the reduced SOP checklist');
+  assert.equal(authorize('gerant','G','SOP_Check!A4:H4','write',{values:sopRow}).ok,false,'SOP writes cannot extend beyond the remaining four columns');
   assert.equal(authorize('gerant','F','KPI_Mensuels!A4','write',{values:['01/10/2026','','',40,'','','','','','','']}).ok,false,'Gérant cannot write a stock KPI');
   assert.equal(authorize('gerant','F','KPI_Mensuels!A4','write',{values:['01/10/2026','','','','','','',9999999,'','','']}).ok,false,'Gérant cannot inject treasury into KPI_Mensuels');
   assert.equal(authorize('gerant','F','KPI_Mensuels!A4','write',{values:['01/10/2026','VENTE_SIM-B01','1','','','','',9999999,'','','Vente']}).ok,false,'Gérant cannot inject a sale/treasury KPI row');
@@ -2872,7 +2914,7 @@ async function checkSheetsHandlerProjection() {
     if(range==='Ventes_Betes!A4:K') return {ok:true,json:async()=>({values:[]})};
     var sheet=range.split('!')[0];
     if(options && options.method==='PUT') {
-      const match=/^(Fiche_Quotidienne|Hebdomadaire|SOP_Check|Incidents|Stock_Nourriture)!A(\d+):[GH]\2$/.exec(range);
+      const match=/^(Fiche_Quotidienne|Hebdomadaire|SOP_Check|Incidents|Stock_Nourriture)!A(\d+):[DGH]\2$/.exec(range);
       if (!match) throw new Error('Unexpected simulated overwrite: '+range);
       if (sheet==='Fiche_Quotidienne'&&failNextFichePut==='before') {failNextFichePut='';return {ok:false,json:async()=>({error:{message:'Simulated failure'}})};}
       if (!manager&&sheet==='Incidents'&&failFounderIncidentPut==='before') {
@@ -2942,7 +2984,7 @@ async function checkSheetsHandlerProjection() {
   assert.equal((await sendJournal(completeB)).status,409,'A second finish after the first is visible must be rejected');
   assert.equal(projectedSheetRows.Fiche_Quotidienne.length,1,'One completed day projects one existing fiche row');
   assert.equal(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').length,2);
-  assert.ok(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').every(item=>item.range==='Fiche_Quotidienne!A4:G4'),
+  assert.ok(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').every(item=>item.range==='Fiche_Quotidienne!A5:G5'),
     'Both workbooks must receive the report inside their operational table, not a Google-detected append location');
   assert.deepEqual(managerSheetRows.Fiche_Quotidienne,projectedSheetRows.Fiche_Quotidienne,'The manager workbook receives the same daily report');
   const founderDraft=['fixture_founder_manager_draft','2026-12-15#2','2026-12-15','brouillon',JSON.stringify({answers:dailyAnswers})];
@@ -3044,8 +3086,8 @@ async function checkSheetsHandlerProjection() {
   assert.ok(!journalRows.some(row=>row[0]===duplicateWeekEvent[0]));
   projectedSheetRows.Hebdomadaire=projectedSheetRows.Hebdomadaire.filter(row=>row[0]!==duplicateWeek);
   const monthlyFinal=['fixture_event_monthly_projection_01','2026-04-01#1','2026-05-01','termine',JSON.stringify({answers:{...dailyAnswers,
-    weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',facility_fence:'OUI',facility_waterers:'OUI',facility_feeders:'OUI',
-    facility_shelters:'OUI',facility_equipment:'OUI',facility_health:'OUI'},sopDue:true,reward:{status:'complete',points:4}})];
+    weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',facility_waterers:'OUI',facility_equipment:'OUI',
+    facility_health:'OUI'},sopDue:true,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(monthlyFinal)).status,200);
   assert.equal(projectedSheetRows.SOP_Check.length,1);
   const scoreSeed=['fixture_score_seed_00001','2026-12-13#1','2026-12-13','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
@@ -3402,10 +3444,10 @@ async function checkParcoursSheetWriter() {
   assert.equal(fullWrites,0);
   assert.equal((await writeParcoursProjections({...fullOptions,projections:[{...incidentProjection,values:fullIncidentRows[195]}]})).ok,true,
     'An existing row can still be acknowledged when the table is full');
-  for (const [sheet,start,lastColumn] of [['Fiche_Quotidienne',4,'G'],['Incidents',5,'G'],['Hebdomadaire',4,'H'],['SOP_Check',4,'H']]) {
+  for (const [sheet,start,lastColumn] of [['Fiche_Quotidienne',5,'G'],['Incidents',5,'G'],['Hebdomadaire',4,'H'],['SOP_Check',4,'D']]) {
     const values=sheet==='Hebdomadaire'?['Semaine 3','3','OUI','','NON','OUI','','']
       :sheet==='Incidents'?incidentProjection.values
-      :sheet==='SOP_Check'?['03/10/2026','OUI','OUI','OUI','OUI','OUI','OUI','']:projection.values;
+      :sheet==='SOP_Check'?['03/10/2026','OUI','NON','OUI']:projection.values;
     const rows=[['Autre ligne'],['','Note existante'],[],['Autre ligne conservée']];
     const before=JSON.stringify(rows);
     const writes=[];
@@ -3426,7 +3468,7 @@ async function checkParcoursSheetWriter() {
   }
   for (const sheet of ['Fiche_Quotidienne','Incidents','SOP_Check']) {
     const values=sheet==='Incidents'?incidentProjection.values
-      :sheet==='SOP_Check'?['03/10/2026','OUI','OUI','OUI','OUI','OUI','OUI','']:projection.values;
+      :sheet==='SOP_Check'?['03/10/2026','OUI','NON','OUI']:projection.values;
     const existing=['2026-10-03',...values.slice(1)];
     let written=0;
     const result=await writeParcoursProjections({...singleOptions,projections:[{sheet,key:'typed-date',values}],
@@ -4622,10 +4664,12 @@ async function checkGerantMonitor() {
     context.S.user='fondateur';
     context.todayISO=()=> '2026-10-05';
     context.BoanGerantParcours.questionnaireDay=()=> '2026-10-05';
+    context.S._managerDetailsOpen={};
     let monitorRows=[
       ['fixture_monitor_oldest_01','2026-10-01#1','2026-10-01','brouillon',JSON.stringify({answers:{water:'NON'}})],
       ['fixture_monitor_future_01','2026-10-01#1','2026-10-06','brouillon',JSON.stringify({answers:{headcount:'99'}})],
-      ['fixture_monitor_latest_01','2026-10-01#1','2026-10-05','brouillon',JSON.stringify({answers:{headcount:'4'}})],
+      ['fixture_monitor_latest_01','2026-10-01#1','2026-10-05','brouillon',JSON.stringify({answers:{
+        headcount:'4',incident:'OUI',incidentDescription:'<script>today</script>'}})],
       ['fixture_monitor_other_001','2026-09-01#1','2026-10-04','brouillon',JSON.stringify({answers:{headcount:'88'}})],
       ['fixture_monitor_older_001','2026-10-01#1','2026-10-03','brouillon',JSON.stringify({answers:{
         incident:'OUI',incidentDescription:'<script>test</script>',water:'NON'}})]
@@ -4637,39 +4681,28 @@ async function checkGerantMonitor() {
       return context._parcoursMonitorHtml();
     }
     const compact=await reloadMonitor();
-    const historyStart=compact.indexOf('<details class="manager-history"');
-    assert.ok(historyStart>0);
-    assert.equal((compact.slice(0,historyStart).match(/<details class="manager-report"/g)||[]).length,1,
-      'Only the latest day is outside the nested history');
-    assert.match(compact.slice(0,historyStart),/<details class="manager-report" open[^>]*><summary>05\/10\/2026/);
-    assert.equal((compact.match(/<details class="manager-report" open/g)||[]).length,1,
-      'Older responses are collapsed by default');
-    assert.match(compact.slice(historyStart),/<details class="manager-history" ontoggle="[^"]*"><summary>Historique du cycle · 2 fiches<span class="manager-report-attention">Incident signalé · Action à suivre<\/span>/,
-      'History starts collapsed and keeps the deduplicated warnings visible');
-    assert.ok(compact.indexOf('03/10/2026')<compact.indexOf('01/10/2026 ·'),
-      'All earlier days of the cycle are ordered newest first, even before yesterday');
+    assert.equal((compact.match(/<details class="manager-report"/g)||[]).length,1,
+      'The dashboard displays only the current day’s report');
+    assert.match(compact,/<details class="manager-report" open[^>]*><summary>05\/10\/2026/);
+    assert.ok(compact.includes('Fiche du jour'));
+    assert.ok(!compact.includes('class="manager-history"')&&!compact.includes('01/10/2026 ·')&&!compact.includes('03/10/2026 ·'),
+      'Previous reports are not shown on the dashboard');
     assert.ok(!compact.includes('Bêtes comptées: 99')&&!compact.includes('Bêtes comptées: 88'),
       'Future entries and entries from another cycle are excluded');
-    assert.ok(compact.includes('&lt;script&gt;test&lt;/script&gt;')&&!compact.includes('<script>test</script>'),
-      'Answers in the newly accessible history remain escaped');
-    context.S._managerHistoryOpen='2026-10-01#1';
-    context.S._managerDetailsOpen={'2026-10-01#1|2026-10-05':false,'2026-10-01#1|2026-10-01':true};
+    assert.ok(compact.includes('&lt;script&gt;today&lt;/script&gt;')&&!compact.includes('<script>today</script>'),
+      'Today’s answers remain escaped');
+    context.S._managerDetailsOpen={'2026-10-01#1|2026-10-05':false};
     const reopened=await reloadMonitor();
-    assert.ok(reopened.includes('<details class="manager-history" open'),'History stays open after a refresh');
-    assert.match(reopened,/<details class="manager-report" open[^>]*><summary>01\/10\/2026/);
-    assert.doesNotMatch(reopened,/<details class="manager-report" open[^>]*><summary>05\/10\/2026/);
-    context.S._managerDetailsOpen={};context.S._managerHistoryOpen='2026-09-01#1';
+    assert.doesNotMatch(reopened,/<details class="manager-report" open[^>]*><summary>05\/10\/2026/,
+      'The current day’s disclosure state survives a refresh');
+    context.S._managerDetailsOpen={};
     monitorRows=monitorRows.filter(row=>row[2]!=='2026-10-05');
     const lastAvailable=await reloadMonitor();
-    assert.match(lastAvailable,/<details class="manager-report" open[^>]*><summary>03\/10\/2026/,
-      'The last available response is shown even without a response today or yesterday');
-    assert.ok(!lastAvailable.includes('<details class="manager-history" open'),'History state is scoped to the current cycle');
-    monitorRows=monitorRows.filter(row=>row[2]==='2026-10-01');
-    const single=await reloadMonitor();
-    assert.ok(single.includes('01/10/2026 ·')&&!single.includes('class="manager-history"'),
-      'A single response needs no empty history disclosure');
+    assert.ok(lastAvailable.includes('Aucune fiche du gérant synchronisée pour aujourd’hui.'),
+      'Yesterday’s report is not shown in place of today’s');
+    assert.ok(!lastAvailable.includes('03/10/2026 ·')&&!lastAvailable.includes('01/10/2026 ·'));
     monitorRows=[];
-    assert.ok((await reloadMonitor()).includes('Aucune réponse du gérant synchronisée pour ce cycle.'));
+    assert.ok((await reloadMonitor()).includes('Aucune fiche du gérant synchronisée pour aujourd’hui.'));
   } finally {
     context.GERANT_PARCOURS_ENABLED=previous.enabled;context.GERANT_PARCOURS_MONITOR=previous.monitor;context.S=previous.user;
     context.SID=previous.sid;context.CYCLE=previous.cycle;context.LIVE=previous.live;context.BoanGerantParcours=previous.service;
@@ -4991,7 +5024,7 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkFiche).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -5002,7 +5035,7 @@ checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(check
   console.log('PASS: feed quantities and weighing date/weight/active-animal bounds');
   console.log('PASS: health bounds, SOP completeness and selected weekly summary validation');
   console.log('PASS: SOP checklist routes to health/weighing only after successful submission');
-  console.log('PASS: dashboard SOP status matches the 14-day submission boundary');
+  console.log('PASS: dashboard SOP status matches the daily submission boundary');
   console.log('PASS: dashboard and sidebar reminders use the newest shared/local date');
   console.log('PASS: dashboard distinguishes unknown stock from confirmed zero');
   console.log('PASS: commercial market/feed prices and animal sales reject invalid values and dates');

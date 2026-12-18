@@ -3,7 +3,7 @@
  * ════════════════════════════════════════════════════════════════════
  * VERSION     : Avril 2026
  *
- * SÉCURITÉ    : Ce script ne modifie AUCUNE donnée.
+ * SÉCURITÉ    : Ce script ne modifie AUCUNE valeur.
  *               Il applique uniquement : couleurs, polices, largeurs de
  *               colonnes, formats de nombres, lignes alternées,
  *               mise en forme conditionnelle et notes info-bulles.
@@ -11,7 +11,8 @@
  * UTILISATION :
  *   1. Dans Google Sheets → Extensions → Apps Script
  *   2. Coller ce code dans l'éditeur (remplacer tout le contenu)
- *   3. Sélectionner "formatAllSheets" dans le menu déroulant en haut
+ *   3. Sélectionner "formatFicheQuotidienne" pour corriger uniquement la fiche,
+ *      ou "formatAllSheets" pour tous les onglets
  *   4. Cliquer sur ▶ Exécuter
  *   5. Autoriser les permissions si demandé (1ère fois uniquement)
  *   6. Répéter pour chaque classeur (Fondateur, Gérant, RGA, Fallou)
@@ -24,6 +25,7 @@ var COLOR = {
   headerText : '#FFFFFF',  // Blanc             — texte en-tête
   rowEven    : '#EEF3F9',  // Bleu très clair   — lignes paires
   rowOdd     : '#FFFFFF',  // Blanc             — lignes impaires
+  dataText   : '#53687E',  // Bleu-gris         — texte des lignes de données
   keyBg      : '#E8F0FE',  // Bleu pâle         — colonne clé (Config_App)
   keyText    : '#1E3A5F',  // Bleu marine       — texte clé
   valBg      : '#FFFFFF',  // Blanc             — colonne valeur
@@ -44,7 +46,7 @@ function formatAllSheets() {
   var resp = ui.alert(
     'BOAN — Mise en forme',
     'Ce script va appliquer la mise en forme visuelle à tous les onglets.\n\n' +
-    'Aucune donnée ne sera modifiée.\n\n' +
+    'Aucune valeur ne sera modifiée. La feuille Fiche_Quotidienne peut être étendue à 9999 lignes.\n\n' +
     'Continuer ?',
     ui.ButtonSet.YES_NO
   );
@@ -76,6 +78,20 @@ function formatAllSheets() {
   });
 
   ui.alert('Mise en forme appliquée sur ' + done + ' onglet(s). ✓\n\nConsulte Affichage → Journaux pour voir les erreurs éventuelles.');
+}
+
+function formatFicheQuotidienne() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Fiche_Quotidienne');
+  if (!sheet) throw new Error('Onglet Fiche_Quotidienne introuvable');
+  var ui = SpreadsheetApp.getUi();
+  var response = ui.alert(
+    'BOAN — Fiche quotidienne',
+    'Les valeurs resteront intactes. La feuille peut être étendue à 9999 lignes.\n\nContinuer ?',
+    ui.ButtonSet.YES_NO
+  );
+  if (response !== ui.Button.YES) return;
+  _fmtFicheQuot(sheet);
+  ui.alert('Mise en forme appliquée à Fiche_Quotidienne!A4:G9999.');
 }
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
@@ -246,8 +262,22 @@ function _fmtHistoCycles(sheet) {
 
 // ─── FICHE_QUOTIDIENNE ───────────────────────────────────────────────────────
 function _fmtFicheQuot(sheet) {
-  var table = _formatDataTable(sheet, 4, 7, [100, 80, 80, 80, 110, 130, 230], 40);
-  if (table.dataRows > 0) sheet.getRange(table.dataStart, 1, table.dataRows, 1).setNumberFormat('dd/mm/yyyy');
+  var headerRow = 4, dataStart = 5, lastRow = 9999, numCols = 7;
+  if (sheet.getMaxRows() < lastRow) sheet.insertRowsAfter(sheet.getMaxRows(), lastRow - sheet.getMaxRows());
+  _header(sheet.getRange(headerRow, 1, 1, numCols));
+  sheet.setRowHeight(headerRow,40);
+  sheet.setFrozenRows(headerRow);
+  _widths(sheet, [100, 80, 80, 80, 110, 130, 230]);
+  var data = sheet.getRange(dataStart, 1, lastRow - dataStart + 1, numCols);
+  data.setBackground(COLOR.rowOdd)
+      .setFontColor(COLOR.dataText)
+      .setFontWeight('normal')
+      .setFontSize(10)
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle')
+      .setWrap(true);
+  _border(sheet.getRange(headerRow,1,lastRow-headerRow+1,numCols));
+  sheet.getRange(dataStart,1,lastRow-dataStart+1,1).setNumberFormat('dd/mm/yyyy');
 }
 
 // ─── SOP_CHECK ───────────────────────────────────────────────────────────────

@@ -21,9 +21,9 @@ L'interface guidée donne accès à la ration du jour, sans afficher le relevé 
 - Aliments, formulaire historique Fondateur : quantité vide refusée ; zéro accepté pour un inventaire, pas pour un arrivage ; envois multi-aliments et date future vérifiés. Cet inventaire reste mesuré avant les repas du jour, contrairement aux anciens relevés du soir.
 - Pesée : envoi et calcul du GMQ vérifiés dans le navigateur. Les nouvelles bornes de poids, date et animal actif sont couvertes par les tests automatisés.
 - Santé / Incident : soin, décès confirmé avec exclusion de l'animal actif, création et clôture d'incident testés sur Sheets simulé. Le résultat Santé démarre sur « En cours » ; Décès exige un OUI/NON explicite. Pour G3, Annuler ne produit aucune écriture ; Confirmer enregistre l'incident et le KPI G3. L'écran demande d'appeler la Direction ; cette saisie ne déclenche pas de notification automatique.
-- SOP : six OUI/NON obligatoires, NON accepté. Fréquence confirmée : tous les 14 jours, distincte du calendrier des actes vétérinaires. La checklist confirmée ouvre le soin associé ; les transitions Santé/Pesée et l'échec d'envoi sont couverts par les tests automatisés.
+- SOP : trois réponses OUI/NON obligatoires, NON accepté. Fréquence confirmée : quotidienne, distincte du calendrier des actes vétérinaires. La checklist confirmée ouvre le soin associé ; les transitions Santé/Pesée et l'échec d'envoi sont couverts par les tests automatisés.
 - Bilan : effectif et stock à zéro acceptés ; nourriture, incidents et poids restent facultatifs. La semaine choisie est conservée dans le suivi ; un doublon annulé n'ajoute aucune ligne.
-- Dashboard / Guide : rendu des vues et navigation des sept saisies sans erreur JavaScript ; cinq raccourcis du guide vérifiés. Panneau Aujourd'hui simulé : fiche, SOP, bilan, stock, pesée, incidents et décès cohérents avec les données. SOP due à J+14 ; pesée basée sur la date récente partagée et avertissement dans les 3 derniers jours ; stock nul connu distingué de l'absence de relevé. Vente exclue du calcul de mortalité. La Synthèse Stock affiche l’inventaire de référence, la consommation planifiée cumulée, le restant estimé et la ration prévue/jour par aliment, sans mouvement Sheets fictif. Dashboard et livrable Trésorerie partagent la règle KPI réel / simulation, avec les achats ponctuels exclus du burn rate récurrent. Scénarios sain/dégradé et textes de partage sans envoi réel.
+- Dashboard / Guide : rendu des vues et navigation des sept saisies sans erreur JavaScript ; cinq raccourcis du guide vérifiés. Panneau Aujourd'hui simulé : fiche, SOP, bilan, stock, pesée, incidents et décès cohérents avec les données. Le SOP est validé au plus une fois par jour ; pesée basée sur la date récente partagée et avertissement dans les 3 derniers jours ; stock nul connu distingué de l'absence de relevé. Vente exclue du calcul de mortalité. La Synthèse Stock affiche l’inventaire de référence, la consommation planifiée cumulée, le restant estimé et la ration prévue/jour par aliment, sans mouvement Sheets fictif. Dashboard et livrable Trésorerie partagent la règle KPI réel / simulation, avec les achats ponctuels exclus du burn rate récurrent. Scénarios sain/dégradé et textes de partage sans envoi réel.
 
 Aliments hors ligne : les écritures Stock des deux classeurs et KPI sont conservées dans la file locale, signalées en attente, puis rejouées par `_flushOfflineWrites()` et retirées de la file avec Sheets simulé.
 
@@ -164,7 +164,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 
 ### Saisies et contrôles terrain (gérant / fondateur)
 - **Fiche journalière** — nb bêtes, alimentation, eau, état enclos, alertes si nourris=NON ou eau=NON
-- **Contrôle SOP périodique** — nettoyage approfondi, désinfection, ration conforme au plan, abreuvoirs propres, stock et santé ; dû tous les 14 jours, distinct de la fiche quotidienne
+- **Contrôle SOP quotidien** — désinfection, vérification du stock et de la santé ; s’ajoute à la fiche quotidienne et reste dû jusqu’à validation
 - **Mouvements de stock** — arrivages et correction d’inventaire à la quantité réellement pesée; la correction remplace le solde estimé de l’aliment, sans être comptée comme un nouvel arrivage
 - **Plan alimentaire** — M1 : 4 kg Ripas + 2 kg Maïs pilé/tête/jour; M2 et suivants : 3 kg de chaque (Ripas, Maïs pilé, Koray). Matin et soir sont détaillés; le fourrage de l’après-midi est à volonté, non chiffré et exclu des pesées.
 - **Consommation planifiée** — prépare les quantités du jour selon la phase et les bêtes actives; les ajouts et consommations manuels restent disponibles.
@@ -286,8 +286,8 @@ Boan-app/
 | `Config_Cycle` A1:S1 | Fondateur | dateDebut, nbBetes, poidsDepart, race, ration, capital, objectifPrix, budgetSante, vétérinaire, foirail, commission, contactUrgence, peseeFreq, betes(JSON), stockLines(JSON), dureeMois, simCharges(JSON), prixAlim, **numCycle** |
 | `Config_App` A:B | Fondateur | Clé-valeur : objectifs, prix, **feedPlanVersion**, protocole SOP, dates de cycle, **numCnaas**, **numCycle** |
 | `Historique_Cycles` A:AC | Fondateur | A:AB : synthèse de clôture (28 colonnes); AC : snapshot JSON complet de `CYCLE` et des données de clôture |
-| `Fiche_Quotidienne` A:G | Gérant + Fondateur | Date, nombre de bêtes, nourris, eau, enclos, incident, description |
-| `SOP_Check` A:H | Gérant + Fondateur | Contrôle SOP périodique, tous les 14 jours |
+| `Fiche_Quotidienne` A5:G9999 (en-tête A4:G4) | Gérant + Fondateur | Date, nombre de bêtes, nourris, eau, enclos, incident, indication vers le registre Incidents |
+| `SOP_Check` A:D | Gérant + Fondateur | Contrôle SOP quotidien : désinfection, stock, santé |
 | `Pesees` A:I | Gérant + Fondateur | Date, ID, race, poids actuel, poids précédent, gain (kg), statut, sopLabel, sopId |
 | `Stock_Nourriture` A:G | Gérant + Fondateur | Date, aliment, quantité (kg), ration troupeau/jour, semaines, alerte, type de mouvement (`INVENTAIRE` pour une correction) |
 | `Incidents` | Gérant + Fondateur | Signalements incidents |

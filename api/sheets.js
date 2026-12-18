@@ -932,8 +932,8 @@ function parseAddSheetRequests(reqs) {
 function authorizeSheetsAccess(payload, sid, range, action, extra) {
   extra = extra || {};
 var DATA_ROW_RULES = {
-  Fiche_Quotidienne:{start:4,columns:7},
-  SOP_Check:{start:4,columns:8},
+  Fiche_Quotidienne:{start:5,columns:7},
+  SOP_Check:{start:4,columns:4},
   Stock_Nourriture:{start:5,columns:7},
   Incidents:{start:5,columns:7},
   Pesees:{start:4,columns:9},
