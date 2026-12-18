@@ -1627,6 +1627,9 @@ function checkCycleResetClearsSubmissions() {
   const saveSource=html.slice(html.indexOf('function saveCycle('),html.indexOf('function saveCycle(')+12000);
   const setupSource=html.slice(html.indexOf('function _syncPendingCycleSetup('),html.indexOf('function _openCycleInitModal('));
   assert.ok(!setupSource.includes("'Incidents!A5:Z200'"),'A new cycle must not clear the incidents sheet');
+  assert.ok(setupSource.indexOf("sheetsProxy('ensureCycleFicheGrid'")>=0,'Cycle setup must prepare the daily fiche grid');
+  assert.ok(setupSource.indexOf("sheetsProxy('ensureCycleFicheGrid'")<setupSource.indexOf('var dataRanges=['),
+    'Cycle setup must extend both fiche grids before clearing operational data');
   assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')>=0,'saveCycle must clear activity markers');
   assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')<saveSource.indexOf("lsSet('_cycleConfigPending'"),'Markers must be cleared before the pending config replays them to Config_App');
 }
@@ -2358,6 +2361,12 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('gerant','F','Contacts_Refs!A4:N500','readRgaContact').ok,true);
   assert.equal(authorize('fondateur','F','Contacts_Refs!A4:N500','readRgaContact').ok,true,
     'Founder using the manager view can still access the emergency contact');
+  assert.equal(authorize('fondateur','F','Fiche_Quotidienne!A5:Z9999','ensureCycleFicheGrid').ok,true);
+  assert.equal(authorize('fondateur','G','Fiche_Quotidienne!A5:Z9999','ensureCycleFicheGrid').ok,true,
+    'Founder can prepare the operational fiche grid in both cycle workbooks');
+  assert.equal(authorize('rga','F','Fiche_Quotidienne!A5:Z9999','ensureCycleFicheGrid').ok,false);
+  assert.equal(authorize('fondateur','G','Fiche_Quotidienne!A4:Z9999','ensureCycleFicheGrid').ok,false);
+  assert.equal(authorize('fondateur','C','Fiche_Quotidienne!A5:Z9999','ensureCycleFicheGrid').ok,false);
   assert.equal(authorize('gerant','G','Contacts_Refs!A4:N500','readRgaContact').ok,false);
   assert.equal(authorize('gerant','F','Contacts_Refs!A1:N500','readRgaContact').ok,false);
   assert.equal(authorize('commerciale','F','Contacts_Refs!A4:N500','readRgaContact').ok,false);
@@ -2480,6 +2489,40 @@ function checkSheetsAuthorization() {
     ['01/10/2026','SIM-B01','Gobra',390,2100,819000,'Buyer name','+221700000000']
   ])));
   assert.deepEqual(gerantSales,[['01/10/2026','SIM-B01']]);
+}
+
+async function checkCycleFicheGridHelper() {
+  const start=sheetsApi.indexOf('function ensureCycleFicheGrid(');
+  const end=sheetsApi.indexOf('async function ensureConfigCycleSheet(',start);
+  assert.ok(start>=0&&end>start,'Cycle fiche grid helper must exist');
+  const calls=[];
+  const context=vm.createContext({
+    encodeURIComponent:encodeURIComponent,
+    fetch:async function(url,options){
+      calls.push({url:url,options:options});
+      if(calls.length===1) {
+        return {
+          ok:true,
+          json:async function(){
+            return {sheets:[{properties:{sheetId:42,title:'Fiche_Quotidienne',gridProperties:{rowCount:1000,columnCount:7}}}]};
+          }
+        };
+      }
+      return {ok:true,json:async function(){return {};}};
+    }
+  });
+  new vm.Script(sheetsApi.slice(start,end)).runInContext(context);
+  const result=await context.ensureCycleFicheGrid('fiche-grid-test',{Authorization:'Bearer test'});
+  assert.equal(result.ok,true);
+  assert.equal(result.changed,true);
+  assert.equal(calls.length,2,'A short grid must be extended with one Sheets batchUpdate');
+  const body=JSON.parse(calls[1].options.body);
+  assert.deepEqual(JSON.parse(JSON.stringify(body.requests)),[{
+    updateSheetProperties:{
+      properties:{sheetId:42,gridProperties:{columnCount:26,rowCount:9999}},
+      fields:'gridProperties.columnCount,gridProperties.rowCount'
+    }
+  }]);
 }
 
 function checkSecurityPolicies() {
@@ -5024,7 +5067,7 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');

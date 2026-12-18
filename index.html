@@ -8282,30 +8282,42 @@ function _syncPendingCycleSetup() {
     return configWrite.then(function(){
       _clearSheetReadCache();
       if(setupStage==='stock') return;
-      var dataRanges=[
-        'Fiche_Quotidienne!A5:Z9999',
-        'SOP_Check!A4:Z200',
-        'Stock_Nourriture!A5:Z500',
-        'Pesees!A4:Z200',
-        'Sante_Mortalite!A5:Z200',
-        'Hebdomadaire!A4:Z200'
-      ];
-      var clearPromises=[];
-      [SID.gerant,SID.fondateur].filter(function(sid,index,all){
-        return sid&&all.indexOf(sid)===index;
-      }).forEach(function(sid){
-        dataRanges.forEach(function(range){clearPromises.push(sheetsProxyClear(sid,range));});
-        clearPromises.push(sheetsProxyWriteMatrix(sid,'Stock_Nourriture!G4',[['Type mouvement']]));
-      });
-      var kpiRanges=['KPI_Mensuels!A4:Z50','KPI_Hebdo!A4:Z50'];
-      kpiRanges.forEach(function(range){
-        if(SID.fondateur) clearPromises.push(sheetsProxyClear(SID.fondateur,range));
-      });
+      return Promise.all(uniqueSids.map(function(sid){
+        return sheetsProxy('ensureCycleFicheGrid',sid,'Fiche_Quotidienne!A5:Z9999');
+      })).then(function(gridResults){
+        var gridFailedIndex=gridResults.findIndex(function(result){return !result||result.ok===false;});
+        if(gridFailedIndex>=0) {
+          var failedSid=uniqueSids[gridFailedIndex];
+          var workbook=failedSid===SID.fondateur?'Fondateur':failedSid===SID.gerant?'Gérant':'autre';
+          var failedResult=gridResults[gridFailedIndex]||{};
+          throw new Error('Classeur '+workbook+' — '+(failedResult.error||failedResult.err||'Préparation de la grille Fiche_Quotidienne échouée'));
+        }
+      }).then(function(){
+        var dataRanges=[
+          'Fiche_Quotidienne!A5:Z9999',
+          'SOP_Check!A4:Z200',
+          'Stock_Nourriture!A5:Z500',
+          'Pesees!A4:Z200',
+          'Sante_Mortalite!A5:Z200',
+          'Hebdomadaire!A4:Z200'
+        ];
+        var clearPromises=[];
+        [SID.gerant,SID.fondateur].filter(function(sid,index,all){
+          return sid&&all.indexOf(sid)===index;
+        }).forEach(function(sid){
+          dataRanges.forEach(function(range){clearPromises.push(sheetsProxyClear(sid,range));});
+          clearPromises.push(sheetsProxyWriteMatrix(sid,'Stock_Nourriture!G4',[['Type mouvement']]));
+        });
+        var kpiRanges=['KPI_Mensuels!A4:Z50','KPI_Hebdo!A4:Z50'];
+        kpiRanges.forEach(function(range){
+          if(SID.fondateur) clearPromises.push(sheetsProxyClear(SID.fondateur,range));
+        });
 
-      return Promise.all(clearPromises).then(function(clearResults){
-        var clearFailed=clearResults.filter(function(result){return !result||result.ok===false;});
-        if(clearFailed.length) throw new Error(clearFailed[0].error||clearFailed[0].err||'Nettoyage des données du cycle précédent échoué');
-        lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'stock'});
+        return Promise.all(clearPromises).then(function(clearResults){
+          var clearFailed=clearResults.filter(function(result){return !result||result.ok===false;});
+          if(clearFailed.length) throw new Error(clearFailed[0].error||clearFailed[0].err||'Nettoyage des données du cycle précédent échoué');
+          lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'stock'});
+        });
       });
     }).then(function(){
       _clearSheetReadCache();

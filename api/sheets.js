@@ -294,12 +294,12 @@ export default async function handler(req, res) {
 
   const { action, sid, range, values, data, requests, updates, events } = req.body || {};
   if (!action || !sid || !range) {
-    if (['batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid'].indexOf(action) === -1) {
+    if (['batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid', 'ensureCycleFicheGrid'].indexOf(action) === -1) {
       return res.status(400).json({ error: 'Paramètres manquants' });
     }
   }
 
-  if (['read', 'readCommercialHistory', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid', 'appendParcoursJournal', 'readRgaContact',
+  if (['read', 'readCommercialHistory', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid', 'ensureCycleFicheGrid', 'appendParcoursJournal', 'readRgaContact',
     'ensureTreasury', 'readTreasury', 'appendTreasuryEvents', 'readFounderSavings', 'appendFounderSavings'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
@@ -330,6 +330,10 @@ export default async function handler(req, res) {
 
     if (action === 'ensureHistoryGrid') {
       const result = await ensureHistoryGridCapacity(sid, [{ range, values: [] }], headers);
+      return res.status(result.ok ? 200 : 502).json(result);
+
+    } else if (action === 'ensureCycleFicheGrid') {
+      const result = await ensureCycleFicheGrid(sid, headers);
       return res.status(result.ok ? 200 : 502).json(result);
 
     } else if (action === 'ensureTreasury') {
@@ -753,6 +757,40 @@ function ensureHistoryGridCapacity(sid, updates, headers) {
   })).catch((error) => ({ ok: false, error: error.message || 'Erreur lors de la réparation de la grille Historique_Cycles' }));
 }
 
+function ensureCycleFicheGrid(sid, headers) {
+  const spreadsheetUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}?fields=sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))`;
+  return fetch(spreadsheetUrl, { headers }).then((metadataResponse) => metadataResponse.json().then((metadata) => {
+    if (!metadataResponse.ok || metadata.error) {
+      return { ok: false, error: `Vérification de la grille Fiche_Quotidienne impossible: ${metadata.error?.message || 'erreur Google Sheets'}` };
+    }
+    const sheet = (metadata.sheets || []).find((entry) => entry.properties && entry.properties.title === 'Fiche_Quotidienne');
+    if (!sheet) return { ok: false, error: 'Onglet Fiche_Quotidienne introuvable' };
+    const properties = sheet.properties;
+    const grid = properties.gridProperties || {};
+    const nextGrid = {};
+    if ((grid.columnCount || 0) < 26) nextGrid.columnCount = 26;
+    if ((grid.rowCount || 0) < 9999) nextGrid.rowCount = 9999;
+    if (!Object.keys(nextGrid).length) return { ok: true, changed: false };
+    return fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}:batchUpdate`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        requests: [{
+          updateSheetProperties: {
+            properties: { sheetId: properties.sheetId, gridProperties: nextGrid },
+            fields: Object.keys(nextGrid).map((key) => `gridProperties.${key}`).join(','),
+          },
+        }],
+      }),
+    }).then((resizeResponse) => resizeResponse.json().then((result) => {
+      if (!resizeResponse.ok || result.error) {
+        return { ok: false, error: `Extension de la grille Fiche_Quotidienne impossible: ${result.error?.message || 'erreur Google Sheets'}` };
+      }
+      return { ok: true, changed: true };
+    }));
+  })).catch((error) => ({ ok: false, error: error.message || 'Erreur lors de la préparation de la grille Fiche_Quotidienne' }));
+}
+
 async function ensureConfigCycleSheet(sid, headers) {
   const spreadsheetUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}?fields=sheets.properties(sheetId,title)`;
   const metadataResponse = await fetch(spreadsheetUrl, { headers });
@@ -1154,6 +1192,16 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
       return { ok:false, err:'Extension de la grille Historique_Cycles non autorisée' };
     }
     return { ok:true };
+  }
+
+  if (action === 'ensureCycleFicheGrid') {
+    var cycleFicheSids = [process.env.SID_FONDATEUR, process.env.SID_GERANT].filter(Boolean);
+    if (role !== 'fondateur'
+      || cycleFicheSids.indexOf(String(sid)) === -1
+      || range !== 'Fiche_Quotidienne!A5:Z9999') {
+      return {ok:false,err:'Préparation de la grille Fiche_Quotidienne non autorisée'};
+    }
+    return {ok:true};
   }
 
   if (action === 'batchUpdateSpreadsheet') {
