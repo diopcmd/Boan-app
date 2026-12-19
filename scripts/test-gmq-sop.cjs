@@ -4852,11 +4852,19 @@ async function checkGerantMonitor() {
     context.S._managerDetailsOpen={};
     monitorRows=monitorRows.filter(row=>row[2]!=='2026-10-05');
     const lastAvailable=await reloadMonitor();
-    assert.ok(lastAvailable.includes('Aucune fiche du gérant synchronisée pour aujourd’hui.'),
-      'Yesterday’s report is not shown in place of today’s');
-    assert.ok(!lastAvailable.includes('03/10/2026 ·')&&!lastAvailable.includes('01/10/2026 ·'));
-    monitorRows=[];
-    assert.ok((await reloadMonitor()).includes('Aucune fiche du gérant synchronisée pour aujourd’hui.'));
+    assert.ok(lastAvailable.includes('Dernière fiche synchronisée'));
+    assert.match(lastAvailable,/<details class="manager-report" open[^>]*><summary>03\/10\/2026 · En cours/);
+    assert.ok(lastAvailable.includes('&lt;script&gt;test&lt;/script&gt;')&&!lastAvailable.includes('<script>test</script>'));
+    assert.ok(!lastAvailable.includes('01/10/2026 ·')&&!lastAvailable.includes('Bêtes comptées: 99')
+      &&!lastAvailable.includes('Bêtes comptées: 88'),'Only the latest available report of the current cycle is shown');
+    monitorRows.push(['fixture_monitor_newest_01','2026-10-01#1','2026-10-05','brouillon',
+      JSON.stringify({answers:{headcount:'3'}})]);
+    const newReport=await reloadMonitor();
+    assert.ok(newReport.includes('Fiche du jour')&&newReport.includes('Bêtes comptées: 3'));
+    assert.ok(!newReport.includes('03/10/2026 ·'),'A newly synchronized report replaces the previous one');
+    monitorRows=monitorRows.filter(row=>row[1]!=='2026-10-01#1'||row[2]>'2026-10-05');
+    assert.ok((await reloadMonitor()).includes('Aucune fiche du gérant synchronisée pour ce cycle.'),
+      'Future reports and reports from another cycle do not replace an absent current-cycle report');
   } finally {
     context.GERANT_PARCOURS_ENABLED=previous.enabled;context.GERANT_PARCOURS_MONITOR=previous.monitor;context.S=previous.user;
     context.SID=previous.sid;context.CYCLE=previous.cycle;context.LIVE=previous.live;context.BoanGerantParcours=previous.service;

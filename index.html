@@ -3635,15 +3635,15 @@ function _parcoursMonitorHtml() {
   if (monitor.error) return methodSetup+'<div class="al al-o">'+_escHtml(monitor.error)+' <button type="button" class="btn-sec" onclick="_parcoursMonitorReload()">Réessayer</button></div>';
   if (!monitor.journal) return methodSetup;
   var entries=Object.keys(monitor.journal.days).map(function(key){return monitor.journal.days[key];}).filter(function(entry){
-    return entry.cycle===monitor.cycle && entry.day===monitor.day;
-  }).sort(function(a,b){return a.day<b.day?1:a.day>b.day?-1:0;});
+    return entry.cycle===monitor.cycle && entry.day<=monitor.day;
+  }).sort(function(a,b){return a.day<b.day?1:a.day>b.day?-1:0;}).slice(0,1);
   var monitorScore=_parcoursScorePanel(monitor.cycle,normalizeCycleDate(CYCLE.dateDebut),monitor.journal,
     !LIVE.loaded||LIVE.source!=='live');
   var refreshButton='<button type="button" class="btn-sec" title="Actualiser les réponses et les points" onclick="_parcoursMonitorReload()">Actualiser</button>';
   var panel='<section class="card manager-panel" aria-label="Réponses du gérant"><div class="manager-panel-header">'
     +'<div><div class="manager-panel-kicker">Suivi terrain</div><h2>Réponses du gérant</h2></div>'+refreshButton+'</div>'
     +'<div class="manager-panel-meta">'+methodSetup+monitorScore+'</div>';
-  if (!entries.length) return panel+'<div class="al al-o">Aucune fiche du gérant synchronisée pour aujourd’hui.</div></section>';
+  if (!entries.length) return panel+'<div class="al al-o">Aucune fiche du gérant synchronisée pour ce cycle.</div></section>';
   var labels={headcount:'Bêtes comptées',morning:'Repas matin',afternoon:'Fourrage après-midi',evening:'Repas soir',water:'Eau',enclosure:'Enclos',incident:'Incident',
     incidentType:'Type de problème',incidentAnimal:'Bête concernée',incidentSeverity:'Gravité de l’incident',incidentDescription:'Description',
     weeklyFeed:'Repas de la semaine',weeklyIncidents:'Incidents de la semaine',weeklyIncidentDescription:'Problème de la semaine',weeklyWeight:'Poids vérifié cette semaine',
@@ -3710,7 +3710,7 @@ function _parcoursMonitorHtml() {
         }).join(''):'')+'</div></details>';
     });
   return panel+(conflicts && S.user==='fondateur'?'<div class="al al-o">Une réponse doit être vérifiée par la direction.</div>':'')
-    +'<div class="manager-panel-label">Fiche du jour</div>'+reports[0]+'</section>';
+    +'<div class="manager-panel-label">'+(entries[0].day===monitor.day?'Fiche du jour':'Dernière fiche synchronisée')+'</div>'+reports[0]+'</section>';
 }
 var _parcoursMethodRevision=0;
 function _parcoursMethodKey() {
