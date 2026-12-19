@@ -153,9 +153,9 @@ Le correctif actuel renforce la cohérence entre le flux de saisie SOP et le sui
 | Rôle | Login par défaut | Localisation | Accès | SID |
 |---|---|---|---|---|
 | **fondateur** | `fondateur` | France | Tout | `SID.fondateur` |
-| **gerant** | `gerant` | Thiès, Sénégal | Dashboard + Saisie + Guide | `SID.gerant` |
-| **rga** | `rga` | Dakar | Dashboard + Livrables | `SID.rga` |
-| **commerciale** | `fallou` | Foirail | Dashboard + Marché | `SID.fallou` |
+| **gerant** | `gerant` | Thiès, Sénégal | Dashboard + Saisie + Guide | `SID.gerant`, `SID.fondateur` |
+| **rga** | `rga` | Dakar | Dashboard + Livrables | `SID.gerant`, `SID.fondateur` |
+| **commerciale** | `fallou` ou `commerciale` | Foirail | Dashboard + Marché | `SID.fondateur` |
 
 ### 3.2 Matrice des onglets
 
@@ -1078,8 +1078,6 @@ if (!S.fp.poids || S.fp.poids <= 0) { S.msg = 'err:Poids invalide'; r(); return;
 | `PWD_FALLOU` | auth.js | Mot de passe commerciale |
 | `SID_FONDATEUR` | auth.js | Google Spreadsheet ID fondateur |
 | `SID_GERANT` | auth.js | Google Spreadsheet ID gérant |
-| `SID_RGA` | auth.js | Google Spreadsheet ID RGA |
-| `SID_FALLOU` | auth.js | Google Spreadsheet ID commerciale |
 | `SA_PRIVATE_KEY` | auth, token, sheets, change-password | Clé privée RSA Service Account Google |
 | `SA_CLIENT_EMAIL` | auth, token, sheets, change-password | Email Service Account Google |
 | `SESSION_SECRET` | tous les endpoints | Secret HMAC-SHA256 pour session tokens |

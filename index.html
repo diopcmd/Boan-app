@@ -5260,7 +5260,7 @@ function appendRow(sid, range, vals) {
     });
   }
   if (sheetName==='Ventes_Betes'||sheetName==='Suivi_Aliments') {
-    if (sid!==SID.commerciale) return Promise.resolve({ok:false,err:'Saisies commerciales limitées au classeur Commercial'});
+    if (sid!==SID.fondateur) return Promise.resolve({ok:false,err:'Saisies commerciales limitées au classeur Fondateur'});
     if (!ONLINE) return Promise.resolve({ok:false,err:'Connexion requise pour vérifier et ajouter à l’historique commercial; saisie non envoyée'});
     return _sessionReady().then(function(ready){
       if (!ready) return {ok:false,err:'Session indisponible; saisie commerciale non envoyée'};
@@ -5624,8 +5624,6 @@ function loadLiveData() {
 
   var sidGerant   = SID.gerant;
   var sidFondateur = SID.fondateur;
-  var sidRga = SID.rga;
-  var sidCommerciale = SID.commerciale;
   var _canReadPrivateOps = ['fondateur','rga'].indexOf(S.user)!==-1;
   var _isCommerciale = S.user==='commerciale';
   var _parcoursCycleConfirmed = false;
@@ -5912,9 +5910,9 @@ function loadLiveData() {
     var _sidStock = _uniqSids([SID.gerant, SID.fondateur]);
     var _sidSante = _uniqSids([SID.gerant, SID.fondateur]);
     var _sidFiches = _uniqSids([SID.gerant, SID.fondateur]);
-    var _sidIncidents = _uniqSids([SID.gerant, SID.fondateur, SID.rga]);
-    var _sidHebdo = _uniqSids([SID.gerant, SID.fondateur, SID.rga]);
-    var _sidSop = _uniqSids([SID.gerant, SID.fondateur, SID.rga]);
+    var _sidIncidents = _uniqSids([SID.gerant, SID.fondateur]);
+    var _sidHebdo = _uniqSids([SID.gerant, SID.fondateur]);
+    var _sidSop = _uniqSids([SID.gerant, SID.fondateur]);
     
     return Promise.all([
       // ── Wave 1 : données critiques pour le dashboard ──
@@ -7151,7 +7149,7 @@ function _submitActual(type) {
     .then(function(res){if(res.ok)return kpiAppend([td,'','','','','','','',f.incident==='OUI'?1:0,'','']);return res;});
   } else if(type==='sop'){
     var f=S.fs; var td=isoToFr(f.date);
-    p=writeAll([SID.gerant,SID.fondateur,SID.rga],'SOP_Check!A:D',[td,f.des,f.stk,f.san]);
+    p=writeAll([SID.gerant,SID.fondateur],'SOP_Check!A:D',[td,f.des,f.stk,f.san]);
   } else if(type==='stock'){
     var f=S.fst; var td=isoToFr(f.date);
     var mvts = f.mvts || [];
@@ -7206,7 +7204,7 @@ function _submitActual(type) {
     }
   } else if(type==='inc'){
     var f=S.fin; var td=isoToFr(f.date);
-    p=writeAll([SID.gerant,SID.fondateur,SID.rga],'Incidents!A:G',[td,f.id,f.type,f.grav,f.desc,f.act,f.clos])
+    p=writeAll([SID.gerant,SID.fondateur],'Incidents!A:G',[td,f.id,f.type,f.grav,f.desc,f.act,f.clos])
     .then(function(res){if(res.ok&&parseInt(f.grav)>=2)return kpiAppend([td,'','','','','','','',1,'','Incident G'+f.grav]);return res;});
   } else if(type==='pesee'){
     var f=S.fp; var td=isoToFr(f.date);
@@ -7228,7 +7226,7 @@ function _submitActual(type) {
     var isGerantStockReadonly=S.user==='gerant';
     var bilanStock=isGerantStockReadonly?(_hasStockData()?calcStockLocal():''):f.stk;
     var al=_stockCoverageAlert(bilanStock,isGerantStockReadonly?_hasStockData():String(bilanStock).trim()!=='',f.inc,CYCLE.contactUrgence);
-    p=writeAll([SID.gerant,SID.fondateur,SID.rga],'Hebdomadaire!A:H',['Semaine '+f.sem,f.nb,f.nou,isGerantStockReadonly?'':f.stk,f.inc,f.poi,al,f.msg])
+    p=writeAll([SID.gerant,SID.fondateur],'Hebdomadaire!A:H',['Semaine '+f.sem,f.nb,f.nou,isGerantStockReadonly?'':f.stk,f.inc,f.poi,al,f.msg])
     .then(function(res){if(res.ok)return kpiHebdoAppend(['S'+f.sem,f.nb,isGerantStockReadonly?'':f.stk,'','',f.inc,'',f.nou,'',al]);return res;});
   } else if(type==='marche'){
     var f=S.fm; var td=isoToFr(f.date||todayISO());
@@ -7245,8 +7243,8 @@ function _submitActual(type) {
     var feedPriceError=_feedPriceValidationError(fa);
     if(feedPriceError){ p=Promise.resolve({ok:false,err:feedPriceError}); }
     else {
-      p=SID.commerciale?writeAll([SID.commerciale],'Suivi_Aliments!A:C',[tda,fa.type,prixAlim])
-        :Promise.resolve({ok:false,err:'Classeur Commercial non configuré; prix non envoyé'});
+      p=SID.fondateur?writeAll([SID.fondateur],'Suivi_Aliments!A:C',[tda,fa.type,prixAlim])
+        :Promise.resolve({ok:false,err:'Classeur Fondateur non configuré; prix non envoyé'});
     }
   } else if(type==='vente'){
     var f=S.fv; var td=isoToFr(f.date||todayISO());
@@ -7261,8 +7259,8 @@ function _submitActual(type) {
         return _b ? (_b.race||'') : '';
       })();
       var _vRow = [td, f.id, _vRace, _vPoids, _vPxKg, _vTotal, f.acheteur, f.tel||'', f.mode||'CASH', f.ctx||'DIRECT', f.notes||''];
-      p = (SID.commerciale?writeAll([SID.commerciale], 'Ventes_Betes!A:K', _vRow)
-        :Promise.resolve({ok:false,err:'Classeur Commercial non configuré; vente non envoyée'}))
+      p = (SID.fondateur?writeAll([SID.fondateur], 'Ventes_Betes!A:K', _vRow)
+        :Promise.resolve({ok:false,err:'Classeur Fondateur non configuré; vente non envoyée'}))
         .then(function(res){
           if(res.ok){
             if (LIVE.ventes.some(function(sale){return normalizeCycleDate(sale.date)===normalizeCycleDate(td)&&sale.id===f.id;})) return {ok:true};
@@ -7512,9 +7510,7 @@ function _syncCycle() {
       CYCLE.prixAlim || 0,                      // col R (index 17) — prix aliment FCFA/kg
       CYCLE.numCycle || 1                       // col S (index 18) — numéro du cycle
     ];
-    var writableSids = S.user==='fondateur'
-      ? [SID.fondateur, SID.gerant]
-      : [SID.fondateur, SID.gerant, SID.rga];
+    var writableSids = [SID.fondateur, SID.gerant];
     var allSids = writableSids.filter(Boolean);
     if (!allSids.length) return {ok:false, error:'Aucun SID Google configuré'};
     return Promise.all(allSids.map(function(sid) {
@@ -10810,8 +10806,7 @@ function submitCloseInc() {
     inc.act = actNote;
     inc.clos = 'OUI';
     var mirrors = [
-      {sid:SID.gerant, label:'Gérant'},
-      {sid:SID.rga, label:'RGA'}
+      {sid:SID.gerant, label:'Gérant'}
     ].filter(function(item, index, all) {
       return item.sid && item.sid !== SID.fondateur
         && all.findIndex(function(other){return other.sid === item.sid;}) === index;
@@ -13779,7 +13774,7 @@ function _sopInlineSave(idx, tous){
     _entries.push({type:'sante',date:td,id:d.id,_id:d.id,label:d.id+' \u2014 '+evt.label,icon:'\uD83D\uDC8A',sopLabel:evt.label,sopId:evt.id||'',sym:evt.label,tra:evt.note||'Acte SOP v\u00e9t.',cout:'',res:d.res||'Gu\u00e9ri',dec:'',bcs:'',muq:''});
   }
   if (!SID.fondateur) { S.msg='err:Classeur Fondateur requis pour confirmer le soin'; r(); return; }
-  var _validSids = [SID.fondateur,SID.gerant,SID.rga].filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
+  var _validSids = [SID.fondateur,SID.gerant].filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
   S.sending = true;
   r();
   return Promise.all(_validSids.map(function(sid){

@@ -94,7 +94,7 @@ Boan-app/
 
 ```
 PWD_FONDATEUR, PWD_GERANT, PWD_RGA, PWD_FALLOU
-SID_FONDATEUR, SID_GERANT, SID_RGA, SID_FALLOU
+SID_FONDATEUR, SID_GERANT
 SA_PRIVATE_KEY        (clé RSA avec \n escapés en \\n)
 SA_CLIENT_EMAIL
 SESSION_SECRET        (>= 32 chars)
@@ -114,14 +114,14 @@ SENDGRID_TO
 
 | Rôle | Identifiant | Onglets | SID reçu au login |
 |---|---|---|---|
-| Fondateur / Direction | `fondateur` | Dashboard, Saisie, Livrables, Marché, Rapports | `{fondateur, gerant, fallou}` |
+| Fondateur / Direction | `fondateur` | Dashboard, Saisie, Livrables, Marché, Rapports | `{fondateur, gerant}` |
 | Gérant terrain | `gerant` | Dashboard, Saisie | `{gerant, fondateur}` |
-| RGA | `rga` | Dashboard, Livrables | `{rga, gerant, fondateur}` |
-| Commerciale | `fallou` | Dashboard, Marché (+ fiche commerciale) | `{fallou, fondateur}` |
+| RGA | `rga` | Dashboard, Livrables | `{gerant, fondateur}` |
+| Commerciale | `fallou` ou `commerciale` | Dashboard, Marché (+ fiche commerciale) | `{fondateur}` |
 
-> **Renommage** : le rôle `fallou` s'appelle désormais "commerciale" dans l'UI et les variables internes (`_sigComm`, guard `u==='fallou'` inchangé). Identifiants Vercel/Sheets inchangés.
+> **Renommage** : le rôle interne `fallou` s'appelle « commerciale » dans l'interface. `PWD_FALLOU` reste utilisé pour la connexion.
 
-> **Règle de cohérence** : les configurations et journaux terrain conservent leur source centrale Fondateur et leurs copies miroir. `Suivi_Marche` reste chez Fondateur. Les nouvelles saisies `Suivi_Aliments` et `Ventes_Betes` vont uniquement dans `SID_FALLOU`; `readCommercialHistory` combine obligatoirement l'historique Fondateur et Commercial, sans double comptage. Ne jamais effacer ces historiques au changement de cycle. Le Gérant reçoit uniquement date/ID des ventes, sans accès général au classeur Commercial. Source requise indisponible ou conflit : erreur explicite, pas d'arbitrage silencieux. Le gérant conserve `SID_FONDATEUR` pour les écritures opérationnelles.
+> **Règle de cohérence** : les configurations et journaux terrain utilisent le Fondateur comme source centrale et le Gérant comme miroir. `Suivi_Marche`, `Suivi_Aliments` et `Ventes_Betes` sont lus et alimentés chez Fondateur. Le classeur Commercial n'est ni lu ni migré. Ne jamais effacer les historiques commerciaux au changement de cycle. Le Gérant reçoit uniquement date/ID des ventes. Source requise indisponible ou conflit : erreur explicite, pas d'arbitrage silencieux.
 
 ---
 
@@ -660,7 +660,7 @@ if (_pendingArch && _pendingArch.dateDebut && SID.fondateur) {
 
 ### Prix aliments (fondateur / rga / commerciale)
 - Onglet "Prix aliments" dans Marché — feuille `Suivi_Aliments` (Date, Type, Prix/kg)
-- `loadAlimPrix()` : lit depuis `SID.fondateur || SID.commerciale || SID.rga`, filtré par `CYCLE.dateDebut`
+- `loadAlimPrix()` : lit l'historique du classeur Fondateur, y compris les prix antérieurs au cycle
 - Dernier prix par type affiché + historique + rapport mensuel partageable (📤)
 - Formulaire saisie : Date + Type (datalist) + Prix/kg → `doSubmit('alim')`
 

@@ -903,16 +903,16 @@ function normalizeRole(role) {
 function getAllowedSidsForRole(role) {
   var r = normalizeRole(role);
   if (r === 'fondateur') {
-    return [process.env.SID_FONDATEUR, process.env.SID_GERANT, process.env.SID_FALLOU].filter(Boolean);
+    return [process.env.SID_FONDATEUR, process.env.SID_GERANT].filter(Boolean);
   }
   if (r === 'gerant') {
     return [process.env.SID_GERANT, process.env.SID_FONDATEUR].filter(Boolean);
   }
   if (r === 'rga') {
-    return [process.env.SID_RGA, process.env.SID_GERANT, process.env.SID_FONDATEUR].filter(Boolean);
+    return [process.env.SID_GERANT, process.env.SID_FONDATEUR].filter(Boolean);
   }
   if (r === 'fallou') {
-    return [process.env.SID_FALLOU, process.env.SID_FONDATEUR].filter(Boolean);
+    return [process.env.SID_FONDATEUR].filter(Boolean);
   }
   return [];
 }
@@ -1112,7 +1112,7 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
       || (historySheet==='Suivi_Aliments'&&range==='Suivi_Aliments!A4:C'
         && ['fondateur','rga','fallou'].indexOf(role)>=0);
     return String(sid)===String(process.env.SID_FONDATEUR)&&permittedHistory
-      ? {ok:true} : {ok:false,err:'Lecture combinée commerciale non autorisée'};
+      ? {ok:true} : {ok:false,err:'Lecture commerciale non autorisée'};
   }
 
   if (action === 'readRgaContact') {
@@ -1235,7 +1235,7 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
       var rg = arr[j] && arr[j].range;
       var sh = extractSheetName(rg);
       if (!sh || KNOWN_SHEETS.indexOf(sh) === -1) return { ok: false, err: 'Feuille non autorisée' };
-      if (sh==='Ventes_Betes'||sh==='Suivi_Aliments') return {ok:false,err:'Historique commercial protégé : ajout uniquement dans Commercial'};
+      if (sh==='Ventes_Betes'||sh==='Suivi_Aliments') return {ok:false,err:'Historique commercial protégé : ajout uniquement dans Fondateur'};
       if (sh === 'Parcours_Gerant') return { ok:false,err:'Journal du parcours en lecture seule' };
       var rgaProtocolRange = role === 'rga'
         && String(sid) === String(process.env.SID_FONDATEUR)
@@ -1270,10 +1270,10 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   if ((sheet==='Ventes_Betes'||sheet==='Suivi_Aliments')&&action!=='read') {
     var commercialRange=sheet==='Ventes_Betes'?'Ventes_Betes!A4:K':'Suivi_Aliments!A4:C';
     var width=sheet==='Ventes_Betes'?11:3;
-    return action==='append'&&String(sid)===String(process.env.SID_FALLOU)
+    return action==='append'&&String(sid)===String(process.env.SID_FONDATEUR)
       && ['fondateur','fallou'].indexOf(role)>=0&&range===commercialRange
       && Array.isArray(extra.values)&&extra.values.length===width&&!extra.values.some(Array.isArray)
-      ? {ok:true} : {ok:false,err:'Historique commercial protégé : ajout uniquement dans Commercial'};
+      ? {ok:true} : {ok:false,err:'Historique commercial protégé : ajout uniquement dans Fondateur'};
   }
 
   if (sheet === 'Parcours_Gerant') {

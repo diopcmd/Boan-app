@@ -93,7 +93,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
    - La configuration locale reste conservée jusqu'à confirmation distante; la reprise mémorise les étapes `config` → `clear` → `stock` → `configApp` et ne répète pas les étapes déjà confirmées.
    - Le formulaire de démarrage reste visible pendant la synchronisation; en cas d'échec, le message Sheets et un bouton de reprise apparaissent sans relancer l'archivage ni le nettoyage.
    - Les saisies opérationnelles sont bloquées tant que la synchronisation du nouveau cycle reste en attente, pour éviter qu'une reprise de nettoyage n'efface de nouvelles entrées.
-   - Les classeurs visés respectent les permissions du rôle; le rôle RGA réconcilie sa copie de `Config_Cycle` au chargement si le fondateur vient de démarrer un nouveau cycle.
+   - Les classeurs visés respectent les permissions du rôle; le RGA lit `Config_Cycle` dans le classeur Fondateur.
    - Le flag `sopResetAt` est persisté pour que le reset soit visible par tous les acteurs.
    - Les dates `_last*` sont vidées proprement pour éviter que des marqueurs de cycle précédent polluent la nouvelle phase.
 
@@ -226,7 +226,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - Rapports ne doit pas charger Marché pendant son rendu. `chTab()` ferme `_rapportOpen` et réinitialise `_rapportData`.
 - `Historique_Cycles` doit être confirmé avant le nettoyage du cycle précédent.
 - `localStorage` est un cache, pas une confirmation de persistance : toute écriture Sheets doit retourner `ok:true`.
-- `Config_Cycle` et `Config_App` conservent leur source Fondateur. `Suivi_Marche` reste chez Fondateur; `Suivi_Aliments` et `Ventes_Betes` combinent l'historique Fondateur avec les nouvelles saisies ajoutées uniquement dans Commercial (`SID_FALLOU`). Toute source requise illisible bloque la confirmation; le Gérant ne reçoit que date/ID des ventes. Le nettoyage de cycle conserve les ventes. Voir les limites et protections dans `docs/DOCUMENTATION_TECHNIQUE.md`.
+- Les seuls classeurs utilisés sont Fondateur et Gérant. `Config_Cycle`, `Config_App`, `Suivi_Marche`, `Suivi_Aliments` et `Ventes_Betes` ont pour source le Fondateur ; les ventes et prix d'aliments y sont également ajoutés. Une source illisible bloque la confirmation ; le Gérant ne reçoit que date/ID des ventes. Le nettoyage de cycle conserve les ventes. Les anciennes données du classeur Commercial ne sont pas importées.
 - Les journaux terrain en miroir sont fusionnés entre les classeurs accessibles avec déduplication des copies; l’auto-refresh recharge aussi les prix toutes les cinq minutes.
 
 ### Guides imprimables
@@ -295,9 +295,9 @@ Boan-app/
 | `Hebdomadaire` A:H | Gérant + Fondateur | Bilans hebdomadaires |
 | `KPI_Mensuels` A:K | Fondateur | Journal KPI; stock (D), poids (G), trésorerie réelle (H), alertes (I) |
 | `KPI_Hebdo` A:J | Fondateur | Semaine, effectif, stock (semaines), incidents, nourris et alerte |
-| `Ventes_Betes` A:K | Ajouts Commercial uniquement; historique Fondateur conservé | Lecture combinée Fondateur/Commerciale/RGA; date/ID uniquement pour Gérant |
+| `Ventes_Betes` A:K | Fondateur | Lecture Fondateur/Commerciale/RGA; date/ID uniquement pour Gérant |
 | `Suivi_Marche` A:E | Saisie commerciale; source Fondateur | Prix foirail (Date, Foirail, Bas, Moy, Haut), lus par Fondateur/Commerciale/RGA |
-| `Suivi_Aliments` A:C | Ajouts Fondateur/Commerciale dans Commercial; historique Fondateur conservé | Prix par type, lecture combinée Fondateur/Commerciale/RGA |
+| `Suivi_Aliments` A:C | Fondateur | Prix par type, lecture Fondateur/Commerciale/RGA |
 
 ---
 
@@ -313,8 +313,6 @@ PWD_FALLOU        Mot de passe commerciale
 
 SID_FONDATEUR     ID Google Spreadsheet fondateur
 SID_GERANT        ID Google Spreadsheet gérant
-SID_RGA           ID Google Spreadsheet RGA
-SID_FALLOU        ID Google Spreadsheet commerciale
 
 SA_PRIVATE_KEY    Clé privée RSA Service Account (\n pour les sauts de ligne)
 SA_CLIENT_EMAIL   Email du Service Account Google

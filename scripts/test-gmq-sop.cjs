@@ -2746,6 +2746,9 @@ async function checkAuthPasswordIntegration() {
       PWD_RGA: 'rga-password',
       PWD_FALLOU: 'commercial-password',
       SID_FONDATEUR: 'SIM-FOUNDER',
+      SID_GERANT: 'SIM-MANAGER',
+      SID_RGA: 'SIM-RGA',
+      SID_FALLOU: 'SIM-COMMERCIAL',
       SA_PRIVATE_KEY: 'SIM-PRIVATE-KEY',
       SA_CLIENT_EMAIL: 'sim@example.invalid'
     } },
@@ -2775,6 +2778,18 @@ async function checkAuthPasswordIntegration() {
 
   const accepted = await login('fondateur','founder-password');
   assert.equal(accepted.status, 200, JSON.stringify(accepted));
+  for (const [name,password,role,sids] of [
+    ['fondateur','founder-password','fondateur',{fondateur:'SIM-FOUNDER',gerant:'SIM-MANAGER'}],
+    ['gerant','gerant-password','gerant',{fondateur:'SIM-FOUNDER',gerant:'SIM-MANAGER'}],
+    ['rga','rga-password','rga',{fondateur:'SIM-FOUNDER',gerant:'SIM-MANAGER'}],
+    ['fallou','commercial-password','commerciale',{fondateur:'SIM-FOUNDER'}],
+    ['commerciale','commercial-password','commerciale',{fondateur:'SIM-FOUNDER'}]
+  ]) {
+    const result=await login(name,password);
+    assert.equal(result.status,200,name+' must be able to log in');
+    assert.equal(result.body.user.role,role);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.body.sid)),sids,name+' receives only the necessary workbook IDs');
+  }
   const wrongPassword=await login('fondateur','wrong-password');
   const unknownLogin=await login('unknown_actor','wrong-password');
   assert.equal(wrongPassword.status,401);

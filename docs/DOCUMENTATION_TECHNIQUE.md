@@ -82,15 +82,15 @@
 - Simulateur : `_simDefaultInputs()` fournit les valeurs par défaut au simulateur et à `_calcDepSim()`. Poids de vente = poids d'entrée moyen du registre + GMQ (réel, sinon cible) × jours du cycle, plafonné au poids cible. Alimentation = ration du plan × bêtes × prix par aliment ; forfait 180 000 FCFA/mois signalé tant qu'un prix manque. Vétérinaire = budget santé ÷ bêtes. Prix d'achat = moyenne des `prixAchat` saisis par bête dans le registre (`CYCLE.betes`, stocké dans `Config_Cycle` colonne N) ; à défaut, capital ÷ bêtes, signalé comme estimation. Gardien = 100 000 FCFA/mois par défaut. Eau = 5 000 FCFA/mois, affiché « à confirmer ». `_calcPxSeuil()`, `_calcDepSim()` et le livrable Trésorerie utilisent les mêmes valeurs. Le simulateur reste prévisionnel : il ne reprend pas les ventes réelles. Assurance (devis CNAAS, mortalité tous risques, sans vol) : `_cnaasPremium()` = valeur assurée (prix d'achat × bêtes) × 10 % − 50 % de subvention + 5 000 FCFA d'accessoires ; c'est une dépense ponctuelle, exclue du burn rate. `_mortalityRisk()` = bêtes × taux de mortalité max × (valeur de vente − indemnité). L'indemnité vaut la valeur assurée moins la franchise CNAAS, ou 0 si la prime vaut 0. Franchise : 20 % pour une race locale (Gobra, Djakoré, Ndama, zébus) ; pour une race métisse/exotique (toute race non reconnue comme locale), 20 % au 1er sinistre puis 60 % ensuite. `_expectedIndemnityPerDeath()` calcule l'indemnité moyenne par décès attendu à partir de la part métis/exotique du registre (`_herdExoticShare()`). `_breakEvenPrice()` donne le seuil de rentabilité avec ce risque. `saveCycle()` remet les réglages du simulateur à `undefined` : avec `null`, le prix d'achat valait 0 et gonflait le bénéfice.
 - Marqueurs et formulaires : `saveCycle()` appelle `_clearCycleActivityMarkers()` et `_resetCycleForms()` **avant** d'écrire `_cycleConfigPending`, car la reprise réécrit ces marqueurs dans `Config_App`. Avant le correctif, `lastFicheDate`/`lastBilanSem`/`lastSopDate` de l'ancien cycle étaient republiés et la fiche/le bilan restaient « déjà envoyés ». Les autres appareils détectent le nouveau cycle par date **ou** numéro, et vident aussi leurs formulaires. Simulation sur des classeurs en mémoire : les onglets de saisie sont vidés, `Config_App` passe à `""`, la fiche/le bilan/la SOP sont à refaire chez le Fondateur et le Gérant, aucun appel réel.
 
-## Historiques commerciaux — nouvelles saisies dans Commercial
+## Historiques commerciaux — source Fondateur
 
-- `Suivi_Aliments` et `Ventes_Betes` sont désormais ajoutés uniquement dans `SID_FALLOU` par Fondateur ou Commerciale. `SID_FONDATEUR` conserve l'ancien historique sans migration, modification ni effacement. `Suivi_Marche`, les feuilles techniques et CNAAS ne changent pas de destination.
-- `readCommercialHistory` lit obligatoirement les deux sources sur les plages ouvertes `Ventes_Betes!A4:K` / `Suivi_Aliments!A4:C`, y compris après les anciennes limites 200/500. Les dates sont demandées au format affiché pour éviter les nombres de série Sheets. Les copies identiques sont dédupliquées après normalisation des dates, nombres et cellules vides. Les ventes sont identifiées par date/ID; les tarifs par date/type. Les résultats sont triés chronologiquement; les tarifs antérieurs au cycle restent disponibles pour valoriser les consommations. Les ventes des anciens cycles ne créent pas d'animaux fictifs dans le calcul des jours sans troupeau.
-- La lecture des ventes est combinée pour Fondateur, RGA, Commerciale et Gérant. Le proxy ne retourne au Gérant que date/ID, jamais prix, acheteur ou téléphone, et ne lui ouvre pas le classeur Commercial en accès général. Les prix aliments restent interdits au Gérant. Les calculs serveur du cumul du parcours relisent les ventes combinées même sans déclaration de décès ni exemption envoyée.
+- Seuls les classeurs Fondateur et Gérant sont utilisés. `Suivi_Aliments` et `Ventes_Betes` sont lus et alimentés dans `SID_FONDATEUR` par Fondateur ou Commerciale. Le contenu du classeur Commercial n'est ni lu ni migré.
+- `readCommercialHistory` lit le Fondateur sur les plages ouvertes `Ventes_Betes!A4:K` / `Suivi_Aliments!A4:C`, y compris après les anciennes limites 200/500. Les dates sont demandées au format affiché pour éviter les nombres de série Sheets. Les doublons identiques sont dédupliqués après normalisation. Les ventes sont identifiées par date/ID; les tarifs par date/type. Les résultats sont triés chronologiquement; les tarifs antérieurs au cycle restent disponibles pour valoriser les consommations. Les ventes des anciens cycles ne créent pas d'animaux fictifs dans le calcul des jours sans troupeau.
+- La lecture des ventes est accessible à Fondateur, RGA, Commerciale et Gérant. Le proxy ne retourne au Gérant que date/ID, jamais prix, acheteur ou téléphone. Les prix aliments restent interdits au Gérant. Les calculs serveur du cumul du parcours relisent les ventes du Fondateur même sans déclaration de décès ni exemption envoyée.
 - Une source absente, mal configurée ou illisible provoque une erreur explicite avec son nom : aucun résultat partiel n'est présenté comme confirmé. Les statuts vendus déjà connus restent conservés localement; les échéances du parcours ne sont pas confirmées. Les prix locaux conservés sont signalés comme à vérifier.
 - Les deux historiques sont protégés contre `write`, `clear` et `batchUpdateValues`, même pour Fondateur. Les ajouts utilisent Google `append` en mode `RAW`, sans réservation ou réécriture d'une ligne historique. Un ajout identique déjà visible est reconnu; un accusé absent reste une erreur. Le nettoyage de cycle ne vide plus `Ventes_Betes`.
 - Aucun arbitrage automatique n'est appliqué à des ventes différentes pour la même date/ID ou à plusieurs tarifs différents pour la même date/type : lecture et ajout sont bloqués avec un message de vérification. Une correction tarifaire le même jour nécessite donc une décision explicite, pas un écrasement de l'historique. Les anciennes saisies commerciales de la file hors ligne ne sont ni rejouées ni déplacées automatiquement; elles restent à vérifier manuellement.
-- Les nouvelles saisies commerciales exigent une connexion, deux classeurs distincts et les deux onglets existants et lisibles. Des SIDs identiques sont refusés : le routage séparé serait impossible. Les tests ne vérifient pas la configuration réelle. La déduplication lecture-puis-ajout n'est pas une transaction multi-appareils; la décision existante d'un seul téléphone de saisie reste nécessaire.
+- Les nouvelles saisies commerciales exigent une connexion et les onglets correspondants existants et lisibles chez Fondateur. Les tests ne vérifient pas la configuration réelle. La déduplication lecture-puis-ajout n'est pas une transaction multi-appareils; la décision existante d'un seul téléphone de saisie reste nécessaire.
 - Validation fictive : `scripts/test-commercial-routing.cjs` est intégré à `scripts/test-gmq-sop.cjs`; couvre routage, deux historiques, doublons/conflits, droits, confidentialité, pannes, préservation et cumul serveur. Suite complète exécutée via `ELECTRON_RUN_AS_NODE=1`, sans réseau Google réel.
 
 ## Sécurité Google Sheets — tokens et rôles
@@ -228,9 +228,9 @@ var USERS = {
 | **Fiche_Quotidienne** | ✅ R | ✅ R/W | ✅ R | ❌ - | SID.gerant |
 | **Incidents** | ✅ R | ✅ R/W | ✅ R | ❌ - | SID.gerant |
 | **Sante_Mortalite** | ✅ R | ✅ R/W | ✅ R | ❌ - | SID.gerant |
-| **Ventes_Betes** | ✅ R/ajout | ✅ R date/ID | ✅ R | ✅ R/ajout | Ajouts Commercial uniquement; lecture combinée avec l'historique Fondateur |
+| **Ventes_Betes** | ✅ R/ajout | ✅ R date/ID | ✅ R | ✅ R/ajout | Source Fondateur uniquement |
 | **Suivi_Marche** | ✅ R/W | ❌ - | ⚠️ R | ✅ W | Fondateur read, Commerciale write, RGA read |
-| **Suivi_Aliments** | ✅ R/ajout | ❌ - | ✅ R | ✅ R/ajout | Ajouts Commercial uniquement; lecture combinée avec l'historique Fondateur |
+| **Suivi_Aliments** | ✅ R/ajout | ❌ - | ✅ R | ✅ R/ajout | Source Fondateur uniquement |
 
 ### Validations de rôle appliquées (Audit Juillet 2026)
 
@@ -413,7 +413,7 @@ doLogin()
                     setTimeout(loadAlimPrix, 500)
 ```
 
-> **Source des données partagées** : les journaux terrain conservent leur lecture centrale et leurs copies miroir. `Suivi_Marche` reste chez Fondateur. `Suivi_Aliments` et `Ventes_Betes` combinent l'historique Fondateur et les ajouts Commercial via `readCommercialHistory`; le Gérant ne reçoit que date/ID pour les ventes.
+> **Source des données partagées** : les journaux terrain conservent leur lecture centrale et leurs copies Gérant. `Suivi_Marche`, `Suivi_Aliments` et `Ventes_Betes` sont lus et alimentés chez Fondateur ; le Gérant ne reçoit que date/ID pour les ventes.
 
 ### Pièges Google Sheets API — gotchas critiques
 
@@ -997,7 +997,7 @@ Mots de passe et SIDs uniquement dans les variables d'environnement Vercel — j
 PWD_FONDATEUR, PWD_GERANT, PWD_RGA, PWD_FALLOU
 
 # Spreadsheet IDs (chaque rôle a son propre Google Sheet)
-SID_FONDATEUR, SID_GERANT, SID_RGA, SID_FALLOU
+SID_FONDATEUR, SID_GERANT
 
 # Service Account Google
 SA_CLIENT_EMAIL, SA_PRIVATE_KEY   # SA_PRIVATE_KEY avec \n pour les newlines
@@ -1157,15 +1157,14 @@ renderTab(tab)
 
 ### Cohérence multi-acteurs
 
-- `Config_Cycle` est lu sur les SIDs accessibles au rôle et la version la plus récente (numéro/date de cycle) est retenue; `Config_App` est publié et lu depuis le classeur Fondateur.
-- Le fondateur ne peut pas écrire dans le classeur RGA; à la connexion, le rôle RGA compare sa copie `Config_Cycle` à la configuration retenue et la réécrit si elle est absente ou plus ancienne.
-- Les journaux opérationnels écrits en miroir sont lus depuis tous les SIDs accessibles puis fusionnés par contenu et multiplicité maximale. Une ligne copiée dans deux classeurs n’est comptée qu’une fois, tandis que deux saisies identiques dans un même classeur restent distinctes.
-- Les prix foirail (`Suivi_Marche`) restent écrits chez Fondateur. Les nouvelles saisies `Suivi_Aliments` et `Ventes_Betes` vont uniquement dans Commercial; l'ancien historique Fondateur est conservé et lu en combinaison.
+- `Config_Cycle` et `Config_App` sont lus depuis le classeur Fondateur; `Config_Cycle` est aussi synchronisé vers le Gérant.
+- Les journaux opérationnels sont lus en priorité chez Fondateur; le miroir Gérant sert de repli non confirmé si la lecture centrale échoue. Les saisies locales en attente sont prises en compte séparément.
+- Les prix foirail (`Suivi_Marche`), `Suivi_Aliments` et `Ventes_Betes` sont écrits et lus chez Fondateur.
 - L’auto-refresh actif recharge les données et les prix toutes les cinq minutes; le bouton « Actualiser » et la reconnexion forcent aussi les prix.
 
 | Fonction | Ligne | Notes |
 |---|---|---|
-| `_syncCycle()` | L2097 | Réécrit `Config_Cycle!A1:S1` sur les classeurs autorisés au rôle (fondateur : Fondateur/Gérant/Commerciale; RGA : Fondateur/Gérant/RGA) |
+| `_syncCycle()` | L2097 | Réécrit `Config_Cycle!A1:S1` sur les classeurs Fondateur et Gérant |
 | `_syncConfigApp()` | L2048 | Réécrit `Config_App!A:B` dans le classeur Fondateur — paramètres étendus, dont `feedPlanVersion` |
 | `_syncSopProtocol()` | L~6320 | Sync SOP_Protocol Sheets — auto-appelée depuis `saveObjectifs()` *(commit 9766040)* |
 | `_flushOfflineWrites()` | — | Rejoue les ajouts Sheets en attente au retour réseau après vérification de la ligne cible |

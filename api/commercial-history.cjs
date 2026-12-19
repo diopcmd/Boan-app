@@ -40,20 +40,13 @@ function mergeHistory(sheet,rowSets) {
 
 async function readHistory(sheet,env,readRows) {
   if (!ranges[sheet]) throw new Error('Historique commercial non autorisé');
-  if (env.SID_FONDATEUR&&env.SID_FONDATEUR===env.SID_FALLOU) {
-    throw new Error('Classeurs Fondateur et Commercial identiques : routage distinct impossible');
-  }
-  const sources=[['Fondateur',env.SID_FONDATEUR],['Commercial',env.SID_FALLOU]];
-  const rows=await Promise.all(sources.map(async function([name,sid]){
-    if (!sid) throw new Error('Classeur '+name+' non configuré : '+sheet+' indisponible');
-    try {
-      const result=await readRows(sid,ranges[sheet]);
-      if (!Array.isArray(result)) throw new Error('Lecture invalide');
-      return result;
-    }
-    catch (error) {throw new Error('Classeur '+name+' : '+sheet+' indisponible');}
-  }));
-  return mergeHistory(sheet,rows);
+  if (!env.SID_FONDATEUR) throw new Error('Classeur Fondateur non configuré : '+sheet+' indisponible');
+  let rows;
+  try {
+    rows=await readRows(env.SID_FONDATEUR,ranges[sheet]);
+    if (!Array.isArray(rows)) throw new Error('Lecture invalide');
+  } catch (error) {throw new Error('Classeur Fondateur : '+sheet+' indisponible');}
+  return mergeHistory(sheet,[rows]);
 }
 
 module.exports={ranges,mergeHistory,readHistory};

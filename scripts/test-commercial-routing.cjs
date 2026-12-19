@@ -24,29 +24,29 @@ async function checkCommercialRouting() {
     SA_PRIVATE_KEY:'fictional-key',SA_CLIENT_EMAIL:'fixture@example.invalid'};
   const old=['14/12/2026','SIM-A','Gobra',300,2000,600000,'Acheteur fictif','','CASH','DIRECT',''];
   const recent=['15/12/2026','SIM-B','Gobra',310,2000,620000,'Acheteur fictif','','CASH','DIRECT',''];
-  const rows={F:{Ventes_Betes:[old],Suivi_Aliments:[['30/11/2026','Ripas',100]]},
-    C:{Ventes_Betes:[old.map(String),recent],Suivi_Aliments:[['01/12/2026','Ripas',120],['30/11/2026','Ripas','100']]}};
-  let missing='',calls=[];
+  const rows={F:{Ventes_Betes:[old,recent],Suivi_Aliments:[['30/11/2026','Ripas',100],['01/12/2026','Ripas',120]]},
+    C:{Ventes_Betes:[],Suivi_Aliments:[]}};
+  let missing='',missingSheet='',calls=[];
   const readRows=async(sid,range)=>{
     calls.push({sid,range});
     if (sid===missing) throw new Error('Panne simulée');
     return rows[sid][range.split('!')[0]];
   };
   const merged=await history.readHistory('Ventes_Betes',env,readRows);
-  assert.equal(merged.length,2,'Mirrored sales count once, including differing numeric representations and trailing blanks');
+  assert.equal(merged.length,2);
+  assert.ok(calls.every(call=>call.sid==='F'),'The Commercial workbook is never read');
   assert.equal(merged.reduce((sum,row)=>sum+Number(row[5]),0),1220000);
   const feeds=await history.readHistory('Suivi_Aliments',env,readRows);
   assert.deepEqual(feeds.map(row=>row[2]),[100,120],'Feed history is sorted across month boundaries');
   assert.throws(()=>history.mergeHistory('Ventes_Betes',[[old],[[...old.slice(0,5),999,...old.slice(6)]]]),/contradictoires/);
   assert.throws(()=>history.mergeHistory('Suivi_Aliments',[[['01/12/2026','Ripas',120]],[['01/12/2026','Ripas',130]]]),/contradictoires/);
   assert.throws(()=>history.mergeHistory('Suivi_Aliments',[[['01/12/2026','Ripas','120 FCFA']]]),/montant historique invalide/);
-  for (const sid of ['F','C']) {
-    missing=sid;
-    await assert.rejects(history.readHistory('Ventes_Betes',env,readRows),sid==='F'?/Fondateur.*indisponible/:/Commercial.*indisponible/);
-  }
+  missing='F';
+  await assert.rejects(history.readHistory('Ventes_Betes',env,readRows),/Fondateur.*indisponible/);
+  missing='C';
+  assert.equal((await history.readHistory('Ventes_Betes',env,readRows)).length,2);
   missing='';
-  await assert.rejects(history.readHistory('Ventes_Betes',{SID_FONDATEUR:'F'},readRows),/Commercial non configuré/);
-  await assert.rejects(history.readHistory('Ventes_Betes',{SID_FONDATEUR:'F',SID_FALLOU:'F'},readRows),/identiques.*impossible/);
+  await assert.rejects(history.readHistory('Ventes_Betes',{},readRows),/Fondateur non configuré/);
   const cycleRow=Array(19).fill('');
   cycleRow[0]='2026-12-13';cycleRow[1]=2;cycleRow[13]=JSON.stringify([{id:'SIM-A'},{id:'SIM-B'}]);cycleRow[18]=1;
   const exemptions=projection.noHerdExemptRanges({cycleStart:'2026-12-13',endDay:'2026-12-16',
@@ -78,9 +78,9 @@ async function checkCommercialRouting() {
       assert.ok(match,'Only simulated Sheets calls are accepted');
       const sid=match[1],range=decodeURIComponent(match[2]),sheet=range.split('!')[0];
       calls.push({sid,range,method:options.method||'GET'});
-      if (sid===missing) return {ok:false,json:async()=>({error:{message:'Panne simulée'}})};
+      if (sid===missing&&(!missingSheet||sheet===missingSheet)) return {ok:false,json:async()=>({error:{message:'Panne simulée'}})};
       if (options.method) {
-        assert.equal(sid,'C','Never write historical Founder data');
+        assert.equal(sid,'F','Commercial entries are appended only to Founder');
         assert.equal(options.method,'POST','History is append-only');
         assert.ok(url.includes(':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS'));
         rows[sid][sheet].push(JSON.parse(options.body).values[0]);
@@ -139,11 +139,11 @@ async function checkCommercialRouting() {
     assert.deepEqual(Array.from(loading.LIVE.beteIds),[],'Neither old nor new sold animals return to the active list');
     if (role!=='gerant') assert.equal(loading.LIVE.ventes.reduce((sum,sale)=>sum+sale.total,0),1220000);
   }
-  missing='C';
+  missing='F';
   await loading.loadLiveData();
   assert.equal(loading.LIVE.source,'partial');
   assert.deepEqual(Array.from(loading.LIVE.sold),['SIM-A','SIM-B'],'A required source failure does not erase sold status');
-  assert.match(loading.LIVE._salesError,/Commercial.*indisponible/);
+  assert.match(loading.LIVE._salesError,/Fondateur.*indisponible/);
   missing='';
   await loading.loadLiveData();
   assert.equal(loading.LIVE.source,'live','A restored source confirms the next complete read');
@@ -153,27 +153,28 @@ async function checkCommercialRouting() {
     assert.equal((await call(role,'read','C','Config_App!A:B')).status,403,'No broad Commercial workbook access');
     assert.equal((await call(role,'append','C','Ventes_Betes!A4:K',{values:recent})).status,403);
   }
+  for (const role of ['fondateur','rga','fallou']) {
+    assert.equal((await call(role,'read','C','Config_Cycle!A1:S1')).status,403,'Commercial workbook is not an allowed source');
+    assert.equal((await call(role,'read','R','Config_Cycle!A1:S1')).status,403,'RGA workbook is not an allowed source');
+  }
   assert.equal((await call('gerant','readCommercialHistory','F','Suivi_Aliments!A4:C')).status,403,'No manager feed prices');
   for (const sid of ['F','C']) {
     assert.equal((await call('fondateur','clear',sid,'Ventes_Betes!A4:Z500')).status,403);
     assert.equal((await call('fondateur','write',sid,'Suivi_Aliments!A4',{values:['01/12/2026','Ripas',500]})).status,403);
     assert.equal((await call('fondateur','batchUpdateValues',sid,'',{data:[{range:'Ventes_Betes!A4',values:[recent]}]})).status,403);
   }
-  assert.equal((await call('fallou','append','F','Ventes_Betes!A4:K',{values:recent})).status,403);
+  assert.equal((await call('fallou','append','C','Ventes_Betes!A4:K',{values:recent})).status,403);
   calls=[];
   const newSale=[...recent];newSale[1]='SIM-C';
-  assert.equal((await call('fallou','append','C','Ventes_Betes!A4:K',{values:newSale})).status,200);
-  assert.equal((await call('fallou','append','C','Ventes_Betes!A4:K',{values:newSale})).body.duplicate,true);
+  assert.equal((await call('fallou','append','F','Ventes_Betes!A4:K',{values:newSale})).status,200);
+  assert.equal((await call('fallou','append','F','Ventes_Betes!A4:K',{values:newSale})).body.duplicate,true);
   assert.equal(calls.filter(call=>call.method==='POST').length,1,'A visible retry does not append twice');
-  assert.deepEqual(rows.F.Ventes_Betes,[old],'Founder history remains unchanged');
-  assert.equal((await call('fondateur','append','C','Suivi_Aliments!A4:C',{values:['02/12/2026','Ripas',130]})).status,200);
-  assert.deepEqual(rows.C.Suivi_Aliments.at(-1),['02/12/2026','Ripas',130]);
-  env.SID_FALLOU='F';
-  assert.equal((await call('fondateur','append','F','Suivi_Aliments!A4:C',{values:['03/12/2026','Ripas',140]})).status,502);
-  env.SID_FALLOU='C';
-  missing='C';
+  assert.deepEqual(rows.C.Ventes_Betes,[],'Commercial workbook stays untouched');
+  assert.equal((await call('fondateur','append','F','Suivi_Aliments!A4:C',{values:['02/12/2026','Ripas',130]})).status,200);
+  assert.deepEqual(rows.F.Suivi_Aliments.at(-1),['02/12/2026','Ripas',130]);
+  missing='F';
   assert.equal((await call('gerant','readCommercialHistory','F','Ventes_Betes!A4:K')).status,502);
-  assert.equal((await call('fondateur','append','C','Suivi_Aliments!A4:C',{values:['02/12/2026','Ripas',130]})).status,502);
+  assert.equal((await call('fondateur','append','F','Suivi_Aliments!A4:C',{values:['02/12/2026','Ripas',130]})).status,502);
   missing='';
   const journalEvent=['fictional_sale_score_001','2026-12-13#1','2026-12-16','termine',JSON.stringify({
     answers:{headcount:'2',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'},
@@ -181,11 +182,11 @@ async function checkCommercialRouting() {
   })];
   assert.equal((await call('gerant','appendParcoursJournal','F','Parcours_Gerant!A:E',{values:journalEvent})).status,409,
     'An omitted no-herd exemption is detected from sales even without a death declaration');
-  missing='C';
+  missing='F';missingSheet='Ventes_Betes';
   const scoreFailure=await call('gerant','appendParcoursJournal','F','Parcours_Gerant!A:E',{values:journalEvent});
   assert.equal(scoreFailure.status,502);
-  assert.match(scoreFailure.body.error,/Commercial.*Ventes_Betes.*indisponible/);
-  missing='';
+  assert.match(scoreFailure.body.error,/Fondateur.*Ventes_Betes.*indisponible/);
+  missing='';missingSheet='';
 
   const clientCalls=[],live={sold:['SIM-A'],ventes:[],alimPrix:[]};
   const client=vm.createContext({
@@ -194,15 +195,15 @@ async function checkCommercialRouting() {
     sheetsProxy:async(action,sid,range,values)=>{clientCalls.push({action,sid,range,values});return {ok:true,values:feeds};}
   });
   for (const name of ['appendRow','_readCommercialHistory','loadAlimPrix']) installFunction(client,html,name);
-  assert.equal((await client.appendRow('C','Ventes_Betes!A:K',newSale)).ok,true);
-  assert.deepEqual(clientCalls[0],{action:'append',sid:'C',range:'Ventes_Betes!A4:K',values:newSale});
+  assert.equal((await client.appendRow('F','Ventes_Betes!A:K',newSale)).ok,true);
+  assert.deepEqual(clientCalls[0],{action:'append',sid:'F',range:'Ventes_Betes!A4:K',values:newSale});
   await client.loadAlimPrix(true);
   assert.deepEqual(Array.from(live.alimPrix,item=>item.prix),[100,120],'Pre-cycle feed prices remain readable');
   client.ONLINE=false;
   assert.equal((await client.appendRow('C','Ventes_Betes!A:K',newSale)).ok,false,'Offline commercial writes are explicit, not unconfirmed successes');
   assert.equal((await client.appendRow('F','Ventes_Betes!A:K',newSale)).ok,false);
   assert.doesNotMatch(html,/sheetsProxyClear\(sid,\s*'Ventes_Betes!/,'Cycle cleanup preserves the entire sales history');
-  console.log('PASS: Commercial routing, combined history, permissions, manager privacy, append-only protection, source failures and server herd calculations');
+  console.log('PASS: Founder commercial routing, permissions, manager privacy, append-only protection, source failures and server herd calculations');
 }
 
 module.exports=checkCommercialRouting;
