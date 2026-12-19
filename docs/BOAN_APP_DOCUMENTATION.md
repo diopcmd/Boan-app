@@ -228,7 +228,7 @@ Le Guide intégré est réservé au Gérant. Dans Livrables, les sous-onglets **
 
 ### Aliments du cycle
 
-Les aliments proposés par défaut sont **Maïs pilé**, **Ripas** et **Koray**. Le plan versionné applique 4 kg Ripas + 2 kg Maïs pilé/tête/jour au mois 1, puis 3 kg de chaque/tête/jour dès le mois 2. Le fourrage grossier reste à disposition l’après-midi, non chiffré et hors stock prévisionnel. `Ripas` reste un nom commercial : sa composition doit être confirmée sur l’étiquette ou auprès du fournisseur.
+Les aliments configurables sont **Maïs pilé**, **Ripas**, **Koray** et **Ruminant**. Par défaut, le plan applique 4 kg Ripas + 2 kg Maïs pilé/tête/jour au mois 1, puis 3 kg de chaque/tête/jour dès le mois 2. La quantité configurée de Ruminant est donnée l’après-midi et incluse dans le stock prévisionnel ; elle est nulle par défaut. `Ripas` reste un nom commercial : sa composition doit être confirmée sur l’étiquette ou auprès du fournisseur.
 
 ### 4.1 `Config_Cycle` (A1:S1 — 1 seule ligne, 19 colonnes)
 

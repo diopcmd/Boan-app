@@ -371,7 +371,7 @@ for (const name of [
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
-  '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe',
+  '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe',
   '_feedPlanEditorBase', '_nextFeedPlanDate', '_feedPlanEditorValidationError', 'openFeedPlanEditor', 'saveFeedPlanVersion',
   '_parcoursCreateId', '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
   '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds',
@@ -1420,9 +1420,12 @@ async function checkFeedPlanVersions() {
     assert.equal(before.totalPerHead,6,'A future version must not change today’s legacy ration');
     assert.equal(firstPhase.totalPerHead,6);
     assert.equal(firstPhase.version,'plan-2026-11-15');
-    assert.equal(firstPhase.dailyItems.length,1);
-    assert.equal(firstPhase.dailyItems[0].type,'Ruminant');
+    assert.deepEqual(JSON.parse(JSON.stringify(firstPhase.meals[1].items)),[{type:'Ruminant',kg:1}]);
+    assert.equal(firstPhase.dailyItems.length,0,'Ruminant is not shown twice');
     assert.equal(firstPhase.perHead.Ruminant,1);
+    assert.match(context._feedPlanHtml('2026-11-15',2),/Après-midi<\/strong> : 1 kg Ruminant\/tête · 2 kg troupeau/);
+    assert.match(context._feedTodayHtml('2026-11-15',2),/Après-midi<\/strong> : <strong[^>]*>2 kg<\/strong> Ruminant/);
+    assert.match(context._feedTodayHtml('2026-11-14',2),/Après-midi<\/strong> : Aucun Ruminant prévu/);
     assert.equal(secondPhase.totalPerHead,10,'M2+ uses its configured daily quantities');
     assert.equal(secondPhase.month,2);
     assert.equal(nextVersion.version,'plan-2026-12-20');
@@ -1475,7 +1478,7 @@ async function checkGerantRationSync() {
   const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
   try {
     context.FEED_PLAN_FEEDS=['Ripas','Maïs pilé','Koray','Ruminant'];
-    context.FEED_PLAN_MONTH_1=[{name:'Matin',items:[{type:'Ripas',kg:2}]}];
+    context.FEED_PLAN_MONTH_1=[{name:'Matin',items:[{type:'Ripas',kg:2}]},{name:'Après-midi',roughage:true,items:[]},{name:'Soir',items:[]}];
     context.FEED_PLAN_MONTH_2=context.FEED_PLAN_MONTH_1;
     context.FEED_PLAN_VERSION='boan-meals-v1';
     const phase={'Ripas':6,'Maïs pilé':0,'Koray':0,'Ruminant':1};
@@ -1497,6 +1500,10 @@ async function checkGerantRationSync() {
     assert.equal(context._feedPlanForDate(day,undefined,context.GERANT_RATION_SYNC.versions).perHead.Ruminant,0,
       'A newly published future plan must not change today’s ration');
     assert.match(context._parcoursRationHtml(),/Changement prévu le 15\/11\/2026/);
+    assert.match(context._parcoursRationHtml(),/Aucun Ruminant prévu/);
+    assert.match(context._parcoursRationHtml(),/🌅<\/span> <strong>Matin<\/strong>/);
+    assert.match(context._parcoursRationHtml(),/☀️<\/span> <strong>Après-midi<\/strong>/);
+    assert.match(context._parcoursRationHtml(),/🌙<\/span> <strong>Soir<\/strong>/);
     day='2026-11-15';
     assert.equal((await context._parcoursRationRefresh()).ok,true);
     assert.equal(context._feedPlanForDate(day,undefined,context.GERANT_RATION_SYNC.versions).perHead.Ruminant,1);
@@ -1504,6 +1511,8 @@ async function checkGerantRationSync() {
     assert.equal((await context._parcoursRationRefresh()).ok,true);
     assert.equal(context._feedPlanForDate(day,undefined,context.GERANT_RATION_SYNC.versions).perHead.Ruminant,3,
       'An open manager session must pick up a newly published plan');
+    assert.match(context._parcoursRationHtml(),/Après-midi<\/strong><div>Ruminant : 3 kg/);
+    assert.doesNotMatch(context._parcoursRationHtml(),/à volonté|Chaque jour/);
     assert.equal(context.GERANT_PARCOURS_SCREEN.answers.water,'OUI');
     context.readSheet=async()=>null;
     assert.equal((await context._parcoursRationRefresh()).ok,false);

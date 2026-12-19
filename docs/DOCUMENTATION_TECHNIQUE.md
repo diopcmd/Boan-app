@@ -1,4 +1,4 @@
-﻿- Plan alimentaire : `FEED_PLAN_MONTH_1` et `FEED_PLAN_MONTH_2` restent les valeurs de repli (respectivement 6 et 9 kg/tête/jour). Le Fondateur peut publier une version datée M1/M2+ avec quantités par tête et par jour via `Saisie > Aliments`; `feedPlanVersions` est persisté dans `Config_App`. `_feedPlanForDate()` choisit la dernière version effective à la date consultée, sans appliquer une version future ni recalculer l’historique. Ripas, Maïs pilé, Koray et Ruminant sont configurables; Ruminant apparaît en ligne quotidienne distincte et est inclus dans la consommation planifiée à partir de la date d’effet. Le Gérant voit la ration du jour en lecture seule, sans correction ni écriture de quantité. Les arrivages sont Fondateur uniquement. Fourrage grossier à volonté l’après-midi, non chiffré. `Ripas` reste un nom commercial; ne pas lui attribuer une catégorie nutritionnelle sans preuve fournisseur.
+﻿- Plan alimentaire : `FEED_PLAN_MONTH_1` et `FEED_PLAN_MONTH_2` restent les valeurs de repli (respectivement 6 et 9 kg/tête/jour). Le Fondateur peut publier une version datée M1/M2+ avec quantités par tête et par jour via `Saisie > Aliments`; `feedPlanVersions` est persisté dans `Config_App`. `_feedPlanForDate()` choisit la dernière version effective à la date consultée, sans appliquer une version future ni recalculer l’historique. Ripas, Maïs pilé, Koray et Ruminant sont configurables; Ruminant est affiché l’après-midi et inclus dans la consommation planifiée à partir de la date d’effet. Sa quantité par défaut est nulle. Le Gérant voit la ration du jour en lecture seule, sans correction ni écriture de quantité. Les arrivages sont Fondateur uniquement. `Ripas` reste un nom commercial; ne pas lui attribuer une catégorie nutritionnelle sans preuve fournisseur.
 # DOCUMENTATION TECHNIQUE — BOAN App
 
 ## Trésorerie — budgets mensuels et écritures financières
@@ -197,7 +197,7 @@
 - `buildHistoryFromSheets()` doit rester autonome : un helper local à `loadLiveData()` n'est pas accessible depuis cette fonction.
 - Validation : `node scripts/test-gmq-sop.cjs` (Node 22 testé). Les réponses Sheets sont simulées, aucune donnée de production n'est écrite par ce test.
 
-Aliments du plan : **Maïs pilé**, **Ripas** et **Koray**. M1 = 2 kg Ripas + 1 kg Maïs pilé matin et soir; M2+ = 2 kg Ripas + 1 kg Maïs pilé + 2 kg Koray le matin, puis 1 kg Ripas + 2 kg Maïs pilé + 1 kg Koray le soir. Fourrage grossier à volonté l’après-midi, non chiffré. `Ripas` reste un nom commercial; ne pas lui attribuer une catégorie nutritionnelle sans preuve fournisseur.
+Aliments configurables : **Maïs pilé**, **Ripas**, **Koray** et **Ruminant**. Par défaut, M1 = 2 kg Ripas + 1 kg Maïs pilé matin et soir; M2+ = 2 kg Ripas + 1 kg Maïs pilé + 2 kg Koray le matin, puis 1 kg Ripas + 2 kg Maïs pilé + 1 kg Koray le soir. Le Ruminant est donné l’après-midi selon la quantité configurée, nulle par défaut. `Ripas` reste un nom commercial; ne pas lui attribuer une catégorie nutritionnelle sans preuve fournisseur.
 
 Référence développeur pour l'application de gestion d'élevage **BOAN**.  
 **Branche de référence** : `main` — ~12k lignes — Septembre 2026
@@ -314,7 +314,7 @@ Le Guide est affiché uniquement pour le Gérant. Dans Livrables, Trésorerie et
 
 ### Calcul du stock aliments
 
-La recette est sélectionnée par mois de cycle : M1 = 4 kg Ripas + 2 kg Maïs pilé/tête/jour; M2 et suivants = 3 kg de chacun de Ripas, Maïs pilé et Koray. Le fourrage grossier de l’après-midi est à volonté et n’entre pas dans les kilos calculés.
+La recette est sélectionnée par mois de cycle : par défaut, M1 = 4 kg Ripas + 2 kg Maïs pilé/tête/jour; M2 et suivants = 3 kg de chacun de Ripas, Maïs pilé et Koray. Le Ruminant configuré pour l’après-midi entre dans les kilos calculés.
 
 La couverture est simulée jour par jour à partir du stock net **de chaque ingrédient** et du nombre de bêtes actives. Elle s’arrête au premier ingrédient requis indisponible; un surplus de maïs ne compense donc jamais un manque de Ripas ou de Koray. La saisie planifiée inscrit une consommation par ingrédient, tandis que les ajouts et consommations manuels restent possibles.
 

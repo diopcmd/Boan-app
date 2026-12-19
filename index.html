@@ -987,6 +987,7 @@ function _feedPlanForDate(dateISO, startISO, versions) {
       var quantity=base>0?Math.round(item.kg*total/base*100)/100:0;
       return {type:item.type,kg:quantity};
     }).filter(function(item){return item.kg>0;});
+    if(meal.roughage&&perHead.Ruminant>0) items.push({type:'Ruminant',kg:perHead.Ruminant});
     return {name:meal.name,roughage:!!meal.roughage,items:items};
   });
   var mealTypes={};
@@ -1203,9 +1204,8 @@ function _feedPlanHtml(dateISO, heads, startISO) {
   var plan=_feedPlanForDate(dateISO,startISO);
   var count=Math.max(0,parseFloat(heads)||0);
   var meals=plan.meals.map(function(meal){
-    var detail=meal.roughage
-      ? 'Fourrage grossier à disposition — non chiffré, hors calcul'
-      : meal.items.map(function(item){return item.kg+' kg '+item.type+'/tête'+(count?' · '+(item.kg*count)+' kg troupeau':'');}).join(' + ');
+    var detail=meal.items.map(function(item){return item.kg+' kg '+item.type+'/tête'+(count?' · '+(item.kg*count)+' kg troupeau':'');}).join(' + ')
+      || (meal.roughage?'Aucun Ruminant prévu':'Aucun aliment prévu');
     return '<div style="padding:5px 0;border-bottom:1px solid #1a2e1a"><strong>'+meal.name+'</strong> : '+detail+'</div>';
   }).join('');
   var daily=(plan.dailyItems||[]).map(function(item){
@@ -1218,15 +1218,16 @@ function _feedPlanHtml(dateISO, heads, startISO) {
     +'<div style="font-weight:700;margin-top:6px">Total pesé : '+plan.totalPerHead+' kg/tête/jour'+(count?' · '+(plan.totalPerHead*count)+' kg/jour pour '+count+' bête(s)':'')+'</div>'
     +'</div>';
 }
+function _feedMealIcon(name) {
+  return {'Matin':'🌅','Après-midi':'☀️','Soir':'🌙'}[name]||'';
+}
 function _feedTodayHtml(dateISO, heads) {
   var plan=_feedPlanForDate(dateISO);
   var count=Math.max(0,parseFloat(heads)||0);
-  var icons={'Matin':'🌅','Après-midi':'☀️','Soir':'🌙'};
   var rows=plan.meals.map(function(meal){
-    var detail=meal.roughage
-      ? 'Foin / paille à volonté'
-      : meal.items.map(function(item){return '<strong style="color:#C8A06A">'+(count?item.kg*count:item.kg)+' kg</strong> '+item.type;}).join(' + ');
-    return '<div style="padding:6px 0;border-bottom:1px solid #1a2e1a">'+(icons[meal.name]||'')+' <strong>'+meal.name+'</strong> : '+detail+'</div>';
+    var detail=meal.items.map(function(item){return '<strong style="color:#C8A06A">'+(count?item.kg*count:item.kg)+' kg</strong> '+item.type;}).join(' + ')
+      || (meal.roughage?'Aucun Ruminant prévu':'Aucun aliment prévu');
+    return '<div style="padding:6px 0;border-bottom:1px solid #1a2e1a">'+_feedMealIcon(meal.name)+' <strong>'+meal.name+'</strong> : '+detail+'</div>';
   }).join('');
   rows+=(plan.dailyItems||[]).map(function(item){
     return '<div style="padding:6px 0;border-bottom:1px solid #1a2e1a">📦 <strong>Quotidien</strong> : <strong style="color:#C8A06A">'+(count?item.kg*count:item.kg)+' kg</strong> '+_escHtml(item.type)+'</div>';
@@ -1255,7 +1256,7 @@ function _feedPlanEditorHtml() {
       var separate=type==='Ruminant';
       return '<label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #243b28">'
         +'<span style="min-width:0;color:'+(separate?'#d9b77d':'#e3ece1')+';font-size:13px;font-weight:600">'+_escHtml(type)
-        +(separate?'<span style="display:block;color:#86a28a;font-size:10px;font-weight:400;margin-top:2px">Ligne quotidienne distincte</span>':'')
+        +(separate?'<span style="display:block;color:#86a28a;font-size:10px;font-weight:400;margin-top:2px">Ration de l’après-midi</span>':'')
         +'</span><span style="display:flex;align-items:center;gap:7px;flex-shrink:0">'
         +'<input type="number" min="0" step="0.1" inputmode="decimal" aria-label="'+_escHtml(type)+' '+phase+' kg par tête et par jour" value="'+_escHtml(value)+'" oninput="FEED_PLAN_EDITOR.phases[\''+phase+'\'][\''+type+'\']=this.value" style="width:86px;min-height:40px;box-sizing:border-box;padding:8px;border:1px solid #49634b;border-radius:4px;background:#0d190f;color:#f2f5ef;font-size:15px;text-align:right">'
         +'<span style="width:30px;color:#91a993;font-size:11px">kg/j</span>'
@@ -4878,8 +4879,8 @@ function _parcoursRationHtml() {
     return _escHtml(item.type)+' : '+quantity+' kg';
   }
   var rows=plan.meals.map(function(meal){
-    var detail=meal.roughage?'Fourrage à volonté':meal.items.map(amount).join('<br>');
-    return '<div style="padding:8px 0"><strong>'+_escHtml(meal.name)+'</strong><div>'+detail+'</div></div>';
+    var detail=meal.items.map(amount).join('<br>')||(meal.roughage?'Aucun Ruminant prévu':'Aucun aliment prévu');
+    return '<div style="padding:8px 0"><span aria-hidden="true">'+_feedMealIcon(meal.name)+'</span> <strong>'+_escHtml(meal.name)+'</strong><div>'+detail+'</div></div>';
   }).join('');
   rows+=(plan.dailyItems||[]).map(function(item){return '<div style="padding:8px 0"><strong>Chaque jour</strong><div>'+amount(item)+'</div></div>';}).join('');
   return '<div class="stitle">Ration pour 1 bête</div><div>'+_escHtml(isoToFr(day))+'</div>'
@@ -9148,7 +9149,7 @@ function buildAIContext() {
     _gmqLabel()+' actuel: ' + _gmqLiveAI + ' kg/j (cible >= ' + (CYCLE.gmqCible||1) + ' kg/j, warn < ' + (CYCLE.gmqWarn||0.8) + ' kg/j)' + (LIVE.loaded&&LIVE.pesees&&LIVE.pesees.length?' [donnée live]':' [estimation]'),
     'Score santé troupeau: ' + _scoreSante + '/100',
     'Incidents ouverts: ' + _incOuvertsAI.length + (_incOuvertsAI.length ? ' — ' + _incResume : ''),
-    'Ration du mois '+_feedPlanForDate(todayISO()).month+': '+_feedPlanSummary(todayISO())+' = '+_feedPlanForDate(todayISO()).totalPerHead+' kg/tête/jour; fourrage grossier à volonté non chiffré.',
+    'Ration du mois '+_feedPlanForDate(todayISO()).month+': '+_feedPlanSummary(todayISO())+' = '+_feedPlanForDate(todayISO()).totalPerHead+' kg/tête/jour; Ruminant prévu l’après-midi selon la quantité configurée.',
     'Stock restant: ' + calcStockLocal() + ' semaines',
     'Détail stock: ' + stockDetail,
     'Compliance SOP véto: ' + _sopCompliance,
@@ -13108,7 +13109,7 @@ function viewSaisie(){
         return '<div style="margin-bottom:12px">'
           +'<div style="display:flex;gap:8px;margin-bottom:8px">'+_stkModes.map(function(mode){return _modeBtn(mode,{ajouter:'📦 Aliment arrivé',corriger:'📋 Corriger le stock',consommer:'🍽 Consommé'}[mode]);}).join('')+'</div>'
           +(_stkMode==='corriger'?'<div style="font-size:12px;color:#88aa88;margin-bottom:8px">Inventaire mesuré avant les repas du jour.</div>':'')
-          +(_stkMode==='consommer'?'<div style="font-size:12px;color:#88aa88;margin-bottom:8px">Aliment hors ration donné aujourd’hui (ex. Ruminant). Ripas, Maïs pilé et Koray sont déduits automatiquement.</div>':'')
+          +(_stkMode==='consommer'?'<div style="font-size:12px;color:#88aa88;margin-bottom:8px">Aliment hors ration donné aujourd’hui. Les aliments prévus au programme sont déduits automatiquement.</div>':'')
           +'<div style="margin-top:8px">'
           +'<div class="fg"><label>Aliment</label>'
           +'<select onchange="S.fst._stkAutre=(this.value===\'__autre__\');S.fst.stockInput=(this.value===\'__autre__\'?\'\':this.value);r()">'+_alimOpts+'</select></div>'
@@ -15832,7 +15833,7 @@ function viewMarche(){
         +'var plan=_feedPlanForDate(todayISO());'
         +'var ration=0,ok=true;'
         +'Object.keys(plan.perHead).forEach(function(t){var e=cur[t]||prec[t];if(e)ration+=e.prix*(plan.perHead[t]/plan.totalPerHead);else ok=false;});'
-        +'if(ok&&ration>0)lines.push(\'Coût pondéré ration mois \'+plan.month+\' (hors fourrage non chiffré) :\');'
+        +'if(ok&&ration>0)lines.push(\'Coût pondéré ration mois \'+plan.month+\' :\');'
         +'if(ok&&ration>0)lines.push(\'  ≈ \'+Math.round(ration)+\' FCFA/kg\');'
         +'lines.push(\'\');'
         +'lines.push(\'Généré par BOANR · \'+nd.day+\'/\'+nd.month+\'/\'+nd.year);'

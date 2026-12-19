@@ -166,7 +166,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 - **Fiche journalière** — nb bêtes, alimentation, eau, état enclos, alertes si nourris=NON ou eau=NON
 - **Contrôle SOP quotidien** — désinfection, vérification du stock et de la santé ; s’ajoute à la fiche quotidienne et reste dû jusqu’à validation
 - **Mouvements de stock** — arrivages et correction d’inventaire à la quantité réellement pesée; la correction remplace le solde estimé de l’aliment, sans être comptée comme un nouvel arrivage
-- **Plan alimentaire** — M1 : 4 kg Ripas + 2 kg Maïs pilé/tête/jour; M2 et suivants : 3 kg de chaque (Ripas, Maïs pilé, Koray). Matin et soir sont détaillés; le fourrage de l’après-midi est à volonté, non chiffré et exclu des pesées.
+- **Plan alimentaire** — M1 : 4 kg Ripas + 2 kg Maïs pilé/tête/jour; M2 et suivants : 3 kg de chaque (Ripas, Maïs pilé, Koray). Le Ruminant est donné l’après-midi selon la quantité configurée par tête et par jour (0 par défaut).
 - **Consommation planifiée** — prépare les quantités du jour selon la phase et les bêtes actives; les ajouts et consommations manuels restent disponibles.
 - **Calcul du stock** — simulation quotidienne de chaque ingrédient; la ration planifiée du jour est déduite du solde affiché et la couverture de rupture se calcule à partir du lendemain. Elle s’arrête quand un aliment requis manque, sans compenser par les stocks d’autres aliments.
 - **Pesées** — poids individuel par bête, gains recalculés entre les poids datés (avec poids d’entrée individuel pour la première pesée), GMQ pondéré par le nombre réel de jours entre les pesées et alerte doublon
