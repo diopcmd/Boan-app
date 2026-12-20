@@ -38,11 +38,15 @@ assert.equal(gerantParcours.cycleWeekNumber('2026-10-01','2026-10-02'),1);
 assert.equal(gerantParcours.cycleWeekNumber('2026-10-01','2026-10-05'),2);
 assert.throws(()=>gerantParcours.scheduledChecks('2026-02-30'),RangeError);
 assert.equal(gerantParcours.sopDue('2026-12-14','2026-12-01',['14/12/2026']),false,'A checklist already recorded today is not due again');
-assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',['14/12/2026']),true,'The checklist is due again the following day');
+assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',['14/12/2026']),false,'The checklist is not due the following day');
 assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-14',['13/12/2026']),true,'A prior-cycle checklist does not satisfy today’s check');
-assert.equal(gerantParcours.sopDue('2026-12-16','2026-12-01',['15/12/2026']),true,'A completed checklist is due again the next day');
-assert.equal(gerantParcours.sopDue('2026-12-29','2026-12-01',['15/12/2026']),true,'A previous checklist does not defer a daily check');
-assert.equal(gerantParcours.sopDue('2027-01-01','2026-12-01',['25/12/2026']),true,'A previous-month checklist does not defer a daily check');
+assert.equal(gerantParcours.sopDue('2026-12-28','2026-12-01',['15/12/2026']),false,'A checklist is not due after 13 days');
+assert.equal(gerantParcours.sopDue('2026-12-29','2026-12-01',['15/12/2026']),true,'A checklist is due after 14 days');
+assert.equal(gerantParcours.sopDue('2027-01-01','2026-12-01',['25/12/2026']),false,'The interval crosses months and years');
+assert.equal(gerantParcours.sopDue('2027-01-08','2026-12-01',['25/12/2026']),true,'A checklist becomes due across years');
+assert.equal(gerantParcours.sopDue('2026-12-31','2026-12-01',['15/12/2026']),true,'An overdue checklist stays due');
+assert.equal(gerantParcours.sopDue('2026-12-31','2026-12-01',['15/12/2026','30/12/2026']),false,'A delayed completion starts a new 14-day interval');
+assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',['1/12/2026']),true,'Sheets dates without leading zeroes are accepted');
 assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',['16/12/2026','01/12/2026']),true,'A later checklist cannot close an earlier day');
 assert.equal(gerantParcours.sopDue('2026-12-15','2026-12-01',[]),true,'No recorded checklist requires an initial one');
 assert.throws(()=>gerantParcours.sopDue('2026-12-15','2026-12-01',['invalid']),RangeError);
@@ -63,12 +67,12 @@ assert.throws(()=>gerantParcours.dailyQuestions({},['SIM01','']),TypeError);
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-03',[],[],false).length,7,
   'A completed SOP check is not asked twice on the same day');
 assert.ok(!gerantParcours.questionsForDay({},['SIM01'],'2026-10-03',[],[],false).some(question=>question.key.indexOf('facility_')===0),
-  'A daily response omits SOP controls when the SOP source says today is already complete');
+  'A daily response omits SOP controls when the checklist is not due');
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-02').length,10,'Friday includes the weekly questions');
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-05-01',[],[],true).length,13,
-  'A daily SOP check is included on the first of the month');
+  'A due SOP check is included alongside weekly questions');
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2026-10-03',[],[],true).length,10,
-  'A daily SOP check is added to ordinary daily questions');
+  'A due SOP check is added to ordinary daily questions');
 assert.deepEqual(gerantParcours.questionsForDay({},['SIM01'],'2026-12-15',[],[],true)
   .filter(q=>q.key.indexOf('facility_')===0).map(q=>q.key),['facility_waterers','facility_equipment','facility_health']);
 assert.equal(gerantParcours.questionsForDay({},['SIM01'],'2027-01-01',[],[],false).filter(q=>q.key.indexOf('facility_')===0).length,0);
@@ -357,7 +361,7 @@ for (const name of [
   'addHistory', '_historyEntryKey', '_sopActiveBeteIds', '_sopDoneBeteIds',
   '_sopInlineSave', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
   'loadLiveData', 'loadPesees', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
-  'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError',
+  'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError', '_cycleIndividualGain', '_archiveCycle', '_cycleArchiveId',
   '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue', '_cycleSaveValidationError', '_syncConfigAppOnce',
   '_openCycleInitModal', 'addModalStock', 'removeModalStock', '_ficheValidationError',
   '_peseeValidationError', 'addStockLigne', '_santeValidationError',
@@ -366,7 +370,7 @@ for (const name of [
   '_venteCnaasTaskKey', '_venteCnaasMatches', '_taskBelongsToCurrentCycle', '_cloneVenteCnaasTask', '_mergeVenteCnaasTasks', '_getVenteCnaasTasks', '_getVenteCnaasPendingTasks', '_queueVenteCnaasTask', '_resolveVenteCnaasTaskRowIndex', '_updateVenteCnaasTaskInSheet', '_markVenteCnaasDone',
   'ensureTypedWeighingSheet',
   '_replayOfflineWrite', '_offlinePendingResult', 'appendRow',
-  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
+  '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
@@ -379,7 +383,7 @@ for (const name of [
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
-  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryCycleBalance', '_treasuryCycleSnapshot', '_treasuryDashboardCard', '_loadTreasuryLedger', '_treasuryAppend', 'sheetsProxy',
+  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryCycleBalance', '_treasuryPeriodSnapshot', '_treasuryCycleSnapshot', '_treasuryDashboardCard', '_loadTreasuryLedger', '_treasuryAppend', 'sheetsProxy',
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
@@ -961,6 +965,21 @@ async function checkWeighingMethodConfiguration() {
 }
 
 function checkResetEntry() {
+  const animals=[{id:'A',poidsEntree:300},{id:'B',poidsEntree:250},{id:'C',poidsEntree:400}];
+  const weights=[{id:'A',date:'2026-12-10',poids:310},{id:'A',date:'2026-12-15',poids:325},
+    {id:'B',date:'2026-12-15',poids:280}];
+  const sales=[{id:'C',date:'2026-12-12',poids:430}];
+  const gain=context._cycleIndividualGain(animals,weights,sales,['C'],'2026-11-01','2026-12-15',true);
+  assert.equal(gain.complete,true);
+  assert.equal(gain.total,85,'Gain sums each animal including its actual sale weight');
+  assert.equal(context._cycleIndividualGain(animals,weights,[],['C'],'2026-11-01','2026-12-15',true).complete,false,
+    'A missing sale weight cannot be presented as a complete gain');
+  assert.equal(context._cycleIndividualGain(animals,weights,sales,['C'],'2026-11-01','2026-12-15',false),null,
+    'Unconfirmed sources cannot produce a cycle gain');
+  assert.equal(context._cycleIndividualGain([{id:'A',poidsEntree:300}],[{id:'A',date:'2026-12-15',poids:280}],[],[],
+    '2026-11-01','2026-12-15',true).total,-20,'Weight losses remain negative');
+  assert.equal(context._cycleIndividualGain(animals,weights,sales.concat(sales),['C'],'2026-11-01','2026-12-15',true).complete,false,
+    'Duplicate sales cannot be used to guess an exit weight');
   const saved = {};
   const openDraft = context._openCycleInitModal;
   context.lsGet = key => saved[key] || null;
@@ -1551,6 +1570,49 @@ async function checkGerantRationSync() {
   }
 }
 
+async function checkCycleGainArchive() {
+  const keys=['SID','CYCLE','LIVE','STOCK_MVTS','_feedCostFromMovements','sheetsProxy','appendRow','S','LIGHT_MODE',
+    'TREASURY_LEDGER_STATE','_treasuryPeriodSnapshot','_treasuryMoney','fmt'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  try {
+    let written=null;
+    Object.assign(context,{
+      SID:{fondateur:'SIM_F'},CYCLE:{prixAlim:0},LIVE:{alimPrix:[]},STOCK_MVTS:[],
+      _feedCostFromMovements:()=>0,
+      sheetsProxy:async(action)=>action==='read'?{ok:true,values:[['Snapshot cycle JSON']]}:{ok:true},
+      appendRow:async(sid,range,row)=>{written=row;return {ok:true};}
+    });
+    const snapshot={dateDebut:'2026-11-01',dateFin:'2026-12-15',numCycle:1,nbBetes:2,nbBetesFin:1,
+      deces:0,poidsDepart:300,poidsFin:350,capital:1000,recetteVente:2000,recetteVenteConfirmee:true,
+      gainIndividuel:{complete:true,total:85,details:[]}};
+    assert.equal((await context._archiveCycle(snapshot)).ok,true);
+    assert.equal(written[12],85,'The archive stores the individual total rather than the remaining-herd average');
+    assert.equal(JSON.parse(written[28]).snapshot.gainIndividuel.total,85);
+    Object.assign(context,{
+      S:{user:'fondateur',sub:'cycles',_cycleExpanded:{0:true}},LIGHT_MODE:false,
+      TREASURY_LEDGER_STATE:{loaded:true},LIVE:{_histCycles:[written]},
+      _treasuryPeriodSnapshot:()=>({value:{sales:500,expenses:100,balance:400},opening:515000}),
+      _treasuryMoney:value=>value+' FCFA',fmt:value=>String(value)
+    });
+    let cycleView=context.viewLiv();
+    assert.match(cycleView,/85kg[\s\S]*Gain total/);
+    assert.match(cycleView,/Ventes encaissées : 500 FCFA · Dépenses : 100 FCFA · Solde : 400 FCFA/);
+    assert.match(cycleView,/515000 FCFA \(non daté, non affecté automatiquement/);
+    snapshot.gainIndividuel={complete:false,total:null,details:[]};
+    assert.equal((await context._archiveCycle(snapshot)).ok,true);
+    assert.equal(written[12],'','Incomplete individual data must not produce an invented total');
+    context.LIVE._histCycles=[written];
+    cycleView=context.viewLiv();
+    assert.match(cycleView,/Gain total indisponible/);
+    written[12]=660;
+    delete snapshot.gainIndividuel;
+    written[28]=JSON.stringify({snapshot});
+    cycleView=context.viewLiv();
+    assert.match(cycleView,/660kg[\s\S]*Gain estimé/);
+    assert.match(cycleView,/bêtes vendues ne sont pas incluses/);
+  } finally { keys.forEach(key=>{context[key]=previous[key];}); }
+}
+
 async function checkSopRouting() {
   context._cycleSetupPending=()=>false;
   context.SID={fondateur:'SIM_F',gerant:'SIM_G'};
@@ -1573,7 +1635,7 @@ async function checkSopRouting() {
     context.r=()=>{};
     await context.doSubmit('sop');
     assert.equal(duplicateWrites,0,'A checklist cannot be resubmitted on the same day via a protocol step');
-    assert.match(context.S.msg,/Prochaine échéance demain/);
+    assert.match(context.S.msg,/Prochaine échéance dans 14 jours/);
   } finally {
     context.CYCLE=previous.cycle;context.HISTORY=previous.history;context.todayISO=previous.todayISO;context._nowDakar=previous.now;
     context.S=previous.state;context.appendRow=previous.appendRow;context.r=previous.render;
@@ -1604,23 +1666,36 @@ function checkSopDashboardBoundary() {
   assert.equal(context._sopDoneToday(1),false);
   assert.equal(context._sopDoneToday(14),false);
   assert.equal(context._sopDoneToday(null),false);
-  const previous={cycle:context.CYCLE,history:context.HISTORY,now:context._nowDakar};
+  const previous={cycle:context.CYCLE,history:context.HISTORY,now:context._nowDakar,today:context.todayISO,live:context.LIVE,service:context.BoanGerantParcours};
   try {
     context._nowDakar=()=>({year:2026,month:12,day:18});
-    context.CYCLE={_lastSopDate:'01/12/2026'};
+    context.todayISO=()=> '2026-12-18';
+    context.BoanGerantParcours=gerantParcours;
+    context.LIVE={};
+    context.CYCLE={dateDebut:'2026-12-01',numCycle:1,_lastSopDate:'01/12/2026'};
     context.HISTORY=[{type:'sante',date:'18/12/2026',sopLabel:'Soin vétérinaire'}];
     assert.equal(context.joursSince('sop'),17,'A veterinary protocol act must not count as a checklist submission');
-    assert.equal(context.sopDejaFait(),false,'Today’s checklist remains due without a checklist row');
+    assert.equal(context._sopCurrentStatus().due,true,'The checklist remains due after 14 days');
     context.HISTORY=[{type:'sop',date:'15/12/2026'}];
     assert.equal(context.joursSince('sop'),3,'The checklist history remains available to dashboards');
-    assert.equal(context.sopDejaFait(),false,'Yesterday’s checklist does not satisfy today’s check');
+    assert.equal(context._sopCurrentStatus().remaining,11,'A recent checklist postpones the next deadline');
+    assert.equal(context._sopStatusLabel(context._sopCurrentStatus()),'Prochain dans 11 j');
     context.HISTORY=[{type:'sop',date:'18/12/2026'}];
     assert.equal(context.joursSince('sop'),0);
     assert.equal(context.sopDejaFait(),true,'A confirmed checklist satisfies today’s check');
+    assert.equal(context._sopCurrentStatus().remaining,14);
+    context.HISTORY=[{type:'sop',date:'19/12/2026'},{type:'sop',date:'30/11/2026'}];
+    context.CYCLE._lastSopDate='';
+    assert.equal(context._sopCurrentStatus().due,true,'Future and previous-cycle entries do not defer the first checklist');
+    context.LIVE._parcoursData={cycle:'2026-12-01#1',sops:['16/12/2026']};
+    assert.equal(context._sopCurrentStatus().remaining,12,'The dashboard uses the confirmed shared checklist date');
   } finally {
     context.CYCLE=previous.cycle;
     context.HISTORY=previous.history;
     context._nowDakar=previous.now;
+    context.todayISO=previous.today;
+    context.LIVE=previous.live;
+    context.BoanGerantParcours=previous.service;
   }
 }
 
@@ -1939,6 +2014,7 @@ async function checkTreasuryLedger() {
   assert.ok(!rendered.startsWith('<div class="cnt">'),
     'Treasury content shares the Livrables container instead of adding extra padding');
   assert.match(rendered,/Budget mensuel total/);
+  assert.match(rendered,/consommé d’ouverture séparé : 10000 FCFA/,'Opening consumption is visible without being counted as a dated expense');
   assert.match(rendered,/Pool commun disponible/);
   assert.match(rendered,/Consommé/);
   assert.match(rendered,/Date réelle/);
@@ -1968,6 +2044,12 @@ async function checkTreasuryLedger() {
   assert.equal(flow.expenses,110000,'Only dated actual expenses are deducted, not allocations or opening consumption');
   assert.equal(flow.balance,130000);
   context.TREASURY_LEDGER_STATE.salesRows=salesRows;
+  assert.equal(context._treasuryPeriodSnapshot('2026-12-01','2026-12-18').value.balance,130000,
+    'Closed cycles use the same dated movements as treasury');
+  assert.equal(context._treasuryPeriodSnapshot('2026-12-01','2026-12-18').opening,10000,
+    'Undated monthly opening consumption is exposed separately, not added to the balance');
+  assert.match(context._treasuryPeriodSnapshot('2026-12-18','2026-12-01').error,/Dates du cycle/,
+    'An invalid closed-cycle range must not appear as zero');
   const dashboard=context._treasuryDashboardCard();
   assert.match(dashboard,/130000 FCFA/,'Dashboard shows the same cycle balance');
   assert.match(context._treasuryRender(),/130000 FCFA/,'Treasury uses the same cycle balance');
@@ -5062,8 +5144,19 @@ function checkScheduledWeighingContext() {
       _parcoursData:{cycle:'2026-10-01#1',pesees:[],schedulePesees:[],health:[],sops:[]}};
     let info=context._parcoursScreenContext('2026-10-03');
     assert.deepEqual(Array.from(info.weighings),['SIM01'],'A protocol weighing appears even before the periodic due date');
+    assert.equal(info.sopDue,true,'The first checklist is due immediately');
     const questions=gerantParcours.questionsForDay({},info.animals,info.day,info.weighings,info.protocols,info.sopDue);
     assert.equal(questions.filter(question=>question.key==='weighing').length,1);
+    context.LIVE._parcoursData.sops=['03/10/2026'];
+    info=context._parcoursScreenContext('2026-10-16');
+    assert.equal(info.sopDue,false);
+    assert.ok(!gerantParcours.questionsForDay({},info.animals,info.day,info.weighings,info.protocols,info.sopDue).some(q=>q.key.startsWith('facility_')));
+    info=context._parcoursScreenContext('2026-10-17');
+    assert.equal(info.sopDue,true);
+    assert.equal(gerantParcours.questionsForDay({},info.animals,info.day,info.weighings,info.protocols,info.sopDue).filter(q=>q.key.startsWith('facility_')).length,3);
+    context.LIVE._parcoursData.sops=null;
+    assert.equal(context._parcoursScreenContext('2026-10-17').sopDue,null,'An unavailable SOP source is not treated as a completed check');
+    context.LIVE._parcoursData.sops=['03/10/2026'];
     context._getSopProtocol=()=>[{id:'weight_A',j:30,type:'pesee',label:'Pesée prévue'}];
     info=context._parcoursScreenContext('2026-10-31');
     assert.deepEqual(Array.from(info.weighings),['SIM01'],'A periodic and protocol weighing on the same day produce one question');
@@ -5195,7 +5288,7 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');

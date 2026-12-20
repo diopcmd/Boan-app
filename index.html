@@ -2755,13 +2755,31 @@ function resetStock() {
 
 // ── Anti-doublons calendrier ──────────────────────────────────────
 
-// Le contrôle SOP doit être validé à nouveau chaque jour.
+// Empêche une double saisie le même jour, y compris hors échéance.
 function sopDejaFait() {
   // joursSince('sop') utilise HISTORY + CYCLE._lastSopDate (step1) comme fallback
   return _sopDoneToday(joursSince('sop'));
 }
 function _sopDoneToday(daysSinceLast) {
   return daysSinceLast === 0;
+}
+function _sopCurrentStatus() {
+  var start=normalizeCycleDate(CYCLE.dateDebut), day=todayISO();
+  if (!start || day<start) return null;
+  var dates=(HISTORY||[]).filter(function(entry){return entry&&entry.type==='sop';}).map(function(entry){return entry.date;});
+  if (CYCLE._lastSopDate) dates.push(CYCLE._lastSopDate);
+  try {
+    if (LIVE._parcoursData && LIVE._parcoursData.cycle===BoanGerantParcours.cycleKey(start,CYCLE.numCycle)
+        && Array.isArray(LIVE._parcoursData.sops)) dates=dates.concat(LIVE._parcoursData.sops);
+    return BoanGerantParcours.sopStatus(day,start,dates.map(function(date){return normalizeCycleDate(date)||date;}));
+  } catch (error) {
+    console.error('[sop] Vérification de l’échéance impossible',error);
+    return null;
+  }
+}
+function _sopStatusLabel(status) {
+  return !status?'À vérifier':status.due?(status.lastDate?'À faire':'Premier contrôle à faire')
+    :'Prochain dans '+status.remaining+' j';
 }
 
 // Vérifie si le bilan hebdo de la semaine courante a déjà été soumis
@@ -5053,12 +5071,12 @@ function _parcoursScreenPage() {
         : current.label;
       var isFacilityQuestion=current.key.indexOf('facility_')===0;
       var isWeeklyQuestion=current.key.indexOf('weekly')===0;
-      var questionSection=isFacilityQuestion?'Contrôle quotidien SOP'
+      var questionSection=isFacilityQuestion?'Contrôle SOP · tous les 14 jours'
         :isWeeklyQuestion?'Point hebdomadaire':current.key==='weighing'?'Pesée planifiée'
           :current.key==='protocol'?'Soin vétérinaire planifié':'Fiche quotidienne';
       body=(screen.day!==screen.requestedDay?'<div class="al al-o">Fiche du '+_escHtml(isoToFr(screen.day))+' à terminer.</div>':'')
         +'<div class="stitle">'+questionSection+' · Question '+(screen.step+1)+' / '+questions.length+'</div>'
-        +(current.key==='facility_fence'?'<div class="al al-o" style="margin-bottom:10px">Ce contrôle SOP est à valider chaque jour, en plus de la fiche quotidienne. S’il est reporté, il reste dû jusqu’à validation.</div>':'')
+        +(current.key==='facility_waterers'?'<div class="al al-o" style="margin-bottom:10px">Ce contrôle SOP revient 14 jours après sa validation. S’il est reporté, il reste dû jusqu’à validation.</div>':'')
         +'<h2 style="font-size:22px;line-height:1.3;margin:0 0 16px">'+_escHtml(currentLabel)+'</h2>'
         +(current.type==='text'
           ?'<textarea id="parcours-answer-text" rows="3" maxlength="500" style="width:100%;min-height:88px;margin-top:8px;padding:12px;border:1px solid #486b48;border-radius:6px;background:#102010;color:inherit;font:inherit" placeholder="Ex. : bête blessée à la patte">'+_escHtml(screen.answers[current.key]||'')+'</textarea>'
@@ -6900,7 +6918,7 @@ function doSubmit(type) {
 
   // SOP : une seule checklist validée par jour.
   if (type==='sop' && sopDejaFait()) {
-    S.msg='err:Contrôle SOP déjà validé aujourd’hui. Prochaine échéance demain.';
+    S.msg='err:Contrôle SOP déjà validé aujourd’hui. Prochaine échéance dans 14 jours.';
     r();
     return;
   }
@@ -9840,7 +9858,7 @@ function partagerRapportJourWhatsApp(){
     '📅 '+dateLabel+' — Sem. '+calcSemaine(),
     '─────────────────────',
     '📋 Fiche journalière : '+(fiche ? '✅ Soumise' : '❌ Non soumise'),
-    '✅ Contrôle SOP quotidien : '+(sop ? '✅ Validé' : '❌ À faire'),
+    '✅ Contrôle SOP : '+(sop ? '✅ Validé aujourd’hui' : _sopStatusLabel(_sopCurrentStatus())),
     '📦 Stock : '+(stocks.length ? '✅ Mis à jour' : '— Pas de mouvement')
   ];
 
@@ -10147,6 +10165,41 @@ function _hasConfirmedCycleRevenue(snap) {
   return snap.recetteVenteConfirmee===true || parseFloat(snap.recetteVente)>0;
 }
 
+function _cycleIndividualGain(animals, weights, sales, soldIds, start, end, confirmed) {
+  if (!confirmed || !Array.isArray(animals) || !animals.length || !Array.isArray(weights)
+      || !Array.isArray(sales) || !Array.isArray(soldIds)) return null;
+  var seen={}, details=[];
+  animals.forEach(function(animal){
+    if (!animal) { details.push({id:'',complete:false}); return; }
+    var id=String(animal.id||'').trim(), initial=Number(animal.poidsEntree);
+    if (!id || seen[id]) { details.push({id:id,complete:false}); return; }
+    seen[id]=true;
+    var animalSales=sales.filter(function(sale){
+      if (!sale) return false;
+      var date=normalizeCycleDate(sale.date);
+      return String(sale.id||'').trim()===id && date>=start && date<=end;
+    });
+    var sold=soldIds.indexOf(id)>=0 || animalSales.length>0;
+    var exit=null;
+    if (sold && animalSales.length===1) {
+      var sale=animalSales[0], saleWeight=Number(sale.poids);
+      if (isFinite(saleWeight)&&saleWeight>0) exit={date:normalizeCycleDate(sale.date),weight:saleWeight,source:'vente'};
+    } else if (!sold) {
+      weights.forEach(function(reading){
+        if (!reading) return;
+        var date=normalizeCycleDate(reading.date), weight=Number(reading.poids);
+        if (String(reading.id||'').trim()!==id || !date || date<start || date>end || !isFinite(weight) || weight<=0) return;
+        if (!exit || date>=exit.date) exit={date:date,weight:weight,source:'pesée'};
+      });
+    }
+    var complete=isFinite(initial)&&initial>0&&!!exit;
+    details.push({id:id,initial:complete?initial:null,final:complete?exit.weight:null,date:complete?exit.date:'',source:complete?exit.source:'',complete:complete});
+  });
+  var complete=details.every(function(item){return item.complete;});
+  var total=complete?Math.round(details.reduce(function(sum,item){return sum+item.final-item.initial;},0)*100)/100:null;
+  return {complete:complete,total:total,details:details};
+}
+
 function _archiveCycle(snap) {
   if (!snap || !snap.dateDebut) return Promise.resolve(false); // cycle jamais initialisé — rien à archiver
   if (!SID.fondateur) return Promise.resolve(false);
@@ -10181,10 +10234,9 @@ function _archiveCycle(snap) {
     : 0;
 
   // ── Gain poids total + coût/kg gain ──
-  var gainPoidsTotal = snap.nbBetesFin > 0 && snap.poidsFin && snap.poidsDepart
-    ? Math.round((snap.poidsFin - snap.poidsDepart) * snap.nbBetesFin)
-    : '';
-  var coutParKgGain = (gainPoidsTotal > 0 && coutAlim > 0)
+  var gainPoidsTotal = snap.gainIndividuel && snap.gainIndividuel.complete
+    ? snap.gainIndividuel.total : '';
+  var coutParKgGain = (gainPoidsTotal !== '' && gainPoidsTotal > 0 && coutAlim > 0)
     ? Math.round(coutAlim / gainPoidsTotal)
     : '';
 
@@ -10407,6 +10459,11 @@ function saveCycle(archiveConfirmed){
     prixAlim:    CYCLE.prixAlim   || 0,
     stockMvts:   (STOCK_MVTS || []).slice(), // copie des mouvements pour calcul coût aliment
     alimPrix:    (LIVE.alimPrix || []).slice(), // tarifs par type pour valoriser les consommations
+    gainIndividuel: _cycleIndividualGain(CYCLE.betes,LIVE.pesees,LIVE.ventes,LIVE.sold,
+      normalizeCycleDate(CYCLE.dateDebut),todayISO(),LIVE.loaded && LIVE.source==='live'
+        && Array.isArray(CYCLE.betes) && CYCLE.betes.length===Number(CYCLE.nbBetes)
+        && !(LIVE._readWarnings||[]).some(function(range){return /^(Pesees|Pesees_Suivi|Ventes_Betes)!/.test(range);})
+        && !_parcoursHasPendingSourceWrites()),
     race:        CYCLE.race       || '',
     dureeMois:   CYCLE.dureeMois  || 8,
     foirail:     CYCLE.foirail    || '',
@@ -11351,7 +11408,7 @@ function pageApp(){
   }
 
   var _fichOk   = ficheDejaSoumise();
-  var _sopOk    = sopDejaFait();
+  var _sopStatus = _sopCurrentStatus();
   // _bilanOk : vérifie HISTORY + CYCLE._lastBilanSem (Config_App, dès step1)
   var _bilanOk  = bilanDejaFaitCetteSemaine();
   var _dernStock = _jourDepuis(_dernierType('stock'));
@@ -11359,7 +11416,7 @@ function pageApp(){
 
   // Conditions d'alerte par acteur
   var _alertFiche  = S.user==='gerant' && _heure>=14 && !_fichOk;
-  var _alertSOP    = S.user==='gerant' && _heure>=20 && !_sopOk;
+  var _alertSOP    = S.user==='gerant' && _heure>=20 && (!_sopStatus || _sopStatus.due);
   var _cycleStart=normalizeCycleDate(CYCLE.dateDebut);
   var _cycleAge=_cycleStart?_jourDepuis(isoToFr(_cycleStart)):null;
   var _peseeBanner=CYCLE.initialized?_weighingBannerText(_dernPesee,_cycleAge,CYCLE.peseeFreq||30):'';
@@ -11427,7 +11484,7 @@ function pageApp(){
   if (_alertFiche)
     bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'fiche\')">⚠️ Fiche du jour non remplie — Tap pour saisir</div>';
   if (_alertSOP)
-    bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'sop\')">📋 Contrôle SOP du jour à valider</div>';
+    bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'sop\')">📋 '+(_sopStatus?'Contrôle SOP à valider':'Échéance SOP à vérifier')+'</div>';
   if (_alertBilan)
     bannerHtml += '<div class="day-banner" onclick="chTab(\'saisie\');chSub(\'bilan\')">📊 Bilan hebdo à envoyer ce vendredi — Tap pour saisir</div>';
   if (_alertPesee)
@@ -11574,8 +11631,8 @@ function buildSidebar(){
             return '<div class="sb-check"><span>'+lbl+'</span><span class="'+(ok?'sb-ok':'sb-ko')+'">'+(ok?'✓ OK':detail||'✗ À faire')+'</span></div>';
           }
           // Calculer statuts calendaires détaillés
-          var sopJ      = joursSince('sop');
-          var sopOkSb   = _sopDoneToday(sopJ);  // même règle quotidienne que le formulaire et le Dashboard
+          var sopStatusSb = _sopCurrentStatus();
+          var sopOkSb   = sopStatusSb && !sopStatusSb.due;
           var bilanSem  = bilanDejaFaitCetteSemaine();
           var _heure    = nowHeure();
           var _jourSem  = nowJour(); // 0=dim 5=ven
@@ -11599,10 +11656,10 @@ function buildSidebar(){
             +'<div class=\"sb-row\" onclick=\"chTab(\'saisie\');chSub(\'fiche\');closeSB()\" style=\"cursor:pointer\">'
             +'<span class=\"sb-lbl\">📋 Fiche du jour</span>'
             +'<span class=\"sb-val '+(fichOk2?'sb-ok':'sb-ko')+'\">'+(fichOk2?'faite ✓':'auj. ✗')+'</span></div>'
-            // SOP : 1 / jour
+            // SOP : tous les 14 jours
             +'<div class=\"sb-row\" onclick=\"chTab(\'saisie\');chSub(\'sop\');closeSB()\" style=\"cursor:pointer\">'
             +'<span class=\"sb-lbl\">✅ SOP</span>'
-            +'<span class=\"sb-val '+(sopOkSb?'sb-ok':'sb-ko')+'\">'+(sopOkSb?'fait aujourd’hui ✓':sopJ>=999?'jamais ✗':'à faire aujourd’hui ✗')+'</span></div>'
+            +'<span class=\"sb-val '+(sopOkSb?'sb-ok':'sb-ko')+'\">'+_sopStatusLabel(sopStatusSb)+'</span></div>'
             // Bilan : 1/semaine (vendredi)
             +'<div class=\"sb-row\" onclick=\"chTab(\'saisie\');chSub(\'bilan\');closeSB()\" style=\"cursor:pointer\">'
             +'<span class=\"sb-lbl\">📊 Bilan hebdo</span>'
@@ -11779,7 +11836,7 @@ function buildSidebar(){
           var td2=today();
           // fOk : vérifie HISTORY (Vague 2) OU Config_App.lastFicheDate (step1, instantané)
           var fOk    = HISTORY.some(function(h){return h.type==='fiche'&&h.date===td2;}) || CYCLE._lastFicheDate === td2;
-          var sopJ2  = joursSince('sop'); var sopOk2b = _sopDoneToday(sopJ2);
+          var sopStatus2 = _sopCurrentStatus(); var sopOk2b = sopStatus2 && !sopStatus2.due;
           var bilOk2 = bilanDejaFaitCetteSemaine();
           var _stkSb2  = calcStockLocal();
           var incNb2   = (LIVE.incidents||[]).filter(function(i){return i.clos!=='OUI';}).length;
@@ -11791,7 +11848,7 @@ function buildSidebar(){
             +'<span class="sb-val '+(fOk?'sb-ok':'sb-ko')+'">'+(fOk?'reçue ✓':'auj. ✗')+'</span></div>'
             +'<div class="sb-row" onclick=\'chTab(\'saisie\');chSub(\'sop\');closeSB()\' style="cursor:pointer">'
             +'<span class="sb-lbl">✅ SOP</span>'
-            +'<span class="sb-val '+(sopOk2b?'sb-ok':'sb-ko')+'">'+(sopOk2b?'fait aujourd’hui ✓':sopJ2>=999?'jamais ✗':'à faire aujourd’hui ✗')+'</span></div>'
+            +'<span class="sb-val '+(sopOk2b?'sb-ok':'sb-ko')+'">'+_sopStatusLabel(sopStatus2)+'</span></div>'
             +'<div class="sb-row" onclick=\'chTab(\'saisie\');chSub(\'bilan\');closeSB()\' style="cursor:pointer">'
             +'<span class="sb-lbl">📊 Bilan sem.</span>'
             +'<span class="sb-val '+(bilOk2?'sb-ok':'sb-ko')+'">'+(bilOk2?'sem. '+calcSemaine()+' ✓':'sem. '+calcSemaine()+' ✗')+'</span></div>'
@@ -12442,7 +12499,7 @@ function _treasuryConfirmReversal() {
 function _treasuryMoney(amount) { return fmt(Math.round(Number(amount)||0))+' FCFA'; }
 function _treasuryCycleBalance(events,salesRows,start,end) {
   start=normalizeCycleDate(start);
-  if(!BoanTreasuryLedger.isDay(start)||!BoanTreasuryLedger.isDay(end)) throw new Error('Date de début du cycle indisponible ou invalide');
+  if(!BoanTreasuryLedger.isDay(start)||!BoanTreasuryLedger.isDay(end)||start>end) throw new Error('Dates du cycle indisponibles ou invalides');
   if(!Array.isArray(salesRows)) throw new Error('Lecture des ventes non confirmée');
   var sales=0,expenses=0,reversed={};
   events.forEach(function(event){if(event.kind==='reversal') reversed[event.linkedId]=true;});
@@ -12463,15 +12520,26 @@ function _treasuryCycleBalance(events,salesRows,start,end) {
   if(!Number.isFinite(sales)||!Number.isFinite(expenses)||!Number.isFinite(sales-expenses)) throw new Error('Montant du cycle invalide');
   return {sales:sales,expenses:expenses,balance:sales-expenses};
 }
-function _treasuryCycleSnapshot() {
+function _treasuryPeriodSnapshot(start,end) {
   var state=TREASURY_LEDGER_STATE;
   if(state.loading) return {error:'Chargement…'};
   if(!state.loaded) return {error:state.error||'Données indisponibles'};
   if(!state.salesConfirmed) return {error:state.salesError||'Lecture des ventes non confirmée'};
   var projected=BoanTreasuryLedger.replay(state.events,_treasuryCurrentMonth());
   if(!projected.ok) return {error:projected.error||'Journal invalide'};
-  try { return {value:_treasuryCycleBalance(state.events,state.salesRows,CYCLE.dateDebut,todayISO())}; }
+  try {
+    var value=_treasuryCycleBalance(state.events,state.salesRows,start,end);
+    var firstMonth=normalizeCycleDate(start).slice(0,7),lastMonth=end.slice(0,7),reversed={};
+    state.events.forEach(function(event){if(event.kind==='opening_reversal') reversed[event.linkedId]=true;});
+    var opening=state.events.reduce(function(sum,event){
+      return event.kind==='opening'&&!reversed[event.id]&&event.month>=firstMonth&&event.month<=lastMonth?sum+event.amount:sum;
+    },0);
+    return {value:value,opening:opening};
+  }
   catch(error) { return {error:error.message||'Calcul du cycle indisponible'}; }
+}
+function _treasuryCycleSnapshot() {
+  return _treasuryPeriodSnapshot(CYCLE.dateDebut,todayISO());
 }
 function _treasuryDashboardCard() {
   if(S.user!=='fondateur'&&S.user!=='rga') return '<div class="kcard"><div style="font-size:12px;color:#88bb88;margin-bottom:4px">Finances</div>'
@@ -12507,7 +12575,7 @@ function _treasuryRender() {
         :'<div class="treasury-value">—</div><div class="treasury-note" role="status">'+_escHtml(cycleSnapshot.error)+'</div>')
       +'<button class="treasury-action" style="margin-top:8px" onclick="_loadTreasuryLedger(true)" '+(state.loading||state.busy?'disabled':'')+'>Actualiser les mouvements</button></div>'
       +'<div class="treasury-card"><div class="treasury-label">Budget mensuel total</div><div class="treasury-value">'+_treasuryMoney(monthState.budgetTotal)+'</div><div class="treasury-note">Dotations du mois, hors pool reporté</div></div>'
-      +'<div class="treasury-card"><div class="treasury-label">Dépenses enregistrées · '+month+'</div><div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(monthState.spentTotal)+'</div><div class="treasury-note">Ouverture exclue de ce total</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Dépenses enregistrées · '+month+'</div><div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(monthState.spentTotal)+'</div><div class="treasury-note">Dépenses datées ; consommé d’ouverture séparé : '+_treasuryMoney(monthState.openingTotal)+'</div></div>'
       +'<div class="treasury-card"><div class="treasury-label">Disponible dans les postes</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.available-monthState.poolBalance)+'</div><div class="treasury-note">Reliquats avant mutualisation</div></div>'
       +'<div class="treasury-card"><div class="treasury-label">Pool commun disponible</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.poolBalance)+'</div><div class="treasury-note">Réserve de sécurité, pool reporté et reliquats passés</div></div>'
       +'</div>';
@@ -12692,8 +12760,8 @@ function viewDash(){
     +((S.user==='fondateur'||S.user==='rga')?_parcoursMonitorHtml():'')
     +(S.user==='gerant'?(function(){
       var _tFichOk=ficheDejaSoumise();
-      var _tSopJ=joursSince('sop');
-      var _tSopOk=_sopDoneToday(_tSopJ);
+      var _tSopStatus=_sopCurrentStatus();
+      var _tSopOk=_tSopStatus&&!_tSopStatus.due;
       var _tPesJ=_dernPeseeJours, _tPesFreq=CYCLE.peseeFreq||30;
       var _tBilOk=bilanDejaFaitCetteSemaine();
       var _tJSem=_nowDakar().weekday;
@@ -12708,7 +12776,7 @@ function viewDash(){
           +'</div>';
       }
       var _fichTxt=_tFichOk?'\u2713 Faite':'\u2717 A faire';
-      var _sopTxt=_tSopOk?'\u2713 Aujourd\'hui':_tSopJ>=999?'\u2717 Jamais faite':'\u2717 A faire aujourd\'hui';
+      var _sopTxt=_sopStatusLabel(_tSopStatus);
       var _pesOkCl=_tPesJ!==null&&_tPesJ<=_tPesFreq-3;
       var _pesWarn=_tPesJ!==null&&_tPesJ>_tPesFreq-3&&_tPesJ<=_tPesFreq;
       var _peseTxt=_tPesJ===null?'\u2717 Jamais faite':_pesWarn?(_tPesFreq-_tPesJ===0?'\u26a0 Aujourd\'hui !':_tPesFreq-_tPesJ===1?'\u26a0 Demain !':'\u26a0 Dans '+(_tPesFreq-_tPesJ)+'j \u2014 planifier'):_pesOkCl?'\u2713 Il y a '+_tPesJ+'j / '+_tPesFreq+'j':'\u2717 Retard de '+(_tPesJ-_tPesFreq)+'j';
@@ -12717,7 +12785,7 @@ function viewDash(){
       return '<div style="background:#0c1c0c;border:1px solid #1e3a1e;border-radius:12px;padding:12px 14px;margin-bottom:14px">'
         +'<div style="font-size:11px;color:#88aa88;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">\ud83d\udccb T\u00e2ches actives</div>'
         +_tRow('\ud83d\udccb','Fiche du jour',_tFichOk,false,_fichTxt,'fiche')
-        +_tRow('\u2705','SOP (quotidien)',_tSopOk,false,_sopTxt,'sop')
+        +_tRow('\u2705','SOP (14 jours)',_tSopOk,false,_sopTxt,'sop')
         +_tRow('\u2696\ufe0f','Pes\u00e9e (/\u00a0'+_tPesFreq+'j)',_pesOkCl,_pesWarn,_peseTxt,'pesee')
         +_tRow('\ud83d\udcca','Bilan hebdo',_tBilOk,_bilWarn,_bilTxt,'bilan')
         +'</div>';
@@ -12977,9 +13045,9 @@ function viewDash(){
 
 function getSaisieSubtabs(){
   if (S.user==='fondateur') {
-    return [['fiche','Fiche du jour'],['sop','SOP · quotidien'],['stock','Aliments'],['inc','Incident'],['pesee','Pesée'],['sante','Santé'],['bilan','Bilan'],['protocole','📅 SOP Véto']];
+    return [['fiche','Fiche du jour'],['sop','SOP · 14 jours'],['stock','Aliments'],['inc','Incident'],['pesee','Pesée'],['sante','Santé'],['bilan','Bilan'],['protocole','📅 SOP Véto']];
   }
-  return [['fiche','Fiche du jour'],['stock','Aliments'],['pesee','Pesée'],['sante','Santé'],['inc','Incident'],['sop','SOP · quotidien'],['bilan','Bilan']];
+  return [['fiche','Fiche du jour'],['stock','Aliments'],['pesee','Pesée'],['sante','Santé'],['inc','Incident'],['sop','SOP · 14 jours'],['bilan','Bilan']];
 }
 
 function viewSaisie(){
@@ -13013,22 +13081,8 @@ function viewSaisie(){
     var prog=formProgress(countFilled([f.date]),1);
     form='<div class="card">'+prog
       +(function(){
-        var dernSop = (function(){
-          var h=HISTORY.filter(function(x){return x&&x.type==='sop';});
-          if(!h.length){
-            var fb = CYCLE._lastSopDate || '';
-            var pf = fb.split('/');
-            return pf.length===3?new Date(pf[2],pf[1]-1,pf[0]):null;
-          }
-          var p=(h[0].date||'').split('/');
-          return p.length===3?new Date(p[2],p[1]-1,p[0]):null;
-        })();
-        var joursDepuis = dernSop ? (function(){var _nd=_nowDakar();return Math.floor((new Date(_nd.year,_nd.month-1,_nd.day)-dernSop)/86400000);})() : null;
-        var fait = sopDejaFait();
-        var msg = fait
-          ? 'SOP soumis aujourd\'hui — prochain à faire demain'
-          : (joursDepuis===null ? 'Premier SOP à enregistrer' : 'SOP à soumettre aujourd\'hui ('+joursDepuis+' j depuis le dernier)');
-        return calBadge(fait, msg, null);
+        var status = _sopCurrentStatus();
+        return calBadge(status&&!status.due, _sopStatusLabel(status), null);
       })()
       +fl('Date','<input type="date" value="'+f.date+'" oninput="S.fs.date=this.value">',f.date)
       +'<div class="fg"><label>Étape protocole SOP</label>'
@@ -14750,6 +14804,7 @@ function viewLiv(){
         +_cc;
     })() + (view ? '<div class="sep"></div>' + view : '');
   } else if(S.sub==='cycles'){
+    if(!TREASURY_LEDGER_STATE.loaded&&!TREASURY_LEDGER_STATE.loading&&!TREASURY_LEDGER_STATE.error) _loadTreasuryLedger(false);
     // ── Historique des cycles ──
     // Nouvelle structure colonnes A:AB (28 cols)
     // A=dateDebut B=dateFin C=duree D=race E=foirail F=nbBetes G=nbBetesFin H=deces
@@ -14828,7 +14883,15 @@ function viewLiv(){
         var _pDep    = _v1 ? (row[8]||'') : (row[9]||'');
         var _pFin    = _v1 ? (row[9]||'') : (row[10]||'');
         var _gmq     = _v1 ? (row[10]||'') : (row[11]||'');
-        var _gainPoids = _v1 ? '' : (row[12]||'');
+        var _archiveSnapshot=null;
+        if (row[28]) {
+          try { _archiveSnapshot=JSON.parse(row[28]).snapshot||null; }
+          catch (error) { console.error('[cycles] Snapshot illisible',error); }
+        }
+        var _hasIndividualGain=_archiveSnapshot&&Object.prototype.hasOwnProperty.call(_archiveSnapshot,'gainIndividuel');
+        var _gainDetails=_hasIndividualGain&&_archiveSnapshot.gainIndividuel;
+        var _legacyGain=!_hasIndividualGain&&!_v1&&row[12]!==''&&row[12]!==undefined&&row[12]!==null;
+        var _gainPoids = _gainDetails&&_gainDetails.complete ? _gainDetails.total : _legacyGain?row[12]:'';
         var _capital = parseInt((_v1 ? row[11] : row[13])||0);
         var _coutAlim= _v1 ? 0  : parseInt(row[14]||0);
         var _recette = parseInt((_v1 ? row[12] : row[15])||0); // v1:tresoFin v2:recetteVente
@@ -14901,8 +14964,10 @@ function viewLiv(){
             view += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:8px">';
             view += _kpi(_pDep?_pDep+'kg':'—', 'Poids dép.', '#88aa88');
             view += _kpi(_pFin?_pFin+'kg':'—', 'Poids fin', '#C8A06A');
-            view += _kpi(_gainPoids?fmt(_gainPoids)+'kg':'—', 'Gain total', '#88bb88');
+            view += _kpi(_gainPoids!==''?fmt(_gainPoids)+'kg':'—', _legacyGain?'Gain estimé':'Gain total', '#88bb88');
             view += '</div>';
+            if (_legacyGain) view += '<div style="font-size:10px;color:#ffb56b;margin-bottom:8px">Ancienne estimation fondée sur les bêtes restantes ; les bêtes vendues ne sont pas incluses.</div>';
+            else if (_gainPoids==='') view += '<div style="font-size:10px;color:#ffb56b;margin-bottom:8px">Gain total indisponible : pesées individuelles de toutes les bêtes non confirmées.</div>';
           }
 
           // Financier 2×2
@@ -14912,13 +14977,22 @@ function viewLiv(){
           view += _kpi(_coutAlim?fmt(_coutAlim):'—', 'Coût alim.', '#ff9800');
           view += _kpi(_benefBete?fmt(_benefBete):'—', 'Bénéf./bête', _benefBete>=0?'#4caf50':'#f44336');
           view += '</div>';
+          var _cycleCashSnapshot=_treasuryPeriodSnapshot(row[0],normalizeCycleDate(row[1]));
+          var _cycleCash=_cycleCashSnapshot.value;
+          view += '<div style="font-size:11px;color:'+_subCol+';background:'+_detBg+';border-radius:6px;padding:8px;margin-bottom:8px">'
+            +'<strong>Mouvements datés retrouvés</strong>'
+            +(_cycleCash?'<div>Ventes encaissées : '+_treasuryMoney(_cycleCash.sales)+' · Dépenses : '+_treasuryMoney(_cycleCash.expenses)
+              +' · Solde : '+_treasuryMoney(_cycleCash.balance)+'</div>'
+              :'<div role="status">'+_escHtml(_cycleCashSnapshot.error)+'</div>')
+            +(_cycleCashSnapshot.opening?'<div>Consommé d’ouverture des mois concernés : '+_treasuryMoney(_cycleCashSnapshot.opening)+' (non daté, non affecté automatiquement à ce cycle).</div>':'')
+            +'<div>Journal actuel : les anciennes données peuvent manquer. Les dates communes à deux cycles ne sont pas distinguées.</div></div>';
 
           // Infos terrain compactes
           if (_foirail||_prixKgVif||_bcsEntr||_fournReg||_patho||_vaccins) {
             view += '<div style="font-size:10px;color:'+_subCol+';background:'+_detBg+';border-radius:6px;padding:6px 8px;line-height:1.7">';
             if (_foirail)    view += '<span>📍 '+_foirail+'</span>  ';
             if (_prixKgVif)  view += '<span>⚖️ '+_prixKgVif+' FCFA/kg vif</span>  ';
-            if (_coutKg)     view += '<span>🌾 '+fmt(_coutKg)+' FCFA/kg gain</span>  ';
+            if (_coutKg && _gainPoids!=='') view += '<span>🌾 '+fmt(_coutKg)+' FCFA/kg gain'+(_legacyGain?' estimé':'')+'</span>  ';
             if (_bcsEntr)    view += '<span>📊 BCS '+_bcsEntr+'</span>  ';
             if (_saison)     view += '<span>🌤 '+_saison+'</span>  ';
             if (_fournReg)   view += '<br><span style="color:'+(_lt?'#2d6a2d':'#88aa88')+'">🌍 '+_fournReg+'</span>  ';
@@ -16050,13 +16124,14 @@ function viewGuide(){
   // ── GÉRANT ──
   if(u==='gerant'){
     var _ficheFaitGG = ficheDejaSoumise();
-    var _sopFaitGG   = sopDejaFait();
+    var _sopStatusGG = _sopCurrentStatus();
+    var _sopFaitGG   = _sopStatusGG && !_sopStatusGG.due;
     var _stockSemGG  = calcStockLocal();
     view += '<div style="background:#0a1a0a;border:1px solid #2a4a2a;border-radius:12px;padding:14px;margin-bottom:14px">'
       + '<div style="font-size:11px;color:#4caf50;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px;font-weight:700">📍 Situation aujourd\'hui</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:8px">'
       + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:'+(_ficheFaitGG?'#4caf50':'#ff9800')+'">'+(_ficheFaitGG?'✅ Fiche envoyée':'⏳ Fiche à saisir')+'</div>'
-      + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:'+(_sopFaitGG?'#4caf50':'#88aa88')+'">'+(_sopFaitGG?'✅ Contrôle SOP fait aujourd’hui':'⬜ Contrôle SOP à faire aujourd’hui')+'</div>'
+      + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:'+(_sopFaitGG?'#4caf50':'#88aa88')+'">✅ Contrôle SOP : '+_sopStatusLabel(_sopStatusGG)+'</div>'
       + (!_hasStockData() ? '<div style="background:#2e1a0a;border-radius:8px;padding:7px 12px;font-size:12px;color:#ff9800">⚠️ Stock inconnu</div>'
         : _stockSemGG < 2 ? '<div style="background:#2e1010;border-radius:8px;padding:7px 12px;font-size:12px;color:#f44336">🔴 Stock '+_stockSemGG+' sem.</div>'
         : _stockSemGG < 4 ? '<div style="background:#2e1a0a;border-radius:8px;padding:7px 12px;font-size:12px;color:#ff9800">⚠️ Stock '+_stockSemGG+' sem.</div>'
@@ -16069,8 +16144,8 @@ function viewGuide(){
       ['🤒','Bête anormale → saisir immédiatement','Saisir > Santé. Ne pas attendre.'],
       ['🚨','Incident grave → saisir + appeler','Saisir > Incidents ET appeler la Direction.']
     ]);
-    view += _card('✅','Chaque jour — en plus de la fiche quotidienne',[
-      ['✅','Contrôle SOP quotidien','À valider chaque jour; s’il est reporté, il reste dû jusqu’à validation. Désinfection, vérification du stock et de la santé. Saisir > SOP.']
+    view += _card('✅','Tous les 14 jours',[
+      ['✅','Contrôle SOP','Premier contrôle dès le début du cycle, puis 14 jours après chaque validation. S’il est reporté, il reste dû. Désinfection, stock et santé. Saisir > SOP.']
     ]);
     view += _card('📅','Chaque vendredi soir',[
       ['📊','Bilan hebdomadaire','Résumé bêtes + nourriture + incidents + message Direction. Avant 20h.'],
@@ -16272,7 +16347,8 @@ function pageGuide() {
 
   // ── État dynamique des tâches pour le guide ──
   var _guideFicheFait  = ficheDejaSoumise();
-  var _guideSopFait    = sopDejaFait();
+  var _guideSopStatus  = _sopCurrentStatus();
+  var _guideSopFait    = _guideSopStatus && !_guideSopStatus.due;
   var _guideBilanFait  = bilanDejaFaitCetteSemaine();
   var _guideJourSem    = new Date().getDay(); // 0=dim…5=ven…6=sam
   var _guideJoursVenBase = (_guideJourSem === 5) ? 0 : (5 - _guideJourSem + 7) % 7;
@@ -16290,8 +16366,8 @@ function pageGuide() {
     : ['🌅', 'Fiche du matin', 'Comptez les bêtes. Eau ? Nourriture ? Enclos OK ? Signalez tout problème.', 'chTab(\'saisie\');chSub(\'fiche\')'];
 
   var _tacheSop = _guideSopFait
-    ? ['✅', 'Contrôle SOP — ✓ Fait aujourd’hui', 'Contrôle validé pour aujourd’hui.', null]
-    : ['✅', 'Contrôle SOP — à faire aujourd’hui', 'À valider chaque jour; s’il est reporté, il reste dû jusqu’à validation. Désinfection, vérification du stock et de la santé.', 'chTab(\'saisie\');chSub(\'sop\')'];
+    ? ['✅', 'Contrôle SOP — '+_sopStatusLabel(_guideSopStatus), 'Prochain contrôle 14 jours après la dernière validation.', null]
+    : ['✅', 'Contrôle SOP — '+_sopStatusLabel(_guideSopStatus), 'S’il est reporté, il reste dû jusqu’à validation. Désinfection, vérification du stock et de la santé.', 'chTab(\'saisie\');chSub(\'sop\')'];
 
   var _tacheBilan = _guideBilanFait
     ? ['✅', 'Bilan Sem. '+calcSemaine()+' — ✓ Envoyé', 'Bilan de la semaine bien reçu. Prochain bilan vendredi prochain.', null]
@@ -16323,7 +16399,7 @@ function pageGuide() {
       'linear-gradient(135deg,#0a2010,#0f2a15)',
       '#3a9a4a',
       '#1a4a20','#88ee99',
-      '✅','CONTRÔLE SOP','Chaque jour',
+      '✅','CONTRÔLE SOP','Tous les 14 jours',
       [_tacheSop]
     )
 

@@ -660,7 +660,7 @@ Gérés par `S.sub`, changement via `chSub(s)`.
 | Formulaire | Rôle principal | Anti-doublon | Champs clés |
 |---|---|---|---|
 | **Fiche quotidienne** | Gérant | 1x/jour | Date, nb bêtes, nourris/eau/enclos/incident (OUI/NON) |
-| **Contrôle quotidien SOP** | Gérant | Chaque jour, une validation au maximum | Désinfection, vérification du stock et de la santé. S’ajoute à la fiche quotidienne et reste dû jusqu’à validation. |
+| **Contrôle SOP** | Gérant | Dès le début du cycle, puis 14 jours après chaque validation | Désinfection, vérification du stock et de la santé. S’ajoute à la fiche lorsqu’il est dû et reste dû jusqu’à validation. |
 | **Stock** | Gérant | Multi/jour (type unique) | Select natif aliments (6 défauts + personnalisés) + quantité + ration/j |
 | **Incident** | Gérant | 1x/bête/type | **Bête optionnelle** + type + gravité (1-3) + description + action |
 | **Pesée** | Gérant | 1x/bête/semaine | Bête + race + poids actuel + auto-fill précédent → calcul gain/GMQ |

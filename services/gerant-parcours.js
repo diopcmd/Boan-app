@@ -61,17 +61,22 @@
     };
   }
 
-  function sopDue(day, startDay, dates) {
+  function sopStatus(day, startDay, dates) {
     var current=parseDay(day), start=parseDay(startDay), latest=null;
     if (current<start || !Array.isArray(dates)) throw new TypeError('Historique SOP invalide');
     dates.forEach(function(value){
       var text=String(value||'').trim();
       if (!text) return;
-      var match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
-      var date=parseDay(match?match[3]+'-'+match[2]+'-'+match[1]:text);
+      var match=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+      var date=parseDay(match?match[3]+'-'+('0'+match[2]).slice(-2)+'-'+('0'+match[1]).slice(-2):text);
       if (date>=start && date<=current && (!latest || date>latest)) latest=date;
     });
-    return !latest || current>latest;
+    var elapsed=latest ? Math.round((current.getTime()-latest.getTime())/86400000) : null;
+    return {due:elapsed===null||elapsed>=14,lastDate:latest?formatDay(latest):'',remaining:elapsed===null?0:Math.max(0,14-elapsed)};
+  }
+
+  function sopDue(day, startDay, dates) {
+    return sopStatus(day,startDay,dates).due;
   }
 
   function cycleWeekNumber(startDay, day) {
@@ -854,6 +859,7 @@
     questionnaireDay: questionnaireDay,
     scheduledChecks: scheduledChecks,
     sopDue: sopDue,
+    sopStatus: sopStatus,
     protocolWeighingDue: protocolWeighingDue,
     cycleWeekNumber: cycleWeekNumber,
     previousDraftDay: previousDraftDay,
