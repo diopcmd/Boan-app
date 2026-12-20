@@ -746,7 +746,7 @@ var USERS = {
   commerciale:    {name:'Commerciale',            tabs:['dashboard','marche']},
 };
 function _newTreasuryLedgerState() {
-  return {loaded:false,loading:false,busy:false,error:'',warning:'',events:[],savings:[],month:'',cancelId:'',cancelKind:'',savingCategory:'next_cycle',openSection:'',envelopesOpen:false,journalOpen:false};
+  return {loaded:false,loading:false,busy:false,error:'',warning:'',events:[],assignments:[],savings:[],month:'',cancelId:'',cancelKind:'',savingCategory:'next_cycle',openSection:'',envelopesOpen:false,journalOpen:false};
 }
 var TREASURY_LEDGER_STATE = _newTreasuryLedgerState();
 
@@ -12341,6 +12341,31 @@ function _treasuryError(message) {
   TREASURY_LEDGER_STATE.busy=false;
   r();
 }
+function _treasuryParseAssignments(rows,events) {
+  if(!Array.isArray(rows)||!Array.isArray(events)) throw new Error('Rattachements de trésorerie indisponibles');
+  var active=Object.create(null),seen=Object.create(null),headers=['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le'];
+  if(!rows.length||JSON.stringify(rows[0])!==JSON.stringify(headers)) throw new Error('En-têtes des rattachements invalides');
+  rows.slice(1).forEach(function(row){
+    if(!row||!row.some(function(cell){return cell!==''&&cell!==null&&cell!==undefined;})) return;
+    var requestId=String(row[0]||''),action=row[1],id=String(row[2]||''),start=String(row[3]||''),number=Number(row[4]),timestamp=String(row[5]||'');
+    if(row.length!==6||!/^[a-zA-Z0-9_-]{16,80}$/.test(requestId)||seen[requestId]
+      ||!['assign','revoke'].includes(action)||!/^[a-zA-Z0-9_-]{16,80}$/.test(id)
+      ||!BoanTreasuryLedger.isDay(start)||!Number.isSafeInteger(number)||number<1
+      ||!/^\d{4}-\d{2}-\d{2}T/.test(timestamp)||!isFinite(Date.parse(timestamp))
+      ||!events.some(function(event){return event.kind==='opening'&&event.id===id;})) {
+      throw new Error('Rattachement d’ouverture invalide');
+    }
+    seen[requestId]=true;
+    if(action==='assign') {
+      if(active[id]) throw new Error('Ouverture déjà rattachée');
+      active[id]={openingId:id,cycleStart:start,cycleNumber:number};
+    } else {
+      if(!active[id]||active[id].cycleStart!==start||active[id].cycleNumber!==number) throw new Error('Annulation de rattachement invalide');
+      delete active[id];
+    }
+  });
+  return Object.keys(active).map(function(id){return active[id];});
+}
 function _loadTreasuryLedger(force) {
   var state=TREASURY_LEDGER_STATE;
   if(state.loading||state.busy||(!force&&state.loaded&&state.month===_treasuryCurrentMonth())) return;
@@ -12359,12 +12384,16 @@ function _loadTreasuryLedger(force) {
     return Promise.all([
       sheetsProxy('readTreasury',SID.fondateur,'Tresorerie!A1:K10000'),
       S.user==='fondateur'?sheetsProxy('readFounderSavings',SID.fondateur,'Epargne_Fondateur!A1:I10000'):Promise.resolve({ok:true,values:[]}),
-      _readCommercialHistory('Ventes_Betes!A4:K')
+      _readCommercialHistory('Ventes_Betes!A4:K'),
+      sheetsProxy('readTreasuryAssignments',SID.fondateur,'Tresorerie_Cycles!A1:F10000')
     ]);
   }).then(function(results){
     if(!results[0]||!results[0].ok) throw new Error(results[0]&&results[0].error||'Lecture du journal financier impossible');
     if(!results[1]||!results[1].ok) throw new Error(results[1]&&results[1].error||'Lecture des épargnes impossible');
+    if(!results[3]||!results[3].ok) throw new Error(results[3]&&results[3].error||'Lecture des rattachements impossible');
     state.events=BoanTreasuryLedger.eventsFromRows(results[0].values||[]);
+    state.assignments=_treasuryParseAssignments(results[3].values,state.events);
+    state.assignmentPending=null;
     state.savings=BoanTreasuryLedger.savingsFromRows(results[1].values||[]);
     state.salesConfirmed=!!(results[2]&&results[2].confirmed);
     state.salesRows=state.salesConfirmed?results[2].rows:null;
@@ -12373,6 +12402,42 @@ function _loadTreasuryLedger(force) {
   }).catch(function(error){
     state.loading=false;state.loaded=false;state.error=error&&error.message||'Lecture du journal financier impossible';r();
   });
+}
+function _treasurySetOpeningCycle(ids,action) {
+  var state=TREASURY_LEDGER_STATE,start=normalizeCycleDate(CYCLE.dateDebut),number=Number(CYCLE.numCycle||1);
+  if(state.busy) return Promise.resolve({ok:false,error:'Enregistrement déjà en cours'});
+  if(S.user!=='fondateur'||state.loading||!state.loaded||!Array.isArray(ids)||!ids.length
+    ||!BoanTreasuryLedger.isDay(start)||!Number.isSafeInteger(number)||number<1||['assign','revoke'].indexOf(action)<0) {
+    _treasuryError('Rattachement indisponible : vérifie la session, le cycle et le journal.');return Promise.resolve({ok:false});
+  }
+  if(!window.confirm((action==='assign'?'Rattacher au cycle actuel':'Retirer du cycle actuel')+' '+ids.length+' ouverture(s) ?')) return Promise.resolve({ok:false,cancelled:true});
+  var key=JSON.stringify([action,ids,start,number]),pending=state.assignmentPending;
+  if(pending&&pending.key!==key) {
+    _treasuryError('Un rattachement reste à vérifier. Réessaie la même opération ou actualise le journal.');return Promise.resolve({ok:false});
+  }
+  if(!pending) {
+    pending={key:key,events:ids.map(function(id){return {id:_treasuryId(),action:action,openingId:id,cycleStart:start,cycleNumber:number};})};
+    state.assignmentPending=pending;
+  }
+  state.busy=true;state.error='';state.warning='';r();
+  return sheetsProxy('appendTreasuryAssignments',SID.fondateur,'Tresorerie_Cycles!A:F',null,{events:pending.events})
+    .then(function(result){
+      if(!result||!result.ok) throw new Error(result&&result.error||'Rattachement non confirmé');
+      state.assignmentPending=null;
+      state.busy=false;state.loaded=false;
+      return Promise.resolve(_loadTreasuryLedger(true)).then(function(){
+        if(!state.loaded) return {ok:false,error:state.error||'Relecture du rattachement impossible'};
+        var matches=ids.every(function(id){
+          var item=state.assignments.find(function(candidate){return candidate.openingId===id;});
+          return action==='assign'?!!item&&item.cycleStart===start&&item.cycleNumber===number:!item;
+        });
+        if(!matches) {
+          state.loaded=false;_treasuryError('Rattachement non confirmé à la relecture. Actualise le journal.');
+          return {ok:false,error:state.error};
+        }
+        return {ok:true};
+      });
+    }).catch(function(error){_treasuryError(error&&error.message||'Rattachement à vérifier');return {ok:false,error:error&&error.message};});
 }
 function _treasuryAppend(input) {
   var state=TREASURY_LEDGER_STATE;
@@ -12498,7 +12563,18 @@ function _treasuryConfirmReversal() {
   state.cancelId='';state.cancelKind='';
 }
 function _treasuryMoney(amount) { return fmt(Math.round(Number(amount)||0))+' FCFA'; }
-function _treasuryCycleExpenses(events,start,end) {
+function _treasuryCycleOpening(events,assignments,start,number) {
+  if(!Array.isArray(assignments)) throw new Error('Rattachements indisponibles');
+  var reversed={};
+  events.forEach(function(event){if(event.kind==='opening_reversal') reversed[event.linkedId]=true;});
+  return assignments.reduce(function(sum,item){
+    if(item.cycleStart!==start||item.cycleNumber!==Number(number)) return sum;
+    var event=events.find(function(candidate){return candidate.kind==='opening'&&candidate.id===item.openingId;});
+    if(!event) throw new Error('Ouverture rattachée introuvable');
+    return sum+(reversed[event.id]?0:event.amount);
+  },0);
+}
+function _treasuryCycleExpenses(events,start,end,assignments,number) {
   start=normalizeCycleDate(start);
   if(!BoanTreasuryLedger.isDay(start)||!BoanTreasuryLedger.isDay(end)||start>end) throw new Error('Dates du cycle indisponibles ou invalides');
   var expenses=0,reversed={};
@@ -12506,11 +12582,12 @@ function _treasuryCycleExpenses(events,start,end) {
   events.forEach(function(event){
     if(event.kind==='expense' && event.date>=start && event.date<=end && !reversed[event.id]) expenses+=event.amount;
   });
+  expenses+=_treasuryCycleOpening(events,assignments||[],start,number);
   if(!Number.isFinite(expenses)) throw new Error('Montant du cycle invalide');
   return expenses;
 }
-function _treasuryCycleBalance(events,salesRows,start,end) {
-  var expenses=_treasuryCycleExpenses(events,start,end);
+function _treasuryCycleBalance(events,salesRows,start,end,assignments,number) {
+  var expenses=_treasuryCycleExpenses(events,start,end,assignments,number);
   start=normalizeCycleDate(start);
   if(!Array.isArray(salesRows)) throw new Error('Lecture des ventes non confirmée');
   var sales=0;
@@ -12528,7 +12605,7 @@ function _treasuryCycleBalance(events,salesRows,start,end) {
   if(!Number.isFinite(sales)||!Number.isFinite(expenses)||!Number.isFinite(sales-expenses)) throw new Error('Montant du cycle invalide');
   return {sales:sales,expenses:expenses,balance:sales-expenses};
 }
-function _treasuryPeriodSnapshot(start,end) {
+function _treasuryPeriodSnapshot(start,end,number) {
   var state=TREASURY_LEDGER_STATE;
   if(state.loading) return {error:'Chargement…'};
   if(!state.loaded) return {error:state.error||'Données indisponibles'};
@@ -12536,18 +12613,19 @@ function _treasuryPeriodSnapshot(start,end) {
   var projected=BoanTreasuryLedger.replay(state.events,_treasuryCurrentMonth());
   if(!projected.ok) return {error:projected.error||'Journal invalide'};
   try {
-    var value=_treasuryCycleBalance(state.events,state.salesRows,start,end);
+    var value=_treasuryCycleBalance(state.events,state.salesRows,start,end,state.assignments,number);
     var firstMonth=normalizeCycleDate(start).slice(0,7),lastMonth=end.slice(0,7),reversed={};
     state.events.forEach(function(event){if(event.kind==='opening_reversal') reversed[event.linkedId]=true;});
     var opening=state.events.reduce(function(sum,event){
-      return event.kind==='opening'&&!reversed[event.id]&&event.month>=firstMonth&&event.month<=lastMonth?sum+event.amount:sum;
+      return event.kind==='opening'&&!reversed[event.id]&&event.month>=firstMonth&&event.month<=lastMonth
+        &&!state.assignments.some(function(item){return item.openingId===event.id;})?sum+event.amount:sum;
     },0);
-    return {value:value,opening:opening};
+    return {value:value,opening:opening,assignedOpening:_treasuryCycleOpening(state.events,state.assignments,normalizeCycleDate(start),number)};
   }
   catch(error) { return {error:error.message||'Calcul du cycle indisponible'}; }
 }
 function _treasuryCycleSnapshot() {
-  return _treasuryPeriodSnapshot(CYCLE.dateDebut,todayISO());
+  return _treasuryPeriodSnapshot(CYCLE.dateDebut,todayISO(),CYCLE.numCycle||1);
 }
 function _treasuryDashboardCard() {
   if(S.user!=='fondateur'&&S.user!=='rga') return '<div class="kcard"><div style="font-size:12px;color:#88bb88;margin-bottom:4px">Finances</div>'
@@ -12576,21 +12654,25 @@ function _treasuryRender() {
   if(!monthState) html+='<div class="card" role="alert">Calcul financier indisponible : '+_escHtml(projected.error||'journal invalide')+'</div>';
   if(monthState) {
     var cycleSnapshot=_treasuryCycleSnapshot(),cycleCash=cycleSnapshot.value;
-    var cycleExpenses=null,cycleExpensesError='';
-    try { cycleExpenses=_treasuryCycleExpenses(state.events,CYCLE.dateDebut,todayISO()); }
+    var cycleExpenses=null,cycleOpening=0,cycleExpensesError='';
+    try {
+      cycleExpenses=_treasuryCycleExpenses(state.events,CYCLE.dateDebut,todayISO(),state.assignments,CYCLE.numCycle||1);
+      cycleOpening=_treasuryCycleOpening(state.events,state.assignments,normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle||1);
+    }
     catch(error) { cycleExpensesError=error.message||'Dépenses du cycle indisponibles'; }
     html+='<div class="treasury-grid">'
       +'<div class="treasury-card"><div class="treasury-label">Ventes encaissées − dépenses du cycle</div>'
       +(cycleCash?'<div class="treasury-value" style="color:'+(cycleCash.balance>=0?'#71bd74':'#ff8b7b')+'">'+_treasuryMoney(cycleCash.balance)+'</div>'
-        +'<div class="treasury-note">Ventes encaissées : '+_treasuryMoney(cycleCash.sales)+' · Dépenses : '+_treasuryMoney(cycleCash.expenses)+'. Hors capital et épargne ; ce n’est pas le solde en caisse.</div>'
+        +'<div class="treasury-note">Ventes : '+_treasuryMoney(cycleCash.sales)+' · Dépenses : '+_treasuryMoney(cycleCash.expenses)+'<br>Hors capital et épargne</div>'
         :'<div class="treasury-value">—</div><div class="treasury-note" role="status">'+_escHtml(cycleSnapshot.error)+'</div>')
       +'<button class="treasury-action" style="margin-top:8px" onclick="_loadTreasuryLedger(true)" '+(state.loading||state.busy?'disabled':'')+'>Actualiser les mouvements</button></div>'
-      +'<div class="treasury-card"><div class="treasury-label">Budget mensuel total</div><div class="treasury-value">'+_treasuryMoney(monthState.budgetTotal)+'</div><div class="treasury-note">Dotations du mois, hors pool reporté</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Dotations du mois</div><div class="treasury-value">'+_treasuryMoney(monthState.budgetTotal)+'</div></div>'
       +'<div class="treasury-card"><div class="treasury-label">Dépenses enregistrées · cycle</div>'
-      +(cycleExpenses!==null?'<div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(cycleExpenses)+'</div><div class="treasury-note">Paiements datés de ce journal depuis le début du cycle. Consommé d’ouverture du mois, non daté et séparé : '+_treasuryMoney(monthState.openingTotal)+'</div>'
+      +(cycleExpenses!==null?'<div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(cycleExpenses)+'</div>'
+        +(cycleOpening?'<div class="treasury-note">Dont ouverture rattachée : '+_treasuryMoney(cycleOpening)+'</div>':'')
         :'<div class="treasury-value">—</div><div class="treasury-note" role="status">'+_escHtml(cycleExpensesError)+'</div>')+'</div>'
-      +'<div class="treasury-card"><div class="treasury-label">Disponible dans les postes</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.available-monthState.poolBalance)+'</div><div class="treasury-note">Reliquats avant mutualisation</div></div>'
-      +'<div class="treasury-card"><div class="treasury-label">Pool commun disponible</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.poolBalance)+'</div><div class="treasury-note">Réserve de sécurité, pool reporté et reliquats passés</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Disponible dans les postes</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.available-monthState.poolBalance)+'</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Pool commun disponible</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.poolBalance)+'</div></div>'
       +'</div>';
     html+='<details class="treasury-card" style="margin-bottom:12px" ontoggle="TREASURY_LEDGER_STATE.envelopesOpen=this.open"'+(state.envelopesOpen?' open':'')+'>'
       +'<summary style="cursor:pointer;font-weight:700">Suivi des enveloppes · '+month+'</summary>'
@@ -12639,6 +12721,11 @@ function _treasuryRender() {
       var cancelled=state.events.some(function(item){return item.linkedId===event.id&&(item.kind==='reversal'||item.kind==='allocation_reversal'||item.kind==='opening_reversal');});
       var action=founder&&(event.kind==='expense'||event.kind==='allocation'||event.kind==='opening')&&!cancelled
         ?'<button class="treasury-action" style="min-height:32px;padding:5px 8px;font-size:10px" onclick="_treasuryRequestReversal(\''+_escHtml(event.id)+'\',\''+event.kind+'\')">Annuler</button>':'';
+      if(founder&&event.kind==='opening'&&!cancelled) {
+        var assignment=state.assignments.find(function(item){return item.openingId===event.id;});
+        var currentAssignment=assignment&&assignment.cycleStart===normalizeCycleDate(CYCLE.dateDebut)&&assignment.cycleNumber===Number(CYCLE.numCycle||1);
+        if(!assignment||currentAssignment) action+='<button class="treasury-action" style="min-height:32px;padding:5px 8px;font-size:10px;margin-top:4px" onclick="_treasurySetOpeningCycle([\''+_escHtml(event.id)+'\'],\''+(assignment?'revoke':'assign')+'\')">'+(assignment?'Détacher du cycle':'Rattacher au cycle')+'</button>';
+      }
       return '<tr><td>'+_escHtml(event.date)+'</td><td>'+_escHtml(labels[event.kind]||event.kind)+(cancelled?' · annulée':'')+'<div class="treasury-note">'+_escHtml(event.label)+'</div></td>'
         +'<td>'+_escHtml(category?category.label:event.category)+'</td><td>'+_treasuryMoney(event.amount)+'</td><td>'+action+'</td></tr>';
     }).join(''):'<tr><td colspan="5" class="treasury-note">Aucune écriture pour ce mois.</td></tr>';
@@ -14990,14 +15077,15 @@ function viewLiv(){
           view += _kpi(_coutAlim?fmt(_coutAlim):'—', 'Coût alim.', '#ff9800');
           view += _kpi(_benefBete?fmt(_benefBete):'—', 'Bénéf./bête', _benefBete>=0?'#4caf50':'#f44336');
           view += '</div>';
-          var _cycleCashSnapshot=_treasuryPeriodSnapshot(row[0],normalizeCycleDate(row[1]));
+          var _cycleCashSnapshot=_treasuryPeriodSnapshot(row[0],normalizeCycleDate(row[1]),_numCyc);
           var _cycleCash=_cycleCashSnapshot.value;
           view += '<div style="font-size:11px;color:'+_subCol+';background:'+_detBg+';border-radius:6px;padding:8px;margin-bottom:8px">'
-            +'<strong>Mouvements datés retrouvés</strong>'
+            +'<strong>Mouvements retrouvés</strong>'
             +(_cycleCash?'<div>Ventes encaissées : '+_treasuryMoney(_cycleCash.sales)+' · Dépenses : '+_treasuryMoney(_cycleCash.expenses)
               +' · Solde : '+_treasuryMoney(_cycleCash.balance)+'</div>'
               :'<div role="status">'+_escHtml(_cycleCashSnapshot.error)+'</div>')
-            +(_cycleCashSnapshot.opening?'<div>Consommé d’ouverture des mois concernés : '+_treasuryMoney(_cycleCashSnapshot.opening)+' (non daté, non affecté automatiquement à ce cycle).</div>':'')
+            +(_cycleCashSnapshot.assignedOpening?'<div>Dont ouverture rattachée : '+_treasuryMoney(_cycleCashSnapshot.assignedOpening)+' (non datée).</div>':'')
+            +(_cycleCashSnapshot.opening?'<div>Ouvertures des mois concernés non rattachées : '+_treasuryMoney(_cycleCashSnapshot.opening)+'.</div>':'')
             +'<div>Journal actuel : les anciennes données peuvent manquer. Les dates communes à deux cycles ne sont pas distinguées.</div></div>';
 
           // Infos terrain compactes

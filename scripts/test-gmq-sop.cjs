@@ -383,7 +383,7 @@ for (const name of [
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
-  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryCycleExpenses', '_treasuryCycleBalance', '_treasuryPeriodSnapshot', '_treasuryCycleSnapshot', '_treasuryDashboardCard', '_loadTreasuryLedger', '_treasuryAppend', 'sheetsProxy',
+  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryParseAssignments', '_treasuryCycleOpening', '_treasurySetOpeningCycle', '_treasuryCycleExpenses', '_treasuryCycleBalance', '_treasuryPeriodSnapshot', '_treasuryCycleSnapshot', '_treasuryDashboardCard', '_loadTreasuryLedger', '_treasuryAppend', 'sheetsProxy',
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
@@ -1597,7 +1597,7 @@ async function checkCycleGainArchive() {
     let cycleView=context.viewLiv();
     assert.match(cycleView,/85kg[\s\S]*Gain total/);
     assert.match(cycleView,/Ventes encaissées : 500 FCFA · Dépenses : 100 FCFA · Solde : 400 FCFA/);
-    assert.match(cycleView,/515000 FCFA \(non daté, non affecté automatiquement/);
+    assert.match(cycleView,/Ouvertures des mois concernés non rattachées : 515000 FCFA/);
     snapshot.gainIndividuel={complete:false,total:null,details:[]};
     assert.equal((await context._archiveCycle(snapshot)).ok,true);
     assert.equal(written[12],'','Incomplete individual data must not produce an invented total');
@@ -2009,12 +2009,40 @@ async function checkTreasuryLedger() {
   context.fmt=value=>String(Math.round(Number(value)||0));
   context.MOCK={treso:250000,tresoSource:'kpi',kpiDate:'18/12/2026'};
   context.CYCLE={dateDebut:'2026-12-01'};
-  context.TREASURY_LEDGER_STATE={loaded:true,loading:false,busy:false,error:'',events:entries,savings:[],month:'2026-12',cancelId:'',cancelKind:'',salesConfirmed:true,salesRows:[]};
+  context.TREASURY_LEDGER_STATE={loaded:true,loading:false,busy:false,error:'',events:entries,assignments:[],savings:[],month:'2026-12',cancelId:'',cancelKind:'',salesConfirmed:true,salesRows:[]};
   const rendered=context._treasuryRender();
   assert.ok(!rendered.startsWith('<div class="cnt">'),
     'Treasury content shares the Livrables container instead of adding extra padding');
-  assert.match(rendered,/Budget mensuel total/);
-  assert.match(rendered,/Consommé d’ouverture du mois, non daté et séparé : 10000 FCFA/,'Opening consumption is visible without being counted as a dated expense');
+  assert.match(rendered,/Dotations du mois/);
+  assert.doesNotMatch(rendered,/Dont ouverture rattachée/,'Unassigned opening consumption is not counted in the cycle');
+  const assignmentHeaders=['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le'];
+  const assignmentRow=['assignment-test-00001','assign',entries[2].id,'2026-12-01',1,'2026-12-18T12:00:00.000Z'];
+  const assignments=context._treasuryParseAssignments([assignmentHeaders,assignmentRow],entries);
+  context.TREASURY_LEDGER_STATE.assignments=assignments;
+  assert.match(context._treasuryRender(),/Dépenses enregistrées · cycle<\/div><div[^>]*>120000 FCFA/,
+    'An explicitly assigned opening is counted once in cycle expenses');
+  assert.match(context._treasuryRender(),/Dont ouverture rattachée : 10000 FCFA/);
+  const closed=context._treasuryPeriodSnapshot('2026-12-01','2026-12-18',1);
+  assert.equal(closed.value.expenses,120000,'A closed cycle retains its assigned opening');
+  assert.equal(closed.value.balance,-120000,'The opening is also deducted from the cycle balance');
+  assert.equal(closed.opening,0,'An assigned opening is not presented as unassigned');
+  assert.equal(context._treasuryPeriodSnapshot('2026-12-18','2026-12-18',2).value.expenses,0,
+    'A new cycle does not inherit the previous cycle’s opening');
+  context.TREASURY_LEDGER_STATE.salesConfirmed=false;
+  assert.match(context._treasuryRender(),/Dépenses enregistrées · cycle<\/div><div[^>]*>120000 FCFA/,
+    'Assigned openings remain in expenses when the sales journal is unavailable');
+  context.TREASURY_LEDGER_STATE.salesConfirmed=true;
+  assert.equal(context._treasuryCycleExpenses(entries,'2026-12-01','2026-12-18',assignments,2),110000,
+    'An opening is not assigned to a different cycle even if the date is shared');
+  assert.equal(context._treasuryCycleExpenses(entries.concat([
+    event('opening-reversal-test','opening_reversal','2026-12-01','salaries',10000,{linkedId:entries[2].id,reason:'Correction'})
+  ]),'2026-12-01','2026-12-18',assignments,1),110000,'A reversed opening is not counted');
+  const revokeRow=['assignment-test-00002','revoke',entries[2].id,'2026-12-01',1,'2026-12-18T13:00:00.000Z'];
+  assert.equal(context._treasuryParseAssignments([assignmentHeaders,assignmentRow,revokeRow],entries).length,0);
+  assert.throws(()=>context._treasuryParseAssignments([assignmentHeaders,assignmentRow,assignmentRow],entries),/invalide/);
+  assert.throws(()=>context._treasuryParseAssignments([assignmentHeaders,assignmentRow],[]),/invalide/,
+    'An assignment without its source opening cannot silently produce a total');
+  context.TREASURY_LEDGER_STATE.assignments=[];
   assert.match(rendered,/Pool commun disponible/);
   assert.match(rendered,/Consommé/);
   assert.match(rendered,/Date réelle/);
@@ -2112,6 +2140,35 @@ async function checkTreasuryLedger() {
   context.CYCLE=prior.CYCLE;
   await checkTreasurySavingsUI();
   await checkTreasuryCycleLoading();
+  await checkTreasuryAssignmentRetry();
+}
+
+async function checkTreasuryAssignmentRetry() {
+  const keys=['S','SID','CYCLE','window','BoanTreasuryLedger','TREASURY_LEDGER_STATE','r','sheetsProxy','_loadTreasuryLedger'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const requests=[];
+  try {
+    Object.assign(context,{
+      S:{user:'fondateur'},SID:{fondateur:'F'},CYCLE:{dateDebut:'2026-12-01',numCycle:1},
+      window:{confirm:()=>true},BoanTreasuryLedger:treasuryLedger,
+      TREASURY_LEDGER_STATE:{loaded:true,loading:false,busy:false,error:'',warning:''},r:()=>{},
+      sheetsProxy:async(action,sid,range,values,extra)=>{
+        requests.push(JSON.parse(JSON.stringify(extra.events)));
+        if(requests.length===1) throw new Error('Résultat incertain');
+        return {ok:true};
+      },
+      _loadTreasuryLedger:async()=>{
+        context.TREASURY_LEDGER_STATE.loaded=true;
+        context.TREASURY_LEDGER_STATE.assignments=[{openingId:'opening-fixture-000001',cycleStart:'2026-12-01',cycleNumber:1}];
+      }
+    });
+    const opening=['opening-fixture-000001'];
+    assert.equal((await context._treasurySetOpeningCycle(opening,'assign')).ok,false);
+    assert.equal((await context._treasurySetOpeningCycle(opening,'revoke')).ok,false,
+      'A different request cannot replace an uncertain pending assignment');
+    assert.equal((await context._treasurySetOpeningCycle(opening,'assign')).ok,true);
+    assert.deepEqual(requests[0],requests[1],'Retry keeps the same idempotency identifier');
+  } finally { keys.forEach(key=>{context[key]=saved[key];}); }
 }
 
 async function checkTreasuryCycleLoading() {
@@ -2123,8 +2180,8 @@ async function checkTreasuryCycleLoading() {
       S:{user:'rga',sessionToken:'fixture'},SID:{fondateur:'F'},CYCLE:{dateDebut:'2026-12-01'},
       fmt:value=>String(Math.round(Number(value)||0)),todayISO:()=> '2026-12-18',
       BoanTreasuryLedger:treasuryLedger,r:()=>{},
-      TREASURY_LEDGER_STATE:{loaded:false,loading:false,busy:false,error:'',warning:'',events:[],savings:[],month:''},
-      sheetsProxy:async(action)=>action==='readTreasury'?{ok:true,values:[
+      TREASURY_LEDGER_STATE:{loaded:false,loading:false,busy:false,error:'',warning:'',events:[],assignments:[],savings:[],month:''},
+      sheetsProxy:async(action)=>action==='readTreasuryAssignments'?{ok:true,values:[['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le']]}:action==='readTreasury'?{ok:true,values:[
         ['allocation-test-000001','allocation','2026-12-01','2026-12-01T12:00:00.000Z','fondateur','2026-12','food',100000,'Budget']
       ]}:{ok:true},
       _readCommercialHistory:async()=>confirmed
@@ -2155,7 +2212,7 @@ async function checkTreasuryCycleLoading() {
     assert.doesNotMatch(rendered,/Dépenses enregistrées|38000 FCFA|0 FCFA/,
       'A failed read must not display stale or invented totals');
     let resolveRead;
-    context.sheetsProxy=(action)=>action==='readTreasury'?new Promise(resolve=>{resolveRead=resolve;}):Promise.resolve({ok:true});
+    context.sheetsProxy=(action)=>action==='readTreasury'?new Promise(resolve=>{resolveRead=resolve;}):Promise.resolve(action==='readTreasuryAssignments'?{ok:true,values:[['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le']]}:{ok:true});
     const loading=context._loadTreasuryLedger(true);
     await Promise.resolve();
     rendered=context._treasuryRender();
@@ -2190,7 +2247,7 @@ async function checkTreasurySavingsUI() {
       S:{user:'fondateur'},SID:{fondateur:'F'},todayISO:()=> '2026-12-18',
       BoanTreasuryLedger:treasuryLedger,fmt:value=>String(Math.round(Number(value)||0)),
       MOCK:{treso:250000,tresoSource:'sim'},
-      TREASURY_LEDGER_STATE:{loaded:true,busy:false,error:'',warning:'',events:[],savings:treasuryLedger.savingsFromRows(rows),month:'2026-12',openSection:'savings',salesConfirmed:true,salesRows:[]},
+      TREASURY_LEDGER_STATE:{loaded:true,busy:false,error:'',warning:'',events:[],assignments:[],savings:treasuryLedger.savingsFromRows(rows),month:'2026-12',openSection:'savings',salesConfirmed:true,salesRows:[]},
       document:{getElementById:id=>fields[id]},
       r:()=>{},
       sheetsProxy:async(action,sid,range,input)=>{

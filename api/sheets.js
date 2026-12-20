@@ -54,6 +54,7 @@ async function ensureParcoursJournalSheet(sid, headers) {
 
 const TREASURY_HEADERS=['ID','Type','Date réelle','Saisi le','Rôle','Mois','Poste','Montant FCFA','Libellé','Motif','Écriture liée'];
 const SAVINGS_HEADERS=['ID','Type','Date','Saisi le','Rôle','Épargne','Montant FCFA','Libellé','Écriture liée'];
+const TREASURY_ASSIGNMENT_HEADERS=['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le'];
 const TREASURY_RANGE='Tresorerie!A1:K10000';
 const SAVINGS_RANGE='Epargne_Fondateur!A1:I10000';
 
@@ -74,6 +75,7 @@ async function ensureTreasurySheets(sid, headers) {
     const missing=[];
     if (names.indexOf('Tresorerie')<0) missing.push({addSheet:{properties:{title:'Tresorerie',gridProperties:{rowCount:10000,columnCount:11}}}});
     if (names.indexOf('Epargne_Fondateur')<0) missing.push({addSheet:{properties:{title:'Epargne_Fondateur',gridProperties:{rowCount:10000,columnCount:9}}}});
+    if (names.indexOf('Tresorerie_Cycles')<0) missing.push({addSheet:{properties:{title:'Tresorerie_Cycles',gridProperties:{rowCount:10000,columnCount:6}}}});
     if (missing.length) {
       const addResponse=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}:batchUpdate`,{
         method:'POST',headers,body:JSON.stringify({requests:missing})
@@ -84,7 +86,8 @@ async function ensureTreasurySheets(sid, headers) {
     const headersToWrite=[];
     const specs=[
       {range:'Tresorerie!A1:K1',header:TREASURY_HEADERS},
-      {range:'Epargne_Fondateur!A1:I1',header:SAVINGS_HEADERS}
+      {range:'Epargne_Fondateur!A1:I1',header:SAVINGS_HEADERS},
+      {range:'Tresorerie_Cycles!A1:F1',header:TREASURY_ASSIGNMENT_HEADERS}
     ];
     for (const spec of specs) {
       let existing;
@@ -264,6 +267,140 @@ async function appendTreasuryEvents(sid,role,requested,headers) {
   });
 }
 
+function validTreasuryAssignment(event) {
+  return event&&typeof event==='object'&&!Array.isArray(event)
+    &&Object.keys(event).length===5
+    &&Object.keys(event).every(function(key){return ['id','action','openingId','cycleStart','cycleNumber'].indexOf(key)>=0;})
+    &&typeof event.id==='string'&&/^[a-zA-Z0-9_-]{16,80}$/.test(event.id)
+    &&['assign','revoke'].indexOf(event.action)>=0
+    &&typeof event.openingId==='string'&&/^[a-zA-Z0-9_-]{16,80}$/.test(event.openingId)
+    &&treasuryLedger.isDay(event.cycleStart)
+    &&Number.isSafeInteger(event.cycleNumber)&&event.cycleNumber>0&&event.cycleNumber<=999999;
+}
+
+function sameTreasuryAssignment(a,b) {
+  return a.id===b.id&&a.action===b.action&&a.openingId===b.openingId
+    &&a.cycleStart===b.cycleStart&&a.cycleNumber===b.cycleNumber;
+}
+
+async function appendTreasuryAssignmentsUnlocked(sid,requested,headers) {
+  if (!Array.isArray(requested)||!requested.length||requested.length>20) {
+    return {ok:false,error:'Attributions de trésorerie invalides'};
+  }
+  const requestedIds=new Set();
+  for (const event of requested) {
+    if (!validTreasuryAssignment(event)||requestedIds.has(event.id)) return {ok:false,error:'Attribution de trésorerie invalide ou ID répété'};
+    requestedIds.add(event.id);
+  }
+  let sources;
+  try {
+    sources=await Promise.all([
+      readInternalSheetRows(sid,'Tresorerie!A1:K10000',headers),
+      readInternalSheetRows(sid,'Tresorerie_Cycles!A1:F10000',headers),
+      readInternalSheetRows(sid,'Config_Cycle!A1:S1',headers)
+    ]);
+  } catch (error) {
+    return {ok:false,status:502,error:'Lecture des journaux ou de la configuration du cycle impossible'};
+  }
+  const treasuryRows=sources[0],assignmentRows=sources[1];
+  if (JSON.stringify(treasuryRows[0]||[])!==JSON.stringify(TREASURY_HEADERS)
+    ||JSON.stringify(assignmentRows[0]||[])!==JSON.stringify(TREASURY_ASSIGNMENT_HEADERS)) {
+    return {ok:false,status:409,error:'En-têtes financiers absents ou inattendus; initialisation requise'};
+  }
+  let treasury;
+  try { treasury=treasuryLedger.eventsFromRows(treasuryRows.slice(1)); }
+  catch (error) { return {ok:false,status:409,error:'Journal de trésorerie invalide : '+error.message}; }
+  const history=new Map(),active=new Map();
+  for (const row of assignmentRows.slice(1)) {
+    if (Array.isArray(row)&&row.every(function(cell){return cell===''||cell===null||cell===undefined;})) continue;
+    if (!Array.isArray(row)||row.length!==6
+      ||!(typeof row[4]==='number'||(typeof row[4]==='string'&&/^[1-9]\d{0,5}$/.test(row[4])))
+      ||typeof row[5]!=='string'||!/^\d{4}-\d{2}-\d{2}T/.test(row[5])||!Number.isFinite(Date.parse(row[5]))) {
+      return {ok:false,status:409,error:'Journal des attributions invalide'};
+    }
+    const event={id:row[0],action:row[1],openingId:row[2],cycleStart:row[3],cycleNumber:Number(row[4])};
+    if (!validTreasuryAssignment(event)||history.has(event.id)) return {ok:false,status:409,error:'Journal des attributions invalide'};
+    const previous=active.get(event.openingId);
+    if (event.action==='assign') {
+      if (previous) return {ok:false,status:409,error:'Journal des attributions contradictoire'};
+      active.set(event.openingId,event);
+    } else {
+      if (!previous||previous.cycleStart!==event.cycleStart||previous.cycleNumber!==event.cycleNumber) {
+        return {ok:false,status:409,error:'Journal des attributions contradictoire'};
+      }
+      active.delete(event.openingId);
+    }
+    history.set(event.id,event);
+  }
+  const staged=[];
+  for (const event of requested) {
+    const previous=history.get(event.id);
+    if (previous) {
+      if (!sameTreasuryAssignment(previous,event)) return {ok:false,status:409,error:'Identifiant d’attribution déjà utilisé'};
+      continue;
+    }
+    const config=sources[2][0]||[];
+    const configNumber=config[18]===''||config[18]===undefined||config[18]===null?1:Number(config[18]);
+    if (projectionModule.normalizeSheetDay(config[0])!==event.cycleStart
+      ||!Number.isSafeInteger(configNumber)||configNumber<1||configNumber>999999||configNumber!==event.cycleNumber) {
+      return {ok:false,status:409,error:'Configuration du cycle différente ou invalide'};
+    }
+    const openings=treasury.filter(function(entry){return entry.id===event.openingId;});
+    if (openings.length!==1||openings[0].kind!=='opening'
+      ||treasury.some(function(entry){return entry.kind==='opening_reversal'&&entry.linkedId===event.openingId;})) {
+      return {ok:false,status:409,error:'Consommé d’ouverture absent ou annulé'};
+    }
+    const current=active.get(event.openingId);
+    if (event.action==='assign') {
+      if (current) return {ok:false,status:409,error:'Consommé d’ouverture déjà affecté'};
+      active.set(event.openingId,event);
+    } else {
+      if (!current||current.cycleStart!==event.cycleStart||current.cycleNumber!==event.cycleNumber) {
+        return {ok:false,status:409,error:'Attribution active exacte introuvable'};
+      }
+      active.delete(event.openingId);
+    }
+    history.set(event.id,event);
+    staged.push(event);
+  }
+  if (!staged.length) return {ok:true,duplicate:true};
+  if (assignmentRows.length+staged.length>10000||treasuryRows.length>=10000) {
+    return {ok:false,status:409,error:'Limite de lecture du journal financier atteinte'};
+  }
+  const now=new Date().toISOString();
+  try {
+    const result=await appendSheetRows(sid,'Tresorerie_Cycles!A:F',staged.map(function(event){
+      return [event.id,event.action,event.openingId,event.cycleStart,event.cycleNumber,now];
+    }),headers);
+    if (result.ok) return {ok:true};
+  } catch (error) { /* The append may have succeeded despite a lost response. */ }
+  return {ok:false,status:502,error:'Écriture des attributions non confirmée; réessaie avec les mêmes identifiants'};
+}
+
+async function appendTreasuryAssignments(sid,requested,headers) {
+  return withFinancialLock(sid,'Tresorerie',function(){
+    return appendTreasuryAssignmentsUnlocked(sid,requested,headers);
+  });
+}
+
+async function readTreasuryAssignments(sid,baseUrl,headers) {
+  try {
+    const response=await fetch(baseUrl+'?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING',{headers});
+    const result=await response.json();
+    if (response.ok&&result&&!result.error) return {ok:true,values:result.values||[]};
+  } catch (error) { /* Verify the sheet really is absent before using the compatibility fallback. */ }
+  try {
+    const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}?fields=sheets.properties(sheetId,title)`,{headers});
+    const metadata=await response.json();
+    if (response.ok&&metadata&&!metadata.error&&Array.isArray(metadata.sheets)&&metadata.sheets.length>0
+      &&metadata.sheets.every(function(sheet){return sheet&&sheet.properties&&typeof sheet.properties.title==='string';})
+      &&!metadata.sheets.some(function(sheet){return sheet.properties.title==='Tresorerie_Cycles';})) {
+      return {ok:true,values:[TREASURY_ASSIGNMENT_HEADERS]};
+    }
+  } catch (error) { /* A metadata failure is not proof of absence. */ }
+  return {ok:false,error:'Lecture du journal des attributions impossible'};
+}
+
 async function appendFounderSavings(sid,input,headers) {
   return withFinancialLock(sid,'Epargne_Fondateur',function(){
     return appendFounderSavingsUnlocked(sid,input,headers);
@@ -300,7 +437,7 @@ export default async function handler(req, res) {
   }
 
   if (['read', 'readCommercialHistory', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid', 'ensureCycleFicheGrid', 'appendParcoursJournal', 'readRgaContact',
-    'ensureTreasury', 'readTreasury', 'appendTreasuryEvents', 'readFounderSavings', 'appendFounderSavings'].indexOf(action) === -1) {
+    'ensureTreasury', 'readTreasury', 'appendTreasuryEvents', 'readTreasuryAssignments', 'appendTreasuryAssignments', 'readFounderSavings', 'appendFounderSavings'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
 
@@ -340,6 +477,10 @@ export default async function handler(req, res) {
       const result = await ensureTreasurySheets(sid, headers);
       return res.status(result.ok ? 200 : 502).json(result);
 
+    } else if (action === 'readTreasuryAssignments') {
+      const result = await readTreasuryAssignments(sid, baseUrl, headers);
+      return res.status(result.ok ? 200 : 502).json(result);
+
     } else if (action === 'readTreasury' || action === 'readFounderSavings') {
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers });
       responseData = await response.json();
@@ -350,6 +491,10 @@ export default async function handler(req, res) {
 
     } else if (action === 'appendTreasuryEvents') {
       const result = await appendTreasuryEvents(sid, sessionPayload.role, events, headers);
+      return res.status(result.ok ? 200 : result.status || 400).json(result);
+
+    } else if (action === 'appendTreasuryAssignments') {
+      const result = await appendTreasuryAssignments(sid, events, headers);
       return res.status(result.ok ? 200 : result.status || 400).json(result);
 
     } else if (action === 'appendFounderSavings') {
@@ -1095,6 +1240,16 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
     return ['fondateur','rga'].indexOf(role)>=0&&String(sid)===String(process.env.SID_FONDATEUR)
       &&range==='Tresorerie!A:K'&&Array.isArray(extra.events)&&extra.events.length>0&&extra.events.length<=20
       ? {ok:true} : {ok:false,err:'Écriture de trésorerie non autorisée'};
+  }
+  if (action === 'readTreasuryAssignments') {
+    return ['fondateur','rga'].indexOf(role)>=0&&String(sid)===String(process.env.SID_FONDATEUR)
+      &&range==='Tresorerie_Cycles!A1:F10000'
+      ? {ok:true} : {ok:false,err:'Lecture des attributions de trésorerie non autorisée'};
+  }
+  if (action === 'appendTreasuryAssignments') {
+    return role==='fondateur'&&String(sid)===String(process.env.SID_FONDATEUR)
+      &&range==='Tresorerie_Cycles!A:F'&&Array.isArray(extra.events)&&extra.events.length>0&&extra.events.length<=20
+      ? {ok:true} : {ok:false,err:'Écriture des attributions de trésorerie non autorisée'};
   }
   if (action === 'readFounderSavings') {
     return role==='fondateur'&&String(sid)===String(process.env.SID_FONDATEUR)&&range==='Epargne_Fondateur!A1:I10000'
