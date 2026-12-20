@@ -124,6 +124,7 @@ body.light .rga-call-copy span,body.light .rga-emergency-hint{color:#557755}
 .treasury-table{width:100%;border-collapse:collapse;min-width:540px}
 .treasury-table th,.treasury-table td{padding:9px 8px;border-bottom:1px solid #2b452b;text-align:left;font-size:12px}
 .treasury-table th{color:#93b393;font-size:10px;text-transform:uppercase;letter-spacing:.04em}
+@media(max-width:480px){.treasury-content{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}}
 body.light .treasury-card{background:#f7fbf7;border-color:#cddfcd}
 body.light .treasury-card h3{color:#1d3c1d}
 body.light .treasury-label,body.light .treasury-note,body.light .treasury-form label{color:#496649}
@@ -12497,15 +12498,22 @@ function _treasuryConfirmReversal() {
   state.cancelId='';state.cancelKind='';
 }
 function _treasuryMoney(amount) { return fmt(Math.round(Number(amount)||0))+' FCFA'; }
-function _treasuryCycleBalance(events,salesRows,start,end) {
+function _treasuryCycleExpenses(events,start,end) {
   start=normalizeCycleDate(start);
   if(!BoanTreasuryLedger.isDay(start)||!BoanTreasuryLedger.isDay(end)||start>end) throw new Error('Dates du cycle indisponibles ou invalides');
-  if(!Array.isArray(salesRows)) throw new Error('Lecture des ventes non confirmée');
-  var sales=0,expenses=0,reversed={};
+  var expenses=0,reversed={};
   events.forEach(function(event){if(event.kind==='reversal') reversed[event.linkedId]=true;});
   events.forEach(function(event){
     if(event.kind==='expense' && event.date>=start && event.date<=end && !reversed[event.id]) expenses+=event.amount;
   });
+  if(!Number.isFinite(expenses)) throw new Error('Montant du cycle invalide');
+  return expenses;
+}
+function _treasuryCycleBalance(events,salesRows,start,end) {
+  var expenses=_treasuryCycleExpenses(events,start,end);
+  start=normalizeCycleDate(start);
+  if(!Array.isArray(salesRows)) throw new Error('Lecture des ventes non confirmée');
+  var sales=0;
   salesRows.forEach(function(row){
     var day=normalizeCycleDate(row[0]);
     if(!BoanTreasuryLedger.isDay(day)) throw new Error('Date de vente invalide : vérifie le journal commercial');
@@ -12547,7 +12555,7 @@ function _treasuryDashboardCard() {
     +'<div style="font-size:11px;margin-top:4px;color:#88aa88">Aucun montant affiché</div></div>';
   var snapshot=_treasuryCycleSnapshot(),value=snapshot.value;
   return '<div class="kcard" role="button" tabindex="0" onclick="chTab(\'livrables\');chSub(\'treso\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();chTab(\'livrables\');chSub(\'treso\')}" style="cursor:pointer">'
-    +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">Solde du cycle</div>'
+    +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">Ventes encaissées − dépenses du cycle</div>'
     +'<div style="font-size:20px;font-weight:700;overflow-wrap:anywhere;color:'+(value?(value.balance>=0?'#71bd74':'#ff8b7b'):'#ffb56b')+'">'+(value?_treasuryMoney(value.balance):'—')+'</div>'
     +(value?'':'<div role="status" style="font-size:11px;margin-top:4px;color:#ffb56b">'+_escHtml(snapshot.error)+'</div>')
     +'</div>';
@@ -12568,14 +12576,19 @@ function _treasuryRender() {
   if(!monthState) html+='<div class="card" role="alert">Calcul financier indisponible : '+_escHtml(projected.error||'journal invalide')+'</div>';
   if(monthState) {
     var cycleSnapshot=_treasuryCycleSnapshot(),cycleCash=cycleSnapshot.value;
+    var cycleExpenses=null,cycleExpensesError='';
+    try { cycleExpenses=_treasuryCycleExpenses(state.events,CYCLE.dateDebut,todayISO()); }
+    catch(error) { cycleExpensesError=error.message||'Dépenses du cycle indisponibles'; }
     html+='<div class="treasury-grid">'
-      +'<div class="treasury-card"><div class="treasury-label">Solde des mouvements du cycle</div>'
+      +'<div class="treasury-card"><div class="treasury-label">Ventes encaissées − dépenses du cycle</div>'
       +(cycleCash?'<div class="treasury-value" style="color:'+(cycleCash.balance>=0?'#71bd74':'#ff8b7b')+'">'+_treasuryMoney(cycleCash.balance)+'</div>'
-        +'<div class="treasury-note">Ventes encaissées : '+_treasuryMoney(cycleCash.sales)+' · Dépenses : '+_treasuryMoney(cycleCash.expenses)+'</div>'
+        +'<div class="treasury-note">Ventes encaissées : '+_treasuryMoney(cycleCash.sales)+' · Dépenses : '+_treasuryMoney(cycleCash.expenses)+'. Hors capital et épargne ; ce n’est pas le solde en caisse.</div>'
         :'<div class="treasury-value">—</div><div class="treasury-note" role="status">'+_escHtml(cycleSnapshot.error)+'</div>')
       +'<button class="treasury-action" style="margin-top:8px" onclick="_loadTreasuryLedger(true)" '+(state.loading||state.busy?'disabled':'')+'>Actualiser les mouvements</button></div>'
       +'<div class="treasury-card"><div class="treasury-label">Budget mensuel total</div><div class="treasury-value">'+_treasuryMoney(monthState.budgetTotal)+'</div><div class="treasury-note">Dotations du mois, hors pool reporté</div></div>'
-      +'<div class="treasury-card"><div class="treasury-label">Dépenses enregistrées · '+month+'</div><div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(monthState.spentTotal)+'</div><div class="treasury-note">Dépenses datées ; consommé d’ouverture séparé : '+_treasuryMoney(monthState.openingTotal)+'</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Dépenses enregistrées · cycle</div>'
+      +(cycleExpenses!==null?'<div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(cycleExpenses)+'</div><div class="treasury-note">Paiements datés de ce journal depuis le début du cycle. Consommé d’ouverture du mois, non daté et séparé : '+_treasuryMoney(monthState.openingTotal)+'</div>'
+        :'<div class="treasury-value">—</div><div class="treasury-note" role="status">'+_escHtml(cycleExpensesError)+'</div>')+'</div>'
       +'<div class="treasury-card"><div class="treasury-label">Disponible dans les postes</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.available-monthState.poolBalance)+'</div><div class="treasury-note">Reliquats avant mutualisation</div></div>'
       +'<div class="treasury-card"><div class="treasury-label">Pool commun disponible</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.poolBalance)+'</div><div class="treasury-note">Réserve de sécurité, pool reporté et reliquats passés</div></div>'
       +'</div>';
@@ -13909,7 +13922,7 @@ function viewLiv(){
   var view='';
   if(S.sub==='treso'){
     if(!TREASURY_LEDGER_STATE.loaded&&!TREASURY_LEDGER_STATE.loading&&!TREASURY_LEDGER_STATE.error) _loadTreasuryLedger(false);
-    view=_treasuryRender();
+    view='<div class="treasury-content">'+_treasuryRender()+'</div>';
   } else if(S.sub==='treso'){
     // Badge de fraîcheur — critique pour le rôle comptable du RGA
     var _kpiDate      = MOCK.kpiDate || null;

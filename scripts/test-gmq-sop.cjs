@@ -383,7 +383,7 @@ for (const name of [
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
-  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryCycleBalance', '_treasuryPeriodSnapshot', '_treasuryCycleSnapshot', '_treasuryDashboardCard', '_loadTreasuryLedger', '_treasuryAppend', 'sheetsProxy',
+  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryCycleExpenses', '_treasuryCycleBalance', '_treasuryPeriodSnapshot', '_treasuryCycleSnapshot', '_treasuryDashboardCard', '_loadTreasuryLedger', '_treasuryAppend', 'sheetsProxy',
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
@@ -2014,7 +2014,7 @@ async function checkTreasuryLedger() {
   assert.ok(!rendered.startsWith('<div class="cnt">'),
     'Treasury content shares the Livrables container instead of adding extra padding');
   assert.match(rendered,/Budget mensuel total/);
-  assert.match(rendered,/consommé d’ouverture séparé : 10000 FCFA/,'Opening consumption is visible without being counted as a dated expense');
+  assert.match(rendered,/Consommé d’ouverture du mois, non daté et séparé : 10000 FCFA/,'Opening consumption is visible without being counted as a dated expense');
   assert.match(rendered,/Pool commun disponible/);
   assert.match(rendered,/Consommé/);
   assert.match(rendered,/Date réelle/);
@@ -2056,7 +2056,7 @@ async function checkTreasuryLedger() {
   context.S={user:'rga'};
   assert.match(context._treasuryDashboardCard(),/130000 FCFA/,'RGA can see the shared cycle balance');
   context.S={user:'commerciale'};
-  assert.doesNotMatch(context._treasuryDashboardCard(),/130000|Solde du cycle/,'Commerciale cannot see the financial balance');
+  assert.doesNotMatch(context._treasuryDashboardCard(),/130000|Ventes encaissées/,'Commerciale cannot see the financial balance');
   context.S={user:'fondateur'};
   context.TREASURY_LEDGER_STATE.salesRows=[];
   flow=context._treasuryCycleBalance(entries.concat(reversal),salesRows,'2026-12-01','2026-12-18');
@@ -2069,8 +2069,32 @@ async function checkTreasuryLedger() {
   assert.throws(()=>context._treasuryCycleBalance(entries,null,'2026-12-01','2026-12-18'),/non confirmée/);
   context.TREASURY_LEDGER_STATE.salesConfirmed=false;
   assert.match(context._treasuryRender(),/Lecture des ventes non confirmée/,'Missing sales cannot masquerade as zero');
+  assert.match(context._treasuryRender(),/Dépenses enregistrées · cycle<\/div><div[^>]*>110000 FCFA/,
+    'Confirmed cycle expenses remain available when sales are unavailable');
   assert.match(context._treasuryDashboardCard(),/Lecture des ventes non confirmée/,'Dashboard also flags missing sales');
   assert.doesNotMatch(context._treasuryDashboardCard(),/0 FCFA/,'An unconfirmed balance is not shown as zero');
+  const acrossMonths=[
+    event('prior-allocation','allocation','2026-11-01','salaries',50000),
+    event('before-cycle','expense','2026-11-10','salaries',5000),
+    event('prior-expense','expense','2026-11-20','salaries',20000),
+    ...entries,
+    event('future-expense','expense','2026-12-19','salaries',5000)
+  ];
+  context.CYCLE.dateDebut='2026-11-15';
+  context.TREASURY_LEDGER_STATE.events=acrossMonths;
+  assert.match(context._treasuryRender(),/Dépenses enregistrées · cycle<\/div><div[^>]*>130000 FCFA/,
+    'Cycle expenses include prior months but exclude payments before the cycle and after today');
+  context.TREASURY_LEDGER_STATE.month='2026-11';
+  assert.match(context._treasuryRender(),/Dépenses enregistrées · cycle<\/div><div[^>]*>130000 FCFA/,
+    'Changing the selected budget month does not change the cycle total');
+  context.TREASURY_LEDGER_STATE.month='2026-12';
+  context.TREASURY_LEDGER_STATE.events=acrossMonths.concat(reversal);
+  assert.match(context._treasuryRender(),/Dépenses enregistrées · cycle<\/div><div[^>]*>20000 FCFA/,
+    'Cancelled expenses do not count in the cycle total');
+  context.CYCLE.dateDebut='';
+  assert.match(context._treasuryRender(),/Dépenses enregistrées · cycle<\/div><div[^>]*>—<\/div>[^]*?Dates du cycle/,
+    'An invalid start date does not produce a false zero');
+  context.CYCLE.dateDebut='2026-12-01';
   const previousDocument=context.document,previousWindow=context.window,previousAppend=context._treasuryAppend;
   var reversalInput=null;
   context.document={getElementById:()=>({value:'Correction de saisie'})};
@@ -2122,8 +2146,8 @@ async function checkTreasuryCycleLoading() {
       'A confirmed new expense immediately changes the cycle balance');
     assert.match(context._treasuryDashboardCard(),/38000 FCFA/,'Dashboard updates with the confirmed expense');
     let rendered=context._treasuryRender();
-    assert.match(rendered,/Dépenses enregistrées · 2026-12<\/div><div[^>]*>12000 FCFA/);
-    assert.match(rendered,/Solde des mouvements du cycle[\s\S]*?38000 FCFA/);
+    assert.match(rendered,/Dépenses enregistrées · cycle<\/div><div[^>]*>12000 FCFA/);
+    assert.match(rendered,/Ventes encaissées − dépenses du cycle[\s\S]*?38000 FCFA/);
     context.sheetsProxy=async(action)=>action==='readTreasury'?{ok:false,error:'Journal indisponible'}:{ok:true};
     await context._loadTreasuryLedger(true);
     rendered=context._treasuryRender();
@@ -2144,8 +2168,8 @@ async function checkTreasuryCycleLoading() {
     ]});
     await loading;
     rendered=context._treasuryRender();
-    assert.match(rendered,/Dépenses enregistrées · 2026-12<\/div><div[^>]*>20000 FCFA/);
-    assert.match(rendered,/Solde des mouvements du cycle[\s\S]*?30000 FCFA/,
+    assert.match(rendered,/Dépenses enregistrées · cycle<\/div><div[^>]*>20000 FCFA/);
+    assert.match(rendered,/Ventes encaissées − dépenses du cycle[\s\S]*?30000 FCFA/,
       'Refreshing reads expenses recorded on another device');
   } finally { keys.forEach(key=>{context[key]=saved[key];}); }
 }
@@ -2196,7 +2220,7 @@ async function checkTreasurySavingsUI() {
     assert.equal(rows.length,2,'Retry must not duplicate a previously written movement');
     assert.equal(treasuryLedger.savingsBalances(state.savings).next_cycle.balance,150000);
     assert.match(context._treasuryRender(),/Mouvement enregistré et solde actualisé/);
-    assert.match(context._treasuryRender(),/Solde des mouvements du cycle/);
+    assert.match(context._treasuryRender(),/Ventes encaissées − dépenses du cycle/);
     assert.doesNotMatch(context._treasuryRender(),/Départ à zéro · ventes cash/,'The balance card does not show the long explanation');
 
     fields['treasury-savings-amount'].value='300000';
