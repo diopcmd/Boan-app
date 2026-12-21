@@ -1399,6 +1399,15 @@ export default async function handler(req, res) {
         return res.status(inventoryResult.ok?200:inventoryResult.status||502).json(inventoryResult);
       }
       if (commercialHistory.ranges[parts[0]]) {
+        cycleMutationLease=await acquireParcoursCycleLease(process.env.SID_FONDATEUR);
+        if (!cycleMutationLease.ok) {
+          return res.status(cycleMutationLease.status).json({ok:false,error:cycleMutationLease.error});
+        }
+        const transitionState=await readCycleTransition(cycleMutationLease.store);
+        if (!transitionState.ok) return res.status(transitionState.status).json({ok:false,error:transitionState.error});
+        if (transitionState.active) {
+          return res.status(409).json({ok:false,error:'Écriture commerciale différée pendant la transition du cycle'});
+        }
         let history;
         try {
           history=await commercialHistory.readHistory(parts[0],process.env,function(source,sourceRange){

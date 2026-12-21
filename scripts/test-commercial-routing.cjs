@@ -188,6 +188,20 @@ async function checkCommercialRouting() {
   assert.equal((await call('fallou','append','F','Ventes_Betes!A4:K',{values:newSale})).status,200);
   assert.equal((await call('fallou','append','F','Ventes_Betes!A4:K',{values:newSale})).body.duplicate,true);
   assert.equal(calls.filter(call=>call.method==='POST').length,1,'A visible retry does not append twice');
+  calls=[];
+  const concurrentSale=[...recent];concurrentSale[1]='SIM-D';
+  const concurrent=await Promise.all([
+    call('fallou','append','F','Ventes_Betes!A4:K',{values:concurrentSale}),
+    call('fallou','append','F','Ventes_Betes!A4:K',{values:concurrentSale})
+  ]);
+  assert.equal(concurrent.filter(result=>result.status===200).length,1,
+    'Only one concurrent append enters the commercial read/merge/write section');
+  assert.equal(concurrent.filter(result=>result.status===409).length,1,
+    'The competing commercial append receives a retryable lock conflict');
+  const concurrentRetry=await call('fallou','append','F','Ventes_Betes!A4:K',{values:concurrentSale});
+  assert.equal(concurrentRetry.status,200);
+  assert.equal(concurrentRetry.body.duplicate,true,'Retry after the winning append sees the saved duplicate');
+  assert.equal(calls.filter(call=>call.method==='POST').length,1,'Concurrent retries append only once');
   assert.deepEqual(rows.C.Ventes_Betes,[],'Commercial workbook stays untouched');
   assert.equal((await call('fondateur','append','F','Suivi_Aliments!A4:C',{values:['02/12/2026','Ripas',130]})).status,200);
   assert.deepEqual(rows.F.Suivi_Aliments.at(-1),['02/12/2026','Ripas',130]);
