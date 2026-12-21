@@ -39,12 +39,18 @@ function createIdempotencyStore(options) {
     return Number(await command(['EVAL',script,'1',key,reservedValue,doneValue]))===1;
   }
 
+  async function replace(key, reservedValue, record) {
+    var value=JSON.stringify(record);
+    var script="if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end; redis.call('SET', KEYS[1], ARGV[2]); return 1";
+    return Number(await command(['EVAL',script,'1',key,reservedValue,value]))===1 ? value : null;
+  }
+
   async function release(key, reservedValue) {
     var script="if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end; return redis.call('DEL', KEYS[1])";
     return Number(await command(['EVAL',script,'1',key,reservedValue]))===1;
   }
 
-  return {reserve:reserve,complete:complete,release:release};
+  return {reserve:reserve,complete:complete,replace:replace,release:release};
 }
 
 module.exports={createIdempotencyStore:createIdempotencyStore};

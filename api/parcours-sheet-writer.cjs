@@ -75,16 +75,27 @@ async function writeProjections(options) {
       readData=await readResponse.json();
     } catch (error) { return {ok:false,status:502,error:'Lecture de la fiche existante impossible'}; }
     if (!readResponse.ok||!readData||readData.error) return {ok:false,status:502,error:'Lecture de la fiche existante impossible'};
-    var rows=Array.isArray(readData.values)?readData.values:[];
+    if ((readData.majorDimension!==undefined&&readData.majorDimension!=='ROWS')
+      ||(readData.values===undefined&&(typeof readData.range!=='string'
+        ||readData.range.replace(/^'([^']+)'!/,'$1!')!==readRange))
+      ||(readData.values!==undefined&&(!Array.isArray(readData.values)
+        ||readData.values.length>bounds.end-bounds.start+1
+        ||readData.values.some(function(row){return !Array.isArray(row)||row.length>bounds.lastColumn.charCodeAt(0)-64
+          ||row.some(function(cell){return cell!==null&&['string','number','boolean'].indexOf(typeof cell)<0;});})))) {
+      return {ok:false,status:502,error:'Lecture de la fiche existante invalide; projection refusée'};
+    }
+    var rows=readData.values||[];
+    var deathReport=projection.sheet==='Incidents'
+      &&String(projection.values[2]||'').trim().toLowerCase()==='décès à confirmer';
     var existingIndex=-1,identityCount=0;
     for (var rowIndex=0;rowIndex<rows.length;rowIndex++) {
       if (sameIdentity(projection.sheet,rows[rowIndex],projection.values)) {
         existingIndex=rowIndex;
         identityCount++;
-        if (['Fiche_Quotidienne','Hebdomadaire','Stock_Nourriture'].indexOf(projection.sheet)<0) break;
+        if (!deathReport&&['Fiche_Quotidienne','Hebdomadaire','Stock_Nourriture'].indexOf(projection.sheet)<0) break;
       }
     }
-    if (identityCount>1 && ['Fiche_Quotidienne','Hebdomadaire','Stock_Nourriture'].indexOf(projection.sheet)>=0) {
+    if (identityCount>1 && (deathReport||['Fiche_Quotidienne','Hebdomadaire','Stock_Nourriture'].indexOf(projection.sheet)>=0)) {
       return {ok:false,status:409,error:'Plusieurs fiches existent pour cette période; vérification requise'};
     }
     if (existingIndex>=0) {

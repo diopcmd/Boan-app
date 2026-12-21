@@ -1086,10 +1086,15 @@ function _feedCanonicalType(type) {
 }
 function _feedActiveHeads() {
   var configured = parseInt(CYCLE.nbBetes,10) || parseInt(MOCK.betes,10) || 0;
-  if (LIVE && LIVE.loaded && typeof MOCK.betes==='number') return Math.max(0,MOCK.betes);
   var deceased = LIVE && LIVE.deceased ? LIVE.deceased.length : 0;
   var sold = LIVE && LIVE.sold ? LIVE.sold.length : 0;
-  return Math.max(0,Math.min(configured,configured-deceased-sold));
+  var active=LIVE && LIVE.loaded && typeof MOCK.betes==='number'
+    ? Math.max(0,MOCK.betes) : Math.max(0,Math.min(configured,configured-deceased-sold));
+  var known=(CYCLE.betes||[]).map(function(animal){return animal&&animal.id;}).concat(LIVE.beteIds||[]);
+  var pending=_pendingDeathIdsForHerd().filter(function(id){
+    return known.indexOf(id)>=0 && (LIVE.deceased||[]).indexOf(id)<0 && (LIVE.sold||[]).indexOf(id)<0;
+  });
+  return Math.max(0,active-pending.length);
 }
 function _feedNormalizeStock(netKg) {
   var normalized = {};
@@ -1520,6 +1525,7 @@ function _sopEntryMatchesEvent(h, evt, targetDate, windowDays) {
 }
 
 function _sopActiveBeteIds() {
+  var pending=_pendingDeathIdsForHerd();
   var ids = CYCLE.betes && CYCLE.betes.length
     ? CYCLE.betes.map(function(animal){ return animal.id; })
     : LIVE.beteIds && LIVE.beteIds.length ? LIVE.beteIds.slice() : [];
@@ -1527,7 +1533,8 @@ function _sopActiveBeteIds() {
     for (var index=1; index <= (parseInt(CYCLE.nbBetes,10)||0); index++) ids.push('B'+('0'+index).slice(-2));
   }
   return ids.filter(function(id,index,all){
-    return id && all.indexOf(id)===index && (LIVE.deceased||[]).indexOf(id)===-1 && (LIVE.sold||[]).indexOf(id)===-1;
+    return id && all.indexOf(id)===index && (LIVE.deceased||[]).indexOf(id)===-1
+      && (LIVE.sold||[]).indexOf(id)===-1 && pending.indexOf(id)===-1;
   });
 }
 
@@ -2833,10 +2840,11 @@ setInterval(function() {
   if (S.user && _now - LAST_ACTIVITY > 8 * 3600 * 1000) {
     S.page = 'login'; S.user = null; r(); return;
   }
-  // Auto-refresh Sheets toutes les 5 minutes si utilisateur actif (<30min)
+  // Auto-refresh Sheets si utilisateur actif (<30min)
   if (S.user && S.page === 'app' && !S.sending &&
       _now - LAST_ACTIVITY < 30 * 60 * 1000 &&
-      _now - _lastAutoRefresh > 5 * 60 * 1000) {
+      _now - _lastAutoRefresh > (S.user==='rga' && S.tab==='dashboard' ? 60 * 1000 : 5 * 60 * 1000) &&
+      !(document.activeElement && ['INPUT','TEXTAREA','SELECT'].indexOf(document.activeElement.tagName)>=0)) {
     _lastAutoRefresh = _now;
     refreshActorData(true);
   }
@@ -3507,11 +3515,128 @@ function _parcoursWeatherRefresh(force) {
     });
 }
 var GERANT_PARCOURS = {controller:null,sid:''};
+var GERANT_DEATH_REPORT_UI = {open:false,form:null,error:'',saved:false};
 function _parcoursCreateId() {
   if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') throw new Error('Sécurité du parcours indisponible');
   var bytes = new Uint8Array(16);
   window.crypto.getRandomValues(bytes);
   return 'p_' + Array.prototype.map.call(bytes,function(value){return ('0'+value.toString(16)).slice(-2);}).join('');
+}
+function _deathReportDraftKey() { return 'boanr_death_report_draft_v1_'+SID.fondateur; }
+function _deathReportOpen(fromHealth) {
+  if (!S||S.user!=='gerant') return;
+  if (!S.sessionToken||!SID.fondateur||!CYCLE.initialized) {
+    GERANT_DEATH_REPORT_UI={open:true,form:null,error:'Cycle ou session indisponible. Contacte la RGA.',saved:false,draftBlocked:true};r();return;
+  }
+  var cycle;
+  try { cycle=BoanGerantParcours.cycleKey(normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle); }
+  catch (error) {GERANT_DEATH_REPORT_UI={open:true,form:null,error:'Cycle indisponible. Contacte la RGA.',saved:false,draftBlocked:true};r();return;}
+  var health=fromHealth&&S.fsa?S.fsa:{},form={
+    id:'',sid:SID.fondateur,cycle:cycle,day:String(health.date||todayISO()),animalId:String(health.id||''),
+    description:String(health.sym||''),treatment:String(health.tra||''),cost:String(health.cout||''),
+    result:String(health.res||''),bodyCondition:String(health.bcs||''),mucosa:String(health.muq||''),
+    sopLabel:String(health.sopLabel||''),sopId:String(health.sopId||'')
+  };
+  var error='';
+  try {
+    var raw=localStorage.getItem(_deathReportDraftKey());
+    if (raw!==null) {
+      var draft=JSON.parse(raw);
+      if (!draft||typeof draft!=='object'||Array.isArray(draft)
+        ||Object.keys(form).some(function(key){return typeof draft[key]!=='string';})) throw new Error('Brouillon illisible');
+      if (draft.cycle!==cycle||draft.sid!==SID.fondateur) throw new Error('Brouillon d’un ancien cycle à vérifier');
+      form=draft;
+    } else {
+      form.id=_parcoursCreateId();
+      var serialized=JSON.stringify(form);
+      localStorage.setItem(_deathReportDraftKey(),serialized);
+      if (localStorage.getItem(_deathReportDraftKey())!==serialized) throw new Error('Brouillon non confirmé');
+    }
+  } catch (failure) {error='Brouillon impossible à lire ou à enregistrer. Contacte la RGA et demande une vérification.';}
+  GERANT_DEATH_REPORT_UI={open:true,form:form,error:error,saved:false,draftBlocked:!!error};
+  r();
+}
+function _deathReportInput(field,value) {
+  var ui=GERANT_DEATH_REPORT_UI,fields=['day','animalId','description','treatment'];
+  if (!ui.open||!ui.form||ui.saved||ui.draftBlocked||ui.form.sid!==SID.fondateur
+    ||fields.indexOf(field)<0||typeof value!=='string') return;
+  ui.form[field]=value;
+  try {
+    var raw=JSON.stringify(ui.form),key=_deathReportDraftKey();
+    localStorage.setItem(key,raw);
+    if (localStorage.getItem(key)!==raw) throw new Error('Brouillon non confirmé');
+    ui.error='';
+  } catch (error) {
+    ui.error='Brouillon non enregistré. Garde la page ouverte et contacte la RGA.';
+    r();
+  }
+}
+function _deathReportSave() {
+  var ui=GERANT_DEATH_REPORT_UI,form=ui&&ui.form;
+  if (!ui.open||!form||ui.saved||ui.draftBlocked||S.user!=='gerant') return {ok:false};
+  try {
+    var cycle=BoanGerantParcours.cycleKey(normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle);
+    if (form.sid!==SID.fondateur||form.cycle!==cycle) throw new Error('Le classeur ou le cycle a changé. Contacte la RGA et demande une vérification.');
+    var report={id:form.id,cycle:cycle,day:normalizeCycleDate(form.day),animalId:form.animalId,
+      description:form.description.trim(),health:{treatment:form.treatment,cost:form.cost,result:form.result,
+        bodyCondition:form.bodyCondition,mucosa:form.mucosa,sopLabel:form.sopLabel,sopId:form.sopId}};
+    var queue=BoanGerantParcours.createDeathReportQueue(localStorage,function(){
+      return Promise.resolve({ok:false,error:'Envoi sécurisé indisponible'});
+    },SID.fondateur);
+    var existing=queue.read().events.some(function(item){return item.id===report.id;});
+    if (!existing) {
+      var validation=_santeValidationError({date:form.day,id:form.animalId,sym:form.description,cout:form.cost,dec:'OUI'});
+      if (validation) throw new Error(validation);
+    }
+    queue.enqueue(report);
+    ui.saved=true;ui.error='';
+    try {
+      localStorage.removeItem(_deathReportDraftKey());
+      if (localStorage.getItem(_deathReportDraftKey())!==null) throw new Error('Brouillon encore présent');
+    }
+    catch (error) { ui.error='Brouillon conservé sur le téléphone. Demande à la direction de le vérifier.'; }
+    try { _parcoursEmergencyOpen(); }
+    catch (error) {ui.error='Signalement conservé localement, mais contact RGA indisponible. Appelle la direction.';r();}
+    return {ok:true,pending:true};
+  } catch (error) {
+    ui.error=error&&error.message||'Signalement non enregistré. Contacte la RGA.';
+    r();return {ok:false,error:ui.error};
+  }
+}
+function _deathReportHtml() {
+  var ui=GERANT_DEATH_REPORT_UI,form=ui.form,animals=[];
+  if (!form||form.sid!==SID.fondateur) {
+    if (!ui.error) ui.error='Classeur modifié. Contacte la RGA et rouvre le signalement.';
+    ui.draftBlocked=true;ui.saved=false;
+  }
+  if (ui.saved) return '<div class="stitle">Signalement gardé sur ce téléphone</div>'
+    +'<div class="al al-r">Non transmis : la RGA ne peut pas le voir dans l’application. Appelle-la.</div>'
+    +(ui.error?'<div class="al al-o">'+_escHtml(ui.error)+'</div>':'')
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:48px" onclick="_parcoursEmergencyOpen()">Contacter la RGA</button>'
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="GERANT_DEATH_REPORT_UI.open=false;r()">Retour</button>';
+  if (!ui.draftBlocked) {
+    try {
+      animals=_sopActiveBeteIds();
+      var reports=BoanGerantParcours.createDeathReportQueue(localStorage,function(){
+        return Promise.resolve({ok:false,error:'Envoi sécurisé indisponible'});
+      },SID.fondateur).read().events;
+      if (form.animalId && animals.indexOf(form.animalId)<0 && reports.some(function(report){
+        return report.id===form.id && report.animalId===form.animalId && report.cycle===form.cycle;
+      })) animals.push(form.animalId);
+    }
+    catch (error) {ui.error='Troupeau impossible à vérifier. Contacte la RGA.';ui.draftBlocked=true;}
+  }
+  return '<div class="stitle">Signaler un décès</div>'
+    +'<div class="al al-o">Envoi sécurisé indisponible : la RGA ne verra pas ce signalement dans l’application. Appelle-la.</div>'
+    +(ui.error?'<div class="al al-r" role="alert">'+_escHtml(ui.error)+'</div>':'')
+    +(!ui.draftBlocked?'<label>Date<input type="date" style="width:100%;min-height:48px" value="'+_escHtml(form.day)+'" onchange="_deathReportInput(\'day\',this.value)"></label>'
+      +'<label>Bête<select style="width:100%;min-height:48px" onchange="_deathReportInput(\'animalId\',this.value)"><option value="">Choisir une bête</option>'
+      +animals.map(function(id){return '<option value="'+_escHtml(id)+'"'+(id===form.animalId?' selected':'')+'>'+_escHtml(id)+'</option>';}).join('')+'</select></label>'
+      +'<label>Que s’est-il passé ?<textarea rows="3" maxlength="500" style="width:100%;min-height:88px" oninput="_deathReportInput(\'description\',this.value)">'+_escHtml(form.description)+'</textarea></label>'
+      +'<label>Soin donné, si nécessaire<input maxlength="500" style="width:100%;min-height:48px" value="'+_escHtml(form.treatment)+'" oninput="_deathReportInput(\'treatment\',this.value)"></label>'
+      +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" onclick="_deathReportSave()">Garder le signalement sur ce téléphone</button>':'')
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursEmergencyOpen()">Contacter la RGA</button>'
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="GERANT_DEATH_REPORT_UI.open=false;r()">Retour</button>';
 }
 function _parcoursController() {
   if (!GERANT_PARCOURS_ENABLED || !S || S.user !== 'gerant' || !S.sessionToken || !SID.fondateur
@@ -3592,6 +3717,115 @@ function _parcoursFlush() {
   } catch (error) {
     return Promise.resolve({ok:false,error:error && error.message || 'Synchronisation impossible'});
   }
+}
+
+var GERANT_QUARANTINE = {running:null,sent:{},error:''};
+var FONDATEUR_QUARANTINE = null;
+function _parcoursQuarantineSync() {
+  if (!ONLINE || !S || S.user!=='gerant' || !S.sessionToken || !SID.fondateur || _cycleSetupPending()) {
+    return Promise.resolve({ok:false,error:'Connexion et cycle requis pour transmettre les anciennes saisies'});
+  }
+  if (GERANT_QUARANTINE.running) return GERANT_QUARANTINE.running;
+  var cycle=_offlineCycleKey(),sid=SID.fondateur,token=S.sessionToken,records=[];
+  if (!cycle) return Promise.resolve({ok:false,error:'Cycle impossible à vérifier'});
+  try {
+    var queue=BoanGerantParcours.createQueue(localStorage,function(){return Promise.resolve({ok:false});},sid);
+    queue.read().forEach(function(row){
+      if (row[1]!==cycle) records.push({kind:'parcours',id:row[0],cycle:row[1],payload:row});
+    });
+    var deaths=BoanGerantParcours.createDeathReportQueue(localStorage,function(){return Promise.resolve({ok:false});},sid).read();
+    deaths.events.forEach(function(report){
+      if (report.cycle!==cycle && deaths.pending.indexOf(report.id)>=0) {
+        records.push({kind:'deces',id:report.id,cycle:report.cycle,payload:report});
+      }
+    });
+    var raw=localStorage.getItem('boanr_offline_writes');
+    var writes=raw===null?[]:JSON.parse(raw);
+    if (!Array.isArray(writes)) throw new Error('File locale illisible');
+    writes.forEach(function(item){
+      if (item && _offlineCycleScoped(item.range) && (!item.cycle || item.cycle!==cycle)
+        && (item.sid===sid || item.sid===SID.gerant)) {
+        records.push({kind:'ecriture',id:item.id,cycle:item.cycle||'',payload:item});
+      }
+    });
+  } catch (error) {
+    GERANT_QUARANTINE.error='Anciennes saisies impossibles à lire sur ce téléphone. Contacte la direction.';
+    console.error('[quarantaine] lecture locale impossible',error);
+    r();
+    return Promise.resolve({ok:false,error:GERANT_QUARANTINE.error});
+  }
+  function current() {
+    return S && S.user==='gerant' && S.sessionToken===token && SID.fondateur===sid
+      && _offlineCycleKey()===cycle && !_cycleSetupPending();
+  }
+  var sent=0;
+  var running=records.reduce(function(chain,record){
+    return chain.then(function(){
+      if (!current()) throw new Error('Session ou cycle modifié; anciennes saisies conservées sur ce téléphone');
+      var signature=JSON.stringify([sid,record]);
+      if (GERANT_QUARANTINE.sent[signature]) return;
+      return sheetsProxy('saveParcoursQuarantine',sid,'Quarantaine_Parcours!A:D',record).then(function(result){
+        if (!result || result.ok!==true || result.confirmed!==true) {
+          throw new Error(result&&result.error||'Copie des anciennes saisies non confirmée');
+        }
+        GERANT_QUARANTINE.sent[signature]=true;
+        sent++;
+      });
+    });
+  },Promise.resolve()).then(function(){
+    GERANT_QUARANTINE.error='';
+    return {ok:true,sent:sent};
+  }).catch(function(error){
+    GERANT_QUARANTINE.error=error&&error.message||'Anciennes saisies à vérifier par la direction';
+    console.error('[quarantaine] copie non confirmée',error);
+    return {ok:false,sent:sent,error:GERANT_QUARANTINE.error};
+  }).then(function(result){
+    GERANT_QUARANTINE.running=null;
+    if (current() && (result.error || sent)) r();
+    return result;
+  });
+  GERANT_QUARANTINE.running=running;
+  return running;
+}
+function _parcoursQuarantinePage(offset) {
+  if (!S || S.user!=='fondateur' || !S.sessionToken || !SID.fondateur) return;
+  if (!Number.isInteger(offset) || offset<0 || offset>=1000 || offset%20!==0) return;
+  var state={sid:SID.fondateur,token:S.sessionToken,offset:offset,loading:true,error:'',records:[],nextOffset:null};
+  FONDATEUR_QUARANTINE=state;
+  sheetsProxy('readParcoursQuarantine',state.sid,'Quarantaine_Parcours!A:D',offset).then(function(result){
+    if (FONDATEUR_QUARANTINE!==state || S.user!=='fondateur' || S.sessionToken!==state.token || SID.fondateur!==state.sid) return;
+    state.loading=false;
+    if (!result || !result.ok || !Array.isArray(result.records)
+      || (result.nextOffset!==null && (!Number.isInteger(result.nextOffset) || result.nextOffset!==offset+20 || result.nextOffset>=1000))) {
+      state.error=result&&result.error||'Quarantaine impossible à lire';
+    }
+    else {state.records=result.records;state.nextOffset=result.nextOffset;}
+    r();
+  }).catch(function(error){
+    if (FONDATEUR_QUARANTINE!==state || S.user!=='fondateur' || S.sessionToken!==state.token || SID.fondateur!==state.sid) return;
+    state.loading=false;state.error=error&&error.message||'Quarantaine impossible à lire';r();
+  });
+}
+function _parcoursQuarantineHtml() {
+  if (!S || S.user!=='fondateur' || !S.sessionToken || !SID.fondateur) return '';
+  var state=FONDATEUR_QUARANTINE;
+  if (!state || state.sid!==SID.fondateur || state.token!==S.sessionToken) {
+    _parcoursQuarantinePage(0);
+    state=FONDATEUR_QUARANTINE;
+  }
+  var body=state.loading?'Chargement…':state.error?_escHtml(state.error)
+    :!state.records.length?'Aucune copie dans cette page.':state.records.map(function(record){
+      var label=record.kind==='deces'?'Signalement de décès':record.kind==='parcours'?'Réponses du parcours':'Saisie hors ligne';
+      return '<details><summary>'+_escHtml(label)+' · '+_escHtml(record.cycle||'cycle inconnu')+'</summary>'
+        +'<pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+_escHtml(JSON.stringify(record.payload,null,2))+'</pre></details>';
+    }).join('');
+  return '<section class="card"><div class="stitle">Anciennes saisies à vérifier</div>'
+    +'<div class="al al-o">Copies séparées des fiches du cycle. Aucune saisie n’est réinjectée automatiquement.</div>'
+    +'<div>'+body+'</div>'
+    +'<button type="button" class="btn-sec" onclick="_parcoursQuarantinePage('+state.offset+');r()">Actualiser</button>'
+    +(state.offset>0?'<button type="button" class="btn-sec" onclick="_parcoursQuarantinePage('+(state.offset-20)+');r()">Précédent</button>':'')
+    +(state.nextOffset!==null?'<button type="button" class="btn-sec" onclick="_parcoursQuarantinePage('+state.nextOffset+');r()">Suivant</button>':'')
+    +'</section>';
 }
 
 var GERANT_PARCOURS_MONITOR = null;
@@ -3845,6 +4079,9 @@ var GERANT_PARCOURS_EMERGENCY = false;
 var GERANT_PARCOURS_RATION = false;
 var GERANT_RATION_SYNC = {loading:false,error:'',versions:null,key:''};
 var GERANT_PARCOURS_RGA = {sid:'',loading:false,contact:null,cached:false,error:''};
+var GERANT_LOCAL_DEATH_CACHE = {controller:null,raw:null,cycle:'',reports:[]};
+var GERANT_LOCAL_DEATH_ERROR = '';
+var GERANT_STANDALONE_DEATH_PENDING = 0;
 var GERANT_PARCOURS_SCORE_START = typeof BoanGerantParcours!=='undefined'&&BoanGerantParcours.scoreActivationDay
   ? BoanGerantParcours.scoreActivationDay : '2026-12-13';
 function _parcoursNoHerdExemptRanges(endDay) {
@@ -3994,13 +4231,7 @@ function _parcoursScreenContext(day) {
     var cycle = BoanGerantParcours.cycleKey(start,CYCLE.numCycle);
     var knownAnimals=LIVE.loaded?LIVE.beteIds.slice():(CYCLE.betes||[]).map(function(animal){return animal&&String(animal.id||'').trim();}).filter(Boolean);
     if (!LIVE.loaded&&!knownAnimals.length) return null;
-    var pendingDeaths=BoanGerantParcours.pendingDeathAnimalIds(LIVE.incidents,LIVE.deceased);
-    var localScreen=GERANT_PARCOURS_SCREEN;
-    if (localScreen&&localScreen.cycle===cycle&&localScreen.day===day&&localScreen.answers
-      && localScreen.answers.incident==='OUI'&&localScreen.answers.incidentType==='deces'
-      && typeof localScreen.answers.incidentId==='string'&&localScreen.answers.incidentId!=='__tous__'
-      && typeof localScreen.answers.incidentDescription==='string'&&localScreen.answers.incidentDescription.trim()
-      && pendingDeaths.indexOf(localScreen.answers.incidentId)<0) pendingDeaths.push(localScreen.answers.incidentId);
+    var pendingDeaths=_pendingDeathIdsForHerd();
     var animals=knownAnimals.filter(function(id){return pendingDeaths.indexOf(id)<0;}),
       lastDeathPending=animals.length===0&&pendingDeaths.some(function(id){return knownAnimals.indexOf(id)>=0;}),
       weighings=null, protocols=null, sopDue=null;
@@ -4301,11 +4532,16 @@ function _parcoursScreenTextAnswer(key, value) {
       }
     }
     if (!saved||!saved.ok||key!=='incidentDescription'||answers.incidentType!=='deces') return saved;
+    if (_parcoursScreenCurrent(screen)) _parcoursEmergencyOpen();
     if (!ONLINE) return saved;
     var sync=screen.syncPromise||_parcoursScreenSync(screen);
     return Promise.resolve(sync).then(function(result){
-      if (result&&result.error) {screen.error='Signalement gardé sur ce téléphone. Envoi à vérifier.';r();return {ok:true,pending:true};}
+      if (!_parcoursScreenCurrent(screen)) return {ok:false,stale:true};
+      if (!result||result.ok===false||result.error||result.pending||screen.pending||screen.syncing) {
+        screen.error='Signalement gardé sur ce téléphone. Envoi à vérifier.';r();return {ok:true,pending:true};
+      }
       return Promise.resolve(loadLiveData()).then(function(){
+        if (!_parcoursScreenCurrent(screen)) return {ok:false,stale:true};
         GERANT_PARCOURS_SCREEN=null;r();return {ok:true,reported:true};
       });
     });
@@ -4837,7 +5073,7 @@ function _parcoursExtraHtml(screen) {
     html+=_parcoursExtraAnimalSelect(screen,care.id,'S.fsa.id=this.value')
       +'<label>Quel problème ?<input style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(care.sym)+'" oninput="S.fsa.sym=this.value"></label>'
       +'<label>Quel soin a été fait ?<input style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(care.tra)+'" oninput="S.fsa.tra=this.value"></label>'
-      +'<div style="font-size:12px">Pour signaler un décès, reviens au questionnaire et indique un problème.</div>'
+      +'<button type="button" class="btn-sec" style="width:100%;min-height:48px" onclick="_deathReportOpen(true)">Signaler un décès</button>'
       +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(disabled?'disabled ':'')+'onclick="_parcoursSaveExtraCare()">Enregistrer</button>'
       +(S.msg?'<div style="margin-top:8px">'+_escHtml(S.msg.replace(/^(ok|err|sync):/,''))+'</div>':'');
   } else if (['balance','ruban'].indexOf(screen.weighingMethod)<0) {
@@ -4978,10 +5214,14 @@ function _parcoursScreenPage() {
     var phone = contact ? _parcoursPhone(contact.phone) : '';
     var whatsapp = contact ? (_parcoursPhone(contact.whatsapp) || phone) : '';
     return header+'<main class="cnt"><section class="card rga-emergency" aria-labelledby="rga-emergency-title">'
-      +'<div class="stitle">Urgence RGA</div><h1 id="rga-emergency-title">Contacter la RGA</h1><p>Choisis comment appeler.</p>'
+      +'<div class="stitle">Urgence RGA</div><h1 id="rga-emergency-title">Contacter la RGA</h1><p>Appelle ou envoie un message à la RGA. Un signalement hors ligne ne sera visible qu’après synchronisation.</p>'
       +'<div class="rga-emergency-status" role="status" aria-live="polite">'
       +(rgaState.loading ? '<div>Recherche du numéro dans les livrables…</div>' : '')
       +(rgaState.cached ? '<div class="al al-o">Numéro enregistré sur ce téléphone. Il peut avoir changé.</div>' : '')
+      +(GERANT_DEATH_REPORT_UI.saved?'<div class="al al-r">Signalement non transmis : la RGA ne peut pas encore le voir dans l’application. Appelle-la.</div>':'')
+      +(GERANT_PARCOURS_SCREEN && GERANT_PARCOURS_SCREEN.error && GERANT_PARCOURS_SCREEN.answers
+        && GERANT_PARCOURS_SCREEN.answers.incidentType==='deces'
+        ? '<div class="al al-o">'+_escHtml(GERANT_PARCOURS_SCREEN.error)+'</div>' : '')
       +(rgaState.error ? '<div class="al al-o">'+_escHtml(rgaState.error)+'. Réessaie pour actualiser le contact.</div>' : '')+'</div>'
       +((phone || whatsapp) ? '<div class="rga-emergency-contact"><div class="manager-panel-kicker">'
         +(rgaState.cached?'Contact enregistré':'Contact des livrables')+'</div><strong>'+_escHtml(contact.name||'RGA')+'</strong></div>'
@@ -4990,12 +5230,27 @@ function _parcoursScreenPage() {
           :'<p>Appel classique indisponible : numéro absent ou invalide.</p>')
         +(whatsapp?'<a class="rga-call" href="https://wa.me/'+whatsapp+'" target="_blank" rel="noopener noreferrer" aria-describedby="rga-whatsapp-help">'
           +'<span class="rga-call-icon" aria-hidden="true">&#9742;</span><span class="rga-call-copy"><strong>Appeler via WhatsApp</strong><span>+'+whatsapp+'</span></span><span aria-hidden="true">&#8250;</span></a>'
-          +'<p class="rga-emergency-hint" id="rga-whatsapp-help">Dans WhatsApp, touche le téléphone pour appeler. Internet nécessaire.</p>':'')
+          +'<p class="rga-emergency-hint" id="rga-whatsapp-help">Dans WhatsApp, touche le téléphone pour appeler. Internet nécessaire.</p>'
+          +'<a class="rga-call" href="https://wa.me/'+whatsapp+'" target="_blank" rel="noopener noreferrer">'
+          +'<span class="rga-call-icon" aria-hidden="true">&#9993;</span><span class="rga-call-copy"><strong>Envoyer un message WhatsApp</strong><span>+'+whatsapp+'</span></span><span aria-hidden="true">&#8250;</span></a>':'')
         : (!rgaState.loading ? '<div class="al al-o">Numéro RGA indisponible. Appelle la direction et demande le contact RGA dans les livrables.</div>' : ''))
       +'<div class="rga-emergency-footer">'
       +(!rgaState.loading && (rgaState.error || !phone && !whatsapp)
         ?'<button type="button" class="btn-sec" onclick="_parcoursEmergencyOpen()">Actualiser le contact</button>':'')
       +'<button type="button" class="btn-sec" onclick="GERANT_PARCOURS_EMERGENCY=false;r()">Retour au parcours</button></div></section></main>';
+  }
+  try { _pendingDeathIdsForHerd(); }
+  catch (error) {
+    console.error('[parcours] vérification du troupeau impossible',error);
+    return header+'<main class="cnt"><div class="al al-r" role="alert">'
+      +_escHtml(GERANT_LOCAL_DEATH_ERROR||'Troupeau impossible à vérifier. Contacte la RGA.')+'</div>'+emergencyButton+'</main>';
+  }
+  if (GERANT_STANDALONE_DEATH_PENDING) header+='<div class="cnt"><div class="al al-r" role="alert">'
+    +'Signalement conservé sur ce téléphone, non transmis dans l’application. Contacte la RGA et la direction.</div></div>';
+  if (GERANT_QUARANTINE.error) header+='<div class="cnt"><div class="al al-o" role="alert">'
+    +_escHtml(GERANT_QUARANTINE.error)+' <button type="button" class="btn-sec" onclick="_parcoursQuarantineSync()">Réessayer</button></div></div>';
+  if (GERANT_DEATH_REPORT_UI.open) {
+    return header+'<main class="cnt"><div class="card">'+_deathReportHtml()+'</div></main>';
   }
   if (typeof GERANT_PARCOURS_RATION!=='undefined' && GERANT_PARCOURS_RATION) {
     return header+'<main class="cnt"><div class="card">'+_parcoursRationHtml()
@@ -5018,13 +5273,16 @@ function _parcoursScreenPage() {
     return header+'<main class="cnt"><div class="card">'+_parcoursExtraHtml(GERANT_PARCOURS_SCREEN)+'</div>'+emergencyButton+'</main>';
   }
   header+='<div class="cnt" style="padding-bottom:0">'
-    +'<button type="button" class="btn-sec" style="width:100%;min-height:54px" onclick="_parcoursRationOpen()">Ration du jour</button></div>';
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:54px" onclick="_parcoursRationOpen()">Ration du jour</button>'
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" onclick="_deathReportOpen(false)">Signaler un décès</button></div>';
   if (LIVE._salesError) header+='<div class="cnt"><div class="al al-o">'+_escHtml(LIVE._salesError)+' — statut vendu à vérifier</div></div>';
   if (typeof BoanGerantParcours === 'undefined') return header+'<main class="cnt"><div class="al al-r">Impossible de continuer. Appelle la direction.</div>'+emergencyButton+'</main>';
   var day = BoanGerantParcours.questionnaireDay(Date.now());
   if (!day) return header+'<main class="cnt"><div class="card"><div class="stitle">Aujourd’hui</div><div>Reviens à 18 h.</div></div>'+emergencyButton+'</main>';
   var info = _parcoursScreenContext(day);
-  if (!info) return header+'<main class="cnt"><div class="card">Chargement…</div>'+emergencyButton+'</main>';
+  if (!info) return header+'<main class="cnt"><div class="card">'
+    +(GERANT_LOCAL_DEATH_ERROR?'<div class="al al-r">'+_escHtml(GERANT_LOCAL_DEATH_ERROR)+'</div>':'Chargement…')
+    +'</div>'+emergencyButton+'</main>';
   if (!info.animals.length && !info.lastDeathPending) return header+'<main class="cnt"><div class="card">Aucune bête active dans le troupeau.</div>'+emergencyButton+'</main>';
   var screen = GERANT_PARCOURS_SCREEN;
   if (!screen || screen.requestedDay!==day || !_parcoursScreenCurrent(screen)) {
@@ -5252,6 +5510,14 @@ function _persistOfflineWrites(writes) {
     return false;
   }
 }
+function _offlineCycleScoped(range) {
+  return /^(Fiche_Quotidienne|Hebdomadaire|SOP_Check|Stock_Nourriture|Incidents|Sante_Mortalite|Pesees|Pesees_Suivi|KPI_Mensuels|KPI_Hebdo)!/.test(String(range||''));
+}
+function _offlineCycleKey() {
+  if (!CYCLE.initialized || typeof BoanGerantParcours==='undefined') return '';
+  try { return BoanGerantParcours.cycleKey(normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle||1); }
+  catch (error) { return ''; }
+}
 function _enqueueOfflineWrite(sid, range, vals, targetLine) {
   var writes = _offlineWrites();
   var item = {
@@ -5259,6 +5525,7 @@ function _enqueueOfflineWrite(sid, range, vals, targetLine) {
     sid: sid, range: range, vals: vals.slice(), targetLine: targetLine || null,
     createdAt: Date.now()
   };
+  if (_offlineCycleScoped(range)) item.cycle = _offlineCycleKey();
   writes.push(item);
   return _persistOfflineWrites(writes) ? item : null;
 }
@@ -5448,7 +5715,7 @@ function ensureTypedWeighingSheet(sid) {
   }).catch(function(error){return {ok:false,err:error&&error.message||'Initialisation de Pesees_Suivi échouée'};});
 }
 
-function _replayOfflineWrite(item, retriedMissingSheet, typedSheetReady) {
+function _replayOfflineWrite(item, retriedMissingSheet, typedSheetReady, cycleVerified) {
   var tableName = item.range.split('!')[0];
   if (tableName==='Ventes_Betes'||tableName==='Suivi_Aliments') {
     return Promise.resolve({ok:false,err:'Ancienne saisie commerciale en attente : vérification manuelle requise; aucune écriture automatique'});
@@ -5457,6 +5724,29 @@ function _replayOfflineWrite(item, retriedMissingSheet, typedSheetReady) {
   if (!tableRange || !item.sid || !Array.isArray(item.vals)) return Promise.resolve({ok:false});
   if (Object.keys(SID).every(function(key){return SID[key]!==item.sid;})) {
     return Promise.resolve({ok:false,skipped:true});
+  }
+  if (_offlineCycleScoped(item.range) && !cycleVerified) {
+    var cycle=_offlineCycleKey();
+    if (!item.cycle || !cycle || item.cycle!==cycle) {
+      return Promise.resolve({ok:false,quarantined:true,err:'Saisie d’un cycle inconnu ou différent conservée sur ce téléphone; vérification par la direction nécessaire'});
+    }
+    if (!SID.fondateur || !SID.gerant || _cycleSetupPending()) {
+      return Promise.resolve({ok:false,err:'Cycle non confirmé; saisie conservée sur ce téléphone'});
+    }
+    var founderSid=SID.fondateur,managerSid=SID.gerant;
+    var sids=[founderSid,managerSid].filter(function(sid,index,all){return all.indexOf(sid)===index;});
+    return Promise.all(sids.map(function(sid){return readSheet(sid,'Config_Cycle!A1:S1',{force:true});})).then(function(results){
+      if (SID.fondateur!==founderSid || SID.gerant!==managerSid || _offlineCycleKey()!==cycle || _cycleSetupPending() || results.some(function(rows){
+        var row=Array.isArray(rows)&&rows[0];
+        if (!Array.isArray(row)) return true;
+        try { return BoanGerantParcours.cycleKey(normalizeCycleDate(row[0]),row[18]||1)!==cycle; }
+        catch (error) { return true; }
+      })) return {ok:false,quarantined:true,err:'Cycle des classeurs différent ou illisible; saisie conservée sur ce téléphone pour vérification'};
+      return _replayOfflineWrite(item,retriedMissingSheet,typedSheetReady,true);
+    },function(error){
+      console.error('[offline-write] vérification du cycle impossible',error);
+      return {ok:false,err:'Cycle impossible à vérifier; saisie conservée sur ce téléphone'};
+    });
   }
   if (tableName==='Stock_Nourriture' && item.vals[6]==='INVENTAIRE_SOIR') {
     return sheetsProxy('append',item.sid,'Stock_Nourriture!A:G',item.vals).then(function(result){
@@ -5468,7 +5758,7 @@ function _replayOfflineWrite(item, retriedMissingSheet, typedSheetReady) {
   }
   if (tableName==='Pesees_Suivi'&&!typedSheetReady) {
     return ensureTypedWeighingSheet(item.sid).then(function(result){
-      return result&&result.ok?_replayOfflineWrite(item,retriedMissingSheet,true):{ok:false};
+      return result&&result.ok?_replayOfflineWrite(item,retriedMissingSheet,true,cycleVerified):{ok:false};
     });
   }
 
@@ -5504,7 +5794,7 @@ function _replayOfflineWrite(item, retriedMissingSheet, typedSheetReady) {
     }
     return sheetsProxyBatchUpdateSpreadsheet(item.sid,[{addSheet:{properties:{title:tableName}}}]).then(function(result){
       if (!result || !result.ok) return {ok:false};
-      return _replayOfflineWrite(item,true);
+      return _replayOfflineWrite(item,true,false,cycleVerified);
     });
   }
 
@@ -5526,30 +5816,37 @@ function _replayOfflineWrite(item, retriedMissingSheet, typedSheetReady) {
       _clearSheetReadCache();
       return {ok:true};
     }
-    if (_rowIsEmpty(row)) return writeTarget(item.targetLine);
-    return allocateNewTarget();
+    return {ok:false,requiresReview:true,err:'Ligne initiale vide ou modifiée; résultat de la saisie à vérifier par la direction'};
   });
 }
 
 var _offlineWriteFlushRunning = false;
 function _flushOfflineWrites() {
   if (!ONLINE || !S.sessionToken || _offlineWriteFlushRunning) return Promise.resolve({sent:0});
+  if (S.user==='gerant') _parcoursQuarantineSync();
   var queue = _offlineWrites();
   if (!queue.length) return Promise.resolve({sent:0});
   _offlineWriteFlushRunning = true;
   setStatusMsg('🔄 Reconnexion — synchronisation des saisies en attente...',3000);
-  var sent = 0;
+  var sent = 0, quarantined = 0, needsReview = 0;
   return queue.reduce(function(chain,item){
     return chain.then(function(){
       return _replayOfflineWrite(item).then(function(result){
         if (result.ok) sent++;
+        if (result.quarantined) quarantined++;
+        if (result.requiresReview) needsReview++;
       }).catch(function(error){
         console.error('[offline-write] reprise impossible',item.range,error);
       });
     });
   },Promise.resolve()).then(function(){
     _offlineWriteFlushRunning = false;
-    if (sent) {
+    if (quarantined || needsReview) {
+      _clearSheetReadCache();
+      setStatusMsg('err:'+(quarantined+needsReview)+' saisie(s) conservée(s) sur ce téléphone pour vérification par la direction'
+        +(sent?' ; '+sent+' synchronisée(s)':''),6000);
+      r();
+    } else if (sent) {
       _clearSheetReadCache();
       setStatusMsg('ok:'+sent+' saisie(s) synchronisée(s)',4000);
       r();
@@ -6252,6 +6549,11 @@ function loadLiveData() {
       var stocks = (rowsStock || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
       if (!LIVE._readWarnings.length) {
         buildHistoryFromSheets(fiches, incidents, _isCommerciale?[]:rowsSante, bilans, rowsPesees, sops, stocks);
+      } else if (!_isCommerciale && _parcoursCycleConfirmed
+        && LIVE._readWarnings.indexOf('Config_Cycle!A1:S1')<0
+        && LIVE._readWarnings.indexOf('Incidents!A5:G200')<0
+        && !_offlineWrites().some(function(item){return item&&typeof item.range==='string'&&item.range.split('!')[0]==='Incidents';})) {
+        LIVE.incidents = _liveIncidentsFromRows(incidents);
       }
       if (LIVE.source === 'live') _lastSyncTS = Date.now();
       _LIVE_LOADING = false;
@@ -6283,6 +6585,12 @@ function _historyEntryKey(entry) {
   return key;
 }
 
+function _liveIncidentsFromRows(rows) {
+  return (rows||[]).filter(function(row){return row&&row[0];}).map(function(row){
+    return {date:row[0],id:row[1]||'',type:row[2]||'',grav:row[3]||'1',desc:row[4]||'',act:row[5]||'',clos:row[6]||''};
+  });
+}
+
 function buildHistoryFromSheets(fiches, incidents, santes, bilans, pesees, sops, stocks) {
   function apresDebut(value) {
     var date = _peseeDateValue(value);
@@ -6309,11 +6617,10 @@ function buildHistoryFromSheets(fiches, incidents, santes, bilans, pesees, sops,
   });
 
   // Incidents [date, id, type, grav, desc, act, clos]
-  LIVE.incidents = [];
+  LIVE.incidents = _liveIncidentsFromRows(incidents);
   (incidents || []).forEach(function(r) {
     if (!r[0]) return;
     var id = r[1] || '—'; var typeInc = r[2] || '—';
-    LIVE.incidents.push({ date:r[0], id:r[1]||'', type:r[2]||'', grav:r[3]||'1', desc:r[4]||'', act:r[5]||'', clos:r[6]||'' });
     entries.push({ type:'inc', label:id+' \u2014 '+typeInc, icon:icons.inc,
       date:r[0], time:'—', _id:id, _typeInc:typeInc, _src:'sheets' });
   });
@@ -6913,10 +7220,9 @@ function _saleValidationError(form) {
 }
 
 function doSubmit(type) {
-  if (type==='sante' && S.user==='gerant' && GERANT_PARCOURS_SCREEN && GERANT_PARCOURS_SCREEN.extraForm && S.fsa.dec!=='NON') {
-    S.msg='err:Signaler un décès dans le questionnaire pour validation par la direction.';
-    r();
-    return Promise.resolve({ok:false,err:'Décès à signaler dans le questionnaire'});
+  if (type==='sante' && S.user==='gerant' && S.fsa.dec==='OUI') {
+    _deathReportOpen(true);
+    return Promise.resolve({ok:false,err:'Signalement à compléter'});
   }
   if (type==='stock' && S.user!=='fondateur') {
     S.msg='err:Le stock est en lecture seule pour le Gérant — contacter le Fondateur';
@@ -7060,7 +7366,7 @@ function doSubmit(type) {
 
   // Décès
   if (type==='sante' && S.fsa.dec==='OUI') {
-    showConfirm('🔴 DÉCÈS — Confirmer la déclaration ? La direction sera alertée immédiatement.', function(){
+    showConfirm('🔴 DÉCÈS — Confirmer l’enregistrement du décès ?', function(){
       _submitActual('sante');
     });
     return;
@@ -7132,6 +7438,10 @@ function _updateVenteTotal() {
 }
 
 function _submitActual(type) {
+  if (type==='sante' && S.user==='gerant' && S.fsa.dec==='OUI') {
+    S.sending=false;S.msg='err:Complète le signalement de décès et contacte la RGA. Cette fiche santé n’a pas été envoyée.';r();
+    return Promise.resolve({ok:false,err:'Signalement de décès à compléter'});
+  }
   if (_cycleSetupPending()) {
     S.sending=false;
     if (S.user === 'fondateur') {
@@ -8049,6 +8359,7 @@ function refreshActorData(forcePrices) {
   LIVE.source='loading';
   r();
   return Promise.resolve(loadLiveData()).then(function(){
+    if (S.user==='gerant') _parcoursQuarantineSync();
     if (['fondateur','rga'].indexOf(S.user)!==-1) {
       GERANT_PARCOURS_MONITOR=null;
       if (S.page==='app' && S.tab==='dashboard') { _loadTreasuryLedger(true); r(); }
@@ -10770,7 +11081,7 @@ function saveCycle(archiveConfirmed){
 function closeIncident(i) {
   var inc = LIVE.incidents[i];
   if (!inc) return;
-  if (_isPendingDeathIncident(inc)) { if (S.user==='fondateur') openParcoursDeathDecision(i); return; }
+  if (_isPendingDeathIncident(inc)) { if (S.user==='rga') openParcoursDeathDecision(i); return; }
   S._closeInc = { idx: i, act: inc.act || '' };
   r();
 }
@@ -10779,18 +11090,102 @@ function _isPendingDeathIncident(incident) {
   return !!incident && String(incident.type||'').trim().toLowerCase()==='décès à confirmer';
 }
 function _parcoursPendingDeathIds(incidents, confirmedIds) {
-  if (!BoanGerantParcours || typeof BoanGerantParcours.pendingDeathAnimalIds!=='function') return [];
+  if (typeof BoanGerantParcours==='undefined' || typeof BoanGerantParcours.pendingDeathAnimalIds!=='function') return [];
   return BoanGerantParcours.pendingDeathAnimalIds(incidents,confirmedIds);
+}
+function _parcoursRefusalMatches(incident, day, answers) {
+  return !!incident && !!answers && incident.id===answers.incidentId
+    && _frDateLoose(incident.date)===_frDateLoose(day) && _isPendingDeathIncident(incident)
+    && ['1','2','3'].indexOf(answers.incidentSeverity)>=0
+    && String(incident.grav||'')===String(answers.incidentSeverity||'')
+    && String(incident.desc||'').trim()===String(answers.incidentDescription||'').trim()
+    && _normCell(incident.clos)==='oui' && _normCell(incident.act).indexOf('décès non confirmé le ')===0;
+}
+function _pendingDeathIdsForHerd() {
+  GERANT_STANDALONE_DEATH_PENDING=0;
+  var incidents=LIVE.incidents||[],pending=_parcoursPendingDeathIds(incidents,LIVE.deceased||[]);
+  incidents.forEach(function(inc){
+    var id=inc&&String(inc.id||'').trim();
+    if (id&&_isPendingDeathIncident(inc)&&_normCell(inc.clos)==='oui'
+      &&_normCell(inc.act).indexOf('décès confirmé le ')===0
+      &&(LIVE.deceased||[]).indexOf(id)<0&&pending.indexOf(id)<0) pending.push(id);
+  });
+  var screen=typeof GERANT_PARCOURS_SCREEN==='undefined'?null:GERANT_PARCOURS_SCREEN;
+  var start=normalizeCycleDate(CYCLE.dateDebut),answers=screen&&screen.answers;
+  var cycleNumber=Number(CYCLE.numCycle);
+  if (typeof GERANT_PARCOURS_ENABLED!=='undefined'&&GERANT_PARCOURS_ENABLED
+    &&typeof S!=='undefined'&&S.user==='gerant'&&S.sessionToken&&SID.fondateur
+    &&start&&isFinite(cycleNumber)&&cycleNumber>=1&&cycleNumber<=999999&&Math.floor(cycleNumber)===cycleNumber) {
+    try {
+      var controller=_parcoursController(),raw=localStorage.getItem('boanr_parcours_queue_v1_'+SID.fondateur);
+      if (!controller || typeof controller.loadLocal!=='function') throw new Error('Journal local indisponible');
+      if (GERANT_LOCAL_DEATH_CACHE.controller!==controller||GERANT_LOCAL_DEATH_CACHE.raw!==raw
+        ||GERANT_LOCAL_DEATH_CACHE.cycle!==start+'#'+cycleNumber) {
+        var local=controller.loadLocal(),journal=local&&local.journal;
+        if (!journal||!journal.days||!Array.isArray(journal.conflicts)||!Array.isArray(local.pendingEvents)) throw new Error('Journal local invalide');
+        var pendingEventIds=local.pendingEvents.map(function(event){return event[0];});
+        var reports=[];
+        function addReport(event,day) {
+          var data=event&&event.payload&&event.payload.answers;
+          if (data&&data.incident==='OUI'&&data.incidentType==='deces'
+            &&typeof data.incidentId==='string'&&data.incidentId.trim()&&data.incidentId!=='__tous__'
+            &&typeof data.incidentDescription==='string'&&data.incidentDescription.trim()) {
+            reports.push({id:data.incidentId,day:day,answers:data,pending:pendingEventIds.indexOf(event.id)>=0});
+          }
+        }
+        Object.keys(journal.days).forEach(function(key){
+          var entry=journal.days[key];
+          if (!entry||entry.cycle!==start+'#'+cycleNumber) return;
+          (entry.history||[]).concat([entry]).forEach(function(event){addReport(event,entry.day);});
+        });
+        journal.conflicts.forEach(function(conflict){
+          var event=conflict&&conflict.event;
+          if (event&&!Array.isArray(event)&&event.cycle===start+'#'+cycleNumber) addReport(event,event.day);
+        });
+        GERANT_LOCAL_DEATH_CACHE={controller:controller,raw:raw,cycle:start+'#'+cycleNumber,reports:reports};
+      }
+      GERANT_LOCAL_DEATH_ERROR='';
+      GERANT_LOCAL_DEATH_CACHE.reports.forEach(function(report){
+        if (screen&&screen.busy&&screen.cycle===start+'#'+cycleNumber&&screen.day===report.day
+          &&Array.isArray(screen.animals)&&screen.animals.indexOf(report.id)>=0) return;
+        var resolved=!report.pending&&incidents.some(function(inc){return _parcoursRefusalMatches(inc,report.day,report.answers);});
+        if (!resolved&&(LIVE.deceased||[]).indexOf(report.id)<0&&pending.indexOf(report.id)<0) pending.push(report.id);
+      });
+      var standaloneRaw=localStorage.getItem('boanr_death_reports_v1_'+SID.fondateur);
+      if (standaloneRaw!==null) {
+        if (typeof BoanGerantParcours.createDeathReportQueue!=='function') throw new Error('File des signalements indisponible');
+        var standalone=BoanGerantParcours.createDeathReportQueue(localStorage,function(){
+          return Promise.resolve({ok:false,error:'Envoi sécurisé indisponible'});
+        },SID.fondateur).read();
+        GERANT_STANDALONE_DEATH_PENDING=standalone.pending.length;
+        standalone.events.forEach(function(report){
+          if (report.cycle===start+'#'+cycleNumber&&standalone.pending.indexOf(report.id)>=0
+            &&(LIVE.deceased||[]).indexOf(report.animalId)<0&&pending.indexOf(report.animalId)<0) pending.push(report.animalId);
+        });
+      }
+    } catch (error) {
+      console.error('[parcours] lecture des signalements locaux impossible',error);
+      GERANT_LOCAL_DEATH_ERROR='Signalements sur ce téléphone impossibles à vérifier. Contacte la RGA.';
+      throw new Error(GERANT_LOCAL_DEATH_ERROR);
+    }
+  }
+  if (screen&&start&&isFinite(cycleNumber)&&cycleNumber>=1&&cycleNumber<=999999&&Math.floor(cycleNumber)===cycleNumber
+    &&screen.cycle===start+'#'+cycleNumber
+    &&answers&&answers.incident==='OUI'&&answers.incidentType==='deces'&&answers.incidentId
+    &&answers.incidentId!=='__tous__'&&String(answers.incidentDescription||'').trim()
+    &&!incidents.some(function(inc){return _parcoursRefusalMatches(inc,screen.day,answers);})
+    &&pending.indexOf(answers.incidentId)<0) pending.push(answers.incidentId);
+  return pending;
 }
 function openParcoursDeathDecision(index) {
   var incident=LIVE.incidents[index];
-  if (S.user!=='fondateur' || !_isPendingDeathIncident(incident) || incident.clos==='OUI') return;
-  S._parcoursDeathDecision={idx:index};
+  if (S.user!=='rga' || !_isPendingDeathIncident(incident) || incident.clos==='OUI') return;
+  S._parcoursDeathDecision={idx:index,key:JSON.stringify([incident.date,incident.id,incident.type,incident.grav,incident.desc])};
   r();
 }
 function _parcoursDeathActionHtml(incident,index) {
   if (!_isPendingDeathIncident(incident) || incident.clos==='OUI') return '';
-  if (S.user!=='fondateur') return '<div class="al al-o" style="margin-top:8px">En attente de validation du Fondateur.</div>';
+  if (S.user!=='rga') return '<div class="al al-o" style="margin-top:8px">En attente de décision de la RGA.</div>';
   var selected=S._parcoursDeathDecision&&S._parcoursDeathDecision.idx===index;
   if (!selected) return '<button type="button" class="btn-sec" style="min-height:44px;margin-top:8px" onclick="openParcoursDeathDecision('+index+')">Décider du décès</button>';
   return '<div class="al al-o" style="margin-top:8px">Confirme le décès seulement après vérification.</div>'
@@ -10847,24 +11242,59 @@ function _parcoursCloseDeathIncidentOnSid(sid,incident,action) {
 }
 function submitParcoursDeathDecision(confirmed) {
   var state=S._parcoursDeathDecision,incident=state&&LIVE.incidents[state.idx];
-  if (S.user!=='fondateur'||!state||!_isPendingDeathIncident(incident)||incident.clos==='OUI'||typeof confirmed!=='boolean') return Promise.resolve({ok:false});
+  if (S.user!=='rga'||S.sending||!state||!_isPendingDeathIncident(incident)||incident.clos==='OUI'||typeof confirmed!=='boolean') return Promise.resolve({ok:false});
+  if (state.key!==JSON.stringify([incident.date,incident.id,incident.type,incident.grav,incident.desc])) {
+    S._parcoursDeathDecision=null;S.msg='err:La liste a changé. Sélectionnez à nouveau le signalement.';r();return Promise.resolve({ok:false});
+  }
   if (_cycleSetupPending()) {S.msg='sync:Synchronisation du cycle requise avant la décision';r();return Promise.resolve({ok:false});}
-  if (!SID.fondateur) {S.msg='err:Classeur Fondateur indisponible';r();return Promise.resolve({ok:false});}
+  if (!SID.fondateur || !SID.gerant) {S.msg='err:Les classeurs Fondateur et Gérant sont requis pour la décision';r();return Promise.resolve({ok:false});}
+  var cycleStart=normalizeCycleDate(CYCLE.dateDebut);
+  if (!cycleStart) {S.msg='err:Début du cycle indisponible : vérifiez la configuration';r();return Promise.resolve({ok:false});}
   if (!ONLINE) {S.msg='sync:Reconnecte le téléphone avant de valider le décès';r();return Promise.resolve({ok:false});}
   var decisionDate=todayISO();
-  var action=confirmed?'Décès confirmé le '+isoToFr(decisionDate)+' par le Fondateur'
-    :'Décès non confirmé le '+isoToFr(decisionDate)+' par le Fondateur; bête réintégrée';
+  var action=confirmed?'Décès confirmé le '+isoToFr(decisionDate)+' par la RGA'
+    :'Décès non confirmé le '+isoToFr(decisionDate)+' par la RGA; bête réintégrée';
   var deathRow=[incident.date,incident.id,'Décès confirmé',action,'',action,'OUI','','','',''];
   S.sending=true;S.msg='';r();
   return _sessionReady().then(function(ready){
     if (!ready) throw new Error('Session invalide');
     var sids=[SID.fondateur,SID.gerant].filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
-    var saveDeath=confirmed?_parcoursEnsureConfirmedDeathRow(SID.fondateur,deathRow).then(function(founderResult){
-      if (founderResult&&founderResult.pending) return {pending:true};
-      return Promise.all(sids.filter(function(sid){return sid!==SID.fondateur;}).map(function(sid){return _parcoursEnsureConfirmedDeathRow(sid,deathRow);}))
-        .then(function(results){return {pending:results.some(function(result){return result&&result.pending;})};});
-    }):Promise.resolve();
-    return saveDeath.then(function(result){
+    if (_offlineWrites().some(function(item){
+      return item&&sids.indexOf(item.sid)>=0&&item.range==='Sante_Mortalite!A:K'&&Array.isArray(item.vals)
+        &&_normCell(item.vals[1])===_normCell(incident.id)&&_normCell(item.vals[6])==='oui';
+    })) throw new Error('Une confirmation de décès attend sa synchronisation');
+    return Promise.all(sids.map(function(sid){
+      return Promise.all([readSheet(sid,'Incidents!A5:G500',{force:true}),readSheet(sid,'Sante_Mortalite!A5:K200',{force:true})])
+        .then(function(sources){
+          if (!Array.isArray(sources[0])||!Array.isArray(sources[1])) throw new Error('Lecture des incidents ou décès impossible');
+          var matches=sources[0].filter(function(row){
+            return _frDateLoose(row[0])===_frDateLoose(incident.date)&&_normCell(row[1])===_normCell(incident.id)
+              &&_normCell(row[2])===_normCell(incident.type)&&_normCell(row[3])===_normCell(incident.grav)
+              &&_normCell(row[4])===_normCell(incident.desc);
+          });
+          if (matches.length!==1) throw new Error('Incident manquant ou en double : vérification nécessaire');
+          if (_normCell(matches[0][6])==='oui') {
+            var prior=_normCell(matches[0][5]);
+            var expected=confirmed?'décès confirmé le ':'décès non confirmé le ';
+            if (prior.indexOf(expected)!==0) throw new Error('Une autre décision est déjà enregistrée');
+          }
+          var deaths=sources[1].filter(function(row){
+            if (_normCell(row[1])!==_normCell(incident.id)||_normCell(row[6])!=='oui') return false;
+            var deathDate=normalizeCycleDate(row[0]);
+            if (!deathDate) throw new Error('Date de décès illisible : vérification nécessaire');
+            return deathDate>=cycleStart;
+          });
+          if (deaths.length && (!confirmed || deaths.length!==1 || _frDateLoose(deaths[0][0])!==_frDateLoose(incident.date))) {
+            throw new Error('Un décès est déjà enregistré pour cette bête : vérification nécessaire');
+          }
+        });
+    })).then(function(){
+      return confirmed?_parcoursEnsureConfirmedDeathRow(SID.fondateur,deathRow).then(function(founderResult){
+        if (founderResult&&founderResult.pending) return {pending:true};
+        return Promise.all(sids.filter(function(sid){return sid!==SID.fondateur;}).map(function(sid){return _parcoursEnsureConfirmedDeathRow(sid,deathRow);}))
+          .then(function(results){return {pending:results.some(function(result){return result&&result.pending;})};});
+      }):null;
+    }).then(function(result){
       if (result&&result.pending) throw new Error('Décès conservé sur le téléphone; synchronisation requise avant clôture');
       return sids.filter(function(sid){return sid!==SID.fondateur;}).reduce(function(queue,sid){
         return queue.then(function(){return _parcoursCloseDeathIncidentOnSid(sid,incident,action);});
@@ -10938,7 +11368,7 @@ function submitCloseInc() {
   if (!ci) return;
   var inc = LIVE.incidents[ci.idx];
   if (!inc) return;
-  if (_isPendingDeathIncident(inc)) { S._closeInc=null; S.msg='err:Le Fondateur doit confirmer ou refuser ce décès'; r(); return; }
+  if (_isPendingDeathIncident(inc)) { S._closeInc=null; S.msg='err:La RGA doit confirmer ou refuser ce décès'; r(); return; }
   var actNote = ci.act || '';
   if (!SID.fondateur) { S.msg = 'err:Classeur Fondateur indisponible : clôture non confirmée'; r(); return; }
   if (S.sending) return;
@@ -12999,6 +13429,9 @@ function viewDash(){
 
   var _numCycle = CYCLE.numCycle || ((Array.isArray(LIVE._histCycles) && LIVE._histCycles.length > 0) ? LIVE._histCycles.length + 1 : 1);
   var _heroRole = S.user==='gerant' ? 'Tableau de bord gerant' : S.user==='fondateur' ? 'Vue ensemble fondateur' : 'Tableau de bord';
+  var _rgaDeaths = S.user==='rga' && LIVE.loaded ? (LIVE.incidents||[]).filter(function(inc){
+    return _isPendingDeathIncident(inc)&&inc.clos!=='OUI';
+  }) : [];
   var _rgaUrgentBanner = (function(){
     if (S.user !== 'rga') return '';
     var _pending = _getVenteCnaasPendingTasks();
@@ -13026,6 +13459,9 @@ function viewDash(){
   })();
   return '<div class="cnt">'
     +(LIVE._salesError?'<div class="al al-o">'+_escHtml(LIVE._salesError)+' — statut vendu à vérifier</div>':'')
+    +(_rgaDeaths.length?'<div class="al al-r" role="alert"><strong>'+_rgaDeaths.length+' décès signalé(s) à vérifier</strong>'
+      +'<div>Vérifiez le signalement avant de confirmer ou refuser le décès.</div>'
+      +'<button type="button" class="btn-sec" onclick="chTab(\'livrables\');chSub(\'incidents\')">Voir les signalements</button></div>':'')
     +_rgaUrgentBanner
     +'<div style="background:linear-gradient(135deg,#142714,#0d1f0d);border-radius:14px;padding:16px 18px;margin-bottom:18px;border:1px solid #2a5a2a;position:relative;overflow:hidden">'
     +'<div style="position:absolute;right:-24px;top:-24px;width:100px;height:100px;border-radius:50%;background:rgba(45,106,45,0.12)"></div>'
@@ -13038,6 +13474,7 @@ function viewDash(){
     +'</div>'
     +'</div>'
     +((S.user==='fondateur'||S.user==='rga')?_parcoursMonitorHtml():'')
+    +(S.user==='fondateur'?_parcoursQuarantineHtml():'')
     +(S.user==='gerant'?(function(){
       var _tFichOk=ficheDejaSoumise();
       var _tSopStatus=_sopCurrentStatus();
@@ -13499,13 +13936,13 @@ function viewSaisie(){
             var gCl = gravCls[inc.grav] || 'kval-ok';
             return '<div style="border-bottom:1px solid #2a3a2a;padding:8px 0">'
               +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
-              +'<span style="font-size:11px;color:#88aa88">'+inc.date+'</span>'
-              +'<span style="font-weight:700;color:#cfc">'+inc.id+'</span>'
-              +'<span style="flex:1;color:#bbb;font-size:12px">'+inc.type+'</span>'
-              +'<span class="sb-val '+gCl+'" style="font-size:11px">G'+inc.grav+'</span>'
+              +'<span style="font-size:11px;color:#88aa88">'+_escHtml(inc.date)+'</span>'
+              +'<span style="font-weight:700;color:#cfc">'+_escHtml(inc.id)+'</span>'
+              +'<span style="flex:1;color:#bbb;font-size:12px">'+_escHtml(inc.type)+'</span>'
+              +'<span class="sb-val '+gCl+'" style="font-size:11px">G'+_escHtml(inc.grav)+'</span>'
               +(deathPending?'':closing?'':'<button onclick="closeIncident('+origIdx+')" style="width:auto;white-space:nowrap;font-size:11px;padding:4px 10px;background:#1a2e1a;color:#8bc98b;border:1px solid #3a5a3a;border-radius:5px;cursor:pointer">Clôturer</button>')
               +'</div>'
-              +(inc.desc ? '<div style="font-size:12px;color:#99aa88;margin-top:3px;padding-left:2px">'+inc.desc+'</div>' : '')
+              +(inc.desc ? '<div style="font-size:12px;color:#99aa88;margin-top:3px;padding-left:2px">'+_escHtml(inc.desc)+'</div>' : '')
               +_parcoursDeathActionHtml(inc,origIdx)
               +(closing
                 ? '<div style="margin-top:8px">'
@@ -13634,8 +14071,11 @@ function viewSaisie(){
       +'</div>'
       +'<div class="fg"><label>Décès ?</label>'+yn(f.dec,'dec','fsa')+'</div>'
       +(f.dec==='OUI'
-        ?'<div class="al al-r" style="font-size:12px">☠️ Décès — enregistrez la santé puis créez un incident Gravité 3.</div>'
+        ?(S.user==='gerant'
+          ?'<div class="al al-r" style="font-size:12px">Le signalement restera sur ce téléphone sans envoi à la RGA. Contactez-la directement.</div>'
+          :'<div class="al al-r" style="font-size:12px">☠️ Décès — enregistrez la santé puis créez un incident Gravité 3.</div>'
          +'<button type="button" onclick="chSub(\'inc\');S.fin={grav:\'3\',type:\'Décès bête\',id:S.fsa.id||\'\'};r()" style="width:100%;background:#2a0a0a;border:1px solid #8a2020;border-radius:8px;color:#ff8888;font-weight:700;font-size:12px;padding:8px;cursor:pointer;margin-bottom:6px">→ Créer un incident G3 (décès)</button>'
+          )
         :'')
       +'<button '+(S.sending?'disabled':'')+' onclick="doSubmit(\'sante\')">Enregistrer</button>'+msgHtml()+'</div>';
   } else if(S.sub==='bilan'){
@@ -13798,14 +14238,15 @@ function viewSaisie(){
               + _beteRem.map(function(bid){ return '<option value="'+bid+'"'+(_ifd.id===bid?' selected':'')+'>'+bid+'</option>'; }).join('');
             return '<div style="margin-top:8px;background:#0a1e0a;border:1px solid #2d6a2d;border-radius:8px;padding:10px">'
               +'<div style="font-size:11px;font-weight:700;color:#88ee88;margin-bottom:6px">\uD83E\uDE7A '+evt.label+(_nbBetesDone>0?' (\u2705 '+_nbBetesDone+' faite(s) \u2014 '+_nbRem+' restante(s))':' \u2014 saisie rapide')+'</div>'
-              +'<button onclick="_sopInlineSave('+idx+',true)" style="width:100%;background:#1a3a1a;border:1px solid #2d6a2d;border-radius:6px;color:#88ee88;font-size:12px;font-weight:700;padding:7px;cursor:pointer;margin-bottom:8px">\uD83D\uDC04 Toutes les b\u00eates restantes ('+_nbRem+')</button>'
+              +(_pendingDeathIdsForHerd().length
+                ?'<div class="al al-o">Décès en attente : enregistrez les soins bête par bête.</div>'
+                :'<button onclick="_sopInlineSave('+idx+',true)" style="width:100%;background:#1a3a1a;border:1px solid #2d6a2d;border-radius:6px;color:#88ee88;font-size:12px;font-weight:700;padding:7px;cursor:pointer;margin-bottom:8px">\uD83D\uDC04 Toutes les b\u00eates restantes ('+_nbRem+')</button>')
               +'<div style="font-size:10px;color:#556655;text-align:center;margin-bottom:6px">\u2014 ou b\u00eate par b\u00eate \u2014</div>'
               +'<div class="fg"><label>B\u00eate</label><select onchange="S._sopInlineData.id=this.value;r()" style="background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#ccc;font-size:12px;padding:5px 6px;width:100%">'+_remOpts+'</select></div>'
               +'<div class="fg" style="margin-top:4px"><label>R\u00e9sultat</label>'
               +'<select onchange="S._sopInlineData.res=this.value;r()" style="background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#ccc;font-size:12px;padding:5px 6px;width:100%">'
               +'<option value="Gu\u00e9ri"'+(_ifd.res==='Gu\u00e9ri'||!_ifd.res?' selected':'')+'>Gu\u00e9ri</option>'
               +'<option value="En traitement"'+(_ifd.res==='En traitement'?' selected':'')+'>En traitement</option>'
-              +'<option value="D\u00e9c\u00e8s"'+(_ifd.res==='D\u00e9c\u00e8s'?' selected':'')+'>D\u00e9c\u00e8s</option>'
               +'</select></div>'
               +'<div style="display:flex;gap:6px;margin-top:8px">'
               +'<button onclick="_sopInlineSave('+idx+',false)" style="flex:1;background:#2d6a2d;color:#fff;border:none;border-radius:6px;padding:7px;font-size:12px;font-weight:700;cursor:pointer">\u2705 1 b\u00eate</button>'
@@ -14062,18 +14503,14 @@ function _sopInlineSave(idx, tous){
     if((_stvI - _stgtI) > 21*86400000) { S._sopInlineIdx = null; r(); return; }
   }
   var d = S._sopInlineData || {};
+  if (d.res==='Décès') {
+    S.msg='err:Un décès signalé doit être vérifié par la RGA, pas enregistré comme résultat de soin.'; r(); return;
+  }
   var td = today();
-  // Liste des bêtes actives (décès et ventes exclus)
-  var _allBetes = CYCLE.betes && CYCLE.betes.length
-    ? CYCLE.betes.filter(function(b){ return (LIVE.deceased||[]).indexOf(b.id)===-1&&(LIVE.sold||[]).indexOf(b.id)===-1; }).map(function(b){ return b.id; })
-    : LIVE.beteIds && LIVE.beteIds.length
-      ? LIVE.beteIds
-      : (function(){
-          var _n2 = CYCLE.nbBetes || MOCK.betes || 4;
-          var _fb = [];
-          for(var _fi = 1; _fi <= _n2; _fi++) _fb.push('B'+('0'+_fi).slice(-2));
-          return _fb;
-        })();
+  var _allBetes = _sopActiveBeteIds();
+  if (tous && _pendingDeathIdsForHerd().length) {
+    S.msg='err:Décès en attente : enregistrez les soins bête par bête'; r(); return;
+  }
   // Bêtes déjà traitées pour cette étape (dans ±7j de la date théorique)
   var _doneBetes = [];
   var _tdTgt = null;
@@ -14638,15 +15075,15 @@ function viewLiv(){
         var gCl2 = gravCls2[inc.grav] || 'kval-ok';
         return '<div style="border-bottom:1px solid #1e2e1e;padding:10px 0">'
           +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
-          +'<span style="font-size:11px;color:#88aa88;min-width:74px">'+inc.date+'</span>'
-          +'<span style="font-weight:700;color:#cfc;font-size:13px">'+inc.id+'</span>'
-          +'<span style="flex:1;color:#bbb;font-size:12px">'+inc.type+'</span>'
-          +'<span class="sb-val '+gCl2+'" style="font-size:11px">G'+inc.grav+' '+gravLbl[inc.grav]+'</span>'
+          +'<span style="font-size:11px;color:#88aa88;min-width:74px">'+_escHtml(inc.date)+'</span>'
+          +'<span style="font-weight:700;color:#cfc;font-size:13px">'+_escHtml(inc.id)+'</span>'
+          +'<span style="flex:1;color:#bbb;font-size:12px">'+_escHtml(inc.type)+'</span>'
+          +'<span class="sb-val '+gCl2+'" style="font-size:11px">G'+_escHtml(inc.grav)+' '+_escHtml(gravLbl[inc.grav]||'')+'</span>'
           +(deathPending2?'':inc.clos!=='OUI' ? '<button onclick="closeIncident('+origIdx+')" style="width:auto;white-space:nowrap;font-size:11px;padding:4px 10px;background:#1a2e1a;color:#8bc98b;border:1px solid #3a5a3a;border-radius:5px;cursor:pointer">Clôturer</button>' : '<span style="font-size:11px;color:#4caf50">✓ Clôturé</span>')
           +'</div>'
-          +(inc.desc ? '<div style="font-size:12px;color:#99aa88;margin-top:3px">'+inc.desc+'</div>' : '')
+          +(inc.desc ? '<div style="font-size:12px;color:#99aa88;margin-top:3px">'+_escHtml(inc.desc)+'</div>' : '')
           +_parcoursDeathActionHtml(inc,origIdx)
-          +(inc.act  ? '<div style="font-size:11px;color:#6a8a6a;margin-top:2px">→ '+inc.act+'</div>' : '')
+          +(inc.act  ? '<div style="font-size:11px;color:#6a8a6a;margin-top:2px">→ '+_escHtml(inc.act)+'</div>' : '')
           +(closing2
             ? '<div style="margin-top:8px">'
               +'<textarea rows="2" placeholder="Action effectuée (optionnel)..." '
@@ -16438,7 +16875,7 @@ function viewGuide(){
       ['⚖️','Peser chaque bête','Numéro + race + poids. L\'app vous rappelle. Saisir > Pesées.'],
     ]);
     view += _card('🔴','Règles absolues',[
-      ['💀','Bête morte','Saisir Santé → Décès = OUI immédiatement. Prévenir la Direction.'],
+      ['💀','Bête morte','Signaler le décès dans le questionnaire et contacter la RGA pour vérification.'],
       ['⚠️','Stock < 2 semaines','Appeler la Direction immédiatement.'],
       ['📵','Toujours saisir d\'abord','Même en urgence : saisir dans l\'app AVANT d\'appeler.']
     ]);
@@ -16740,7 +17177,7 @@ function pageGuide() {
     +'<div style="display:flex;flex-direction:column;gap:10px">'
     +'<div style="display:flex;align-items:flex-start;gap:10px">'
     +'<div style="width:6px;height:6px;background:#ff4444;border-radius:50%;margin-top:6px;flex-shrink:0"></div>'
-    +'<div style="font-size:13px;color:rgba(255,180,180,0.9);line-height:1.5">Bête morte → saisir dans <strong style="color:#ff9999">Santé</strong>, cocher "Décès = OUI"</div>'
+    +'<div style="font-size:13px;color:rgba(255,180,180,0.9);line-height:1.5">Bête morte → signaler dans le questionnaire et contacter la RGA pour vérification.</div>'
     +'</div>'
     +'<div style="display:flex;align-items:flex-start;gap:10px">'
     +'<div style="width:6px;height:6px;background:#ff4444;border-radius:50%;margin-top:6px;flex-shrink:0"></div>'

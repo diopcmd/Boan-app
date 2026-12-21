@@ -217,6 +217,10 @@ const projectedIncident=projectParcoursEntry(['fixture_projection_incident_01','
 assert.deepEqual(projectedIncident.map(item=>item.sheet),['Fiche_Quotidienne','Incidents']);
 assert.deepEqual(projectedIncident[1].values,['03/10/2026','SIM01','Bête malade ou blessée','2','Bête blessée','','NON']);
 const pendingDeathAnswers={...dailyAnswers,incident:'OUI',incidentType:'deces',incidentId:'SIM01',incidentSeverity:'3',incidentDescription:'Bête morte'};
+for (const id of ['', ' ', '__tous__', ' __tous__ ']) {
+  assert.throws(()=>gerantParcours.incidentFicheRow('2026-10-04',{...pendingDeathAnswers,incidentId:id}),/Incident incomplet/,
+    'A death report must identify one animal');
+}
 assert.deepEqual(projectPendingDeathEntry(['fixture_pending_death_01','2026-10-01#1','2026-10-04','brouillon',JSON.stringify({answers:pendingDeathAnswers})]),[
   {sheet:'Incidents',range:'Incidents!A:G',key:JSON.stringify(['04/10/2026','SIM01','Décès à confirmer']),values:['04/10/2026','SIM01','Décès à confirmer','3','Bête morte','','NON']}
 ],'A complete death declaration is projected before the daily questionnaire can finish');
@@ -354,13 +358,18 @@ const context = vm.createContext({
   _configAppSyncQueue: Promise.resolve(),
   _nowDakar: () => ({year:2026,month:12,day:13,hour:12,minute:0,weekday:0}),
   BoanWeightEstimation: weightEstimation,
+  GERANT_LOCAL_DEATH_CACHE:{controller:null,raw:null,cycle:'',reports:[]},
+  GERANT_LOCAL_DEATH_ERROR:'',
+  GERANT_DEATH_REPORT_UI:{open:false,form:null,error:'',saved:false},
+  GERANT_QUARANTINE:{running:null,sent:{},error:''},
+  FONDATEUR_QUARANTINE:null,
   GERANT_RATION_SYNC: {loading:false,error:'',versions:null,key:''},
   GERANT_PARCOURS_INVENTORY: {open:false}
 });
 for (const name of [
   'lsGet', 'lsSet', 'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
   '_sopEntryMatchesEvent', '_gmqLabel', '_mergeGmqPesees', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
-  'addHistory', '_historyEntryKey', '_sopActiveBeteIds', '_sopDoneBeteIds',
+  'addHistory', '_historyEntryKey', '_liveIncidentsFromRows', '_sopActiveBeteIds', '_sopDoneBeteIds',
   '_sopInlineSave', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
   'loadLiveData', 'loadPesees', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
   'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError', '_cycleIndividualGain', '_archiveCycle', '_cycleArchiveId',
@@ -371,16 +380,18 @@ for (const name of [
   '_appendTypedWeighingRow', 'saveBalanceWeighing', 'saveTapeEstimate', 'loadTypedWeighingHistory',
   '_venteCnaasTaskKey', '_venteCnaasMatches', '_taskBelongsToCurrentCycle', '_cloneVenteCnaasTask', '_mergeVenteCnaasTasks', '_getVenteCnaasTasks', '_getVenteCnaasPendingTasks', '_queueVenteCnaasTask', '_resolveVenteCnaasTaskRowIndex', '_updateVenteCnaasTaskInSheet', '_markVenteCnaasDone',
   'ensureTypedWeighingSheet',
-  '_replayOfflineWrite', '_offlinePendingResult', 'appendRow',
+  '_offlineCycleScoped', '_offlineCycleKey', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', 'appendRow',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
-  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
+  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
   '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe',
   '_feedPlanEditorBase', '_nextFeedPlanDate', '_feedPlanEditorValidationError', 'openFeedPlanEditor', 'saveFeedPlanVersion',
-  '_parcoursCreateId', '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
-  '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds',
+  '_parcoursCreateId', '_deathReportDraftKey', '_deathReportOpen', '_deathReportInput', '_deathReportSave', '_deathReportHtml',
+  '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
+  '_parcoursQuarantineSync', '_parcoursQuarantinePage', '_parcoursQuarantineHtml',
+  '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds', '_parcoursRefusalMatches', '_pendingDeathIdsForHerd',
   '_contactPhoneForSheet', '_contactToRowVals', '_cloneContactRef', '_contactDefault', '_contactsNowLabel',
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
@@ -543,6 +554,109 @@ assert.equal(context._sopDoneBeteIds(event,target,context._sopActiveBeteIds(),7)
 context.HISTORY.push({type:'sante',date:'02/10/2026',id:'__tous__',sopId:'stepA'});
 assert.equal(context._sopDoneBeteIds(event,target,context._sopActiveBeteIds(),7).length,2);
 {
+  const saved={cycle:context.CYCLE,live:context.LIVE,mock:context.MOCK,service:context.BoanGerantParcours,
+    screen:context.GERANT_PARCOURS_SCREEN};
+  context.BoanGerantParcours=gerantParcours;
+  context.CYCLE={dateDebut:'2026-10-01',numCycle:1,nbBetes:3,betes:[{id:'B01'},{id:'B02'},{id:'B03'}]};
+  context.MOCK={betes:2};
+  context.LIVE={loaded:true,beteIds:['B01','B02'],deceased:[],sold:['B03'],
+    incidents:[{date:'03/10/2026',id:'B01',type:'Décès à confirmer',clos:'NON'},
+      {date:'03/10/2026',id:'B01',type:'Décès à confirmer',clos:'NON'}]};
+  context.GERANT_PARCOURS_SCREEN=null;
+  assert.equal(context._feedActiveHeads(),1,'A reported animal is removed once from the herd ration');
+  assert.deepEqual(Array.from(context._sopActiveBeteIds()),['B02'],'A reported animal is excluded from SOP tasks');
+  context.LIVE.incidents=[{date:'03/10/2026',id:'B01',type:'Décès à confirmer',grav:'3',desc:'Signalement fictif',clos:'OUI',act:'Décès non confirmé le 04/10/2026 par la RGA'}];
+  context.GERANT_PARCOURS_SCREEN={cycle:'2026-10-01#1',day:'2026-10-03',
+    answers:{incident:'OUI',incidentType:'deces',incidentId:'B01',incidentSeverity:'3',incidentDescription:'Signalement fictif'}};
+  assert.equal(context._feedActiveHeads(),2,'A refused report restores the ration despite an old local screen');
+  context.GERANT_PARCOURS_SCREEN.answers.incidentDescription='Nouveau signalement';
+  assert.equal(context._feedActiveHeads(),1,'A refusal of a different report cannot restore a new local report');
+  context.GERANT_PARCOURS_SCREEN.answers.incidentDescription='Signalement fictif';
+  context.LIVE.incidents[0].act='Décès confirmé le 04/10/2026 par la RGA';
+  assert.equal(context._feedActiveHeads(),1,'A confirmed incident stays suspended while the death row is unavailable');
+  context.GERANT_PARCOURS_SCREEN=null;
+  assert.equal(context._feedActiveHeads(),1,'A remote confirmation also stays suspended during a partial health read');
+  context.GERANT_PARCOURS_SCREEN={cycle:'2026-10-01#1',day:'2026-10-03',
+    answers:{incident:'OUI',incidentType:'deces',incidentId:'B01',incidentDescription:'Signalement fictif'}};
+  context.LIVE.incidents[0].act='';
+  assert.equal(context._feedActiveHeads(),1,'A closed incident without a recorded refusal must not restore a local report');
+  context.LIVE.incidents=[];
+  assert.equal(context._feedActiveHeads(),1,'A locally saved offline report suspends the ration');
+  context.GERANT_PARCOURS_SCREEN.cycle='2026-10-01#2';
+  assert.equal(context._feedActiveHeads(),2,'A local draft from another cycle is not reused');
+  context.GERANT_PARCOURS_SCREEN=null;
+  context.LIVE.deceased=['B01'];context.MOCK.betes=1;
+  context.LIVE.incidents=[{date:'03/10/2026',id:'B01',type:'Décès à confirmer',clos:'NON'}];
+  assert.equal(context._feedActiveHeads(),1,'A confirmed death is not subtracted twice');
+  Object.assign(context,{CYCLE:saved.cycle,LIVE:saved.live,MOCK:saved.mock,BoanGerantParcours:saved.service,
+    GERANT_PARCOURS_SCREEN:saved.screen});
+}
+{
+  const saved={state:context.S,live:context.LIVE};
+  context.S={user:'rga',sub:'incidents',msg:'',_closeInc:null};
+  context.LIVE={loaded:true,incidents:[{date:'03/10/2026',id:'B01',type:'Décès à confirmer',
+    grav:'3',desc:'<img src=x onerror=alert(1)>',act:'',clos:'NON'}]};
+  const view=context.viewLiv();
+  assert.ok(view.includes('&lt;img src=x onerror=alert(1)&gt;'),'Incident descriptions are displayed as text');
+  assert.ok(!view.includes('<img src=x onerror=alert(1)>'));
+  context.S=saved.state;context.LIVE=saved.live;
+}
+{
+  const keys=['S','SID','CYCLE','LIVE','MOCK','BoanGerantParcours','GERANT_PARCOURS_ENABLED','GERANT_PARCOURS_SCREEN',
+    'GERANT_LOCAL_DEATH_CACHE','GERANT_LOCAL_DEATH_ERROR','GERANT_PARCOURS_EMERGENCY','LIGHT_MODE','localStorage','_parcoursController','todayISO'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const data=new Map();
+  const storage={getItem:key=>data.has(key)?data.get(key):null,setItem:(key,value)=>data.set(key,value)};
+  let sequence=0;
+  const controller=gerantParcours.createController({storage,namespace:'SIM_F',createId:()=>`fixture_death_${String(++sequence).padStart(6,'0')}`,
+    append:async()=>({ok:true}),readRemote:async()=>({ok:false})});
+  try {
+    Object.assign(context,{S:{user:'gerant',sessionToken:'SIM'},SID:{fondateur:'SIM_F'},
+      CYCLE:{initialized:true,dateDebut:'2026-10-01',numCycle:1,nbBetes:2,betes:[{id:'SIM01'},{id:'SIM02'}]},
+      LIVE:{loaded:false,incidents:[],deceased:[],sold:[],beteIds:[]},MOCK:{betes:2},
+      BoanGerantParcours:gerantParcours,GERANT_PARCOURS_ENABLED:true,GERANT_PARCOURS_SCREEN:null,GERANT_PARCOURS_EMERGENCY:false,LIGHT_MODE:false,
+      GERANT_LOCAL_DEATH_CACHE:{controller:null,raw:null,cycle:'',reports:[]},GERANT_LOCAL_DEATH_ERROR:'',
+      localStorage:storage,_parcoursController:()=>controller,todayISO:()=> '2026-10-04'});
+    const report={incident:'OUI',incidentType:'deces',incidentId:'SIM01',incidentDescription:'Signalement fictif',incidentSeverity:'3'};
+    controller.saveDraft('2026-10-01#1','2026-10-03',report);
+    context.GERANT_PARCOURS_SCREEN={cycle:'2026-10-01#1',day:'2026-10-03',busy:true,animals:['SIM01','SIM02'],answers:{incident:'NON'}};
+    assert.deepEqual(Array.from(context._pendingDeathIdsForHerd()),[],'Saving a new report must not invalidate its in-flight screen');
+    context.GERANT_PARCOURS_SCREEN=null;
+    assert.equal(context._feedActiveHeads(),1,'The offline ration stays suspended after closing the screen');
+    assert.deepEqual(Array.from(context._parcoursScreenContext('2026-10-04').animals),['SIM02'],
+      'A reopened questionnaire excludes the locally reported animal');
+    controller.saveDraft('2026-10-01#1','2026-10-03',{incident:'NON'});
+    assert.equal(context._feedActiveHeads(),1,'An earlier submitted report is retained even if a later draft changed');
+    context.LIVE.incidents=[{date:'03/10/2026',id:'SIM01',type:'Décès à confirmer',grav:'3',desc:'Ancien signalement',clos:'OUI',act:'Décès non confirmé le 04/10/2026 par la RGA'}];
+    assert.equal(context._feedActiveHeads(),1,'A refusal of a different report cannot resolve the local journal event');
+    context.LIVE.incidents[0].desc='Signalement fictif';
+    assert.equal(context._feedActiveHeads(),1,'A matching refusal cannot resolve a report still awaiting synchronization');
+    const queueKey='boanr_parcours_queue_v1_SIM_F',synchronized=JSON.parse(data.get(queueKey));
+    synchronized.pending=[];
+    data.set(queueKey,JSON.stringify(synchronized));
+    assert.equal(context._feedActiveHeads(),2,'A synchronized refusal overrides the local report');
+    const standalone=gerantParcours.createDeathReportQueue(storage,async()=>({ok:false}),'SIM_F');
+    standalone.enqueue({id:'fixture_standalone_death_01',cycle:'2026-10-01#1',day:'2026-10-04',animalId:'SIM01',
+      description:'Nouveau signalement',health:{treatment:'',cost:'',result:'',bodyCondition:'',mucosa:'',sopLabel:'',sopId:''}});
+    assert.equal(context._feedActiveHeads(),1,'An unsent standalone report suspends the animal even after an earlier refusal');
+    data.delete('boanr_death_reports_v1_SIM_F');
+    assert.equal(context._feedActiveHeads(),2);
+    const state=JSON.parse(data.get(queueKey));
+    state.events.push(['fixture_completed_0001','2026-10-01#1','2026-10-04','termine',JSON.stringify({answers:{}})],
+      ['fixture_conflicted_0001','2026-10-01#1','2026-10-04','brouillon',JSON.stringify({answers:{...report,incidentId:'SIM02'}})]);
+    data.set(queueKey,JSON.stringify(state));
+    assert.equal(context._feedActiveHeads(),1,'A conflicted local report remains suspended for verification');
+    context.LIVE.incidents=[];context.CYCLE.numCycle=2;
+    assert.equal(context._feedActiveHeads(),2,'Local reports are scoped to the cycle number even with the same start date');
+    context.CYCLE.numCycle=1;data.set('boanr_parcours_queue_v1_SIM_F','invalid json');
+    assert.equal(context._parcoursScreenContext('2026-10-04'),null,'A corrupt local journal must not silently restore the animal');
+    assert.match(context.GERANT_LOCAL_DEATH_ERROR,/impossibles à vérifier/);
+    const errorPage=context._parcoursScreenPage();
+    assert.match(errorPage,/Signalements sur ce téléphone impossibles à vérifier/);
+    assert.match(errorPage,/Urgence · contacter la RGA/,'RGA contact remains accessible if the local journal fails');
+  } finally {keys.forEach(key=>{context[key]=saved[key];});}
+}
+{
   const saved = {history:context.HISTORY, today:context.today, lsSet:context.lsSet};
   context.today = () => '13/12/2026';
   context.lsSet = () => {};
@@ -581,6 +695,20 @@ async function checkPersistence() {
     written.push({sid,range,row});
     return {ok:false,err:'Simulated failure'};
   };
+  const savedService=context.BoanGerantParcours;
+  context.BoanGerantParcours=gerantParcours;
+  context.LIVE.incidents=[{id:'B02',type:'Décès à confirmer',clos:'NON'}];
+  await context._sopInlineSave(0,true);
+  assert.match(context.S.msg,/bête par bête/,'A group care cannot mark a suspended animal as treated');
+  context.S._sopInlineData={id:'B02',res:'Test'};
+  await context._sopInlineSave(0,false);
+  assert.match(context.S.msg,/hors du troupeau actif/);
+  context.S._sopInlineData={id:'B01',res:'Décès'};
+  await context._sopInlineSave(0,false);
+  assert.match(context.S.msg,/vérifié par la RGA/);
+  assert.equal(written.length,0);
+  context.LIVE.incidents=[];context.BoanGerantParcours=savedService;
+  context.S._sopInlineData={id:'B01',res:'Test'};
   await context._sopInlineSave(0,false);
   assert.equal(context.HISTORY.length,0,'Failed write must not validate the step');
   assert.equal(context.S._sopInlineIdx,0,'Failed write must keep the form open');
@@ -872,7 +1000,30 @@ async function checkDeviceSync() {
     await context.loadLiveData();
     taskContext=context._parcoursScreenContext('2026-10-02');
     assert.equal(taskContext.protocols,null,'Pending relevant writes must not be treated as confirmed');
+    context._offlineWrites=()=>[];
+    context.S.user='rga';
+    let deathRows=[['02/10/2026','SIM01','Décès à confirmer','3','Signalement fictif','','NON']];
+    context.readSheet=async (sid,range,options)=>{
+      if (range===failedRange) return null;
+      if (sid==='canonical'&&range==='Incidents!A5:G200') return deathRows;
+      return originalReadSheet(sid,range,options);
+    };
+    context.LIVE.incidents=[];
+    await context.loadLiveData();
+    assert.equal(context.LIVE.source,'partial');
+    assert.equal(context.LIVE.incidents[0].id,'SIM01','A stock failure must not hide a confirmed death report from the RGA');
+    deathRows=[['02/10/2026','SIM01','Décès à confirmer','3','Signalement fictif','Décès non confirmé le 02/10/2026 par la RGA','OUI']];
+    await context.loadLiveData();
+    assert.equal(context.LIVE.incidents[0].clos,'OUI','A confirmed refusal can update the incident despite an unrelated failure');
+    failedRange='Incidents!A5:G200';deathRows=[];
+    await context.loadLiveData();
+    assert.equal(context.LIVE.incidents[0].clos,'OUI','An unconfirmed incident read must not erase the last known decision');
+    failedRange='Stock_Nourriture!A5:G500';
+    context._offlineWrites=()=>[{sid:'canonical',range:'Incidents!A:G',vals:['02/10/2026','SIM02','Autre','1','Incident','','NON']}];
+    await context.loadLiveData();
+    assert.equal(context.LIVE.incidents[0].id,'SIM01','A pending local incident write must not replace the known incident snapshot');
   } finally {
+    context.S.user='gerant';
     context.readSheet=originalReadSheet;
     context._parcoursController=originalParcoursController;
     context.BoanGerantParcours=originalParcoursService;
@@ -1376,7 +1527,7 @@ async function checkTypedWeighing() {
     const replay=await context._replayOfflineWrite({
       id:'SIM-QUEUE',sid:'SIM-F',range:'Pesees_Suivi!A:I',targetLine:4,
       vals:['09/11/2026','','B01','ESTIMÉE',250,150,120,'','2026-10-01']
-    });
+    },false,false,true);
     assert.equal(replay.ok,true);
     assert.equal(ensureReplayCount,1);
   } finally {
@@ -2761,6 +2912,7 @@ function checkSheetsAuthorization() {
   const policy=vm.createContext({
     process:{env:{SID_FONDATEUR:'F',SID_GERANT:'G',SID_RGA:'R',SID_FALLOU:'C'}},
     projectionModule:require('../api/parcours-projection.cjs'),
+    quarantineModule:require('../api/parcours-quarantine.cjs'),
     columnNumber:letters=>letters.split('').reduce((number,letter)=>number*26+letter.charCodeAt(0)-64,0)
   });
   new vm.Script(sheetsApi.slice(start,end)).runInContext(policy);
@@ -2778,6 +2930,15 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('gerant','F','Contacts_Refs!A1:N500','readRgaContact').ok,false);
   assert.equal(authorize('commerciale','F','Contacts_Refs!A4:N500','readRgaContact').ok,false);
   const journalEntry=['fixture_event_123456789','2026-10-01#1','2026-10-02','brouillon','{"answers":{}}'];
+  const quarantineEntry={kind:'parcours',id:journalEntry[0],cycle:journalEntry[1],payload:journalEntry};
+  assert.equal(authorize('gerant','F','Quarantaine_Parcours!A:D','saveParcoursQuarantine',{values:quarantineEntry}).ok,true);
+  assert.equal(authorize('rga','F','Quarantaine_Parcours!A:D','saveParcoursQuarantine',{values:quarantineEntry}).ok,false);
+  assert.equal(authorize('gerant','G','Quarantaine_Parcours!A:D','saveParcoursQuarantine',{values:quarantineEntry}).ok,false);
+  assert.equal(authorize('gerant','F','Quarantaine_Parcours!A:D','readParcoursQuarantine',{values:0}).ok,false);
+  assert.equal(authorize('fondateur','F','Quarantaine_Parcours!A:D','readParcoursQuarantine',{values:0}).ok,true);
+  assert.equal(authorize('fondateur','F','Quarantaine_Parcours!A1:D20','read').ok,false);
+  assert.equal(authorize('fondateur','F','Quarantaine_Parcours!A1:D20','clear').ok,false);
+  assert.equal(authorize('fondateur','F','','batchUpdateValues',{data:[{range:'Quarantaine_Parcours!A1',values:[['x']]}]}).ok,false);
   assert.equal(authorize('gerant','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:journalEntry}).ok,true);
   assert.equal(authorize('fondateur','F','Parcours_Gerant!A:E','appendParcoursJournal',{values:journalEntry}).ok,true,
     'The Founder actor switch retains a Founder session when sending manager answers');
@@ -2856,6 +3017,21 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('gerant','G','Stock_Nourriture!A5:G500','write',{values:['bad range']}).ok,false);
   assert.equal(authorize('gerant','G','Incidents!A5:G5','batchUpdateValues',{data:[{range:'Incidents!A5:G5',values:[['01/10/2026','SIM-B01','Fixture','1','','','OUI']]}]}).ok,true);
   assert.equal(authorize('gerant','G','Incidents!A1:G500','batchUpdateValues',{data:[{range:'Incidents!A1:G500',values:[['overwrite headers']]}]}).ok,false);
+  const pendingDeath=['01/10/2026','SIM-B01','Décès à confirmer','3','Signalement','','NON'];
+  const closedDeath=[...pendingDeath.slice(0,5),'Décès confirmé','OUI'];
+  const healthCare=['01/10/2026','SIM-B01','Toux','Soin','','En cours','NON','','','',''];
+  const confirmedDeath=[...healthCare.slice(0,6),'OUI','','','',''];
+  for (const sid of ['F','G']) {
+    assert.equal(authorize('gerant',sid,'Incidents!A5:G5','write',{values:pendingDeath}).ok,true);
+    assert.equal(authorize('gerant',sid,'Incidents!A5:G5','write',{values:closedDeath}).ok,false);
+    assert.equal(authorize('gerant',sid,'Sante_Mortalite!A5:K5','write',{values:healthCare}).ok,true);
+    assert.equal(authorize('gerant',sid,'Sante_Mortalite!A5:K5','write',{values:confirmedDeath}).ok,false);
+    assert.equal(authorize('gerant',sid,'Sante_Mortalite!A5:K5','batchUpdateValues',
+      {data:[{range:'Sante_Mortalite!A5:K5',values:[confirmedDeath]}]}).ok,false);
+    assert.equal(authorize('rga',sid,'Sante_Mortalite!A5:K5','write',{values:confirmedDeath}).ok,true);
+  }
+  assert.equal(authorize('gerant','F','KPI_Mensuels!A4','write',
+    {values:['01/10/2026','DECES','','','','','','',1,'','APPELER FONDATEUR']}).ok,false);
   const dailyFiche=['02/10/2026','4','OUI','OUI','OUI','NON',''];
   assert.equal(authorize('gerant','G','Fiche_Quotidienne!A5:G5','write',{values:dailyFiche}).ok,true,
     'Gérant writes daily data below the row-4 header');
@@ -3157,6 +3333,7 @@ async function checkSheetsHandlerProjection() {
       UPSTASH_REDIS_REST_TOKEN:'SIM-REDIS-TOKEN'
     } },
     idempotencyModule:{createIdempotencyStore:createIdempotencyStore},
+    quarantineModule:require('../api/parcours-quarantine.cjs'),
     financialLockModule:require('../api/financial-lock.cjs'),
     randomUUID:require('node:crypto').randomUUID,
     projectionModule:{parseEntry:projectParcoursEntry,parsePendingDeathEntry:projectPendingDeathEntry,expectedCycleTotal:expectedParcoursCycleTotal,
@@ -3237,10 +3414,16 @@ async function checkSheetsHandlerProjection() {
   assert.deepEqual(JSON.parse(JSON.stringify(body.values)), [
     ['2026-10-01', 'SIM-B01', '', '', '', '', 'OUI']
   ]);
-  googleRead = { ok:true, json:async () => ({}) };
+  googleRead = { ok:true, json:async () => ({range:'Sante_Mortalite!A5:K200'}) };
   await sheetsContext.sheetsHandler(request, response);
   assert.equal(status,200);
   assert.deepEqual(JSON.parse(JSON.stringify(body.values)),[],'A confirmed empty table remains empty');
+  for (const invalid of [{},{range:'Incidents!A5:G200'},{range:'Sante_Mortalite!A6:K200'},
+    {values:{}},{values:[null]},{majorDimension:'COLUMNS',values:[['OUI']]}]) {
+    googleRead={ok:true,json:async()=>invalid};
+    await sheetsContext.sheetsHandler(request,response);
+    assert.equal(status,502,'An invalid health read cannot be mistaken for an empty table');
+  }
   googleRead = { ok:false, json:async () => ({error:{message:'Simulated Google failure'}}) };
   await sheetsContext.sheetsHandler(request, response);
   assert.equal(status,502);
@@ -3257,6 +3440,7 @@ async function checkSheetsHandlerProjection() {
   sheetsContext.fetch=async(url,options)=>{
     const text=String(url);
     if(text.includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'SIM-TOKEN',expires_in:3600})};
+    if(text.includes('/values/Config_Cycle!A1:S1')) return {ok:true,json:async()=>({values:[['2026-10-01']]})};
     if(text.includes('/spreadsheets/SIM-FOUNDER?fields=')) return {ok:true,json:async()=>({sheets:journalCreated?[{properties:{title:'Parcours_Gerant'}}]:[]})};
     if(text.includes('/values/Parcours_Gerant!A1:E50000')) {
       if(!journalCreated) return {ok:false,json:async()=>({error:{message:"Unable to parse range: 'Parcours_Gerant'!A1:E50000"}})};
@@ -3276,6 +3460,23 @@ async function checkSheetsHandlerProjection() {
   await sheetsContext.sheetsHandler({...request,headers:{...request.headers,'x-session-token':firstGerantToken},body:{action:'appendParcoursJournal',sid:'SIM-FOUNDER',range:'Parcours_Gerant!A:E',values:firstDraft}},response);
   assert.equal(status,200,JSON.stringify(body));
   assert.equal(autocreatedRows.length,1,'The first draft can be written after automatic journal creation');
+  const currentCopy={kind:'parcours',id:firstDraft[0],cycle:firstDraft[1],payload:firstDraft};
+  const quarantineRequest={...request,headers:{...request.headers,'x-session-token':firstGerantToken},
+    body:{action:'saveParcoursQuarantine',sid:'SIM-FOUNDER',range:'Quarantaine_Parcours!A:D',values:currentCopy}};
+  await sheetsContext.sheetsHandler(quarantineRequest,response);
+  assert.equal(status,409,'An active-cycle report cannot be mislabeled as old');
+  const previousDraft=['fixture_old_quarantine_01','2026-09-01#1','2026-09-02','brouillon','{"answers":{}}'];
+  sheetsContext.process.env.UPSTASH_REDIS_REST_URL='';
+  sheetsContext.process.env.UPSTASH_REDIS_REST_TOKEN='';
+  await sheetsContext.sheetsHandler({...quarantineRequest,body:{...quarantineRequest.body,values:{
+    kind:'parcours',id:previousDraft[0],cycle:previousDraft[1],payload:previousDraft
+  }}},response);
+  assert.equal(status,503,'Missing protection refuses quarantine writes');
+  assert.equal(journalAdds,1,'A failed quarantine copy cannot create a sheet');
+  sheetsContext.process.env.UPSTASH_REDIS_REST_URL=savedRedisUrl;
+  sheetsContext.process.env.UPSTASH_REDIS_REST_TOKEN=savedRedisToken;
+  await sheetsContext.sheetsHandler({...quarantineRequest,body:{action:'readParcoursQuarantine',sid:'SIM-FOUNDER',range:'Quarantaine_Parcours!A:D',values:0}},response);
+  assert.equal(status,403,'The manager cannot read quarantined records');
   const beforeDeniedCreate=journalAdds;
   status=0;body=null;
   await sheetsContext.sheetsHandler({...request,headers:{...request.headers,'x-session-token':sessionToken},body:{action:'read',sid:'SIM-FOUNDER',range:'Parcours_Gerant!A1:E50000'}},response);
@@ -3285,6 +3486,71 @@ async function checkSheetsHandlerProjection() {
   const gerantPayload=JSON.stringify({login:'gerant',role:'gerant',exp:Date.now()+3600000});
   const gerantToken=Buffer.from(gerantPayload).toString('base64')+'.'
     +require('node:crypto').createHmac('sha256',secret).update(gerantPayload).digest('hex');
+  let incidentExisting=['01/10/2026','SIM01','Décès à confirmer','3','Signalement','','NON'];
+  let incidentReadFailure=false,incidentReadResult,incidentWrites=0,incidentReads=0;
+  sheetsContext.fetch=async(url,options)=>{
+    if (String(url).includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'SIM-TOKEN',expires_in:3600})};
+    if (!options.method||options.method==='GET') {
+      incidentReads++;
+      return incidentReadFailure?{ok:false,json:async()=>({error:{message:'unavailable'}})}
+        :{ok:true,json:async()=>incidentReadResult||({
+          range:String(url).match(/values\/(Incidents!A\d+:G\d+)\?/)[1],
+          ...(incidentExisting?{values:[incidentExisting]}:{})
+        })};
+    }
+    incidentWrites++;
+    return {ok:true,json:async()=>({updatedRows:1})};
+  };
+  const normalIncident=['01/10/2026','SIM01','Autre','1','Modification','','OUI'];
+  const managerWrite={method:'POST',headers:{origin:'https://boan-app-9u5e.vercel.app','x-session-token':gerantToken},
+    body:{action:'write',sid:'SIM-FOUNDER',range:'Incidents!A5:G5',values:normalIncident}};
+  await sheetsContext.sheetsHandler(managerWrite,response);
+  assert.equal(status,403,'Changing the incident type must not bypass the death decision restriction');
+  assert.equal(incidentWrites,0);
+  const batchWrite={...managerWrite,body:{action:'batchUpdateValues',sid:'SIM-FOUNDER',data:[{range:'Incidents!A5:G5',values:[normalIncident]}]}};
+  await sheetsContext.sheetsHandler(batchWrite,response);
+  assert.equal(status,403,'Batch writes must not overwrite an existing death report');
+  assert.equal(incidentWrites,0);
+  await sheetsContext.sheetsHandler({...batchWrite,body:{...batchWrite.body,data:[
+    {range:'Incidents!A5:G5',values:[normalIncident]},{range:'Incidents!A6:G6',values:[normalIncident]}]}},response);
+  assert.equal(status,403,'A protected incident blocks the entire batch');
+  assert.equal(incidentWrites,0);
+  const rgaPayload=JSON.stringify({login:'rga',role:'rga',exp:Date.now()+3600000});
+  const rgaToken=Buffer.from(rgaPayload).toString('base64')+'.'
+    +require('node:crypto').createHmac('sha256',secret).update(rgaPayload).digest('hex');
+  const beforeRgaReads=incidentReads;
+  await sheetsContext.sheetsHandler({...managerWrite,headers:{...managerWrite.headers,'x-session-token':rgaToken},
+    body:{...managerWrite.body,values:['01/10/2026','SIM01','Décès à confirmer','3','Signalement','','OUI']}},response);
+  assert.equal(status,200,'The RGA can still decide a death report');
+  assert.equal(incidentReads,beforeRgaReads);
+  assert.equal(incidentWrites,1);
+  incidentWrites=0;
+  incidentReadFailure=true;
+  await sheetsContext.sheetsHandler(managerWrite,response);
+  assert.equal(status,502,'An unavailable incident cannot be treated as an empty row');
+  assert.equal(incidentWrites,0);
+  incidentReadFailure=false;
+  for (const invalid of [{},{range:'Incidents!A5:G5',values:{}},{range:'Incidents!A6:G6'},
+    {range:'Incidents!A5:G5',majorDimension:'COLUMNS',values:[['Décès à confirmer']]}]) {
+    incidentReadResult=invalid;
+    await sheetsContext.sheetsHandler(managerWrite,response);
+    assert.equal(status,502,'A malformed or mismatched read must not be treated as an empty row');
+    assert.equal(incidentWrites,0);
+  }
+  incidentReadResult=null;incidentExisting=['01/10/2026','SIM01','Autre','1','Incident','','NON'];
+  await sheetsContext.sheetsHandler(managerWrite,response);
+  assert.equal(status,200,'Ordinary incident updates remain available');
+  assert.equal(incidentWrites,1);
+  incidentExisting=null;
+  await sheetsContext.sheetsHandler({...managerWrite,body:{...managerWrite.body,values:['01/10/2026','SIM02','Décès à confirmer','3','Signalement','','NON']}},response);
+  assert.equal(status,200,'A new unconfirmed death report can still be recorded');
+  assert.equal(incidentWrites,2);
+  const beforeDuplicateReads=incidentReads;
+  await sheetsContext.sheetsHandler({...batchWrite,body:{...batchWrite.body,data:[
+    {range:'Incidents!A5:G5',values:[normalIncident]},{range:'Incidents!A5:G5',values:[normalIncident]}]}},response);
+  assert.equal(status,400,'A batch cannot write the same incident row twice');
+  assert.equal(incidentReads,beforeDuplicateReads);
+  assert.equal(incidentWrites,2);
   const typedRequest={...request,headers:{...request.headers,'x-session-token':gerantToken},
     body:{action:'read',sid:'SIM-FOUNDER',range:'Pesees_Suivi!A4:I500'}};
   sheetsContext.fetch=async()=>({ok:false,json:async()=>({error:{message:"Unable to parse range: 'Pesees_Suivi'!A4:I500"}})});
@@ -3336,10 +3602,10 @@ async function checkSheetsHandlerProjection() {
   assert.equal(context._parcoursPhone(body.contact.whatsapp),'221781234567');
   const appended=[],journalRows=[],projectedRows=[],projectedSheetRows={},managerSheetRows={};
   let failNextJournalAppend=false,failNextFichePut='',failNextWeeklyUpdate='',failManagerRead=false,scoreDatesTyped=false,simulateLegacyScore=false;
-  let failFounderIncidentPut='';
+  let failFounderIncidentPut='',managerCycleRow=null,cycleReadFailure=false;
   const redisValues=new Map();
   const scoreCycleRow=Array(19).fill('');
-  scoreCycleRow[0]='2026-12-13';scoreCycleRow[1]='1';scoreCycleRow[13]=JSON.stringify([{id:'SIM01'}]);scoreCycleRow[18]='1';
+  scoreCycleRow[0]='2026-10-01';scoreCycleRow[1]='1';scoreCycleRow[13]=JSON.stringify([{id:'SIM01'}]);scoreCycleRow[18]='1';
   projectedSheetRows.Incidents=[['14/12/2026','SIM01','Décès à confirmer','3','Signalement fictif',
     'Décès non confirmé le 15/12/2026 par le Fondateur; bête réintégrée','OUI']];
   const scoreSourceReads=[],scoreTypedReadUrls=[];
@@ -3383,7 +3649,8 @@ async function checkSheetsHandlerProjection() {
     if(range==='Parcours_Gerant!A1:E50000') return {ok:true,json:async()=>({values:journalRows.slice()})};
     const formattedDates=String(url).includes('dateTimeRenderOption=FORMATTED_STRING');
     if(range==='Config_Cycle!A1:S1') {
-      const row=scoreCycleRow.slice();
+      if(cycleReadFailure) return {ok:false,json:async()=>({error:{message:'Simulated cycle read failure'}})};
+      const row=(manager&&managerCycleRow?managerCycleRow:scoreCycleRow).slice();
       if(scoreDatesTyped&&(!formattedDates||simulateLegacyScore)) row[0]=46376;
       return {ok:true,json:async()=>({values:[row]})};
     }
@@ -3471,6 +3738,7 @@ async function checkSheetsHandlerProjection() {
   assert.ok(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').every(item=>item.range==='Fiche_Quotidienne!A5:G5'),
     'Both workbooks must receive the report inside their operational table, not a Google-detected append location');
   assert.deepEqual(managerSheetRows.Fiche_Quotidienne,projectedSheetRows.Fiche_Quotidienne,'The manager workbook receives the same daily report');
+  scoreCycleRow[0]='2026-12-15';scoreCycleRow[18]='2';
   const founderDraft=['fixture_founder_manager_draft','2026-12-15#2','2026-12-15','brouillon',JSON.stringify({answers:dailyAnswers})];
   assert.equal((await sendJournal(founderDraft,founderToken)).status,200,'A Founder session can send a manager draft');
   assert.equal((await sendJournal(founderDraft,founderToken)).body.duplicate,true,'A retry of the queued draft is idempotent');
@@ -3478,11 +3746,12 @@ async function checkSheetsHandlerProjection() {
   assert.equal((await sendJournal(founderFinish,founderToken)).status,200,'A Founder session can finish the manager questionnaire');
   assert.ok(projectedRows.some(item=>item.sheet==='Fiche_Quotidienne'&&item.manager&&item.row[0]==='15/12/2026'));
   assert.ok(projectedRows.some(item=>item.sheet==='Fiche_Quotidienne'&&!item.manager&&item.row[0]==='15/12/2026'));
+  scoreCycleRow[0]='2026-10-01';scoreCycleRow[18]='1';
   const mirrorRetry=['fixture_manager_retry_01','2026-10-01#1','2026-10-14','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
   failManagerRead=true;
   const mirrorFailure=await sendJournal(mirrorRetry);
   assert.equal(mirrorFailure.status,502);
-  assert.match(mirrorFailure.body.error,/Classeur Gérant/);
+  assert.match(mirrorFailure.body.error,/Cycle impossible à vérifier/);
   assert.ok(!journalRows.some(row=>row[0]===mirrorRetry[0]),'A failed manager projection cannot finalize the journal');
   assert.ok(!projectedSheetRows.Fiche_Quotidienne.some(row=>row[0]==='14/10/2026'),'The founder projection waits for the manager projection');
   assert.equal((await sendJournal(mirrorRetry)).status,200,'A retry completes the missing manager projection');
@@ -3572,8 +3841,10 @@ async function checkSheetsHandlerProjection() {
   const monthlyFinal=['fixture_event_monthly_projection_01','2026-04-01#1','2026-05-01','termine',JSON.stringify({answers:{...dailyAnswers,
     weeklyFeed:'OUI',weeklyIncidents:'NON',weeklyWeight:'OUI',facility_waterers:'OUI',facility_equipment:'OUI',
     facility_health:'OUI'},sopDue:true,reward:{status:'complete',points:4}})];
+  scoreCycleRow[0]='2026-04-01';
   assert.equal((await sendJournal(monthlyFinal)).status,200);
   assert.equal(projectedSheetRows.SOP_Check.length,1);
+  scoreCycleRow[0]='2026-12-13';
   const scoreSeed=['fixture_score_seed_00001','2026-12-13#1','2026-12-13','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(scoreSeed)).status,200);
   const scoreLate=['fixture_score_late_00001','2026-12-13#1','2026-12-15','termine',JSON.stringify({answers:dailyAnswers,
@@ -3604,7 +3875,7 @@ async function checkSheetsHandlerProjection() {
   pendingCompletion.enqueue(typedCycleFinish);
   simulateLegacyScore=true;
   const rejectedCompletion=await pendingCompletion.flush('2026-12-20#2');
-  assert.match(rejectedCompletion.error,/Configuration du cycle différente/);
+  assert.match(rejectedCompletion.error,/Cycle illisible/);
   assert.equal(pendingCompletion.read().length,1,'The rejected completion remains in the real local queue');
   assert.ok(!journalRows.some(row=>row[0]===typedCycleFinish[0]));
   simulateLegacyScore=false;scoreTypedReadUrls.length=0;
@@ -3612,7 +3883,7 @@ async function checkSheetsHandlerProjection() {
   assert.equal(retriedCompletion.sent,1,'A formatted Sheets cycle date must allow the queued completion to be retried');
   assert.equal(pendingCompletion.read().length,0);
   assert.deepEqual(pendingCompletion.events()[0],typedCycleFinish,'The original answers remain unchanged after retry');
-  assert.equal(scoreTypedReadUrls.length,3);
+  assert.equal(scoreTypedReadUrls.length,5);
   assert.ok(scoreTypedReadUrls.every(url=>url.includes('dateTimeRenderOption=FORMATTED_STRING')),
     'Cycle, incident and health dates must be read as formatted strings');
   assert.equal((await sendJournal(typedCycleFinish,founderToken)).body.duplicate,true,'Retrying the completed event stays idempotent');
@@ -3620,6 +3891,7 @@ async function checkSheetsHandlerProjection() {
   assert.equal((await sendJournal(differentCycle,founderToken)).status,409,'A genuinely different cycle must remain blocked');
   scoreCycleRow[0]='2026-12-13';scoreCycleRow[18]='1';scoreDatesTyped=false;
   projectedSheetRows.Incidents=[];
+  scoreCycleRow[0]='2026-10-01';
   const incidentFinal=['fixture_event_incident_projection_01','2026-10-01#1','2026-10-04','termine',JSON.stringify({answers:{...dailyAnswers,
     incident:'OUI',incidentType:'sante',incidentId:'SIM01',incidentSeverity:'2',incidentDescription:'Bête blessée'},reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(incidentFinal)).status,200);
@@ -3634,12 +3906,40 @@ async function checkSheetsHandlerProjection() {
   projectedSheetRows.Incidents[0][4]='Bête blessée';
   const pendingDeathAnswers={...dailyAnswers,incident:'OUI',incidentType:'deces',incidentId:'SIM02',incidentSeverity:'3',incidentDescription:'Bête morte'};
   const pendingDeathDraft=['fixture_pending_death_projection_01','2026-10-01#1','2026-10-05','brouillon',JSON.stringify({answers:pendingDeathAnswers})];
-  assert.equal((await sendJournal(pendingDeathDraft)).status,200,'A complete death declaration is recorded before the daily report finishes');
+  const deathStorage={};
+  const deathQueue=gerantParcours.createQueue({getItem:key=>deathStorage[key]||null,setItem:(key,value)=>{deathStorage[key]=value;}},
+    async entry=>(await sendJournal(entry)).body);
+  deathQueue.enqueue(pendingDeathDraft);
+  const beforeDeathWrites=projectedRows.length,beforeDeathJournal=journalRows.length;
+  scoreCycleRow[0]='2026-12-13';
+  const staleDraft=['fixture_stale_non_death_01','2026-10-01#1','2026-10-05','brouillon','{"answers":{"water":"OUI"}}'];
+  assert.equal((await sendJournal(staleDraft)).status,409,'An ordinary draft from an old cycle must remain local');
+  const staleFinish=['fixture_stale_finished_01','2026-10-01#1','2026-10-05','termine',JSON.stringify({answers:dailyAnswers})];
+  assert.equal((await sendJournal(staleFinish)).status,409,'An old completed fiche must not be projected into the current cycle');
+  assert.equal(projectedRows.length,beforeDeathWrites);
+  assert.equal(journalRows.length,beforeDeathJournal);
+  assert.match((await deathQueue.flush(pendingDeathDraft[1])).error,/cycle a changé/i);
+  assert.equal(deathQueue.read().length,1,'A report from an old cycle stays on the phone');
+  assert.equal(projectedRows.length,beforeDeathWrites,'An old report is not projected into a new cycle');
+  assert.equal(journalRows.length,beforeDeathJournal,'An old report is not marked synchronized');
+  scoreCycleRow[0]='2026-10-01';managerCycleRow=scoreCycleRow.slice();managerCycleRow[18]='2';
+  assert.match((await deathQueue.flush(pendingDeathDraft[1])).error,/classeur/i,'Divergent workbook cycles block the report');
+  assert.equal(projectedRows.length,beforeDeathWrites);
+  managerCycleRow[0]='date illisible';
+  assert.match((await deathQueue.flush(pendingDeathDraft[1])).error,/cycle illisible/i);
+  assert.equal(projectedRows.length,beforeDeathWrites);
+  managerCycleRow=null;cycleReadFailure=true;
+  assert.match((await deathQueue.flush(pendingDeathDraft[1])).error,/impossible à vérifier/i);
+  assert.equal(projectedRows.length,beforeDeathWrites);
+  cycleReadFailure=false;
+  assert.equal((await deathQueue.flush(pendingDeathDraft[1])).sent,1,'A matching cycle allows the original declaration to be sent');
+  assert.equal(deathQueue.read().length,0);
   assert.equal(projectedSheetRows.Incidents.length,2);
   assert.deepEqual(projectedSheetRows.Incidents[1],['05/10/2026','SIM02','Décès à confirmer','3','Bête morte','','NON']);
   const finalDeath=['fixture_pending_death_finish_01','2026-10-01#1','2026-10-05','termine',JSON.stringify({answers:pendingDeathAnswers,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(finalDeath)).status,200,'Completing the day acknowledges the pending-death projection');
   assert.equal(projectedSheetRows.Incidents.length,2,'A death declared in a draft is not duplicated on finalization');
+  scoreCycleRow[0]='2026-10-01';
   for (const [day,failure] of [['18','before'],['19','after']]) {
     const entry=['fixture_partial_incident_'+day,'2026-10-01#1','2026-10-'+day,'termine',JSON.stringify({answers:{...dailyAnswers,
       incident:'OUI',incidentType:'eau',incidentId:'__tous__',incidentSeverity:'2',incidentDescription:'Abreuvoir vide'},
@@ -3690,6 +3990,228 @@ async function checkSheetsHandlerProjection() {
     return {ok:true,json:async()=>({})};
   };
   assert.equal((await sendJournal(['fixture_event_phone_A_03','2026-10-01#1','2026-10-02','brouillon','{}'])).status,502,'An unconfirmed append must not report success');
+}
+
+async function checkOfflineCycleReplay() {
+  const queue=[],calls=[];
+  let remoteCycle='2026-10-01',mirrorCycle='2026-10-01',remoteRow=['03/10/2026','SIM01','Autre'];
+  const sandbox=vm.createContext({
+    CYCLE:{initialized:true,dateDebut:'2026-10-01',numCycle:1},
+    SID:{fondateur:'F',gerant:'G'},BoanGerantParcours:gerantParcours,
+    TABLE_RANGES:{Incidents:{start:5,end:200}},
+    normalizeCycleDate:value=>value||'',_cycleSetupPending:()=>false,
+    _offlineWrites:()=>queue,_persistOfflineWrites:()=>true,
+    _removeOfflineWrite:id=>{const index=queue.findIndex(item=>item.id===id);if(index>=0)queue.splice(index,1);},
+    _clearSheetReadCache:()=>{},_columnName:()=> 'C',
+    _rowMatchesWrite:(row,values)=>JSON.stringify(row)===JSON.stringify(values),
+    _rowIsEmpty:row=>!row||row.length===0,
+    _firstUnreservedTableRow:()=>{throw new Error('an uncertain target must not be reallocated');},
+    readSheet:async(sid)=>{const date=sid==='F'?remoteCycle:mirrorCycle;return date?[[date]]:null;},
+    sheetsProxy:async(action,sid,range,values)=>{
+      calls.push({action,sid,range,values});
+      return action==='read'?{ok:true,values:[remoteRow]}:{ok:true};
+    },
+    console:console
+  });
+  new vm.Script([
+    context._offlineCycleScoped.toString(),context._offlineCycleKey.toString(),
+    context._enqueueOfflineWrite.toString(),actualReplayOfflineWrite.toString()
+  ].join('\n')).runInContext(sandbox);
+  const values=['03/10/2026','SIM01','Autre'];
+  const item=sandbox._enqueueOfflineWrite('F','Incidents!A:G',values,5);
+  assert.equal(item.cycle,'2026-10-01#1','A new offline event retains its cycle identity');
+  const old={...item,id:'legacy',cycle:undefined};
+  assert.equal((await sandbox._replayOfflineWrite(old)).quarantined,true,'Legacy entries without a cycle stay local');
+  sandbox.CYCLE.numCycle=2;
+  assert.equal((await sandbox._replayOfflineWrite(item)).quarantined,true,'A same-day cycle change prevents replay');
+  sandbox.CYCLE.numCycle=1;
+  mirrorCycle='2026-11-01';
+  assert.equal((await sandbox._replayOfflineWrite(item)).quarantined,true,'Different workbook cycles prevent replay');
+  mirrorCycle=null;
+  assert.equal((await sandbox._replayOfflineWrite(item)).quarantined,true,'An unreadable workbook cycle prevents replay');
+  assert.equal(calls.length,0,'No incident reads or writes occur when cycle validation fails');
+  mirrorCycle=remoteCycle;
+  const normalRead=sandbox.readSheet;
+  sandbox.readSheet=async sid=>{sandbox.SID.gerant='OTHER';return normalRead(sid);};
+  assert.equal((await sandbox._replayOfflineWrite(item)).quarantined,true,'A changed workbook while reading prevents replay');
+  sandbox.SID.gerant='G';sandbox.readSheet=normalRead;
+  remoteRow=['03/10/2026','SIM02','Autre'];
+  const conflict=await sandbox._replayOfflineWrite(item);
+  assert.equal(conflict.ok,false);
+  assert.match(conflict.err,/à vérifier/,'A changed target needs manual review');
+  assert.equal(calls.filter(call=>call.action==='write').length,0,'An uncertain write is never relocated');
+  remoteRow=[];
+  assert.equal((await sandbox._replayOfflineWrite(item)).requiresReview,true,
+    'An empty target does not prove that the original request will not arrive later');
+  assert.equal(calls.filter(call=>call.action==='write').length,0,'An uncertain write is never retried automatically');
+  remoteRow=values;
+  assert.equal((await sandbox._replayOfflineWrite(item)).ok,true,'The same row confirms an earlier successful write');
+  assert.equal(calls.filter(call=>call.action==='write').length,0);
+  calls.length=0;
+  sandbox._firstUnreservedTableRow=()=>6;
+  const unsent=sandbox._enqueueOfflineWrite('F','Incidents!A:G',values,null);
+  assert.equal((await sandbox._replayOfflineWrite(unsent)).ok,true,'A write with no previous target can be allocated');
+  assert.equal(calls.filter(call=>call.action==='write').length,1);
+}
+
+async function checkQuarantineUi() {
+  const keys=['S','SID','CYCLE','ONLINE','localStorage','BoanGerantParcours','GERANT_QUARANTINE',
+    'FONDATEUR_QUARANTINE','sheetsProxy','_cycleSetupPending','r'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const data=new Map(),copies=[];
+  let failing=false;
+  const storage={getItem:key=>data.has(key)?data.get(key):null,setItem:(key,value)=>data.set(key,value)};
+  const cycle='2026-11-01#2';
+  const old=['fixture_old_journal_001','2026-10-01#1','2026-10-04','brouillon','{"answers":{"incidentDescription":"<img src=x>"}}'];
+  const active=['fixture_new_journal_001',cycle,'2026-11-02','brouillon','{"answers":{}}'];
+  const journal=gerantParcours.createQueue(storage,async()=>({ok:true}),'SIM_F');
+  journal.enqueue(old);journal.enqueue(active);
+  const death=gerantParcours.createDeathReportQueue(storage,async()=>({ok:false}),'SIM_F');
+  death.enqueue({id:'fixture_old_death_0001',cycle:'2026-10-01#1',day:'2026-10-04',animalId:'SIM01',
+    description:'Signalement fictif',health:{treatment:'',cost:'',result:'',bodyCondition:'',mucosa:'',sopLabel:'',sopId:''}});
+  const generic={id:'legacy-local',sid:'SIM_F',range:'Incidents!A:G',vals:['04/10/2026','SIM01']};
+  data.set('boanr_offline_writes',JSON.stringify([generic,{...generic,id:'current-local',cycle:cycle}]));
+  try {
+    Object.assign(context,{S:{user:'gerant',sessionToken:'SIM'},SID:{fondateur:'SIM_F',gerant:'SIM_G'},
+      CYCLE:{initialized:true,dateDebut:'2026-11-01',numCycle:2},ONLINE:true,localStorage:storage,
+      BoanGerantParcours:gerantParcours,GERANT_QUARANTINE:{running:null,sent:{},error:''},FONDATEUR_QUARANTINE:null,
+      _cycleSetupPending:()=>false,r:()=>{},
+      sheetsProxy:async(action,sid,range,value)=>{
+        assert.equal(sid,'SIM_F');
+        if (action==='saveParcoursQuarantine') {
+          if (failing) return {ok:false,error:'Panne simulée'};
+          assert.equal(require('../api/parcours-quarantine.cjs').validate(value,['SIM_F','SIM_G']),true);
+          copies.push(JSON.parse(JSON.stringify(value)));
+          return {ok:true,confirmed:true};
+        }
+        assert.equal(action,'readParcoursQuarantine');
+        return {ok:true,records:copies,nextOffset:null};
+      }});
+    const result=await context._parcoursQuarantineSync();
+    assert.equal(result.sent,3,'Only the three old or cycle-unknown events are copied');
+    assert.deepEqual(copies.map(item=>item.kind).sort(),['deces','ecriture','parcours']);
+    assert.equal(journal.read().length,2,'Copying never removes the original pending answers');
+    assert.equal(death.read().pending.length,1);
+    assert.equal(JSON.parse(data.get('boanr_offline_writes')).length,2);
+    assert.equal((await context._parcoursQuarantineSync()).sent,0,'A confirmed copy is not resent continuously');
+    context.S.user='fondateur';
+    context._parcoursQuarantineHtml();
+    await Promise.resolve();
+    const html=context._parcoursQuarantineHtml();
+    assert.match(html,/Anciennes saisies à vérifier/);
+    assert.match(html,/&lt;img src=x&gt;/,'Quarantined descriptions are escaped in the founder view');
+    assert.doesNotMatch(html,/<img src=x>/);
+    context.S.user='gerant';failing=true;
+    journal.enqueue(['fixture_another_old_01','2026-10-01#1','2026-10-05','brouillon','{"answers":{}}']);
+    assert.equal((await context._parcoursQuarantineSync()).ok,false);
+    assert.match(context.GERANT_QUARANTINE.error,/Panne simulée/);
+    assert.equal(journal.read().length,3,'A failed copy never removes local answers');
+
+    journal.enqueue(['fixture_another_old_02','2026-10-01#1','2026-10-06','brouillon','{"answers":{}}']);
+    let resolveCopy,requests=0;
+    context.sheetsProxy=()=>{requests++;return new Promise(resolve=>{resolveCopy=resolve;});};
+    const pending=context._parcoursQuarantineSync();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(requests,1);
+    context.S.sessionToken='NEW_SESSION';
+    resolveCopy({ok:true,confirmed:true});
+    assert.equal((await pending).ok,false,'A session change stops subsequent copies');
+    assert.equal(requests,1);
+    assert.equal(journal.read().length,4,'The interrupted copy retains all local answers');
+
+    context.S.user='fondateur';
+    let resolvePage;
+    context.sheetsProxy=()=>new Promise(resolve=>{resolvePage=resolve;});
+    context._parcoursQuarantinePage(0);
+    const stalePage=context.FONDATEUR_QUARANTINE;
+    context.S.sessionToken='ANOTHER_SESSION';
+    resolvePage({ok:true,records:[{kind:'deces',cycle:'old',payload:{description:'ancien'}}],nextOffset:null});
+    await Promise.resolve();
+    assert.equal(stalePage.loading,true,'A late response cannot populate the previous session');
+  } finally {keys.forEach(key=>{context[key]=saved[key];});}
+}
+
+async function checkStandaloneDeathScreen() {
+  await checkOfflineCycleReplay();
+  await checkQuarantineUi();
+  const keys=['S','SID','CYCLE','LIVE','MOCK','BoanGerantParcours','GERANT_PARCOURS_ENABLED','GERANT_PARCOURS_SCREEN',
+    'GERANT_DEATH_REPORT_UI','GERANT_LOCAL_DEATH_CACHE','GERANT_LOCAL_DEATH_ERROR','GERANT_STANDALONE_DEATH_PENDING',
+    'localStorage','window','_parcoursController','_parcoursEmergencyOpen','todayISO','r'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const data=new Map();
+  let emergencyCalls=0,sequence=0,failWrites=false,loseQueueAck=false,throwQueueRead=false;
+  const storage={getItem:key=>{
+      if (throwQueueRead&&key==='boanr_death_reports_v1_SIM_F') {throwQueueRead=false;throw new Error('local acknowledgement lost');}
+      return data.has(key)?data.get(key):null;
+    },
+    setItem:(key,value)=>{
+      if(failWrites)throw new Error('quota');
+      data.set(key,value);
+      if(loseQueueAck&&key==='boanr_death_reports_v1_SIM_F'){loseQueueAck=false;throwQueueRead=true;}
+    },
+    removeItem:key=>data.delete(key)};
+  const controller=gerantParcours.createController({storage,namespace:'SIM_F',
+    createId:()=>`fixture_daily_${String(++sequence).padStart(10,'0')}`,
+    append:async()=>({ok:true}),readRemote:async()=>({ok:false})});
+  try {
+    Object.assign(context,{S:{user:'gerant',sessionToken:'SIM',fsa:{date:'2026-10-04',id:'SIM01',
+      sym:'Symptôme fictif',tra:'Soin fictif',cout:'1000',res:'En cours',bcs:'3',muq:'rose',sopLabel:'Acte',sopId:'SOP1'}},
+      SID:{fondateur:'SIM_F'},CYCLE:{initialized:true,dateDebut:'2026-10-01',numCycle:1,nbBetes:2,
+        betes:[{id:'SIM01'},{id:'SIM02'}]},LIVE:{loaded:true,beteIds:['SIM01','SIM02'],deceased:[],sold:[],incidents:[]},
+      MOCK:{betes:2},BoanGerantParcours:gerantParcours,GERANT_PARCOURS_ENABLED:true,GERANT_PARCOURS_SCREEN:null,
+      GERANT_DEATH_REPORT_UI:{open:false,form:null,error:'',saved:false},
+      GERANT_LOCAL_DEATH_CACHE:{controller:null,raw:null,cycle:'',reports:[]},GERANT_LOCAL_DEATH_ERROR:'',
+      localStorage:storage,window:{crypto:{getRandomValues:bytes=>{bytes.fill(++sequence);return bytes;}}},
+      _parcoursController:()=>controller,_parcoursEmergencyOpen:()=>{emergencyCalls++;},todayISO:()=> '2026-10-04',r:()=>{}});
+    const daily=gerantParcours.createQueue(storage,async()=>({ok:true}),'SIM_F');
+    daily.enqueue(['fixture_day_finished_01','2026-10-01#1','2026-10-04','termine','{"answers":{"water":"OUI"}}']);
+    const dailyBefore=JSON.stringify(daily.events());
+    context._deathReportOpen(true);
+    assert.equal(context.GERANT_DEATH_REPORT_UI.form.description,'Symptôme fictif');
+    const id=context.GERANT_DEATH_REPORT_UI.form.id;
+    context._deathReportInput('description','<img src=x>');
+    assert.ok(context._deathReportHtml().includes('&lt;img src=x&gt;'),'User-entered descriptions are escaped');
+    context.GERANT_DEATH_REPORT_UI.open=false;
+    context._deathReportOpen(false);
+    assert.equal(context.GERANT_DEATH_REPORT_UI.form.id,id,'A reopened draft retains its identity');
+    assert.equal(context.GERANT_DEATH_REPORT_UI.form.description,'<img src=x>');
+    assert.equal(context._deathReportSave().pending,true);
+    const state=gerantParcours.createDeathReportQueue(storage,async()=>({ok:false}),'SIM_F').read();
+    assert.equal(state.pending[0],id);
+    assert.equal(state.events[0].health.treatment,'Soin fictif');
+    assert.equal(state.events[0].health.cost,'1000');
+    assert.equal(state.events[0].health.sopId,'SOP1');
+    assert.equal(JSON.stringify(daily.events()),dailyBefore,'A completed questionnaire is not changed');
+    assert.deepEqual(Array.from(context._pendingDeathIdsForHerd()),['SIM01']);
+    assert.equal(emergencyCalls,1,'The manager is offered the RGA contact after local saving');
+    assert.match(context._deathReportHtml(),/Non transmis/,'Local storage must not be presented as a transmitted report');
+    context.GERANT_DEATH_REPORT_UI.open=false;
+    context._deathReportOpen(false);
+    context._deathReportInput('animalId','SIM02');
+    context._deathReportInput('description','Deuxième déclaration');
+    const retryId=context.GERANT_DEATH_REPORT_UI.form.id;
+    loseQueueAck=true;
+    assert.equal(context._deathReportSave().ok,false,'An uncertain local acknowledgement is not reported as saved');
+    assert.match(context._deathReportHtml(),/<option value="SIM02" selected>/,
+      'A saved animal remains selected when its local acknowledgement is lost');
+    assert.equal(context._deathReportSave().pending,true,'An identical local retry must resume despite the animal suspension');
+    const retried=gerantParcours.createDeathReportQueue(storage,async()=>({ok:false}),'SIM_F').read();
+    assert.equal(retried.events.filter(item=>item.id===retryId).length,1,'The retry retains one event with the same ID');
+    context.GERANT_DEATH_REPORT_UI.open=false;
+    context._deathReportOpen(false);
+    context.CYCLE.numCycle=2;
+    assert.equal(context._deathReportSave().ok,false,'A cycle change blocks the saved draft');
+    assert.equal(gerantParcours.createDeathReportQueue(storage,async()=>({ok:false}),'SIM_F').read().events.length,2);
+    context.CYCLE.numCycle=1;
+    data.set('boanr_death_report_draft_v1_SIM_F','invalid json');
+    context._deathReportOpen(false);
+    assert.equal(context.GERANT_DEATH_REPORT_UI.draftBlocked,true,'A corrupt draft is not replaced');
+    assert.equal(data.get('boanr_death_report_draft_v1_SIM_F'),'invalid json');
+    data.delete('boanr_death_report_draft_v1_SIM_F');
+    failWrites=true;
+    context._deathReportOpen(false);
+    assert.equal(context.GERANT_DEATH_REPORT_UI.draftBlocked,true,'A storage failure blocks reporting instead of claiming success');
+  } finally {keys.forEach(key=>{context[key]=saved[key];});}
 }
 
 async function checkGerantParcoursQueue() {
@@ -3759,6 +4281,67 @@ async function checkGerantParcoursQueue() {
   assert.throws(()=>gerantParcours.createQueue(contradictory,async()=>({ok:true})).read(),/contradictoires/);
   const full={getItem:()=>null,setItem:()=>{throw new Error('quota');}};
   assert.throws(()=>gerantParcours.createQueue(full,async()=>({ok:true})).enqueue(journalDraft),/quota/);
+
+  const report={id:'fixture_death_report_01',cycle:'2026-10-01#2',day:'2026-10-03',animalId:'SIM01',
+    description:'Problème observé',health:{treatment:'Soin donné',cost:'1000',result:'En cours',
+      bodyCondition:'3',mucosa:'rose',sopLabel:'',sopId:''}};
+  const reportSaved={};
+  const reportStorage={getItem:key=>Object.prototype.hasOwnProperty.call(reportSaved,key)?reportSaved[key]:null,
+    setItem:(key,value)=>{reportSaved[key]=value;}};
+  const daily=gerantParcours.createQueue(reportStorage,async()=>({ok:true}),'FOUNDER_A');
+  daily.enqueue(['fixture_finished_day_01','2026-10-01#2','2026-10-03','termine','{"answers":{"water":"OUI"}}']);
+  const beforeDaily=JSON.stringify(daily.events());
+  let reportOnline=false,loseReportResponse=true;
+  const confirmed=new Map(),attempted=[];
+  const reports=gerantParcours.createDeathReportQueue(reportStorage,async event=>{
+    attempted.push(event.id);
+    if (!reportOnline) return {ok:false,error:'offline'};
+    confirmed.set(event.id,event);
+    if (loseReportResponse) {loseReportResponse=false;throw new Error('response lost');}
+    return {ok:true,confirmed:true};
+  },'FOUNDER_A');
+  reports.enqueue(report);
+  reports.enqueue(report);
+  assert.equal(reports.read().pending.length,1);
+  assert.equal(JSON.stringify(daily.events()),beforeDaily,'Standalone reports never replace the daily questionnaire');
+  assert.throws(()=>reports.enqueue({...report,description:'Different'}),/déjà utilisé/);
+  assert.equal((await reports.flush(report.cycle)).error,'offline');
+  reportOnline=true;
+  assert.match((await reports.flush(report.cycle)).error,/response lost/);
+  assert.equal(reports.read().pending.length,1,'An uncertain response retains the original event');
+  assert.equal((await reports.flush(report.cycle)).sent,1);
+  assert.equal(confirmed.size,1,'Retries use the same event identity');
+  assert.ok(attempted.every(id=>id===report.id));
+  reports.enqueue({...report,id:'fixture_old_cycle_report_01',cycle:'2026-10-01#1'});
+  const differentCycle=await reports.flush(report.cycle);
+  assert.equal(differentCycle.blocked,1,'Old-cycle reports remain local instead of entering the current cycle');
+  assert.equal(reports.read().events.length,2,'Confirmed and quarantined reports survive a restart');
+  assert.deepEqual(gerantParcours.createDeathReportQueue(reportStorage,async()=>({ok:true}),'FOUNDER_A').read().events[0],report,
+    'The animal, description and health details survive a restart unchanged');
+  assert.equal(gerantParcours.createDeathReportQueue(reportStorage,async()=>({ok:true}),'FOUNDER_B').read().events.length,0);
+  assert.throws(()=>reports.enqueue({...report,id:'fixture_invalid_report_01',animalId:'__tous__'}),/invalide/);
+  assert.throws(()=>reports.enqueue({...report,id:'fixture_invalid_report_02',day:'2026-09-30'}),/antérieur/);
+  const broken=gerantParcours.createDeathReportQueue({getItem:()=>'{',setItem:()=>{throw new Error('must not erase');}},
+    async()=>({ok:true}),'FOUNDER_A');
+  assert.throws(()=>broken.read(),SyntaxError);
+  assert.throws(()=>gerantParcours.createDeathReportQueue(full,async()=>({ok:true}),'FOUNDER_A').enqueue(report),/quota/);
+  const retryState={};
+  let failLocalConfirmation=false;
+  const localFailureQueue=gerantParcours.createDeathReportQueue({
+    getItem:key=>Object.prototype.hasOwnProperty.call(retryState,key)?retryState[key]:null,
+    setItem:(key,value)=>{if(failLocalConfirmation)throw new Error('local confirmation unavailable');retryState[key]=value;}
+  },async event=>{confirmed.set(event.id,event);return {ok:true,confirmed:true};},'FOUNDER_C');
+  localFailureQueue.enqueue(report);
+  failLocalConfirmation=true;
+  assert.match((await localFailureQueue.flush(report.cycle)).error,/local confirmation unavailable/);
+  assert.equal(localFailureQueue.read().pending.length,1,'A failed local confirmation retains the event');
+  failLocalConfirmation=false;
+  assert.equal((await localFailureQueue.flush(report.cycle)).sent,1);
+  assert.equal(confirmed.size,1,'An acknowledgement retry keeps the original event identity');
+  const unconfirmed=gerantParcours.createDeathReportQueue(reportStorage,async()=>({ok:true,pending:true}),'FOUNDER_D');
+  unconfirmed.enqueue(report);
+  assert.equal((await unconfirmed.flush(report.cycle)).error,'Envoi à vérifier');
+  assert.equal(unconfirmed.read().pending.length,1,'A success-shaped pending response is not a confirmed report');
 }
 
 async function checkGerantParcoursController() {
@@ -3845,7 +4428,7 @@ async function checkParcoursIdempotencyStore() {
     else if (name==='EVAL') {
       const key=command[3], previous=command[4];
       if (values.get(key)===previous) {
-        if (command[2].indexOf("'DEL'")>=0) values.delete(key);
+        if (command[1].indexOf("'DEL'")>=0) values.delete(key);
         else values.set(key,command[5]);
         result=1;
       } else result=0;
@@ -3864,6 +4447,12 @@ async function checkParcoursIdempotencyStore() {
   assert.equal((await store.reserve(key,record,0)).state,'complete','Retrying a confirmed finish is idempotent');
   assert.equal((await store.reserve(key,{status:'pending',eventId:'event_fixture_other',row:'different-row'},0)).state,'conflict');
   assert.equal(await store.release(key,reservation.value),false,'A completed reservation cannot be released by a stale owner');
+  const second=await store.reserve('fixture-quarantine-lock',record,0);
+  const checkpoint=await store.replace('fixture-quarantine-lock',second.value,{...record,target:7});
+  assert.ok(checkpoint,'The lock owner can persist a target before writing');
+  assert.equal((await store.reserve('fixture-quarantine-lock',record,0)).state,'pending');
+  assert.equal(await store.replace('fixture-quarantine-lock',second.value,{...record,target:8}),null,'A stale owner cannot change the target');
+  assert.equal(await store.release('fixture-quarantine-lock',checkpoint),true);
 }
 
 async function checkParcoursSheetWriter() {
@@ -3928,6 +4517,31 @@ async function checkParcoursSheetWriter() {
   assert.equal(fullWrites,0);
   assert.equal((await writeParcoursProjections({...fullOptions,projections:[{...incidentProjection,values:fullIncidentRows[195]}]})).ok,true,
     'An existing row can still be acknowledged when the table is full');
+  const deathProjection={...incidentProjection,key:'death',values:['03/10/2026','SIM01','Décès à confirmer','3','Signalement','','NON']};
+  for (const invalid of [{},{range:'Incidents!A6:G200'},{values:{}},{values:[null]},
+    {majorDimension:'COLUMNS',values:[['Décès à confirmer']]},{values:[['','','','','','','',1]]}]) {
+    let writes=0;
+    const result=await writeParcoursProjections({...singleOptions,projections:[deathProjection],fetch:async(url,request)=>{
+      if(request.method==='PUT') {writes++;return {ok:true,json:async()=>({updatedRows:1})};}
+      return {ok:true,json:async()=>invalid};
+    }});
+    assert.equal(result.status,502,'An invalid incident response must not be interpreted as an empty table');
+    assert.equal(writes,0,'A malformed read cannot overwrite an existing report');
+  }
+  let duplicateWrites=0;
+  const duplicateDeath=await writeParcoursProjections({...singleOptions,projections:[deathProjection],fetch:async(url,request)=>{
+    if(request.method==='PUT') {duplicateWrites++;return {ok:true,json:async()=>({updatedRows:1})};}
+    return {ok:true,json:async()=>({values:[deathProjection.values,deathProjection.values]})};
+  }});
+  assert.equal(duplicateDeath.status,409,'Duplicate death reports require review instead of acknowledging the first');
+  assert.equal(duplicateWrites,0);
+  let emptyWrites=0;
+  const emptyDeath=await writeParcoursProjections({...singleOptions,projections:[deathProjection],fetch:async(url,request)=>{
+    if(request.method==='PUT') {emptyWrites++;return {ok:true,json:async()=>({updatedRows:1})};}
+    return {ok:true,json:async()=>({range:'Incidents!A5:G200',majorDimension:'ROWS'})};
+  }});
+  assert.equal(emptyDeath.ok,true,'A valid Google response without values represents an empty table');
+  assert.equal(emptyWrites,1);
   for (const [sheet,start,lastColumn] of [['Fiche_Quotidienne',5,'G'],['Incidents',5,'G'],['Hebdomadaire',4,'H'],['SOP_Check',4,'D']]) {
     const values=sheet==='Hebdomadaire'?['Semaine 3','3','OUI','','NON','OUI','','']
       :sheet==='Incidents'?incidentProjection.values
@@ -4177,6 +4791,8 @@ async function checkGerantRgaContact() {
     assert.ok(page.includes('href="tel:+221771234567"'));
     assert.ok(page.includes('href="https://wa.me/221781234567"'));
     assert.ok(page.includes('Appeler par téléphone') && page.includes('Appeler via WhatsApp'));
+    assert.ok(page.includes('Envoyer un message WhatsApp'),'The manager can open a message to the RGA');
+    assert.ok(page.includes('visible qu’après synchronisation'),'Offline reports must not be presented as delivered');
     assert.ok(page.includes('Dans WhatsApp, touche le téléphone pour appeler'),
       'WhatsApp opens the contact, not an automatic call');
     assert.ok(page.includes('Retour au parcours'));
@@ -4280,12 +4896,39 @@ async function checkGerantFacilityEmergency() {
   await checkGerantGuidedWeighing();
   await checkGerantGuidedCare();
   await checkGerantTextDraft();
+  await checkOfflineDeathDuringSave();
   await checkInterruptedSheetWrite();
   await checkParcoursDeathDecision();
   await checkIncidentClosure();
   await checkParcoursWeighingSetup();
   checkParcoursCycleScore();
   await checkParcoursArchiveCycleScore();
+}
+
+async function checkOfflineDeathDuringSave() {
+  const keys=['S','SID','CYCLE','LIVE','MOCK','BoanGerantParcours','GERANT_PARCOURS_ENABLED','GERANT_PARCOURS_SCREEN',
+    'GERANT_LOCAL_DEATH_CACHE','GERANT_LOCAL_DEATH_ERROR','localStorage','_parcoursController','todayISO','ONLINE','r'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const data=new Map(),storage={getItem:key=>data.has(key)?data.get(key):null,setItem:(key,value)=>data.set(key,value)};
+  const controller=gerantParcours.createController({storage,namespace:'SIM_F',createId:()=> 'fixture_offline_death_0001',
+    append:async()=>({ok:true}),readRemote:async()=>({ok:false})});
+  try {
+    Object.assign(context,{S:{user:'gerant',sessionToken:'SIM'},SID:{fondateur:'SIM_F'},
+      CYCLE:{initialized:true,dateDebut:'2026-10-01',numCycle:1,nbBetes:2,betes:[{id:'SIM01'},{id:'SIM02'}]},
+      LIVE:{loaded:false,incidents:[],deceased:[],sold:[],beteIds:[]},MOCK:{betes:2},
+      BoanGerantParcours:gerantParcours,GERANT_PARCOURS_ENABLED:true,GERANT_PARCOURS_SCREEN:null,
+      GERANT_LOCAL_DEATH_CACHE:{controller:null,raw:null,cycle:'',reports:[]},GERANT_LOCAL_DEATH_ERROR:'',
+      localStorage:storage,_parcoursController:()=>controller,todayISO:()=> '2026-10-03',ONLINE:false,r:()=>{}});
+    const info=context._parcoursScreenContext('2026-10-03');
+    const screen={context:info.key,cycle:info.cycle,day:info.day,requestedDay:info.day,animals:info.animals,
+      lastDeathPending:info.lastDeathPending,weighings:info.weighings,protocols:info.protocols,sopDue:info.sopDue,
+      weighingMethod:info.weighingMethod,answers:{},step:0,busy:false,finished:false,conflict:false,revision:0};
+    context.GERANT_PARCOURS_SCREEN=screen;
+    const answer={incident:'OUI',incidentType:'deces',incidentId:'SIM01',incidentDescription:'Déclaration fictive',incidentSeverity:'3'};
+    assert.equal((await context._parcoursScreenSave(screen,answer)).ok,true,'Saving a death report must not invalidate its own screen');
+    assert.deepEqual(Array.from(screen.animals),['SIM02'],'The screen is rebased after the durable local save');
+    assert.equal(screen.answers.incidentId,'SIM01');
+  } finally {keys.forEach(key=>{context[key]=saved[key];});}
 }
 
 async function checkInterruptedSheetWrite() {
@@ -4318,12 +4961,14 @@ async function checkInterruptedSheetWrite() {
 async function checkParcoursDeathDecision() {
   const previous={state:context.S,live:context.LIVE,sid:context.SID,read:context.readSheet,append:context.appendRow,
     write:context.sheetsProxyWriteMatrix,ready:context._sessionReady,pending:context._cycleSetupPending,clear:context._clearSheetReadCache,
-    load:context.loadLiveData,status:context.setStatusMsg,render:context.r,online:context.ONLINE,offline:context._offlineWrites,today:context.todayISO};
+    load:context.loadLiveData,status:context.setStatusMsg,render:context.r,online:context.ONLINE,offline:context._offlineWrites,today:context.todayISO,cycle:context.CYCLE};
   try {
     const incident={date:'03/10/2026',id:'SIM01',type:'Décès à confirmer',grav:'3',desc:'Déclaration fictive',act:'',clos:'NON'};
     const tabs={SIM_F:{Sante_Mortalite:[],Incidents:[[incident.date,incident.id,incident.type,incident.grav,incident.desc,'','NON']]},
       SIM_G:{Sante_Mortalite:[],Incidents:[[incident.date,incident.id,incident.type,incident.grav,incident.desc,'','NON']]}};
     context.S={user:'gerant',sending:false,msg:''};context.LIVE={incidents:[{...incident}],deceased:[]};context.SID={fondateur:'SIM_F',gerant:'SIM_G'};context.ONLINE=true;
+    context.CYCLE={dateDebut:'2026-10-01',numCycle:1};
+    context._offlineWrites=()=>[];
     context._cycleSetupPending=()=>false;context._sessionReady=async()=>true;context._clearSheetReadCache=()=>{};context.loadLiveData=async()=>{};context.setStatusMsg=message=>{context.S.msg=message;};context.r=()=>{};
     context.readSheet=async(sid,range)=>{
       const sheet=range.split('!')[0];
@@ -4337,15 +4982,34 @@ async function checkParcoursDeathDecision() {
       if (sid===failCloseSid) return {ok:false,error:'Simulated closure failure'};
       tabs[sid].Incidents[Number(match[1])-5]=Array.from(matrix[0]);return {ok:true};
     };
-    assert.equal((await context.submitParcoursDeathDecision(true)).ok,false,'Only the Founder can decide a pending death');
+    assert.equal((await context.submitParcoursDeathDecision(true)).ok,false,'The manager cannot decide a pending death');
     assert.equal(tabs.SIM_F.Sante_Mortalite.length,0);
     context.S.user='fondateur';
     context.openParcoursDeathDecision(0);
+    assert.ok(!context.S._parcoursDeathDecision,'The Founder cannot decide a pending report in this workflow');
+    context.S.user='rga';
+    context.openParcoursDeathDecision(0);
     assert.match(context._parcoursDeathActionHtml(incident,0),/Confirmer le décès/);
+    context.LIVE.incidents[0]={...incident,id:'SIM-OTHER'};
+    assert.equal((await context.submitParcoursDeathDecision(true)).ok,false,'A refreshed list must not redirect a decision to another animal');
+    assert.equal(tabs.SIM_F.Sante_Mortalite.length,0);
+    context.LIVE.incidents[0]={...incident};
+    context.openParcoursDeathDecision(0);
+    const mirrorIncident=tabs.SIM_G.Incidents.pop();
+    assert.equal((await context.submitParcoursDeathDecision(true)).ok,false,'Both incident copies must be available before deciding');
+    assert.equal(tabs.SIM_F.Sante_Mortalite.length,0);
+    tabs.SIM_G.Incidents.push(mirrorIncident,mirrorIncident.slice());
+    assert.equal((await context.submitParcoursDeathDecision(true)).ok,false,'Duplicate incidents require manual verification');
+    assert.equal(tabs.SIM_F.Sante_Mortalite.length,0);
+    tabs.SIM_G.Incidents.pop();
+    context._offlineWrites=()=>[{sid:'SIM_F',range:'Sante_Mortalite!A:K',vals:[incident.date,incident.id,'','','','','OUI']}];
+    assert.equal((await context.submitParcoursDeathDecision(false)).ok,false,'A queued confirmation cannot be reversed');
+    context._offlineWrites=()=>[];
     await context.submitParcoursDeathDecision(true);
     assert.equal(tabs.SIM_F.Sante_Mortalite.length,1);
     assert.equal(tabs.SIM_G.Sante_Mortalite.length,1);
-    assert.equal(tabs.SIM_F.Sante_Mortalite[0][6],'OUI','Only a Founder confirmation records mortality');
+    assert.equal(tabs.SIM_F.Sante_Mortalite[0][6],'OUI','An RGA confirmation records mortality');
+    assert.match(tabs.SIM_F.Incidents[0][5],/par la RGA/);
     assert.equal(tabs.SIM_F.Incidents[0][6],'OUI');
     assert.match(tabs.SIM_F.Incidents[0][5],/Décès confirmé/);
     let rereads=0;
@@ -4376,10 +5040,38 @@ async function checkParcoursDeathDecision() {
     assert.match(tabs.SIM_F.Incidents[1][5],/non confirmé/);
     assert.deepEqual(gerantParcours.pendingDeathAnimalIds(context.LIVE.incidents,[]),[],
       'A rejected and closed declaration restores the animal to active tasks');
+
+    const partial={date:'06/10/2026',id:'SIM03',type:'Décès à confirmer',grav:'3',desc:'Signalement partiel',act:'',clos:'NON'};
+    for (const sid of ['SIM_F','SIM_G']) tabs[sid].Incidents.push([partial.date,partial.id,partial.type,partial.grav,partial.desc,'','NON']);
+    tabs.SIM_F.Sante_Mortalite.push([partial.date,partial.id,'Décès confirmé','','','','OUI']);
+    context.LIVE.incidents.push({...partial});
+    context.openParcoursDeathDecision(2);
+    assert.equal((await context.submitParcoursDeathDecision(false)).ok,false,'A partial confirmation cannot be reversed as a refusal');
+    assert.equal(tabs.SIM_F.Incidents[2][6],'NON');
+    assert.equal((await context.submitParcoursDeathDecision(true)).ok,true,'The existing confirmation can be resumed');
+    assert.equal(tabs.SIM_F.Sante_Mortalite.length,2,'Resuming does not duplicate the founder death row');
+
+    const refused={date:'07/10/2026',id:'SIM04',type:'Décès à confirmer',grav:'3',desc:'Refus partiel',act:'',clos:'NON'};
+    for (const sid of ['SIM_F','SIM_G']) tabs[sid].Incidents.push([refused.date,refused.id,refused.type,refused.grav,refused.desc,'','NON']);
+    tabs.SIM_G.Incidents[3][5]='Décès non confirmé le 07/10/2026 par la RGA; bête réintégrée';
+    tabs.SIM_G.Incidents[3][6]='OUI';
+    context.LIVE.incidents.push({...refused});
+    context.openParcoursDeathDecision(3);
+    assert.equal((await context.submitParcoursDeathDecision(true)).ok,false,'A partial refusal cannot be reversed as a confirmation');
+    assert.equal(tabs.SIM_F.Sante_Mortalite.length,2);
+    const newCycleAnimal={date:'08/10/2026',id:'SIM05',type:'Décès à confirmer',grav:'3',desc:'Nouvelle déclaration',act:'',clos:'NON'};
+    for (const sid of ['SIM_F','SIM_G']) {
+      tabs[sid].Incidents.push([newCycleAnimal.date,newCycleAnimal.id,newCycleAnimal.type,newCycleAnimal.grav,newCycleAnimal.desc,'','NON']);
+      tabs[sid].Sante_Mortalite.push(['01/09/2026',newCycleAnimal.id,'Ancien cycle','','','','OUI']);
+    }
+    context.LIVE.incidents.push({...newCycleAnimal});
+    context.openParcoursDeathDecision(4);
+    assert.equal((await context.submitParcoursDeathDecision(false)).ok,true,'A death from an older cycle does not block a refusal');
   } finally {
     context.S=previous.state;context.LIVE=previous.live;context.SID=previous.sid;context.readSheet=previous.read;context.appendRow=previous.append;context.ONLINE=previous.online;context._offlineWrites=previous.offline;
     context.sheetsProxyWriteMatrix=previous.write;context._sessionReady=previous.ready;context._cycleSetupPending=previous.pending;
     context._clearSheetReadCache=previous.clear;context.loadLiveData=previous.load;context.setStatusMsg=previous.status;context.r=previous.render;context.todayISO=previous.today;
+    context.CYCLE=previous.cycle;
   }
 }
 
@@ -4453,7 +5145,7 @@ async function checkParcoursWeighingSetup() {
     clear:context._clearSheetReadCache,load:context.loadLiveData,status:context.setStatusMsg,monitor:context._parcoursMonitorReload,render:context.r,
     enabled:context.GERANT_PARCOURS_ENABLED,controller:context._parcoursController,service:context.BoanGerantParcours,today:context.todayISO,
     sid:context.SID,read:context.readSheet,write:context.sheetsProxyWriteMatrix,offline:context._offlineWrites,pending:context._cycleSetupPending,
-    queue:context._configAppSyncQueue,weighing:context.WEIGHING_UI,currentTime:context._currentDakarTime};
+    queue:context._configAppSyncQueue,weighing:context.WEIGHING_UI,currentTime:context._currentDakarTime,storage:context.localStorage};
   try {
     context.S={user:'fondateur',sending:false,sessionToken:'SIM'};context.SID={fondateur:'SIM-F'};
     context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,peseeMethode:''};
@@ -4561,7 +5253,8 @@ async function checkParcoursWeighingSetup() {
     assert.equal(screen.weighingMethod,'');
     context.CYCLE.dateDebut='2026-10-01';
 
-    context.GERANT_PARCOURS_ENABLED=true;context._parcoursController=()=>({});
+    context.GERANT_PARCOURS_ENABLED=true;context.localStorage={getItem:()=>null};
+    context._parcoursController=()=>({loadLocal:()=>({journal:{days:{},conflicts:[]},pendingEvents:[]})});
     context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,peseeFreq:30};
     context.LIVE={loaded:true,source:'cache',beteIds:['SIM01'],incidents:[],deceased:[]};
     context.GERANT_PARCOURS_SCREEN={cycle:'2026-10-01#1',day:'2026-10-03',animals:['SIM01'],answers:{
@@ -4586,6 +5279,7 @@ async function checkParcoursWeighingSetup() {
     context._parcoursScreenCurrent=previous.current;context._parcoursScreenSave=previous.save;context._syncConfigApp=previous.sync;context.lsSet=previous.lsSet;
     context._clearSheetReadCache=previous.clear;context.loadLiveData=previous.load;context.setStatusMsg=previous.status;context._parcoursMonitorReload=previous.monitor;context.r=previous.render;
     context.GERANT_PARCOURS_ENABLED=previous.enabled;context._parcoursController=previous.controller;context.BoanGerantParcours=previous.service;context.todayISO=previous.today;
+    context.localStorage=previous.storage;
     context.SID=previous.sid;context.readSheet=previous.read;context.sheetsProxyWriteMatrix=previous.write;context._offlineWrites=previous.offline;
     context._cycleSetupPending=previous.pending;context._configAppSyncQueue=previous.queue;
     context.WEIGHING_UI=previous.weighing;context._currentDakarTime=previous.currentTime;
@@ -4839,7 +5533,7 @@ async function checkGerantGuidedCare() {
 
 async function checkGerantTextDraft() {
   const keys=['GERANT_PARCOURS_SCREEN','BoanGerantParcours','S','ONLINE','localStorage','document',
-    '_parcoursScreenCurrent','_parcoursScreenSave'];
+    '_parcoursScreenCurrent','_parcoursScreenSave','_parcoursEmergencyOpen','_parcoursScreenSync','loadLiveData','r'];
   const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
   const storage=new Map(),status={textContent:''};
   let saveResult={ok:false,error:'Journal indisponible'},saves=0;
@@ -4878,6 +5572,26 @@ async function checkGerantTextDraft() {
     assert.equal((await context._parcoursScreenTextAnswer('incidentDescription','Blessure à la patte')).ok,true);
     assert.equal(storage.size,0,'A confirmed local answer removes its intermediate draft');
     assert.equal(screen.answers.incidentDescription,'Blessure à la patte');
+    let emergencyCount=0;
+    context._parcoursEmergencyOpen=()=>{emergencyCount++;};
+    screen=makeScreen();screen.answers.incidentType='deces';context.GERANT_PARCOURS_SCREEN=screen;
+    saveResult={ok:false,error:'Journal indisponible'};
+    assert.equal((await context._parcoursScreenTextAnswer('incidentDescription','Signalement fictif')).ok,false);
+    assert.equal(emergencyCount,0,'A failed save is not presented as a completed declaration');
+    saveResult={ok:true};
+    assert.equal((await context._parcoursScreenTextAnswer('incidentDescription','Signalement fictif')).ok,true);
+    assert.equal(emergencyCount,1,'A locally saved death report offers RGA contact even offline');
+    let reloads=0;
+    context.ONLINE=true;context.r=()=>{};context.loadLiveData=async()=>{reloads++;};
+    context._parcoursScreenSync=async()=>({ok:true,pending:1});
+    assert.equal((await context._parcoursScreenTextAnswer('incidentDescription','Signalement fictif')).pending,true);
+    assert.equal(reloads,0,'A pending projection must not close the questionnaire');
+    assert.match(screen.error,/Envoi à vérifier/);
+    context._parcoursScreenSync=async()=>({ok:true,pending:0});
+    screen.syncing=true;
+    assert.equal((await context._parcoursScreenTextAnswer('incidentDescription','Signalement fictif')).pending,true);
+    assert.equal(reloads,0,'An in-flight follow-up sync must not be interrupted by closing the screen');
+    context.ONLINE=false;
     const weekly={context:'SIM_F|2026-10-01#1|2026-10-02',day:'2026-10-02',cycle:'2026-10-01#1',
       animals:['SIM01','SIM02'],answers:{...answers,incident:'NON',weeklyFeed:'OUI',weeklyIncidents:'OUI'},
       weighings:[],protocols:[],sopDue:false};
@@ -5357,6 +6071,7 @@ async function checkGerantDailyInventory() {
   let outbound=0;
   const inventoryQueue=vm.createContext({
     ONLINE:false,SID:{fondateur:'F',gerant:'G'},TABLE_RANGES:{Stock_Nourriture:{start:5,end:500}},
+    _offlineCycleScoped:()=>true,
     _enqueueOfflineWrite:(sid,range,vals)=>{const item={id:'inventory-queued',sid,range,vals};queue.push(item);return item;},
     _offlinePendingResult:(item,error)=>({ok:true,pending:true,err:error}),
     _sessionReady:async()=>true,
@@ -5373,7 +6088,7 @@ async function checkGerantDailyInventory() {
   assert.equal((await inventoryQueue.appendRow('F','Stock_Nourriture!A:G',['03/10/2026','Ripas',0,'','','','INVENTAIRE_SOIR'])).pending,true);
   assert.equal(outbound,0);
   inventoryQueue.ONLINE=true;
-  assert.equal((await inventoryQueue._replayOfflineWrite(queue[0])).ok,true);
+  assert.equal((await inventoryQueue._replayOfflineWrite(queue[0],false,false,true)).ok,true);
   assert.equal(outbound,1);
   assert.equal(queue.length,0);
 }
@@ -5593,7 +6308,7 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');

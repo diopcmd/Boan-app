@@ -9,6 +9,7 @@ import commercialHistory from './commercial-history.cjs';
 import treasuryLedger from '../services/treasury-ledger.js';
 import idempotencyModule from './parcours-idempotency.cjs';
 import financialLockModule from './financial-lock.cjs';
+import quarantineModule from './parcours-quarantine.cjs';
 
 const {parseEntry:parseParcoursEntry,parsePendingDeathEntry:parsePendingDeathEntry}=projectionModule;
 const {writeProjections:writeParcoursProjections}=sheetWriterModule;
@@ -437,7 +438,8 @@ export default async function handler(req, res) {
   }
 
   if (['read', 'readCommercialHistory', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid', 'ensureCycleFicheGrid', 'appendParcoursJournal', 'readRgaContact',
-    'ensureTreasury', 'readTreasury', 'appendTreasuryEvents', 'readTreasuryAssignments', 'appendTreasuryAssignments', 'readFounderSavings', 'appendFounderSavings'].indexOf(action) === -1) {
+    'ensureTreasury', 'readTreasury', 'appendTreasuryEvents', 'readTreasuryAssignments', 'appendTreasuryAssignments', 'readFounderSavings', 'appendFounderSavings',
+    'saveParcoursQuarantine', 'readParcoursQuarantine'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
 
@@ -464,6 +466,82 @@ export default async function handler(req, res) {
 
   try {
     let response, responseData;
+
+    if (action==='saveParcoursQuarantine' || action==='readParcoursQuarantine') {
+      const options={sid:sid,fetch:fetch,headers:headers};
+      let result;
+      if (action==='readParcoursQuarantine') {
+        result=await quarantineModule.list(options,values);
+      } else {
+        if (values.cycle) {
+          const managerSid=process.env.SID_GERANT;
+          if (!managerSid) return res.status(503).json({ok:false,error:'Cycle impossible à vérifier; copie non transmise'});
+          let cycles;
+          try {
+            cycles=await Promise.all([sid,managerSid].filter(function(target,index,all){return all.indexOf(target)===index;})
+              .map(function(target){return readInternalSheetRows(target,'Config_Cycle!A1:S1',headers);}));
+          } catch (error) {
+            return res.status(502).json({ok:false,error:'Cycle impossible à vérifier; copie non transmise'});
+          }
+          const keys=cycles.map(function(rows){
+            const row=rows[0],day=row&&projectionModule.normalizeSheetDay(row[0]),number=row&&Number(row[18]||1);
+            return day&&Number.isInteger(number)&&number>=1&&number<=999999?day+'#'+number:'';
+          });
+          if (keys.some(function(key){return !key||key!==keys[0];})) {
+            return res.status(409).json({ok:false,error:'Cycles illisibles ou différents; copie non transmise'});
+          }
+          if (values.cycle===keys[0]) {
+            return res.status(409).json({ok:false,error:'Cette saisie appartient au cycle actuel; copie en quarantaine refusée'});
+          }
+        }
+        try {
+          const directConfig=process.env.UPSTASH_REDIS_REST_URL||process.env.UPSTASH_REDIS_REST_TOKEN;
+          options.store=createIdempotencyStore({
+            url:directConfig?process.env.UPSTASH_REDIS_REST_URL:process.env.KV_REST_API_URL,
+            token:directConfig?process.env.UPSTASH_REDIS_REST_TOKEN:process.env.KV_REST_API_TOKEN,
+            fetch:fetch
+          });
+        } catch (error) {
+          return res.status(503).json({ok:false,error:'Protection indisponible; aucune copie en quarantaine'});
+        }
+        options.fingerprintKey=process.env.SESSION_SECRET;
+        result=await quarantineModule.save(options,values);
+      }
+      return res.status(result.status||200).json(result);
+    }
+
+    if (normalizeRole(sessionPayload.role)==='gerant' && (action==='write'||action==='batchUpdateValues')) {
+      const ranges=action==='write'?[range]:(data||[]).map(function(item){return item.range;});
+      const incidentRows=ranges.filter(function(item){return extractSheetName(item)==='Incidents';}).map(function(item){
+        const match=/^Incidents!A(\d+)(?::[A-Z]+\d+)?$/.exec(item);
+        return match?Number(match[1]):null;
+      });
+      if (incidentRows.some(function(row){return row===null;})||new Set(incidentRows).size!==incidentRows.length) {
+        return res.status(400).json({ok:false,error:'Plages d’incidents répétées ou invalides'});
+      }
+      let existingRows;
+      try {
+        existingRows=await Promise.all(incidentRows.map(async function(row){
+          const url=`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Incidents!A${row}:G${row}?valueRenderOption=UNFORMATTED_VALUE`;
+          const readResponse=await fetch(url,{headers});
+          const result=await readResponse.json();
+          const expectedRange=new RegExp("^'?Incidents'?!A"+row+":G"+row+"$");
+          if (!readResponse.ok||!result||result.error||typeof result.range!=='string'||!expectedRange.test(result.range)
+            ||(result.majorDimension!==undefined&&result.majorDimension!=='ROWS')
+            ||(result.values!==undefined&&(!Array.isArray(result.values)||result.values.length>1
+              ||result.values.some(function(value){return !Array.isArray(value)||value.length>7
+                ||value.some(function(cell){return !['string','number','boolean'].includes(typeof cell);});})))) {
+            throw new Error('Lecture des incidents impossible');
+          }
+          return result.values&&result.values[0]||[];
+        }));
+      } catch (error) {
+        return res.status(502).json({ok:false,error:'Incident existant impossible à vérifier; aucune écriture effectuée'});
+      }
+      if (existingRows.some(function(row){return String(row[2]||'').trim().toLowerCase()==='décès à confirmer';})) {
+        return res.status(403).json({ok:false,error:'Ce signalement de décès doit être traité par la RGA'});
+      }
+    }
 
     if (action === 'ensureHistoryGrid') {
       const result = await ensureHistoryGridCapacity(sid, [{ range, values: [] }], headers);
@@ -595,6 +673,26 @@ export default async function handler(req, res) {
         try { projections=parsePendingDeathEntry(event); }
         catch (error) { return res.status(400).json({ok:false,error:error.message||'Signalement incomplet'}); }
       }
+      {
+        const managerSid=process.env.SID_GERANT;
+        if (!managerSid) return res.status(503).json({ok:false,error:'Classeur du gérant non configuré; réponses conservées sur le téléphone'});
+        const cycleParts=/^(\d{4}-\d{2}-\d{2})#([1-9]\d{0,5})$/.exec(event[1]);
+        let cycles;
+        try {
+          cycles=await Promise.all([sid,managerSid].filter(function(target,index,all){return all.indexOf(target)===index;})
+            .map(function(target){return readInternalSheetRows(target,'Config_Cycle!A1:S1',headers);}));
+        } catch (error) {
+          return res.status(502).json({ok:false,error:'Cycle impossible à vérifier; réponses conservées sur le téléphone'});
+        }
+        if (cycles.some(function(rows){
+          const row=rows[0];
+          return !Array.isArray(row)||!projectionModule.normalizeSheetDay(row[0])
+            ||!Number.isInteger(Number(row[18]||1))||Number(row[18]||1)<1;
+        })) return res.status(502).json({ok:false,error:'Cycle illisible; réponses conservées sur le téléphone'});
+        if (cycles.some(function(rows){
+          return !cycleParts||projectionModule.normalizeSheetDay(rows[0][0])!==cycleParts[1]||Number(rows[0][18]||1)!==Number(cycleParts[2]);
+        })) return res.status(409).json({ok:false,error:'Le cycle a changé ou les classeurs diffèrent; réponses conservées sur le téléphone, prévenir la direction'});
+      }
       const serializedRow=JSON.stringify(event);
       const journalReadUrl=`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Parcours_Gerant!A1:E50000?valueRenderOption=UNFORMATTED_VALUE`;
       let journalRows;
@@ -694,6 +792,17 @@ export default async function handler(req, res) {
           if (setup.ok) return res.status(200).json({ok:true,values:[]});
         }
         return res.status(502).json({ ok:false, error:'Lecture Google Sheets impossible' });
+      }
+      if (['Incidents','Sante_Mortalite'].indexOf(parts[0])>=0
+        && ((responseData.majorDimension!==undefined&&responseData.majorDimension!=='ROWS')
+          || (responseData.range!==undefined&&(typeof responseData.range!=='string'
+            ||responseData.range.replace(/^'([^']+)'!/,'$1!').split('!')[0]!==parts[0]
+            ||(/^[^!]+![A-Z]+\d+:[A-Z]+\d+$/.test(range)
+              &&responseData.range.replace(/^'([^']+)'!/,'$1!')!==range)))
+          || (responseData.values===undefined&&(typeof responseData.range!=='string'||!responseData.range))
+          || (responseData.values!==undefined&&(!Array.isArray(responseData.values)
+            ||responseData.values.some(function(row){return !Array.isArray(row);}))))) {
+        return res.status(502).json({ok:false,error:'Lecture des incidents ou décès invalide'});
       }
       return res.status(200).json({
         ok: true,
@@ -1171,6 +1280,9 @@ function canWriteDataValues(role, sheet, values) {
   }
   if(role!=='gerant') return true;
   if(!Array.isArray(row)) return false;
+  if(sheet==='Sante_Mortalite' && String(row[6]||'').trim().toUpperCase()==='OUI') return false;
+  if(sheet==='Incidents' && String(row[2]||'').trim().toLowerCase()==='décès à confirmer'
+    && String(row[6]||'').trim().toUpperCase()==='OUI') return false;
   function onlyColumns(columns){
     return row.every(function(value,index){
       return columns.indexOf(index)>=0||value===''||value===null||value===undefined;
@@ -1191,7 +1303,7 @@ function canWriteDataValues(role, sheet, values) {
   if(sheet==='KPI_Mensuels') {
     if(!/^\d{2}\/\d{2}\/\d{4}$/.test(String(row[0]||''))) return false;
     if(row[1]==='DECES') {
-      return Number(row[8])===1&&row[10]==='APPELER FONDATEUR'&&onlyColumns([0,1,8,10]);
+      return false;
     }
     if(row[1]!==''&&row[1]!==null&&row[1]!==undefined) return false;
     if((Number(row[8])===0||Number(row[8])===1)
@@ -1274,6 +1386,18 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
     return ['gerant','fondateur'].indexOf(role) >= 0 && String(sid) === String(process.env.SID_FONDATEUR)
       && range === 'Contacts_Refs!A4:N500'
       ? {ok:true} : {ok:false,err:'Accès au contact RGA non autorisé'};
+  }
+
+  if (action === 'saveParcoursQuarantine') {
+    return ['gerant','fondateur'].indexOf(role)>=0 && String(sid)===String(process.env.SID_FONDATEUR)
+      && range==='Quarantaine_Parcours!A:D'
+      && quarantineModule.validate(extra.values,[String(process.env.SID_FONDATEUR||''),String(process.env.SID_GERANT||'')])
+      ? {ok:true} : {ok:false,err:'Copie en quarantaine non autorisée ou invalide'};
+  }
+  if (action === 'readParcoursQuarantine') {
+    return role==='fondateur' && String(sid)===String(process.env.SID_FONDATEUR)
+      && range==='Quarantaine_Parcours!A:D' && Number.isInteger(extra.values) && extra.values>=0
+      ? {ok:true} : {ok:false,err:'Lecture de la quarantaine réservée au Fondateur'};
   }
 
   if (action === 'appendParcoursJournal') {

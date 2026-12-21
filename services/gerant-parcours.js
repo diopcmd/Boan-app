@@ -505,7 +505,9 @@
     if (answers.incident!=='OUI') return null;
     var typeLabels={sante:'Bête malade ou blessée',absente:'Bête absente',deces:'Décès à confirmer',eau:'Eau',aliment:'Alimentation',materiel:'Enclos ou matériel',autre:'Autre problème'};
     if (!typeLabels[answers.incidentType] || !['1','2','3'].includes(answers.incidentSeverity)
-      || typeof answers.incidentDescription!=='string' || !answers.incidentDescription.trim()) {
+      || typeof answers.incidentDescription!=='string' || !answers.incidentDescription.trim()
+      || (answers.incidentType==='deces'&&(typeof answers.incidentId!=='string'
+        || !answers.incidentId.trim()||answers.incidentId.trim()==='__tous__'))) {
       throw new RangeError('Incident incomplet');
     }
     return [
@@ -828,12 +830,14 @@
     }
 
     function loadLocal() {
+      var pendingEvents=queue.read();
       if (lastRemote) {
         var merged = mergeRemote(lastRemote);
         merged.confirmed = false;
+        merged.pendingEvents = pendingEvents;
         return merged;
       }
-      return {journal:readJournal(queue.events()),confirmed:false,pending:queue.read().length,
+      return {journal:readJournal(queue.events()),confirmed:false,pending:pendingEvents.length,pendingEvents:pendingEvents,
         error:'Journal partagé non vérifié'};
     }
 
@@ -851,6 +855,94 @@
     }
 
     return {saveDraft:saveDraft,saveUnknown:saveUnknown,saveFinished:saveFinished,load:load,loadLocal:loadLocal,flush:function(cycle){ cycleStart(cycle); return queue.flush(cycle); }};
+  }
+
+  function createDeathReportQueue(storage, send, namespace) {
+    if (!storage || typeof storage.getItem!=='function' || typeof storage.setItem!=='function'
+      || typeof send!=='function' || typeof namespace!=='string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(namespace)) {
+      throw new TypeError('File des signalements invalide');
+    }
+    var key='boanr_death_reports_v1_'+namespace,flushing=null;
+    function validate(report) {
+      if (!report || typeof report!=='object' || Array.isArray(report)
+        || typeof report.id!=='string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(report.id)
+        || typeof report.cycle!=='string' || typeof report.day!=='string'
+        || typeof report.animalId!=='string' || !report.animalId.trim() || report.animalId.length>128
+        || report.animalId.trim()==='__tous__'
+        || typeof report.description!=='string' || !report.description.trim() || report.description.length>500
+        || !report.health || typeof report.health!=='object' || Array.isArray(report.health)) {
+        throw new Error('Signalement invalide');
+      }
+      var start=cycleStart(report.cycle);
+      parseDay(report.day);
+      if (report.day<start) throw new Error('Signalement antérieur au cycle');
+      var allowed=['treatment','cost','result','bodyCondition','mucosa','sopLabel','sopId'];
+      if (Object.keys(report.health).some(function(field){return allowed.indexOf(field)<0;})
+        || allowed.some(function(field){
+          return typeof report.health[field]!=='string'||report.health[field].length>500;
+        }) || JSON.stringify(report).length>12000) throw new Error('Détails du signalement invalides');
+    }
+    function readState() {
+      var raw=storage.getItem(key);
+      if (raw===null) return {events:[],pending:[]};
+      var state=JSON.parse(raw);
+      if (!state || !Array.isArray(state.events) || !Array.isArray(state.pending)) throw new Error('File des signalements illisible');
+      var ids=Object.create(null);
+      state.events.forEach(function(report){
+        validate(report);
+        if (ids[report.id]) throw new Error('Signalements locaux en double');
+        ids[report.id]=true;
+      });
+      var pendingIds=Object.create(null);
+      state.pending.forEach(function(id){
+        if (typeof id!=='string'||!ids[id]||pendingIds[id]) throw new Error('File des signalements incohérente');
+        pendingIds[id]=true;
+      });
+      return state;
+    }
+    function writeState(state) {
+      var raw=JSON.stringify(state);
+      storage.setItem(key,raw);
+      if (storage.getItem(key)!==raw) throw new Error('Enregistrement local du signalement impossible');
+    }
+    function enqueue(report) {
+      validate(report);
+      var state=readState(),serialized=JSON.stringify(report);
+      var existing=state.events.filter(function(item){return item.id===report.id;})[0];
+      if (existing) {
+        if (JSON.stringify(existing)!==serialized) throw new Error('Identifiant de signalement déjà utilisé');
+        return;
+      }
+      state.events.push(JSON.parse(serialized));
+      state.pending.push(report.id);
+      writeState(state);
+    }
+    function flush(activeCycle) {
+      cycleStart(activeCycle);
+      if (flushing) return flushing;
+      var sent=0;
+      function next() {
+        var state=readState();
+        var report=state.events.filter(function(item){
+          return item.cycle===activeCycle&&state.pending.indexOf(item.id)>=0;
+        })[0];
+        if (!report) return {sent:sent,pending:state.pending.length,blocked:state.pending.length};
+        return Promise.resolve().then(function(){return send(JSON.parse(JSON.stringify(report)));}).then(function(result){
+          if (!result||result.ok!==true||result.confirmed!==true) return {sent:sent,pending:readState().pending.length,error:result&&result.error||'Envoi à vérifier'};
+          var current=readState();
+          current.pending=current.pending.filter(function(id){return id!==report.id;});
+          writeState(current);
+          sent++;
+          return next();
+        });
+      }
+      flushing=Promise.resolve().then(next).then(function(result){flushing=null;return result;},function(error){
+        flushing=null;
+        return {sent:sent,error:error&&error.message||'Envoi à vérifier'};
+      });
+      return flushing;
+    }
+    return {read:readState,enqueue:enqueue,flush:flush};
   }
 
   return {
@@ -883,6 +975,7 @@
     scoreThrough: scoreThrough,
     readJournal: readJournal,
     createQueue: createQueue,
+    createDeathReportQueue: createDeathReportQueue,
     createController: createController
   };
 });

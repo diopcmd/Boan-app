@@ -60,6 +60,7 @@ async function checkCommercialRouting() {
     saleRows:merged.concat([['02/01/2027','SIM-C']])}),[{start:'2027-01-02',end:'2027-01-03'}],
     'Preserved sales from a previous cycle must not introduce phantom animals');
   rows.F.Config_Cycle=[cycleRow];
+  rows.G={Config_Cycle:[cycleRow.slice()]};
 
   const api=fs.readFileSync(path.join(__dirname,'..','api','sheets.js'),'utf8');
   const source=api.replace(/^import .*;\r?\n/gm,'').replace('export default async function handler','async function handler');
