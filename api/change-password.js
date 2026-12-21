@@ -42,91 +42,97 @@ export default async function handler(req, res) {
   if (newLogin && (typeof newLogin !== 'string' || newLogin.length > 64 || !/^[a-z0-9_]{3,}$/.test(newLogin))) return res.status(400).json({ error: 'Identifiant invalide (3 à 64 caractères, minuscules/chiffres/_)' });
   if (typeof founderPassword !== 'string' || !founderPassword || founderPassword.length > 1024) return res.status(400).json({ error: 'Mot de passe fondateur requis ou trop long' });
 
+  let writeStarted = false;
   try {
     const token = await getGoogleToken();
     const SID_FONDATEUR = process.env.SID_FONDATEUR;
+    if (!token || !SID_FONDATEUR) {
+      return res.status(503).json({ error: 'Service des accès indisponible ; aucune modification effectuée' });
+    }
     const sheetEnc = encodeURIComponent('Config_Passwords');
+    const sheetUrl = `https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}/values/${sheetEnc}!A:D`;
+    const headers = { Authorization: `Bearer ${token}` };
+    const writeHeaders = { ...headers, 'Content-Type': 'application/json' };
 
-    // 3. Re-vérifier le mot de passe fondateur (env + override Config_Passwords si défini)
-    var founderExpected = process.env.PWD_FONDATEUR || '';
-    var founderPasswordIsOverride = false;
-    try {
-      const founderReadRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}/values/${sheetEnc}!A:D`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const founderReadData = await founderReadRes.json();
-      const founderRows = (founderReadData.values || []).filter(r => r[0] && r[0] !== 'role');
-      const founderOverride = founderRows.find(r => r[0] === 'fondateur');
-      if (founderOverride && founderOverride[1]) {
-        founderExpected = founderOverride[1];
-        founderPasswordIsOverride = true;
+    async function readRows() {
+      const response = await fetch(sheetUrl, { headers });
+      const result = await response.json();
+      if (!response.ok || !result || result.error
+        || (result.values !== undefined && (!Array.isArray(result.values) || result.values.some(row => !Array.isArray(row))))) {
+        throw new Error('Lecture des accès impossible');
       }
-    } catch(e) {
-      // Fallback silencieux sur variable d'environnement
+      return result.values || [];
     }
 
-    const _fpMatch = verifyPassword(founderPassword, founderExpected, founderPasswordIsOverride);
-    if (!_fpMatch) {
+    const metaRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}?fields=sheets.properties.title`, { headers });
+    const meta = await metaRes.json();
+    if (!metaRes.ok || !meta || meta.error || !Array.isArray(meta.sheets)
+      || meta.sheets.some(s => !s || !s.properties || typeof s.properties.title !== 'string')) {
+      return res.status(502).json({ error: 'Vérification des accès impossible ; aucune modification effectuée' });
+    }
+    const sheetExists = meta.sheets.some(s => s.properties.title === 'Config_Passwords');
+    let rows = sheetExists ? await readRows() : [];
+    const founderOverrides = rows.filter(row => row[0] === 'fondateur');
+    if (founderOverrides.length > 1) {
+      return res.status(409).json({ error: 'Accès fondateur en double ; vérification manuelle nécessaire' });
+    }
+    const founderOverride = founderOverrides[0];
+    const founderExpected = founderOverride && founderOverride[1] ? founderOverride[1] : process.env.PWD_FONDATEUR || '';
+    if (!founderExpected || !verifyPassword(founderPassword, founderExpected, !!(founderOverride && founderOverride[1]))) {
       return res.status(401).json({ error: 'Mot de passe fondateur incorrect' });
     }
 
-    // Auto-créer la feuille Config_Passwords si absente
-    const metaRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}?fields=sheets.properties.title`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const meta = await metaRes.json();
-    const sheets = (meta.sheets || []).map(s => s.properties.title);
-    if (!sheets.includes('Config_Passwords')) {
-      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}:batchUpdate`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    if (!sheetExists) {
+      writeStarted = true;
+      const createRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}:batchUpdate`, {
+        method: 'POST', headers: writeHeaders,
         body: JSON.stringify({ requests: [{ addSheet: { properties: { title: 'Config_Passwords' } } }] }),
       });
-      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}/values/${sheetEnc}!A1:D1?valueInputOption=USER_ENTERED`, {
-        method: 'PUT',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      const created = await createRes.json();
+      if (!createRes.ok || !created || created.error) throw new Error('Création de la feuille impossible');
+      const headerRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}/values/${sheetEnc}!A1:D1?valueInputOption=RAW`, {
+        method: 'PUT', headers: writeHeaders,
         body: JSON.stringify({ values: [['role', 'pwd_hash', 'updated_at', 'login_override']] }),
       });
+      const headerResult = await headerRes.json();
+      if (!headerRes.ok || !headerResult || headerResult.error) throw new Error('Création de l’en-tête impossible');
+      rows = await readRows();
     }
 
-    // Lire les overrides existants
-    const readRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}/values/${sheetEnc}!A:D`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const readData = await readRes.json();
-    const rows = (readData.values || []).filter(r => r[0] !== 'role');
-
-    let targetSheetRow = -1;
-    let existingPwdHash = '';
-    let existingLoginOverride = '';
-    rows.forEach((row, i) => {
-      if (row[0] === normalizedRole) {
-        targetSheetRow = i + 2; // +1 index base-1, +1 en-tête
-        existingPwdHash = row[1] || '';
-        existingLoginOverride = row[3] || '';
-      }
-    });
+    const matchingRows = rows.map((row, index) => ({ row, index })).filter(item => item.row[0] === normalizedRole);
+    if (matchingRows.length > 1) {
+      return res.status(409).json({ error: 'Accès en double ; vérification manuelle nécessaire' });
+    }
+    const existing = matchingRows[0];
+    const targetSheetRow = existing ? existing.index + 1 : -1;
+    const existingPwdHash = existing ? existing.row[1] || '' : '';
+    const existingLoginOverride = existing ? existing.row[3] || '' : '';
 
     const timestamp = new Date().toISOString();
     const pwdEncoded = newPassword ? hashPassword(newPassword) : existingPwdHash;
     const loginOverride = newLogin !== undefined ? newLogin : existingLoginOverride;
     const rowData = [normalizedRole, pwdEncoded, timestamp, loginOverride];
 
+    writeStarted = true;
+    let writeRes;
     if (targetSheetRow >= 0) {
-      // Mise à jour ligne existante (PUT exact)
-      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}/values/${sheetEnc}!A${targetSheetRow}:D${targetSheetRow}?valueInputOption=USER_ENTERED`, {
+      writeRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}/values/${sheetEnc}!A${targetSheetRow}:D${targetSheetRow}?valueInputOption=RAW`, {
         method: 'PUT',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: writeHeaders,
         body: JSON.stringify({ values: [rowData] }),
       });
     } else {
-      // Nouvelle ligne — append correct (pas de double :append)
-      // ⚠️ La range et :append sont deux segments séparés dans l'URL
-      await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}/values/${sheetEnc}!A:D:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`, {
+      writeRes = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SID_FONDATEUR}/values/${sheetEnc}!A:D:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: writeHeaders,
         body: JSON.stringify({ values: [rowData] }),
       });
+    }
+    const writeResult = await writeRes.json();
+    if (!writeRes.ok || !writeResult || writeResult.error) throw new Error('Écriture des accès non confirmée');
+    const confirmedRows = (await readRows()).filter(row => row[0] === normalizedRole);
+    if (confirmedRows.length !== 1 || rowData.some((value, index) => String(confirmedRows[0][index] || '') !== String(value))) {
+      throw new Error('Relecture des accès non concordante');
     }
 
     const parts = [];
@@ -135,7 +141,9 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, message: `${normalizedRole} : ${parts.join(' + ')}` });
 
   } catch (e) {
-    return res.status(500).json({ error: 'Erreur interne de mise à jour des accès' });
+    return res.status(502).json({ error: writeStarted
+      ? 'Modification non confirmée ; vérifie les accès avant de réessayer'
+      : 'Service des accès indisponible ; aucune modification effectuée' });
   }
 }
 

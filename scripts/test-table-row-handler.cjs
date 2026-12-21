@@ -23,7 +23,8 @@ async function main() {
   const redis=new Map(),sheets={F:{Incidents:[],Contacts_Refs:[]},G:{Incidents:[],Contacts_Refs:[]}};
   const cycles={F:Array(19).fill(''),G:Array(19).fill('')};
   cycles.F[0]=cycles.G[0]='2026-10-01';cycles.F[18]=cycles.G[18]='1';
-  let writes=0,loseNextResponse=false,holdNextClear=false,clearStartedResolve=null,clearGatePromise=null;
+  let writes=0,loseNextResponse=false,loseNextConfigResponse=false,tamperNextConfigWrite=false,lastConfigRanges=[],
+    holdNextClear=false,clearStartedResolve=null,clearGatePromise=null;
   const source=fs.readFileSync(path.join(__dirname,'..','api','sheets.js'),'utf8')
     .replace(/^import .*;\r?\n/gm,'').replace('export default async function handler','async function handler');
   const context=vm.createContext({
@@ -53,11 +54,30 @@ async function main() {
       const match=String(url).match(/spreadsheets\/([^/]+)\/values\/([^?]+)/);
       if (String(url).includes('/values:batchUpdate')) {
         const updates=JSON.parse(request.body).data||[];
+        if (updates.some(update=>String(update.range).startsWith('Config_App!'))) {
+          lastConfigRanges=updates.map(update=>update.range);
+        }
         updates.forEach(update=>{
           const target=String(update.range||'').split('!')[0];
           if (target==='Config_Cycle') cycles[decodeURIComponent(String(url).match(/spreadsheets\/([^/]+)/)[1])]=update.values[0];
-          if (target==='Config_App') sheets[decodeURIComponent(String(url).match(/spreadsheets\/([^/]+)/)[1])].Config_App=update.values;
+          if (target==='Config_App') {
+            const workbook=sheets[decodeURIComponent(String(url).match(/spreadsheets\/([^/]+)/)[1])];
+            const matchRow=/^Config_App!A(\d+):B\1$/.exec(update.range);
+            if (matchRow) {
+              const rows=workbook.Config_App||(workbook.Config_App=[]),index=Number(matchRow[1])-1;
+              while (rows.length<=index) rows.push([]);
+              rows[index]=update.values[0];
+            } else workbook.Config_App=update.values;
+          }
         });
+        if (tamperNextConfigWrite&&updates.some(update=>String(update.range).startsWith('Config_App!'))) {
+          tamperNextConfigWrite=false;
+          sheets.F.Config_App.find(row=>row[0]==='cycleDebut')[1]='"2026-10-04"';
+        }
+        if (loseNextConfigResponse&&updates.some(update=>update.range.startsWith('Config_App!'))) {
+          loseNextConfigResponse=false;
+          throw new Error('simulated lost configuration response');
+        }
         return {ok:true,json:async()=>({totalUpdatedRows:updates.length})};
       }
       if (String(url).endsWith(':clear')) {
@@ -76,6 +96,7 @@ async function main() {
       }
       if (sheet==='Config_Cycle') return {ok:true,json:async()=>({range:range,values:[cycles[sid]]})};
       const table=sheets[sid][sheet]||(sheets[sid][sheet]=[]);
+      if (range==='Config_App!A:B') return {ok:true,json:async()=>({range:range,values:table})};
       const matchRange=range.match(/!A(\d+):[A-Z]+(\d+)?$/);
       assert.ok(matchRange,'Unexpected simulated range: '+range);
       const start=Number(matchRange[1]),end=Number(matchRange[2]||start);
@@ -146,6 +167,61 @@ async function main() {
       body:Object.assign({sid:'F'},body)},response);
     return {status:status,body:bodyResult};
   }
+  const configBefore=[['known','"old"'],['custom','"preserved"']];
+  sheets.F.Config_App=configBefore.map(row=>row.slice());
+  const syncBody={action:'syncConfigApp',range:'Config_App!A:B',values:[['known','"new"']],
+    expectedConfigApp:configBefore,baselineConfigApp:configBefore,baselineLocalConfigApp:[['known','"old"']]};
+  assert.equal((await callAction('gerant',syncBody)).status,403);
+  assert.equal((await callAction('fondateur',syncBody)).status,200,'A matching snapshot can update the configuration');
+  assert.equal(sheets.F.Config_App[0][1],'"new"');
+  assert.equal(sheets.F.Config_App[1][1],'"preserved"','Unknown configuration keys are preserved');
+  assert.deepEqual(lastConfigRanges,['Config_App!A1:B1'],'Unrelated rows are not rewritten');
+  assert.equal((await callAction('fondateur',syncBody)).status,409,'A stale snapshot cannot overwrite a concurrent change');
+  const configAfter=sheets.F.Config_App.map(row=>row.slice());
+  loseNextConfigResponse=true;
+  const interrupted={...syncBody,values:[['known','"later"']],expectedConfigApp:configAfter,
+    baselineConfigApp:configAfter,baselineLocalConfigApp:[['known','"new"']]};
+  assert.equal((await callAction('fondateur',interrupted)).status,503,'A lost response is not reported as success');
+  assert.equal((await callAction('fondateur',interrupted)).status,409,'A lost response does not permit a stale retry');
+  assert.equal((await callAction('fondateur',{...interrupted,
+    expectedConfigApp:sheets.F.Config_App.map(row=>row.slice())})).status,200,'A fresh read allows safe confirmation');
+  const baseline=[['objectif','100'],['ration','"ancienne"']];
+  const localBaseline=baseline.map(row=>row.slice());
+  sheets.F.Config_App=[['objectif',120],['ration','"ancienne"']];
+  const merged=await callAction('fondateur',{action:'syncConfigApp',range:'Config_App!A:B',
+    values:[['objectif','100'],['ration','"nouvelle"']],expectedConfigApp:sheets.F.Config_App.map(row=>row.slice()),
+    baselineConfigApp:baseline,baselineLocalConfigApp:localBaseline});
+  assert.equal(merged.status,200,'Independent changes merge even when the local objective is stale');
+  assert.equal(sheets.F.Config_App[0][1],120,'The other device’s objective remains unchanged');
+  assert.equal(sheets.F.Config_App[1][1],'"nouvelle"');
+  assert.deepEqual(JSON.parse(JSON.stringify(merged.body.baselineRows)),
+    [['objectif','100'],['ration','"nouvelle"']],'A skipped stale value must not advance its baseline');
+  const afterMerge=sheets.F.Config_App.map(row=>row.slice());
+  assert.equal((await callAction('fondateur',{action:'syncConfigApp',range:'Config_App!A:B',
+    values:[['objectif','130'],['ration','"nouvelle"']],expectedConfigApp:afterMerge,
+    baselineConfigApp:merged.body.baselineRows,baselineLocalConfigApp:[['objectif','100'],['ration','"nouvelle"']]})).status,409,
+    'Editing the previously skipped stale value still detects the conflict');
+  assert.deepEqual(sheets.F.Config_App,afterMerge,'A conflicting setting causes no partial update');
+  const sameValue=await callAction('fondateur',{action:'syncConfigApp',range:'Config_App!A:B',
+    values:[['objectif','120'],['ration','"nouvelle"']],expectedConfigApp:afterMerge,
+    baselineConfigApp:merged.body.baselineRows,baselineLocalConfigApp:[['objectif','100'],['ration','"nouvelle"']]});
+  assert.equal(sameValue.status,200,'An independently selected identical value can be confirmed');
+  const shared=[['gmqCible','1'],['poidsCible','400']];
+  sheets.F.Config_App=shared.map(row=>row.slice());
+  const rgaSync={action:'syncConfigApp',range:'Config_App!A:B',values:[['gmqCible','2'],['poidsCible','400']],
+    expectedConfigApp:shared,baselineConfigApp:shared,baselineLocalConfigApp:shared};
+  assert.equal((await callAction('rga',rgaSync)).status,200,'The RGA can merge permitted objective updates');
+  assert.equal((await callAction('rga',{...rgaSync,values:[['cycleDebut','"2026-10-01"']]})).status,403,
+    'The RGA cannot use objective sync to update other settings');
+  const founderMerge=await callAction('fondateur',{...rgaSync,values:[['gmqCible','1'],['poidsCible','450']],
+    expectedConfigApp:sheets.F.Config_App.map(row=>row.slice())});
+  assert.equal(founderMerge.status,200,'The Founder’s independent change merges after an RGA update');
+  assert.equal(sheets.F.Config_App[0][1],'2');
+  assert.equal(sheets.F.Config_App[1][1],'450');
+  sheets.F.Config_App=[['known','a'],['known','b']];
+  assert.equal((await callAction('fondateur',{...syncBody,expectedConfigApp:sheets.F.Config_App})).status,400,
+    'Duplicate configuration keys require explicit review');
+  sheets.F.Config_App=[];
   assert.equal((await callAction('fondateur',{action:'write',range:'Contacts_Refs!A4:N4',
     values:contacts('SIM-A')})).status,200,'Existing contact rows remain editable');
   const writesBeforeEmptyUpdate=writes;
@@ -233,8 +309,17 @@ async function main() {
   assert.equal((await callAction('fondateur',{action:'batchUpdateValues',
     data:[{range:'Config_App!A1',values:[['cycleDebut','2026-10-05']]}]})).status,409,
     'Config_App cannot be written outside the active transition');
-  const configWrite=await callAction('fondateur',{action:'batchUpdateValues',cycleTransitionId:transitionId,
-    data:[{range:'Config_App!A1',values:configAppValues}]});
+  tamperNextConfigWrite=true;
+  const transitionBaseline=sheets.F.Config_App.map(row=>row.slice());
+  assert.equal((await callAction('fondateur',{action:'syncConfigApp',range:'Config_App!A:B',
+    cycleTransitionId:transitionId,values:configAppValues,baselineConfigApp:transitionBaseline,
+    baselineLocalConfigApp:[],expectedConfigApp:sheets.F.Config_App.map(row=>row.slice())})).status,409,
+    'A mismatched readback does not confirm the configuration');
+  assert.equal((await call('fondateur','Incidents!A:G',incident,'fixture-transition-bad-readback','2026-10-05#1')).status,409,
+    'A mismatched readback keeps the cycle transition locked');
+  const configWrite=await callAction('fondateur',{action:'syncConfigApp',range:'Config_App!A:B',
+    cycleTransitionId:transitionId,values:configAppValues,baselineConfigApp:transitionBaseline,
+    baselineLocalConfigApp:[],expectedConfigApp:sheets.F.Config_App.map(row=>row.slice())});
   assert.equal(configWrite.status,200,JSON.stringify(configWrite.body));
   assert.equal((await call('fondateur','Incidents!A:G',incident,'fixture-transition-released','2026-10-05#1')).status,200,
     'The final Config_App write releases the transition lock');

@@ -112,6 +112,21 @@ body.light .rga-call-copy span,body.light .rga-emergency-hint{color:#557755}
 .treasury-card h3{margin:0 0 9px;font-size:14px;color:#d9eed9}
 .treasury-label{font-size:11px;color:#91ad91}
 .treasury-value{font-size:20px;font-weight:800;margin:3px 0 7px;overflow-wrap:anywhere}
+.treasury-summary{margin:12px 0 16px}
+.treasury-summary-header{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.treasury-summary-header h3{font-size:15px;color:#d9eed9}
+.treasury-summary-header span{font-size:12px;color:#a8c4a8}
+.treasury-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.treasury-summary-grid .treasury-card{padding:16px}
+.treasury-summary-grid .treasury-label{font-size:12px;line-height:1.4}
+.treasury-summary-grid .treasury-value{font-size:clamp(17px,4.5vw,21px);line-height:1.2;margin:7px 0 0}
+.treasury-summary-grid .treasury-note{margin-top:8px;font-size:12px}
+.treasury-summary-primary{grid-column:1/-1;background:linear-gradient(135deg,#1d3a20,#142714);border-color:#3a633e}
+.treasury-summary-primary .treasury-value{font-size:clamp(23px,6vw,28px)}
+.treasury-summary-primary .treasury-action{margin-top:12px}
+.treasury-summary .treasury-negative{color:#ff9b8c}
+.treasury-summary .treasury-positive{color:#a7df9c}
+@media(max-width:330px){.treasury-summary-grid{grid-template-columns:minmax(0,1fr)}}
 .treasury-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:9px;align-items:end}
 .treasury-form label{display:block;font-size:11px;color:#aac0aa}
 .treasury-form input,.treasury-form select,.treasury-form textarea{width:100%;margin-top:4px;padding:10px;border:1px solid #385938;border-radius:8px;background:#0d1b0d;color:#eef6ee;font:inherit;min-height:42px}
@@ -128,6 +143,11 @@ body.light .rga-call-copy span,body.light .rga-emergency-hint{color:#557755}
 body.light .treasury-card{background:#f7fbf7;border-color:#cddfcd}
 body.light .treasury-card h3{color:#1d3c1d}
 body.light .treasury-label,body.light .treasury-note,body.light .treasury-form label{color:#496649}
+body.light .treasury-summary-header h3{color:#1d3c1d}
+body.light .treasury-summary-header span{color:#496649}
+body.light .treasury-summary-primary{background:linear-gradient(135deg,#e4f2e4,#f7fbf7);border-color:#a9cba9}
+body.light .treasury-summary .treasury-negative{color:#a33126}
+body.light .treasury-summary .treasury-positive{color:#226529}
 body.light .treasury-form input,body.light .treasury-form select,body.light .treasury-form textarea{background:#fff;color:#1a2e1a;border-color:#b7cbb7}
 body.light .treasury-table th,body.light .treasury-table td{border-color:#d5e2d5}
 .stab{padding:6px 13px;border-radius:16px;font-size:12px;cursor:pointer;border:1px solid #2a4a2a;color:#88aa88;background:linear-gradient(180deg,rgba(26,46,26,.7),rgba(13,22,13,.9));box-shadow:inset 0 1px 0 rgba(160,200,160,.06)}
@@ -5268,9 +5288,7 @@ function _parcoursScreenPage() {
           :'<p>Appel classique indisponible : numéro absent ou invalide.</p>')
         +(whatsapp?'<a class="rga-call" href="https://wa.me/'+whatsapp+'" target="_blank" rel="noopener noreferrer" aria-describedby="rga-whatsapp-help">'
           +'<span class="rga-call-icon" aria-hidden="true">&#9742;</span><span class="rga-call-copy"><strong>Appeler via WhatsApp</strong><span>+'+whatsapp+'</span></span><span aria-hidden="true">&#8250;</span></a>'
-          +'<p class="rga-emergency-hint" id="rga-whatsapp-help">Dans WhatsApp, touche le téléphone pour appeler. Internet nécessaire.</p>'
-          +'<a class="rga-call" href="https://wa.me/'+whatsapp+'" target="_blank" rel="noopener noreferrer">'
-          +'<span class="rga-call-icon" aria-hidden="true">&#9993;</span><span class="rga-call-copy"><strong>Envoyer un message WhatsApp</strong><span>+'+whatsapp+'</span></span><span aria-hidden="true">&#8250;</span></a>':'')
+          +'<p class="rga-emergency-hint" id="rga-whatsapp-help">Dans WhatsApp, touche le téléphone pour appeler. Internet nécessaire.</p>':'')
         : (!rgaState.loading ? '<div class="al al-o">Numéro RGA indisponible. Appelle la direction et demande le contact RGA dans les livrables.</div>' : ''))
       +'<div class="rga-emergency-footer">'
       +(!rgaState.loading && (rgaState.error || !phone && !whatsapp)
@@ -6260,6 +6278,13 @@ function loadLiveData() {
           } else LIVE._weighingMethodConfirmed=null;
         }
 
+        if (['fondateur','rga'].indexOf(S.user)>=0&&SID.fondateur===sidFondateur
+          &&Array.isArray(appRowsBySid[0])&&LIVE._readWarnings.indexOf('Config_App!A:B')<0
+          &&!_cycleSetupPending()) {
+          if (!_configAppBaselineSave(sidFondateur,appRowsBySid[0],_configAppRows())) {
+            console.error('[configuration] Référence locale impossible à sauvegarder');
+          }
+        }
         lsSet('cycle', CYCLE);
       }).catch(function() { /* Sheets inaccessible → garder CYCLE local existant */ });
 
@@ -7765,7 +7790,11 @@ function _submitActual(type) {
       if (type==='bilan')  CYCLE._lastBilanSem  = String(S.fb.sem || calcSemaine());
       lsSet('cycle', CYCLE);
       // Attendre que Config_App soit mis à jour avant de recharger (évite race condition step1)
-      _syncConfigApp().then(function(){ loadLiveData(); if(type==='marche'){ setTimeout(function(){ loadPrix(true); }, 400); setTimeout(function(){ loadAlimPrix(true); }, 500); } });
+      _syncConfigApp().then(function(configResult){
+        if (!configResult||configResult.ok!==true) return;
+        loadLiveData();
+        if(type==='marche'){ setTimeout(function(){ loadPrix(true); }, 400); setTimeout(function(){ loadAlimPrix(true); }, 500); }
+      });
       // Reset formulaire après soumission réussie
       var td = todayISO();
       if(type==='fiche') S.fi={date:td,nb:'',nourris:'',eau:'',enclos:'',incident:''};
@@ -7817,13 +7846,9 @@ function _submitActual(type) {
 // Écrit les variables étendues dans l'onglet Config_App (format clé-valeur)
 // L'onglet est créé automatiquement s'il n'existe pas encore
 var _configAppSyncQueue = Promise.resolve();
-function _syncConfigAppOnce(cycleTransitionId) {
-  if (!SID.fondateur) return Promise.resolve({ok:false, error:'Aucun SID fondateur configuré'});
-  if (S.user !== 'fondateur') return Promise.resolve({ok:true,skipped:true});
-  return _sessionReady().then(function(sessionReady) {
-    if (!sessionReady) return {ok:false, error:'Session invalide'};
-    var sid = SID.fondateur;
-    var rows = [
+var _configAppBaselineErrors = {};
+function _configAppRows() {
+  return [
       ['alimentTypes',  JSON.stringify(CYCLE.alimentTypes   || [])],
       ['lastFicheDate', JSON.stringify(CYCLE._lastFicheDate  || '')],
       ['lastSopDate',   JSON.stringify(CYCLE._lastSopDate    || '')],
@@ -7854,7 +7879,80 @@ function _syncConfigAppOnce(cycleTransitionId) {
       ['gonogo',           JSON.stringify(CYCLE.gonogo             || {})],
       ['sopProtocol',      JSON.stringify(CYCLE.sopProtocol        || null)],
       ['sopResetAt',       JSON.stringify(CYCLE._sopResetAt        || '')]
-    ];
+  ];
+}
+
+function _configAppBaselineRead(sid,transitionId) {
+  try {
+    var pinned=transitionId?lsGet('_configAppTransitionBaseline'):null;
+    if ((!pinned||pinned.transitionId!==transitionId||pinned.sid!==sid)
+      &&_configAppBaselineErrors[encodeURIComponent(sid)+'_'+S.user]) return null;
+    var baseline=pinned&&pinned.transitionId===transitionId&&pinned.sid===sid
+      ?pinned.baseline:JSON.parse(sessionStorage.getItem('boanr_config_baseline_'+encodeURIComponent(sid)+'_'+S.user)||'null');
+    return baseline&&Array.isArray(baseline.remote)&&Array.isArray(baseline.local)?baseline:null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function _configAppBaselineSave(sid,remote,local) {
+  var key=encodeURIComponent(sid)+'_'+S.user;
+  try {
+    sessionStorage.setItem('boanr_config_baseline_'+key,JSON.stringify({remote:remote,local:local}));
+    delete _configAppBaselineErrors[key];
+    return true;
+  } catch (error) {
+    _configAppBaselineErrors[key]=true;
+    return false;
+  }
+}
+
+function _configAppPinTransitionBaseline(sid,transitionId) {
+  var pinned=lsGet('_configAppTransitionBaseline');
+  if (pinned&&pinned.sid===sid&&pinned.transitionId===transitionId) return true;
+  var baseline=_configAppBaselineRead(sid);
+  if (!baseline) {
+    if (CYCLE.initialized) return false;
+    baseline={remote:[],local:[]};
+  }
+  return lsSet('_configAppTransitionBaseline',{sid:sid,transitionId:transitionId,baseline:baseline});
+}
+
+function _syncConfigObjectives(updates) {
+  var sid=SID.fondateur,baseline=_configAppBaselineRead(sid);
+  if (!baseline) return Promise.resolve({ok:false,error:'Référence des objectifs absente. Recharge les données avant de synchroniser.'});
+  var rows=Object.keys(updates).map(function(key){return [key,JSON.stringify(updates[key])];});
+  if (rows.some(function(row){return typeof row[1]!=='string';})) {
+    return Promise.resolve({ok:false,error:'Objectifs à synchroniser invalides'});
+  }
+  return readSheet(sid,'Config_App!A:B',{force:true}).then(function(existing){
+    if (!Array.isArray(existing)) return {ok:false,error:'Configuration existante impossible à lire'};
+    if (S.user!=='rga'||SID.fondateur!==sid) return {ok:false,error:'Session modifiée pendant la synchronisation'};
+    return sheetsProxy('syncConfigApp',sid,'Config_App!A:B',rows,{
+      expectedConfigApp:existing,baselineConfigApp:baseline.remote,baselineLocalConfigApp:baseline.local
+    }).then(function(result){
+      if (!result||result.ok!==true) return result||{ok:false,error:'Objectifs non confirmés'};
+      if (S.user!=='rga'||SID.fondateur!==sid) return {ok:false,error:'Objectifs écrits ; session modifiée, recharge avant de continuer'};
+      var local=baseline.local.map(function(row){return row.slice();});
+      rows.forEach(function(row){
+        var index=local.findIndex(function(previous){return previous[0]===row[0];});
+        if (index<0) local.push(row); else local[index]=row;
+      });
+      if (!Array.isArray(result.baselineRows)||!_configAppBaselineSave(sid,result.baselineRows,local)) {
+        return {ok:false,error:'Objectifs écrits, mais référence locale non sauvegardée. Recharge avant de continuer.'};
+      }
+      return {ok:true};
+    });
+  }).catch(function(error){return {ok:false,error:error&&error.message||'Synchronisation des objectifs échouée'};});
+}
+
+function _syncConfigAppOnce(cycleTransitionId) {
+  if (!SID.fondateur) return Promise.resolve({ok:false, error:'Aucun SID fondateur configuré'});
+  if (S.user !== 'fondateur') return Promise.resolve({ok:true,skipped:true});
+  return _sessionReady().then(function(sessionReady) {
+    if (!sessionReady) return {ok:false, error:'Session invalide'};
+    var sid = SID.fondateur;
+    var rows = _configAppRows();
     // Créer l'onglet Config_App uniquement si pas encore confirmé ce cycle (optim : évite 1 appel Sheets inutile à chaque enregistrement)
     var ensureConfigApp = Promise.resolve();
     if (!_configAppTabOk) {
@@ -7866,6 +7964,7 @@ function _syncConfigAppOnce(cycleTransitionId) {
     var expectedMethod=JSON.parse(methodRow[1]);
     return ensureConfigApp.then(function(){
       return readSheet(sid,'Config_App!A:B',{force:true}).then(function(existing){
+        if (!Array.isArray(existing)) return {ok:false,error:'Configuration existante impossible à lire'};
         if (S.user!=='fondateur' || SID.fondateur!==sid || normalizeCycleDate(CYCLE.dateDebut)!==expectedMethod.dateDebut
           || Number(CYCLE.numCycle||1)!==Number(expectedMethod.numCycle)) {
           return {ok:false,error:'Cycle modifié pendant la synchronisation'};
@@ -7881,17 +7980,24 @@ function _syncConfigAppOnce(cycleTransitionId) {
           LIVE._weighingMethodConfirmed={key:_parcoursMethodKey(),method:savedMethod};
           lsSet('cycle',CYCLE);
         }
-        var transitionExtra=cycleTransitionId?{cycleTransitionId:cycleTransitionId}:undefined;
-        return sheetsProxyClear(sid, 'Config_App!A1:B200',transitionExtra).then(function(clearResult){
-          if (!clearResult || clearResult.ok === false) {
-            return {ok:false, error:clearResult && (clearResult.error || clearResult.err) || 'Effacement Config_App échoué'};
+        var baseline=_configAppBaselineRead(sid,cycleTransitionId);
+        if (!baseline) {
+          if (existing.length) return {ok:false,error:'Référence de configuration absente. Recharge les données avant de synchroniser.'};
+          baseline={remote:[],local:[]};
+        }
+        var syncExtra={expectedConfigApp:existing,baselineConfigApp:baseline.remote,baselineLocalConfigApp:baseline.local};
+        if (cycleTransitionId) syncExtra.cycleTransitionId=cycleTransitionId;
+        return sheetsProxy('syncConfigApp',sid,'Config_App!A:B',rows,syncExtra).then(function(writeResult){
+          if (!writeResult || writeResult.ok !== true) {
+            return {ok:false, error:writeResult && (writeResult.error || writeResult.err) || 'Ecriture Config_App échouée'};
           }
-          return sheetsProxyWriteMatrix(sid, 'Config_App!A1', rows,transitionExtra).then(function(writeResult){
-            if (!writeResult || writeResult.ok === false) {
-              return {ok:false, error:writeResult && (writeResult.error || writeResult.err) || 'Ecriture Config_App échouée'};
-            }
-            return {ok:true};
-          });
+          if (S.user!=='fondateur'||SID.fondateur!==sid) {
+            return {ok:false,error:'Configuration écrite ; session modifiée, recharge avant de continuer'};
+          }
+          if (!Array.isArray(writeResult.baselineRows)||!_configAppBaselineSave(sid,writeResult.baselineRows,rows)) {
+            return {ok:false,error:'Configuration écrite, mais référence locale non sauvegardée. Recharge avant de continuer.'};
+          }
+          return {ok:true};
         });
       });
     });
@@ -7904,7 +8010,12 @@ function _syncConfigApp(cycleTransitionId) {
   }, function(){
     return _syncConfigAppOnce(cycleTransitionId);
   });
-  return _configAppSyncQueue;
+  return _configAppSyncQueue.then(function(result){
+    if ((!result||result.ok!==true)&&S.user==='fondateur') {
+      setStatusMsg('err:Configuration non synchronisée — '+(result&&(result.error||result.err)||'vérification nécessaire'));
+    }
+    return result;
+  });
 }
 
 // ── SYNC CONFIG_CYCLE → SHEETS (fondateur/rga uniquement) ──
@@ -9881,7 +9992,7 @@ function pwdMgrVerifyFounder() {
     S._pwdMgrError = '';
     r();
   })
-  .catch(function(){ S._pwdMgrError = 'Erreur réseau'; r(); });
+  .catch(function(){ S._pwdMgrError = 'Modification non confirmée : vérifie les accès avant de réessayer.'; r(); });
 }
 
 function pwdMgrSelectRole(role) {
@@ -10881,6 +10992,13 @@ function saveCycle(archiveConfirmed){
   }
   var validationError = _cycleSaveValidationError(MODAL.data);
   if (validationError) { S.msg = 'err:'+validationError; r(); return; }
+  var pendingConfig=lsGet('_cycleConfigPending'),pendingTransition=lsGet('_cycleTransitionPending');
+  var transitionId=(pendingTransition&&pendingTransition.transitionId)||(pendingConfig&&pendingConfig.transitionId)||_parcoursCreateId();
+  if (!_configAppPinTransitionBaseline(SID.fondateur,transitionId)) {
+    S.msg='err:Référence de configuration indisponible. Recharge les données avant de démarrer le cycle.';
+    r();
+    return;
+  }
   // Résoudre les races custom avant sauvegarde
   if (MODAL.data.betes) {
     MODAL.data.betes = MODAL.data.betes.map(function(b){
@@ -10966,7 +11084,6 @@ function saveCycle(archiveConfirmed){
     }
     _archivesToConfirm.push(_prevCycleSnap);
     var transitionPending=lsGet('_cycleTransitionPending');
-    var transitionId=transitionPending&&transitionPending.transitionId||_parcoursCreateId();
     var nextCycle=transitionPending&&transitionPending.cycle
       ?transitionPending.cycle:Object.assign({},CYCLE,MODAL.data,{initialized:true});
     nextCycle.dateDebut=normalizeCycleDate(nextCycle.dateDebut||todayISO())||todayISO();
@@ -11045,7 +11162,7 @@ function saveCycle(archiveConfirmed){
   lsSet('cycle', CYCLE);
   // Conserver la configuration jusqu'à confirmation de l'écriture distante.
   var activeCycleTransition=lsGet('_cycleTransitionPending');
-  var cycleTransitionId=activeCycleTransition&&activeCycleTransition.transitionId||_parcoursCreateId();
+  var cycleTransitionId=activeCycleTransition&&activeCycleTransition.transitionId||transitionId;
   lsSet('_cycleConfigPending', {cycle:CYCLE,stage:'config',transitionId:cycleTransitionId});
   MOCK.betes = CYCLE.nbBetes || MOCK.betes;
   MOCK.sem = 1; // Nouveau cycle démarre à la semaine 1
@@ -13357,20 +13474,22 @@ function _treasuryRender() {
       cycleOpening=_treasuryCycleOpening(state.events,state.assignments,normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle||1);
     }
     catch(error) { cycleExpensesError=error.message||'Dépenses du cycle indisponibles'; }
-    html+='<div class="treasury-grid">'
-      +'<div class="treasury-card"><div class="treasury-label">Ventes encaissées − dépenses du cycle</div>'
-      +(cycleCash?'<div class="treasury-value" style="color:'+(cycleCash.balance>=0?'#71bd74':'#ff8b7b')+'">'+_treasuryMoney(cycleCash.balance)+'</div>'
+    html+='<section class="treasury-summary" aria-labelledby="treasury-summary-title">'
+      +'<div class="treasury-summary-header"><h3 id="treasury-summary-title">Vue d’ensemble financière</h3><span>Budget du mois : '+_escHtml(month)+'</span></div>'
+      +'<div class="treasury-summary-grid">'
+      +'<div class="treasury-card treasury-summary-primary"><div class="treasury-label">Ventes encaissées − dépenses du cycle</div>'
+      +(cycleCash?'<div class="treasury-value '+(cycleCash.balance>=0?'treasury-positive':'treasury-negative')+'">'+_treasuryMoney(cycleCash.balance)+'</div>'
         +'<div class="treasury-note">Ventes : '+_treasuryMoney(cycleCash.sales)+' · Dépenses : '+_treasuryMoney(cycleCash.expenses)+'<br>Hors capital et épargne</div>'
         :'<div class="treasury-value">—</div><div class="treasury-note" role="status">'+_escHtml(cycleSnapshot.error)+'</div>')
-      +'<button class="treasury-action" style="margin-top:8px" onclick="_loadTreasuryLedger(true)" '+(state.loading||state.busy?'disabled':'')+'>Actualiser les mouvements</button></div>'
+      +'<button type="button" class="treasury-action" onclick="_loadTreasuryLedger(true)" '+(state.loading||state.busy?'disabled':'')+'>Actualiser les mouvements</button></div>'
       +'<div class="treasury-card"><div class="treasury-label">Dotations du mois</div><div class="treasury-value">'+_treasuryMoney(monthState.budgetTotal)+'</div></div>'
       +'<div class="treasury-card"><div class="treasury-label">Dépenses enregistrées · cycle</div>'
-      +(cycleExpenses!==null?'<div class="treasury-value" style="color:#ff9b8c">'+_treasuryMoney(cycleExpenses)+'</div>'
+      +(cycleExpenses!==null?'<div class="treasury-value treasury-negative">'+_treasuryMoney(cycleExpenses)+'</div>'
         +(cycleOpening?'<div class="treasury-note">Dont ouverture rattachée : '+_treasuryMoney(cycleOpening)+'</div>':'')
         :'<div class="treasury-value">—</div><div class="treasury-note" role="status">'+_escHtml(cycleExpensesError)+'</div>')+'</div>'
-      +'<div class="treasury-card"><div class="treasury-label">Disponible dans les postes</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.available-monthState.poolBalance)+'</div></div>'
-      +'<div class="treasury-card"><div class="treasury-label">Pool commun disponible</div><div class="treasury-value" style="color:#a7df9c">'+_treasuryMoney(monthState.poolBalance)+'</div></div>'
-      +'</div>';
+      +'<div class="treasury-card"><div class="treasury-label">Disponible dans les postes</div><div class="treasury-value treasury-positive">'+_treasuryMoney(monthState.available-monthState.poolBalance)+'</div></div>'
+      +'<div class="treasury-card"><div class="treasury-label">Pool commun disponible</div><div class="treasury-value treasury-positive">'+_treasuryMoney(monthState.poolBalance)+'</div></div>'
+      +'</div></section>';
     html+='<details class="treasury-card" style="margin-bottom:12px" ontoggle="TREASURY_LEDGER_STATE.envelopesOpen=this.open"'+(state.envelopesOpen?' open':'')+'>'
       +'<summary style="cursor:pointer;font-weight:700">Suivi des enveloppes · '+month+'</summary>'
       +'<div class="treasury-note" style="margin-top:5px">Mois par mois · FCFA</div>'
@@ -14410,7 +14529,7 @@ function _sopReset(){
   CYCLE.sopProtocol = null;
   CYCLE._sopResetAt = todayISO(); // filtre tous les actes SOP antérieurs à ce jour
   lsSet('cycle', CYCLE);
-  // Persister le reset dans Config_App via _syncConfigApp (PUT atomique — efface les anciennes lignes)
+  // Persister le reset dans Config_App via la synchronisation partagée.
   _syncConfigApp().catch(function(){});
   S._sopEd = null;
   _syncSopProtocol();
@@ -14691,8 +14810,11 @@ function saveObjectifs(){
   };
   var configSync=S.user==='fondateur'
     ? _syncConfigApp()
-    : sheetsProxy('updateObjectives',SID.fondateur,'',null,{updates:objectiveUpdates});
-  Promise.all([configSync, _syncCycle(), _syncSopProtocol()]).then(function(results){
+    : _syncConfigObjectives(objectiveUpdates);
+  configSync.then(function(configResult){
+    if (!configResult||configResult.ok!==true) return [configResult||{ok:false,error:'Configuration non confirmée'}];
+    return Promise.all([_syncCycle(), _syncSopProtocol()]);
+  }).then(function(results){
     var failed = (results||[]).filter(function(result){ return !result || result.ok === false; });
     if (failed.length) {
       setStatusMsg('err:Erreur lors de l\'enregistrement (' + (failed[0].error||'Sheets') + ')', 4000);

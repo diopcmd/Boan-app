@@ -357,6 +357,12 @@ const context = vm.createContext({
   GERANT_PARCOURS_SCORE_START: '2026-12-13',
   _parcoursMethodRevision: 0,
   _configAppSyncQueue: Promise.resolve(),
+  _configAppBaselineErrors: {},
+  sessionStorage: (()=>{const values=new Map();return {
+    getItem:key=>values.has(key)?values.get(key):null,
+    setItem:(key,value)=>values.set(key,value),
+    removeItem:key=>values.delete(key)
+  };})(),
   _nowDakar: () => ({year:2026,month:12,day:13,hour:12,minute:0,weekday:0}),
   BoanWeightEstimation: weightEstimation,
   GERANT_LOCAL_DEATH_CACHE:{controller:null,raw:null,cycle:'',reports:[]},
@@ -374,7 +380,9 @@ for (const name of [
   '_sopInlineSave', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
   'loadLiveData', 'loadPesees', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
   'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError', '_cycleIndividualGain', '_archiveCycle', '_cycleArchiveId',
-  '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue', '_cycleSaveValidationError', '_syncConfigAppOnce',
+  '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue', '_cycleSaveValidationError',
+  '_configAppRows', '_configAppBaselineRead', '_configAppBaselineSave', '_configAppPinTransitionBaseline',
+  '_syncConfigObjectives', '_syncConfigAppOnce', 'saveObjectifs',
   '_openCycleInitModal', 'addModalStock', 'removeModalStock', '_ficheValidationError',
   '_peseeValidationError', 'addStockLigne', '_santeValidationError',
   '_typedWeighingDateError', '_balanceWeighingValidationError', '_tapeEstimateValidationError', '_typedWeighingGain',
@@ -1073,7 +1081,7 @@ async function checkWeighingMethodConfiguration() {
   const previous={cycle:context.CYCLE,user:context.S,sid:context.SID,enabled:context.GERANT_PARCOURS_ENABLED,
     ready:context._sessionReady,clear:context.sheetsProxyClear,write:context.sheetsProxyWriteMatrix,
     tab:context._configAppTabOk,floor:context._treasuryFloor,version:context.FEED_PLAN_VERSION,
-    read:context.readSheet,live:context.LIVE,store:context.lsSet};
+    read:context.readSheet,live:context.LIVE,store:context.lsSet,proxy:context.sheetsProxy};
   try {
     const cycle={dateDebut:'2026-10-01',numCycle:2,nbBetes:1,poidsDepart:270,race:'Gobra',ration:6,
       capital:0,objectifPrix:2000,dureeMois:8,peseeFreq:30,betes:[{id:'SIM01',race:'Gobra',poidsEntree:270}]};
@@ -1090,12 +1098,19 @@ async function checkWeighingMethodConfiguration() {
     context._configAppTabOk=true;context._sessionReady=async()=>true;context._treasuryFloor=()=>150000;context.FEED_PLAN_VERSION='SIM';
     context.LIVE={};context.lsSet=()=>{};
     let remote=[];
+    context._configAppBaselineSave('SIM-FOUNDER',remote,context._configAppRows());
     context.readSheet=async()=>remote;
     let clears=0;
     context.sheetsProxyClear=async()=>{clears++;return {ok:true};};
     let rows=[];
-    context.sheetsProxyWriteMatrix=async(sid,range,values)=>{rows=values;return {ok:true};};
+    context.sheetsProxy=async(action,sid,range,values,extra)=>{
+      assert.equal(action,'syncConfigApp');
+      assert.equal(range,'Config_App!A:B');
+      assert.equal(extra.expectedConfigApp,remote);
+      rows=values;return {ok:true,baselineRows:remote};
+    };
     assert.equal((await context._syncConfigAppOnce()).ok,true);
+    assert.equal(clears,0,'Configuration synchronization never clears the sheet');
     assert.deepEqual(JSON.parse(rows.find(row=>row[0]==='peseeMethode')[1]),{dateDebut:'2026-10-01',numCycle:2,methode:'ruban'});
     remote=[['peseeMethode',JSON.stringify({dateDebut:'2026-10-01',numCycle:2,methode:'ruban'})]];
     context.CYCLE.peseeMethode='';
@@ -1116,12 +1131,95 @@ async function checkWeighingMethodConfiguration() {
   } finally {
     context.CYCLE=previous.cycle;context.S=previous.user;context.SID=previous.sid;context.GERANT_PARCOURS_ENABLED=previous.enabled;
     context._sessionReady=previous.ready;context.sheetsProxyClear=previous.clear;context.sheetsProxyWriteMatrix=previous.write;
+    context.sheetsProxy=previous.proxy;
     context._configAppTabOk=previous.tab;context._treasuryFloor=previous.floor;context.FEED_PLAN_VERSION=previous.version;
     context.readSheet=previous.read;context.LIVE=previous.live;context.lsSet=previous.store;
   }
+  await checkRgaConfigMerge();
+}
+
+async function checkRgaConfigMerge() {
+  const keys=['S','SID','CYCLE','readSheet','sheetsProxy','sessionStorage','_syncConfigObjectives',
+    '_syncCycle','_syncSopProtocol','_treasuryFloor','lsSet','setStatusMsg'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const storage=new Map();
+  try {
+    context.S={user:'rga'};
+    context.SID={fondateur:'F'};
+    context.sessionStorage={
+      getItem:key=>storage.has(key)?storage.get(key):null,
+      setItem:(key,value)=>storage.set(key,value)
+    };
+    const remote=[['gmqCible',1]],local=[['gmqCible','1'],['other','"local"']];
+    context._configAppBaselineSave('F',remote,local);
+    context.readSheet=async()=>[['gmqCible',1]];
+    context.sheetsProxy=async(action,sid,range,rows,extra)=>{
+      assert.equal(action,'syncConfigApp');
+      assert.deepEqual(JSON.parse(JSON.stringify(extra.baselineConfigApp)),remote);
+      assert.deepEqual(JSON.parse(JSON.stringify(rows)),[['gmqCible','2']]);
+      return {ok:true,baselineRows:[['gmqCible','2']]};
+    };
+    assert.equal((await context._syncConfigObjectives({gmqCible:2})).ok,true);
+    const saved=context._configAppBaselineRead('F');
+    assert.deepEqual(JSON.parse(JSON.stringify(saved.local)),[['gmqCible','2'],['other','"local"']],
+      'Saving RGA objectives retains the baseline of unrelated local settings');
+    let finish;
+    context.sheetsProxy=()=>new Promise(resolve=>{finish=resolve;});
+    const pending=context._syncConfigObjectives({gmqCible:3});
+    await new Promise(resolve=>setImmediate(resolve));
+    context.S={user:'fondateur'};
+    finish({ok:true,baselineRows:[['gmqCible','3']]});
+    assert.equal((await pending).ok,false,'Changing role during the response cannot store a baseline for another role');
+    assert.equal(context._configAppBaselineRead('F'),null);
+    let cycleWrites=0,protocolWrites=0,message='';
+    context.S={user:'rga'};
+    context.CYCLE={};
+    context._treasuryFloor=()=>0;
+    context.lsSet=()=>true;
+    context._syncConfigObjectives=async()=>({ok:false,error:'conflit'});
+    context._syncCycle=()=>{cycleWrites++;return Promise.resolve({ok:true});};
+    context._syncSopProtocol=()=>{protocolWrites++;return Promise.resolve({ok:true});};
+    context.setStatusMsg=value=>{message=value;};
+    context.saveObjectifs();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(cycleWrites,0,'A rejected configuration must not write the cycle');
+    assert.equal(protocolWrites,0,'A rejected configuration must not write the protocol');
+    assert.match(message,/conflit/);
+  } finally {keys.forEach(key=>{context[key]=previous[key];});}
+}
+
+function checkConfigTransitionBaseline() {
+  const keys=['S','CYCLE','lsGet','lsSet','sessionStorage'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const session=new Map(),storage=new Map();
+  try {
+    context.S={user:'fondateur'};
+    context.CYCLE={initialized:true};
+    context.sessionStorage={
+      getItem:key=>session.has(key)?session.get(key):null,
+      setItem:(key,value)=>session.set(key,value)
+    };
+    context.lsGet=key=>storage.get(key)||null;
+    context.lsSet=(key,value)=>{storage.set(key,value);return true;};
+    const remote=[['objectif','1']],local=[['objectif','1']];
+    assert.equal(context._configAppBaselineSave('F',remote,local),true);
+    assert.equal(context._configAppPinTransitionBaseline('F','transition-01'),true);
+    session.clear();
+    assert.deepEqual(JSON.parse(JSON.stringify(context._configAppBaselineRead('F','transition-01'))),{remote,local},
+      'A cycle transition keeps its original baseline after the session is lost');
+    assert.equal(context._configAppPinTransitionBaseline('F','transition-01'),true);
+    assert.equal(context._configAppPinTransitionBaseline('F','transition-02'),false,
+      'An existing cycle cannot start a new transition without a known baseline');
+    context.CYCLE.initialized=false;
+    assert.equal(context._configAppPinTransitionBaseline('F','transition-02'),true,
+      'A first cycle may initialize an empty configuration');
+    assert.deepEqual(JSON.parse(JSON.stringify(context._configAppBaselineRead('F','transition-02'))),{remote:[],local:[]},
+      'Even a first-cycle attempt retains a baseline for recovery after a lost response');
+  } finally {keys.forEach(key=>{context[key]=previous[key];});}
 }
 
 function checkResetEntry() {
+  checkConfigTransitionBaseline();
   const animals=[{id:'A',poidsEntree:300},{id:'B',poidsEntree:250},{id:'C',poidsEntree:400}];
   const weights=[{id:'A',date:'2026-12-10',poids:310},{id:'A',date:'2026-12-15',poids:325},
     {id:'B',date:'2026-12-15',poids:280}];
@@ -1802,7 +1900,8 @@ async function checkCycleGainArchive() {
 async function checkPendingArchiveBeforeReplacement() {
   const keys=['S','CYCLE','MODAL','LIVE','MOCK','STOCK_MVTS','lsGet','lsSet','r','todayISO',
     '_cycleClosureData','_cycleClosureValidationError','_cycleSaveValidationError',
-    '_cycleIndividualGain','_parcoursArchiveCycleScore','_archiveCycle','_cycleConfigRow','_parcoursCreateId','sheetsProxy'];
+    '_cycleIndividualGain','_parcoursArchiveCycleScore','_archiveCycle','_cycleConfigRow','_parcoursCreateId','sheetsProxy',
+    '_configAppPinTransitionBaseline'];
   const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
   const pending={dateDebut:'2026-11-01',numCycle:1,capital:123};
   const saved={_cycleToArchive:pending};
@@ -1815,6 +1914,7 @@ async function checkPendingArchiveBeforeReplacement() {
       r:()=>{},todayISO:()=> '2026-12-15',_cycleClosureData:()=>({recetteVente:'0'}),
       _cycleClosureValidationError:()=>'',_cycleSaveValidationError:()=>'',_cycleIndividualGain:()=>null,
       _cycleConfigRow:()=>Array(19).fill(''),_parcoursCreateId:()=> 'p_0123456789abcdef0123456789abcdef',
+      _configAppPinTransitionBaseline:()=>true,
       sheetsProxy:async()=>({ok:true}),
       _parcoursArchiveCycleScore:async()=>({ok:true}),
       _archiveCycle:async snap=>{attempts.push(snap);return {ok:false,err:'simulation'};}
@@ -2233,6 +2333,10 @@ async function checkTreasuryLedger() {
   const rendered=context._treasuryRender();
   assert.ok(!rendered.startsWith('<div class="cnt">'),
     'Treasury content shares the Livrables container instead of adding extra padding');
+  assert.match(rendered,/<section class="treasury-summary" aria-labelledby="treasury-summary-title">/);
+  assert.match(rendered,/Budget du mois : 2026-12/,
+    'The summary identifies the selected month without changing the cycle amounts');
+  assert.match(rendered,/onclick="_loadTreasuryLedger\(true\)"/,'The summary keeps its refresh action');
   assert.match(rendered,/Dotations du mois/);
   assert.doesNotMatch(rendered,/Dont ouverture rattachée/,'Unassigned opening consumption is not counted in the cycle');
   const assignmentHeaders=['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le'];
@@ -4883,7 +4987,8 @@ async function checkGerantRgaContact() {
     assert.ok(page.includes('href="tel:+221771234567"'));
     assert.ok(page.includes('href="https://wa.me/221781234567"'));
     assert.ok(page.includes('Appeler par téléphone') && page.includes('Appeler via WhatsApp'));
-    assert.ok(page.includes('Envoyer un message WhatsApp'),'The manager can open a message to the RGA');
+    assert.equal((page.match(/href="https:\/\/wa\.me\/221781234567"/g)||[]).length,1,
+      'A single WhatsApp link opens the RGA conversation for calls or messages');
     assert.ok(page.includes('visible qu’après synchronisation'),'Offline reports must not be presented as delivered');
     assert.ok(page.includes('Dans WhatsApp, touche le téléphone pour appeler'),
       'WhatsApp opens the contact, not an automatic call');

@@ -34,6 +34,46 @@ async function readInternalSheetRows(sid, range, headers) {
   return Array.isArray(result.values)?result.values:[];
 }
 
+function normalizeConfigAppRows(rows) {
+  if (!Array.isArray(rows)||rows.length>200) return null;
+  const keys=new Set(),normalized=[];
+  for (const row of rows) {
+    if (!Array.isArray(row)||row.length>2||row.some(function(cell){
+      return cell!==null&&cell!==undefined&&['string','number','boolean'].indexOf(typeof cell)<0;
+    })) return null;
+    const copy=row.map(function(cell){return cell===null||cell===undefined?'':cell;});
+    while (copy.length&&copy[copy.length-1]==='') copy.pop();
+    if (copy.length&&typeof copy[0]!=='string') return null;
+    if (copy[0]) {
+      if (keys.has(copy[0])) return null;
+      keys.add(copy[0]);
+    }
+    normalized.push(copy);
+  }
+  while (normalized.length&&!normalized[normalized.length-1].length) normalized.pop();
+  return normalized;
+}
+
+function configAppValuesEqual(left,right) {
+  if (left===undefined||right===undefined) return left===right;
+  function parse(value) {
+    if (typeof value!=='string') return value;
+    try {return JSON.parse(value);} catch (error) {return value;}
+  }
+  return JSON.stringify(parse(left))===JSON.stringify(parse(right));
+}
+
+async function readConfigAppRows(sid,headers) {
+  const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Config_App!A:B?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`,{headers:headers});
+  const result=await response.json();
+  if (!response.ok||!result||result.error||typeof result.range!=='string'
+    ||result.range.replace(/^'([^']+)'!/,'$1!').split('!')[0]!=='Config_App'
+    ||(result.values!==undefined&&!Array.isArray(result.values))) throw new Error('Lecture Config_App invalide');
+  const rows=normalizeConfigAppRows(result.values||[]);
+  if (!rows) throw new Error('Configuration invalide ou clés en double');
+  return rows;
+}
+
 function genericTableRowUpdates(action,range,values,data) {
   const updates=action==='write'?[{range:range,values:values}]
     :action==='batchUpdateValues'?(data||[]):[];
@@ -680,7 +720,33 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Session invalide' });
   }
 
-  const { action, sid, range, values, data, requests, updates, events } = req.body || {};
+  let { action, sid, range, values, data, requests, updates, events } = req.body || {};
+  const configAppSync=action==='syncConfigApp';
+  let configObjectiveUpdates=null;
+  if (configAppSync) {
+    if (['fondateur','rga'].indexOf(normalizeRole(sessionPayload.role))<0||String(sid)!==String(process.env.SID_FONDATEUR)
+      ||range!=='Config_App!A:B') {
+      return res.status(403).json({ok:false,error:'Synchronisation de configuration non autorisée'});
+    }
+    const expected=req.body.expectedConfigApp;
+    if (!Array.isArray(values)||!values.length||values.length>200
+      ||values.some(function(row){return !Array.isArray(row)||row.length!==2
+        ||typeof row[0]!=='string'||!row[0]||typeof row[1]!=='string';})
+      ||new Set(values.map(function(row){return row[0];})).size!==values.length
+      ||!Array.isArray(expected)||expected.length>200
+      ||!Array.isArray(req.body.baselineConfigApp)||!Array.isArray(req.body.baselineLocalConfigApp)) {
+      return res.status(400).json({ok:false,error:'Configuration à synchroniser invalide'});
+    }
+    if (normalizeRole(sessionPayload.role)==='rga') {
+      try {
+        configObjectiveUpdates=Object.fromEntries(values.map(function(row){return [row[0],JSON.parse(row[1])];}));
+      } catch (error) {
+        return res.status(400).json({ok:false,error:'Objectifs à synchroniser invalides'});
+      }
+    }
+    action='batchUpdateValues';
+    data=[{range:'Config_App!A1',values:values}];
+  }
   if (!action || !sid || !range) {
     if (['batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid', 'ensureCycleFicheGrid'].indexOf(action) === -1) {
       return res.status(400).json({ error: 'Paramètres manquants' });
@@ -693,7 +759,9 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
 
-  var auth = action==='appendTableRow'
+  var auth = configObjectiveUpdates
+    ? authorizeSheetsAccess(sessionPayload,sid,'','updateObjectives',{updates:configObjectiveUpdates})
+    : action==='appendTableRow'
     ? authorizeTableRowAppend(sessionPayload,sid,range,values)
     : authorizeSheetsAccess(sessionPayload, sid, range, action, { data: data, requests: requests, updates: updates, values: values, events: events });
   if (!auth.ok) {
@@ -721,7 +789,8 @@ export default async function handler(req, res) {
   const baseUrl = enc ? `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${enc}` : '';
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
-  let cycleMutationLease=null,cycleTransitionStore=null,cycleTransitionMutationAuthorized=false;
+  let cycleMutationLease=null,cycleTransitionStore=null,cycleTransitionMutationAuthorized=false,
+    configAppExpectedResult=null,configAppNextBaseline=null;
   try {
     let response, responseData;
     if (action==='beginCycleTransition') {
@@ -1040,6 +1109,58 @@ export default async function handler(req, res) {
           return res.status(409).json({ok:false,error:'Un nouveau cycle est en cours de préparation; écriture différée'});
         }
       }
+    }
+
+    if (configAppSync) {
+      const expected=normalizeConfigAppRows(req.body.expectedConfigApp);
+      const baseRemote=normalizeConfigAppRows(req.body.baselineConfigApp);
+      const baseLocal=normalizeConfigAppRows(req.body.baselineLocalConfigApp);
+      if (!expected||!baseRemote||!baseLocal) return res.status(400).json({ok:false,error:'Configuration de référence invalide'});
+      let existing;
+      try {existing=await readConfigAppRows(sid,headers);}
+      catch (error) {return res.status(502).json({ok:false,error:'Configuration existante impossible à vérifier; aucune écriture effectuée'});}
+      if (JSON.stringify(existing)!==JSON.stringify(expected)) {
+        return res.status(409).json({ok:false,error:'Configuration modifiée ailleurs; recharge avant de synchroniser'});
+      }
+      function keyed(rows) {
+        return new Map(rows.filter(function(row){return row[0];}).map(function(row){
+          return [row[0],row.length>1?row[1]:''];
+        }));
+      }
+      const remote=keyed(existing),priorRemote=keyed(baseRemote),priorLocal=keyed(baseLocal);
+      const merged=existing.map(function(row){return row.slice();});
+      const nextBaseline=baseRemote.map(function(row){return row.slice();});
+      const changed=[];
+      for (const row of values) {
+        const key=row[0],desired=row[1],current=remote.get(key);
+        if (priorLocal.has(key)&&priorLocal.get(key)===desired) continue;
+        const alreadyApplied=remote.has(key)&&configAppValuesEqual(current,desired);
+        if (!alreadyApplied&&(remote.has(key)!==priorRemote.has(key)
+          ||(remote.has(key)&&!configAppValuesEqual(current,priorRemote.get(key))))) {
+          return res.status(409).json({ok:false,error:'Un réglage a été modifié sur deux appareils; compare les valeurs avant de recharger ou réessayer'});
+        }
+        const baselineIndex=nextBaseline.findIndex(function(previous){return previous[0]===key;});
+        if (baselineIndex<0) nextBaseline.push(row.slice()); else nextBaseline[baselineIndex]=row.slice();
+        if (alreadyApplied) continue;
+        const index=merged.findIndex(function(current){return current[0]===row[0];});
+        if (index<0) merged.push(row.slice()); else merged[index]=row.slice();
+        changed.push(row);
+      }
+      if (merged.length>200||nextBaseline.length>200) return res.status(409).json({ok:false,error:'Config_App est pleine; aucune écriture effectuée'});
+      configAppExpectedResult=normalizeConfigAppRows(merged);
+      configAppNextBaseline=normalizeConfigAppRows(nextBaseline);
+      if (!changed.length) {
+        if (!req.body.cycleTransitionId) return res.status(200).json({ok:true,baselineRows:configAppNextBaseline});
+        const unchanged=values.find(function(row){
+          return remote.has(row[0])&&configAppValuesEqual(remote.get(row[0]),row[1]);
+        });
+        if (!unchanged) return res.status(409).json({ok:false,error:'Configuration du cycle à vérifier avant de terminer la transition'});
+        changed.push(unchanged);
+      }
+      data=changed.map(function(row){
+        const index=merged.findIndex(function(current){return current[0]===row[0];})+1;
+        return {range:'Config_App!A'+index+':B'+index,values:[row]};
+      });
     }
 
     const genericRowTargets=genericTableRowUpdates(action,range,values,data);
@@ -1464,13 +1585,18 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
 
     } else if (action === 'batchUpdateValues') {
-      const batchUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate?valueInputOption=USER_ENTERED`;
+      const batchUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate?valueInputOption=${configAppSync?'RAW':'USER_ENTERED'}`;
       const batchBody = JSON.stringify({ data: data || [] });
-      response = await fetch(batchUrl, {
-        method: 'POST', headers,
-        body: batchBody,
-      });
-      responseData = await response.json();
+      try {
+        response = await fetch(batchUrl, {
+          method: 'POST', headers,
+          body: batchBody,
+        });
+        responseData = await response.json();
+      } catch (error) {
+        if (configAppSync) return res.status(503).json({ok:false,error:'Configuration non confirmée; recharge et vérifie avant de réessayer'});
+        throw error;
+      }
       if ((!response.ok || (responseData && responseData.error)) && isGridLimitError(responseData)) {
         const repair = isMissingConfigCycleRange(responseData)
           ? await ensureConfigCycleSheet(sid, headers)
@@ -1490,14 +1616,25 @@ export default async function handler(req, res) {
         responseData = await response.json();
       }
       const batchSucceeded=response.ok&&!(responseData&&responseData.error);
-      if (batchSucceeded&&req.body.cycleTransitionId&&(data||[]).some(function(update){
+      if (configAppSync&&!batchSucceeded) {
+        return res.status(502).json({ok:false,error:'Configuration non confirmée; recharge et vérifie avant de réessayer'});
+      }
+      if (configAppSync&&batchSucceeded) {
+        let confirmed;
+        try {confirmed=await readConfigAppRows(sid,headers);}
+        catch (error) {return res.status(503).json({ok:false,error:'Configuration écrite mais relecture impossible; vérifie avant de réessayer'});}
+        if (JSON.stringify(confirmed)!==JSON.stringify(configAppExpectedResult)) {
+          return res.status(409).json({ok:false,error:'Configuration écrite mais non confirmée; recharge et vérifie'});
+        }
+      }
+      if (batchSucceeded&&req.body.cycleTransitionId&&(configAppSync||(data||[]).some(function(update){
         return update&&update.range==='Config_App!A1';
-      })) {
+      }))) {
         const transitionState=await readCycleTransition(cycleTransitionStore);
         if (!transitionState.ok) return res.status(503).json({ok:false,error:'Configuration écrite; verrou de transition à confirmer'});
         if (transitionState.active&&transitionState.active.id===req.body.cycleTransitionId) {
           const configUpdates=(data||[]).filter(function(update){return update&&update.range==='Config_App!A1';});
-          const configUpdate=configUpdates.length===1?configUpdates[0]:null;
+          const configUpdate=configAppSync?true:(configUpdates.length===1?configUpdates[0]:null);
           let currentCycles,currentAppRows;
           const cycleSids=[process.env.SID_FONDATEUR,process.env.SID_GERANT]
             .filter(function(target,index,all){return target&&all.indexOf(target)===index;});
@@ -1537,6 +1674,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         ok: batchSucceeded,
         error: responseData && responseData.error && responseData.error.message,
+        ...(configAppSync&&batchSucceeded?{baselineRows:configAppNextBaseline}:{}),
       });
 
     } else if (action === 'batchUpdateSpreadsheet') {
