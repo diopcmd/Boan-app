@@ -3471,8 +3471,7 @@ function _parcoursSaveInventory() {
 function _parcoursInventoryHtml() {
   var state=GERANT_PARCOURS_INVENTORY,types=_parcoursInventoryTypes();
   return '<div class="stitle">Stock aliments · relevé quotidien</div><h2 style="margin-top:0">Ce qu’il reste réellement</h2>'
-    +'<p>'+_escHtml(isoToFr(state.date))+' · Quantités après les repas du jour. La ration ne sera pas déduite une seconde fois.</p>'
-    +'<p style="font-size:13px">Saisis des kg, pas des sacs. Indique 0 si un aliment est épuisé. Les arrivages restent gérés par la direction.</p>'
+    +'<p>'+_escHtml(isoToFr(state.date))+' · Stock après les repas, en kg. Saisis 0 si épuisé.</p>'
     +(!types.length?'<div class="al al-o">Aucun aliment configuré. Contacte la direction.</div>':'')
     +types.map(function(type,index){
       var value=state.values[type]===undefined?'':state.values[type];
@@ -3879,7 +3878,7 @@ function _parcoursQuarantineHtml() {
         +'<pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+_escHtml(JSON.stringify(record.payload,null,2))+'</pre></details>';
     }).join('');
   return '<section class="card"><div class="stitle">Anciennes saisies à vérifier</div>'
-    +'<div class="al al-o">Copies séparées des fiches du cycle. Aucune saisie n’est réinjectée automatiquement.</div>'
+    +'<div class="al al-o">Copies non intégrées aux fiches : à comparer avant toute action.</div>'
     +'<div>'+body+'</div>'
     +'<button type="button" class="btn-sec" onclick="_parcoursQuarantinePage('+state.offset+');r()">Actualiser</button>'
     +(state.offset>0?'<button type="button" class="btn-sec" onclick="_parcoursQuarantinePage('+(state.offset-20)+');r()">Précédent</button>':'')
@@ -5272,7 +5271,7 @@ function _parcoursScreenPage() {
     var phone = contact ? _parcoursPhone(contact.phone) : '';
     var whatsapp = contact ? (_parcoursPhone(contact.whatsapp) || phone) : '';
     return header+'<main class="cnt"><section class="card rga-emergency" aria-labelledby="rga-emergency-title">'
-      +'<div class="stitle">Urgence RGA</div><h1 id="rga-emergency-title">Contacter la RGA</h1><p>Appelle ou envoie un message à la RGA. Un signalement hors ligne ne sera visible qu’après synchronisation.</p>'
+      +'<div class="stitle">Urgence RGA</div><h1 id="rga-emergency-title">Contacter la RGA</h1><p>Un signalement hors ligne ne sera visible qu’après synchronisation.</p>'
       +'<div class="rga-emergency-status" role="status" aria-live="polite">'
       +(rgaState.loading ? '<div>Recherche du numéro dans les livrables…</div>' : '')
       +(rgaState.cached ? '<div class="al al-o">Numéro enregistré sur ce téléphone. Il peut avoir changé.</div>' : '')
@@ -7155,8 +7154,7 @@ function _typedWeighingModalHtml() {
       +'<div class="fg"><label>Heure (Dakar)</label><input type="time" value="'+_escHtml(form.time||'')+'" onchange="WEIGHING_UI.balance.time=this.value"></div>'
       +animalField
       +fl('Poids mesuré (kg)','<input type="number" min="0.1" step="0.1" inputmode="decimal" placeholder=" " value="'+_escHtml(form.weight||'')+'" oninput="WEIGHING_UI.balance.weight=this.value">',form.weight)
-      +'<div class="fg"><label>Observation (facultative)</label><textarea rows="2" placeholder="Observation..." oninput="WEIGHING_UI.balance.observation=this.value">'+_escHtml(form.observation||'')+'</textarea></div>'
-      +'<div style="font-size:11px;color:#88aa88">Saisie manuelle d’un poids lu sur une balance externe. Aucune balance électronique n’est requise.</div>';
+      +'<div class="fg"><label>Observation (facultative)</label><textarea rows="2" placeholder="Observation..." oninput="WEIGHING_UI.balance.observation=this.value">'+_escHtml(form.observation||'')+'</textarea></div>';
   } else {
     content=dateField
       +animalField
@@ -8822,7 +8820,6 @@ function pageClotureCycle() {
     +'<div class="modal-head" style="background:linear-gradient(135deg,#1a2e1a,#2a1f00)">'
     +'<div>'
     +'<div style="font-size:16px;font-weight:700">📋 Clôture Cycle '+(CYCLE.numCycle||1)+'</div>'
-    +'<div style="font-size:11px;color:#C8A06A;margin-top:2px">Quelques données avant de démarrer le prochain cycle</div>'
     +'</div>'
     +'<div style="font-size:22px">📦</div>'
     +'</div>'
@@ -11917,7 +11914,7 @@ function renderRapports(){
   }
 
   var html='<div class="cnt rapports-page"><header class="rapports-head">'
-    +'<div class="rapports-heading"><h2>📊 Rapports</h2><p>Suivi des informations reçues et des rapports à transmettre</p></div>'
+    +'<div class="rapports-heading"><h2>📊 Rapports</h2></div>'
     +'<div class="rapports-overview"><span>'+entrants.length+' à recevoir</span><span>'+sortants.length+' à envoyer</span></div>'
     +'</header><div class="rapports-grid">';
 
@@ -13492,7 +13489,6 @@ function _treasuryRender() {
       +'</div></section>';
     html+='<details class="treasury-card" style="margin-bottom:12px" ontoggle="TREASURY_LEDGER_STATE.envelopesOpen=this.open"'+(state.envelopesOpen?' open':'')+'>'
       +'<summary style="cursor:pointer;font-weight:700">Suivi des enveloppes · '+month+'</summary>'
-      +'<div class="treasury-note" style="margin-top:5px">Mois par mois · FCFA</div>'
       +'<label class="treasury-form" style="display:flex;align-items:center;gap:8px;font-size:12px;margin:10px 0">Mois <input id="treasury-month" type="month" value="'+month+'" onchange="TREASURY_LEDGER_STATE.month=this.value;r()"></label>'
       +'<div class="treasury-grid">';
     categories.forEach(function(category){
@@ -13510,19 +13506,18 @@ function _treasuryRender() {
     html+='</div></details>';
     if(founder) {
       html+='<details class="treasury-card" style="margin-top:12px" ontoggle="TREASURY_LEDGER_STATE.openSection=this.open?\'allocation\':\'\'"'+(state.openSection==='allocation'?' open':'')+'><summary style="cursor:pointer;font-weight:700">Budgétisation · ajouter une tranche</summary>'
-        +'<p class="treasury-note">Une nouvelle dotation s’ajoute au disponible, sans remplacer le reliquat. Les dotations futures ne sont pas dépensables avant leur mois.</p>'
+        +'<p class="treasury-note">Une dotation future est disponible à partir de son mois.</p>'
         +'<div class="treasury-form"><label>Poste<select id="treasury-allocation-category">'+categories.map(function(item){return'<option value="'+item.id+'">'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
         +'<label>Mois<input id="treasury-allocation-month" type="month" min="'+_treasuryCurrentMonth()+'" value="'+_treasuryCurrentMonth()+'"></label>'
         +'<label>Montant (FCFA)<input id="treasury-allocation-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="Ex. 150000"></label>'
         +'<button class="treasury-action" onclick="_treasuryAddAllocation()" '+(state.busy||state.loading?'disabled':'')+'>Ajouter la dotation</button></div></details>';
       if(month===_treasuryCurrentMonth()) html+='<details class="treasury-card" style="margin-top:10px" ontoggle="TREASURY_LEDGER_STATE.openSection=this.open?\'opening\':\'\'"'+(state.openSection==='opening'?' open':'')+'><summary style="cursor:pointer;font-weight:700">Consommé au démarrage</summary>'
-        +'<p class="treasury-note">À utiliser une seule fois par poste pour les dépenses déjà faites avant l’activation. Elles diminuent l’enveloppe sans être déduites à nouveau du solde KPI.</p>'
+        +'<p class="treasury-note">Dépenses antérieures à l’activation : une seule saisie par poste.</p>'
         +'<div class="treasury-form"><label>Poste<select id="treasury-opening-category">'+categories.filter(function(item){return item.id!=='security';}).map(function(item){return'<option value="'+item.id+'">'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
         +'<label>Montant consommé (FCFA)<input id="treasury-opening-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="Ex. 30000"></label>'
         +'<button class="treasury-action" onclick="_treasuryAddOpening()" '+(state.busy||state.loading?'disabled':'')+'>Enregistrer l’ouverture</button></div></details>';
     }
     if(month===_treasuryCurrentMonth()) html+='<details class="treasury-card" style="margin-top:10px" ontoggle="TREASURY_LEDGER_STATE.openSection=this.open?\'expense\':\'\'"'+(state.openSection==='expense'?' open':'')+'><summary style="cursor:pointer;font-weight:700">Enregistrer une dépense réelle</summary>'
-      +'<p class="treasury-note">Fondateur et RGA · date réelle du mois courant. Le budget propre est utilisé avant le pool. Si le disponible total est insuffisant, l’écriture est refusée.</p>'
       +'<div class="treasury-form"><label>Poste<select id="treasury-expense-category">'+categories.filter(function(item){return item.id!=='security';}).map(function(item){return'<option value="'+item.id+'">'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
       +'<label>Montant (FCFA)<input id="treasury-expense-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="Ex. 12500"></label>'
       +'<label>Date réelle<input id="treasury-expense-date" type="date" min="'+month+'-01" max="'+todayISO()+'" value="'+todayISO()+'"></label>'
@@ -13550,7 +13545,7 @@ function _treasuryRender() {
       var savings=BoanTreasuryLedger.savingsBalances(state.savings);
       var savingsDraft=state.savingsDraft||(state.savingsDraft={kind:'opening',category:'next_cycle',amount:'',label:''});
       html+='<details class="treasury-card" style="margin-top:12px" ontoggle="TREASURY_LEDGER_STATE.openSection=this.open?\'savings\':\'\'"'+(state.openSection==='savings'?' open':'')+'><summary style="cursor:pointer;font-weight:700">Épargnes réservées au Fondateur</summary>'
-        +'<p class="treasury-note">Ces réserves restent séparées du budget opérationnel et du solde KPI. Un décaissement est suivi dans le journal d’épargne.</p><div class="treasury-grid">';
+        +'<p class="treasury-note">Épargne séparée du budget opérationnel et du solde KPI.</p><div class="treasury-grid">';
       BoanTreasuryLedger.SAVINGS_CATEGORIES.forEach(function(category){
         var item=savings[category.id];
         html+='<div class="treasury-card"><h3>'+_escHtml(category.label)+'</h3><div class="treasury-label">Solde disponible</div><div class="treasury-value">'+_treasuryMoney(item.balance)+'</div>'
@@ -13829,7 +13824,6 @@ function viewDash(){
         +'display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0">📖</div>'
         +'<div style="text-align:left;flex:1">'
         +'<div style="font-size:14px;font-weight:700;color:#fff">Mon guide de travail</div>'
-        +'<div style="font-size:11px;color:rgba(255,255,255,0.45);margin-top:2px">Quoi faire et quand</div>'
         +'</div>'
         +'<div style="color:rgba(255,255,255,0.3);font-size:20px;margin-right:-2px">›</div>'
         +'</button>'
@@ -13842,7 +13836,6 @@ function viewDash(){
         +'display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0">💬</div>'
         +'<div style="text-align:left;flex:1">'
         +'<div style="font-size:14px;font-weight:700;color:#fff">Rapport du jour</div>'
-        +'<div style="font-size:11px;color:rgba(255,255,255,0.45);margin-top:2px">Envoyer le bilan à la direction</div>'
         +'</div>'
         +'<div style="color:rgba(255,255,255,0.3);font-size:20px;margin-right:-2px">›</div>'
         +'</button>'
@@ -13948,7 +13941,7 @@ function viewDash(){
         +'</tbody></table></div>';
       return '<div class="stitle">Synthèse Stock du Cycle</div>'
         +'<div style="background:#0a150a;border-radius:10px;padding:10px;margin-bottom:8px">'
-        +'<div style="font-size:10px;color:#7a9a7a;margin:0 6px 6px">Ration du jour déduite pour '+_liveStock.heads+' bêtes actives. Consommé estimé depuis le dernier inventaire, ou le début du cycle.</div>'
+        +'<div style="font-size:10px;color:#7a9a7a;margin:0 6px 6px">Ration déduite pour '+_liveStock.heads+' bêtes. Consommation estimée depuis le dernier inventaire ou le début du cycle.</div>'
         +table
         +'</div>';
     })()
@@ -14018,9 +14011,9 @@ function viewSaisie(){
         }).join(''))
         +'</select>'
       +'</div>'
-      +'<div class="al al-o" style="font-size:11px;margin-bottom:10px;line-height:1.4">Sélectionnez un acte du protocole SOP pour le lier au suivi vétérinaire. Si aucun acte n’est choisi, le bouton valider enregistre uniquement la checklist SOP classique.</div>'
+      +'<div class="al al-o" style="font-size:11px;margin-bottom:10px;line-height:1.4">Sans acte sélectionné, seule la checklist SOP est enregistrée.</div>'
       +((f.sopStep>=0 && (CYCLE.sopProtocol||SOP_PROTOCOL_DEFAULT)[f.sopStep].type==='sante')
-        ? '<div class="al al-o" style="font-size:11px;margin-bottom:10px;line-height:1.4">Vous avez choisi une étape santé du protocole. Après validation, le système proposera d’enregistrer l’acte vétérinaire pour le troupeau, ce qui rendra la validation visible dans Livrables > SOP Véto.</div>'
+        ? '<div class="al al-o" style="font-size:11px;margin-bottom:10px;line-height:1.4">L’enregistrement de l’acte vétérinaire sera proposé après validation.</div>'
         : '')
       +'<div class="fg"><label>Désinfection effectuée ?</label>'+yn(f.des,'des','fs')+'</div>'
       +'<div class="fg"><label>Stock vérifié ?</label>'+yn(f.stk,'stk','fs')+'</div>'
@@ -14086,7 +14079,7 @@ function viewSaisie(){
         return '<div style="margin-bottom:12px">'
           +'<div style="display:flex;gap:8px;margin-bottom:8px">'+_stkModes.map(function(mode){return _modeBtn(mode,{ajouter:'📦 Aliment arrivé',corriger:'📋 Corriger le stock',consommer:'🍽 Consommé'}[mode]);}).join('')+'</div>'
           +(_stkMode==='corriger'?'<div style="font-size:12px;color:#88aa88;margin-bottom:8px">Inventaire mesuré avant les repas du jour.</div>':'')
-          +(_stkMode==='consommer'?'<div style="font-size:12px;color:#88aa88;margin-bottom:8px">Aliment hors ration donné aujourd’hui. Les aliments prévus au programme sont déduits automatiquement.</div>':'')
+          +(_stkMode==='consommer'?'<div style="font-size:12px;color:#88aa88;margin-bottom:8px">Aliment hors ration : la ration prévue est déduite automatiquement.</div>':'')
           +'<div style="margin-top:8px">'
           +'<div class="fg"><label>Aliment</label>'
           +'<select onchange="S.fst._stkAutre=(this.value===\'__autre__\');S.fst.stockInput=(this.value===\'__autre__\'?\'\':this.value);r()">'+_alimOpts+'</select></div>'
@@ -15136,7 +15129,7 @@ function viewLiv(){
     function courbeGrowth(historique, dep) {
       var pts = [{date:'Dep.', poids:dep}];
       historique.forEach(function(p){ if(p.poids) pts.push({date:p.date.slice(0,5)||'', poids:p.poids}); });
-      if (pts.length < 2) return '<div style="font-size:11px;color:#7a9a7a;padding:6px 0">Aucune pesée enregistrée — les courbes apparaîtront après les saisies terrain</div>';
+      if (pts.length < 2) return '<div style="font-size:11px;color:#7a9a7a;padding:6px 0">Pas assez de pesées pour afficher les courbes.</div>';
       var minP=Math.min.apply(null,pts.map(function(p){return p.poids;}));
       var maxP=Math.max.apply(null,pts.map(function(p){return p.poids;}));
       var rng=maxP-minP||1;
@@ -15270,7 +15263,7 @@ function viewLiv(){
     }
   } else if(S.sub==='incidents'){
     if (!LIVE.loaded) {
-      view = '<div class="card" style="text-align:center;padding:24px 16px"><div style="color:#88aa88;font-size:13px">⏳ Chargement des incidents…</div><div style="color:#7a9a7a;font-size:11px;margin-top:6px">Les données arrivent depuis Google Sheets</div></div>';
+      view = '<div class="card" style="text-align:center;padding:24px 16px"><div style="color:#88aa88;font-size:13px">⏳ Chargement des incidents…</div></div>';
     } else {
       var ci2 = S._closeInc;
       var gravCls2 = { '1':'kval-ok', '2':'kval-warn', '3':'kval-crit' };
