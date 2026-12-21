@@ -23,7 +23,7 @@ async function main() {
   const redis=new Map(),sheets={F:{Incidents:[],Contacts_Refs:[]},G:{Incidents:[],Contacts_Refs:[]}};
   const cycles={F:Array(19).fill(''),G:Array(19).fill('')};
   cycles.F[0]=cycles.G[0]='2026-10-01';cycles.F[18]=cycles.G[18]='1';
-  let writes=0,loseNextResponse=false;
+  let writes=0,loseNextResponse=false,holdNextClear=false,clearStartedResolve=null,clearGatePromise=null;
   const source=fs.readFileSync(path.join(__dirname,'..','api','sheets.js'),'utf8')
     .replace(/^import .*;\r?\n/gm,'').replace('export default async function handler','async function handler');
   const context=vm.createContext({
@@ -60,7 +60,14 @@ async function main() {
         });
         return {ok:true,json:async()=>({totalUpdatedRows:updates.length})};
       }
-      if (String(url).endsWith(':clear')) return {ok:true,json:async()=>({})};
+      if (String(url).endsWith(':clear')) {
+        if (holdNextClear) {
+          holdNextClear=false;
+          clearStartedResolve();
+          await clearGatePromise;
+        }
+        return {ok:true,json:async()=>({})};
+      }
       assert.ok(match,'Only simulated Sheets calls are accepted: '+url);
       const sid=decodeURIComponent(match[1]),range=decodeURIComponent(match[2]),sheet=range.split('!')[0];
       if (sheet==='Config_Cycle'&&request.method==='PUT') {
@@ -167,8 +174,22 @@ async function main() {
   assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
     values:reusedCycle,cycleTransitionId:'p_1123456789abcdef0123456789abcdef'})).status,409,
     'A new transition cannot reuse an already-active date and cycle number');
+  let markClearStarted;
+  const clearStarted=new Promise(resolve=>{markClearStarted=resolve;});
+  let releaseClear;
+  const clearGate=new Promise(resolve=>{releaseClear=resolve;});
+  holdNextClear=true;clearStartedResolve=markClearStarted;clearGatePromise=clearGate;
+  const clearRequest=callAction('fondateur',{action:'clear',range:'Fiche_Quotidienne!A5:Z9999'});
+  await clearStarted;
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId})).status,409,
+    'A cycle transition cannot start while a preceding operational clear holds the shared lease');
+  releaseClear();
+  assert.equal((await clearRequest).status,200);
   assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
     values:nextCycle,cycleTransitionId:transitionId})).status,200,'The persistent transition starts before archiving');
+  assert.equal((await callAction('fondateur',{action:'updateObjectives',updates:{gmqCible:100}})).status,409,
+    'Objective updates cannot race a cycle transition');
   assert.equal((await call('fondateur','Incidents!A:G',incident,'fixture-transition-before-config','2026-10-01#1')).status,409,
     'Old-cycle writes are blocked during the archive window');
   const archiveRow=Array(29).fill('');
@@ -188,6 +209,16 @@ async function main() {
     'A premature Config_App write leaves cycle submissions locked');
   assert.equal((await callAction('fondateur',{action:'batchUpdateValues',sid:'G',data:[{range:'Config_Cycle!A1',values:[nextCycle]}],
     cycleTransitionId:transitionId})).status,200,'The same transition can synchronize the second workbook');
+  const initialStockRows=[
+    ['05/10/2026','Ripas',15,'','','',''],
+    ['05/10/2026','Maïs pilé',8,'','','','']
+  ];
+  assert.equal((await callAction('fondateur',{action:'batchUpdateValues',cycleTransitionId:transitionId,
+    data:[{range:'Stock_Nourriture!A5',values:initialStockRows}]})).status,200,
+    'The matching transition may initialize multiple stock rows after clearing');
+  assert.equal((await callAction('fondateur',{action:'write',range:'Stock_Nourriture!A5',
+    values:initialStockRows,cycleTransitionId:transitionId})).status,403,
+    'Generic write cannot reach the stock reset exception');
   assert.equal((await callAction('fondateur',{action:'batchUpdateValues',cycleTransitionId:transitionId,
     data:[{range:'Config_App!A1',values:[['cycleDebut','"2026-10-04"'],['numCycle','1']]}]})).status,409,
     'The transition remains active if the saved Config_App identifies another cycle');

@@ -87,6 +87,8 @@
 ## Réinitialisation — revue collaborative en simulation
 
 - Décisions : le Fondateur conserve la décision Go/No-Go finale ; la recette de clôture est obligatoire (zéro accepté), les autres champs restent facultatifs. Stock initial du nouveau cycle saisi à neuf après inventaire.
+- Les mutations liées au cycle (`append`, `write`, `clear`, batchs, journaux financiers et objectifs) partagent le lease Redis avec le démarrage de transition. Une mutation déjà engagée termine avant le démarrage ; une fois la transition active, seules ses écritures autorisées avec le même identifiant passent. L'initialisation du stock peut envoyer plusieurs lignes uniquement par le batch `Stock_Nourriture!A5` autorisé ; les écritures génériques multi-lignes restent refusées.
+- `scripts/test-table-row-handler.cjs` simule la course entre un effacement et le démarrage du cycle, l'exclusion des mises à jour d'objectifs pendant la transition, et l'initialisation multi-lignes du stock. Redis et Sheets sont fictifs ; aucune écriture de production n'est exécutée.
 - Le mot de passe de confirmation est mémorisé à la saisie et réaffiché lors d'un rendu, uniquement en mémoire de session.
 - `_cycleClosureValidationError()` protège l'ouverture du formulaire et `saveCycle()`. `_cycleClosureData()` ne reprend pas un brouillon persistant d'un autre cycle.
 - `recetteVenteConfirmee` distingue un zéro volontaire d'un ancien résultat non renseigné : ne pas remplacer ce zéro par `tresoFin` dans l'archive.

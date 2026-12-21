@@ -263,7 +263,7 @@ function cycleTransitionMutationAllowed(action,sid,range,values,data,requests,bo
     return Array.isArray(requests)&&requests.length===1&&requests[0]&&requests[0].addSheet
       &&requests[0].addSheet.properties&&requests[0].addSheet.properties.title==='Config_App';
   }
-  const updates=action==='write'?[{range:range,values:[Array.isArray(values)&&Array.isArray(values[0])?values[0]:values]}]
+  const updates=action==='write'?[{range:range,values:Array.isArray(values)&&Array.isArray(values[0])?values:[values]}]
     :action==='batchUpdateValues'?(data||[]):[];
   if (!updates.length) return false;
   return updates.every(function(update){
@@ -285,7 +285,7 @@ function cycleTransitionMutationAllowed(action,sid,range,values,data,requests,bo
       return update.values.length===1&&Array.isArray(update.values[0])&&update.values[0][0]==='Type mouvement';
     }
     if (update.range==='Stock_Nourriture!A5') {
-      return update.values.length<=496&&update.values.every(function(row){
+      return action==='batchUpdateValues'&&update.values.length<=496&&update.values.every(function(row){
         return Array.isArray(row)&&row.length<=7;
       });
     }
@@ -294,6 +294,7 @@ function cycleTransitionMutationAllowed(action,sid,range,values,data,requests,bo
 }
 
 function isCycleTransitionScopedMutation(action,range,data,requests) {
+  if (action==='updateObjectives') return true;
   const sheets=['Config_Cycle','Config_App','Fiche_Quotidienne','SOP_Check','Stock_Nourriture','Incidents',
     'Pesees','Pesees_Suivi','Sante_Mortalite','Hebdomadaire','KPI_Mensuels','KPI_Hebdo','Historique_Cycles',
     'Ventes_Betes','Ventes_CNAAS','Suivi_Aliments','Suivi_Marche','Tresorerie','Tresorerie_Cycles','Epargne_Fondateur'];
@@ -720,7 +721,7 @@ export default async function handler(req, res) {
   const baseUrl = enc ? `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${enc}` : '';
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
-  let cycleMutationLease=null,cycleTransitionStore=null;
+  let cycleMutationLease=null,cycleTransitionStore=null,cycleTransitionMutationAuthorized=false;
   try {
     let response, responseData;
     if (action==='beginCycleTransition') {
@@ -1022,27 +1023,30 @@ export default async function handler(req, res) {
     }
 
     if (['append','write','clear','batchUpdateValues','batchUpdateSpreadsheet','ensureCycleFicheGrid','ensureHistoryGrid',
-      'appendTreasuryEvents','appendTreasuryAssignments','appendFounderSavings'].indexOf(action)>=0
+      'appendTreasuryEvents','appendTreasuryAssignments','appendFounderSavings','updateObjectives'].indexOf(action)>=0
       &&isCycleTransitionScopedMutation(action,range,data,requests)) {
-      cycleTransitionStore=cycleMutationLease&&cycleMutationLease.ok?cycleMutationLease.store:null;
-      if (!cycleTransitionStore) {
-        try {cycleTransitionStore=createSheetsIdempotencyStore();}
-        catch (error) {return res.status(503).json({ok:false,error:'Protection de transition du cycle indisponible'});}
+      if (!cycleMutationLease) {
+        cycleMutationLease=await acquireParcoursCycleLease(process.env.SID_FONDATEUR);
+        if (!cycleMutationLease.ok) return res.status(cycleMutationLease.status).json({ok:false,error:cycleMutationLease.error});
       }
+      cycleTransitionStore=cycleMutationLease.store;
       const transitionState=await readCycleTransition(cycleTransitionStore);
       if (!transitionState.ok) return res.status(transitionState.status).json({ok:false,error:transitionState.error});
-      if (transitionState.active&&!cycleTransitionMutationAllowed(
-        action,sid,range,values,data,requests,req.body,transitionState.active,normalizeRole(sessionPayload.role)
-      )) {
-        return res.status(409).json({ok:false,error:'Un nouveau cycle est en cours de préparation; écriture différée'});
+      if (transitionState.active) {
+        cycleTransitionMutationAuthorized=cycleTransitionMutationAllowed(
+          action,sid,range,values,data,requests,req.body,transitionState.active,normalizeRole(sessionPayload.role)
+        );
+        if (!cycleTransitionMutationAuthorized) {
+          return res.status(409).json({ok:false,error:'Un nouveau cycle est en cours de préparation; écriture différée'});
+        }
       }
     }
 
     const genericRowTargets=genericTableRowUpdates(action,range,values,data);
-    if (genericRowTargets.some(function(target){return target.invalid;})) {
+    if (genericRowTargets.some(function(target){return target.invalid;})&&!cycleTransitionMutationAuthorized) {
       return res.status(400).json({ok:false,error:'Les écritures génériques doivent viser une seule ligne de tableau'});
     }
-    if (genericRowTargets.length) {
+    if (genericRowTargets.length&&!cycleTransitionMutationAuthorized) {
       const needsCycleLease=genericRowTargets.some(function(target){
         return target.cycleScoped||target.sheet==='Historique_Cycles';
       });
@@ -1399,10 +1403,6 @@ export default async function handler(req, res) {
         return res.status(inventoryResult.ok?200:inventoryResult.status||502).json(inventoryResult);
       }
       if (commercialHistory.ranges[parts[0]]) {
-        cycleMutationLease=await acquireParcoursCycleLease(process.env.SID_FONDATEUR);
-        if (!cycleMutationLease.ok) {
-          return res.status(cycleMutationLease.status).json({ok:false,error:cycleMutationLease.error});
-        }
         const transitionState=await readCycleTransition(cycleMutationLease.store);
         if (!transitionState.ok) return res.status(transitionState.status).json({ok:false,error:transitionState.error});
         if (transitionState.active) {
