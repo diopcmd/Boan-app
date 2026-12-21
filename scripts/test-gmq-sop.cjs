@@ -10,6 +10,7 @@ const {runLocked}=require('../api/financial-lock.cjs');
 const {parseEntry:projectParcoursEntry,parsePendingDeathEntry:projectPendingDeathEntry,expectedCycleTotal:expectedParcoursCycleTotal,
   noHerdExemptRanges:serverNoHerdExemptRanges,normalizeSheetDay}=require('../api/parcours-projection.cjs');
 const {writeProjections:writeParcoursProjections}=require('../api/parcours-sheet-writer.cjs');
+const deathReportModule=require('../api/parcours-death-report.cjs');
 const treasuryLedger=require('../services/treasury-ledger.js');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -388,7 +389,8 @@ for (const name of [
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
   '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe',
   '_feedPlanEditorBase', '_nextFeedPlanDate', '_feedPlanEditorValidationError', 'openFeedPlanEditor', 'saveFeedPlanVersion',
-  '_parcoursCreateId', '_deathReportDraftKey', '_deathReportOpen', '_deathReportInput', '_deathReportSave', '_deathReportHtml',
+  '_parcoursCreateId', '_deathReportDraftKey', '_deathReportOpen', '_deathReportInput', '_deathReportSave',
+  '_parcoursDeathReportFlush', '_deathReportHtml',
   '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
   '_parcoursQuarantineSync', '_parcoursQuarantinePage', '_parcoursQuarantineHtml',
   '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds', '_parcoursRefusalMatches', '_pendingDeathIdsForHerd',
@@ -2913,6 +2915,7 @@ function checkSheetsAuthorization() {
     process:{env:{SID_FONDATEUR:'F',SID_GERANT:'G',SID_RGA:'R',SID_FALLOU:'C'}},
     projectionModule:require('../api/parcours-projection.cjs'),
     quarantineModule:require('../api/parcours-quarantine.cjs'),
+    deathReportModule:deathReportModule,
     columnNumber:letters=>letters.split('').reduce((number,letter)=>number*26+letter.charCodeAt(0)-64,0)
   });
   new vm.Script(sheetsApi.slice(start,end)).runInContext(policy);
@@ -3334,6 +3337,7 @@ async function checkSheetsHandlerProjection() {
     } },
     idempotencyModule:{createIdempotencyStore:createIdempotencyStore},
     quarantineModule:require('../api/parcours-quarantine.cjs'),
+    deathReportModule:deathReportModule,
     financialLockModule:require('../api/financial-lock.cjs'),
     randomUUID:require('node:crypto').randomUUID,
     projectionModule:{parseEntry:projectParcoursEntry,parsePendingDeathEntry:projectPendingDeathEntry,expectedCycleTotal:expectedParcoursCycleTotal,
@@ -3437,9 +3441,24 @@ async function checkSheetsHandlerProjection() {
   const firstGerantToken=Buffer.from(firstGerantPayload).toString('base64')+'.'
     +require('node:crypto').createHmac('sha256',secret).update(firstGerantPayload).digest('hex');
   let journalCreated=false,autocreatedRows=[],journalAdds=0;
+  const journalRedis=new Map();
   sheetsContext.fetch=async(url,options)=>{
     const text=String(url);
     if(text.includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'SIM-TOKEN',expires_in:3600})};
+    if(text.includes('redis.example.invalid')) {
+      const command=JSON.parse(options.body),key=command[1];
+      let value=null;
+      if(command[0]==='SET') {if(!journalRedis.has(key)){journalRedis.set(key,command[2]);value='OK';}}
+      else if(command[0]==='EVAL') {
+        const target=command[3];value=0;
+        if(journalRedis.get(target)===command[4]) {
+          if(command[1].includes("'DEL'"))journalRedis.delete(target);
+          else journalRedis.set(target,command[5]);
+          value=1;
+        }
+      }
+      return {ok:true,json:async()=>({result:value})};
+    }
     if(text.includes('/values/Config_Cycle!A1:S1')) return {ok:true,json:async()=>({values:[['2026-10-01']]})};
     if(text.includes('/spreadsheets/SIM-FOUNDER?fields=')) return {ok:true,json:async()=>({sheets:journalCreated?[{properties:{title:'Parcours_Gerant'}}]:[]})};
     if(text.includes('/values/Parcours_Gerant!A1:E50000')) {
@@ -3521,9 +3540,9 @@ async function checkSheetsHandlerProjection() {
   const beforeRgaReads=incidentReads;
   await sheetsContext.sheetsHandler({...managerWrite,headers:{...managerWrite.headers,'x-session-token':rgaToken},
     body:{...managerWrite.body,values:['01/10/2026','SIM01','Décès à confirmer','3','Signalement','','OUI']}},response);
-  assert.equal(status,200,'The RGA can still decide a death report');
-  assert.equal(incidentReads,beforeRgaReads);
-  assert.equal(incidentWrites,1);
+  assert.equal(status,403,'The RGA must use the dedicated protected decision action');
+  assert.equal(incidentReads,beforeRgaReads+1,'The protected guard checks the existing incident before rejecting a generic write');
+  assert.equal(incidentWrites,0);
   incidentWrites=0;
   incidentReadFailure=true;
   await sheetsContext.sheetsHandler(managerWrite,response);
@@ -3543,14 +3562,14 @@ async function checkSheetsHandlerProjection() {
   assert.equal(incidentWrites,1);
   incidentExisting=null;
   await sheetsContext.sheetsHandler({...managerWrite,body:{...managerWrite.body,values:['01/10/2026','SIM02','Décès à confirmer','3','Signalement','','NON']}},response);
-  assert.equal(status,200,'A new unconfirmed death report can still be recorded');
-  assert.equal(incidentWrites,2);
+  assert.equal(status,403,'A new death report must use the dedicated protected report action');
+  assert.equal(incidentWrites,1);
   const beforeDuplicateReads=incidentReads;
   await sheetsContext.sheetsHandler({...batchWrite,body:{...batchWrite.body,data:[
     {range:'Incidents!A5:G5',values:[normalIncident]},{range:'Incidents!A5:G5',values:[normalIncident]}]}},response);
   assert.equal(status,400,'A batch cannot write the same incident row twice');
-  assert.equal(incidentReads,beforeDuplicateReads);
-  assert.equal(incidentWrites,2);
+  assert.equal(incidentReads,beforeDuplicateReads+2,'Both candidate rows are checked before the duplicate-range request is rejected');
+  assert.equal(incidentWrites,1);
   const typedRequest={...request,headers:{...request.headers,'x-session-token':gerantToken},
     body:{action:'read',sid:'SIM-FOUNDER',range:'Pesees_Suivi!A4:I500'}};
   sheetsContext.fetch=async()=>({ok:false,json:async()=>({error:{message:"Unable to parse range: 'Pesees_Suivi'!A4:I500"}})});
@@ -3719,11 +3738,17 @@ async function checkSheetsHandlerProjection() {
   assert.equal((await sendInventory([...inventoryRow.slice(0,2),1,...inventoryRow.slice(3)])).status,409,
     'A differing same-day inventory is refused instead of silently overwriting the first count');
   assert.equal(projectedSheetRows.Stock_Nourriture[0][2],0);
-  const parallel=await Promise.all([
-    sendJournal(['fixture_event_phone_A_01','2026-10-01#1','2026-10-02','brouillon','{"answer":"=raw"}']),
-    sendJournal(['fixture_event_phone_B_01','2026-10-01#1','2026-10-02','brouillon','{"answer":"NON"}'])
-  ]);
-  assert.ok(parallel.every(result=>result.status===200&&result.body.ok));
+  const simultaneousEntries=[
+    ['fixture_event_phone_A_01','2026-10-01#1','2026-10-02','brouillon','{"answer":"=raw"}'],
+    ['fixture_event_phone_B_01','2026-10-01#1','2026-10-02','brouillon','{"answer":"NON"}']
+  ];
+  const parallel=await Promise.all(simultaneousEntries.map(entry=>sendJournal(entry)));
+  assert.equal(parallel.filter(result=>result.status===200&&result.body.ok).length,1,
+    'Only one concurrent cycle writer may hold the shared lock');
+  const retriedIndex=parallel.findIndex(result=>result.status!==200);
+  assert.equal(parallel[retriedIndex].status,409,'A concurrent writer receives a retryable conflict');
+  assert.equal((await sendJournal(simultaneousEntries[retriedIndex])).status,200,
+    'The rejected event can be safely retried after the cycle lock is released');
   assert.equal(appended.length,2,'Each simultaneous event must use an append request');
   assert.equal(new Set(appended.map(row=>row[0])).size,2);
   const sameDraft=['fixture_event_phone_retry_01','2026-10-01#1','2026-10-02','brouillon','{"answer":"OUI"}'];
@@ -3969,8 +3994,11 @@ async function checkSheetsHandlerProjection() {
   const afterLockExpiry=['fixture_event_complete_phone_C','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(afterLockExpiry)).status,409,'An existing terminal journal event still blocks a second finish after lock expiry');
   sheetsContext.process.env.UPSTASH_REDIS_REST_TOKEN='';
-  assert.equal((await sendJournal(['fixture_event_phone_A_02','2026-10-01#1','2026-10-02','brouillon','{}'])).status,200,
-    'The single-phone workflow does not require Redis');
+  const beforeUnavailableLock=journalRows.length;
+  assert.equal((await sendJournal(['fixture_event_phone_A_02','2026-10-01#1','2026-10-02','brouillon','{}'])).status,503,
+    'All questionnaire writes require the shared cycle protection');
+  assert.equal(journalRows.length,beforeUnavailableLock,'An unprotected event must not be written');
+  sheetsContext.process.env.UPSTASH_REDIS_REST_TOKEN=savedRedisToken;
   sheetsContext.fetch=async(url,options)=>{
     if(String(url).includes('redis.example.invalid')) {
       const command=JSON.parse(options.body),name=command[0];
@@ -4136,7 +4164,8 @@ async function checkStandaloneDeathScreen() {
   await checkQuarantineUi();
   const keys=['S','SID','CYCLE','LIVE','MOCK','BoanGerantParcours','GERANT_PARCOURS_ENABLED','GERANT_PARCOURS_SCREEN',
     'GERANT_DEATH_REPORT_UI','GERANT_LOCAL_DEATH_CACHE','GERANT_LOCAL_DEATH_ERROR','GERANT_STANDALONE_DEATH_PENDING',
-    'localStorage','window','_parcoursController','_parcoursEmergencyOpen','todayISO','r'];
+    'localStorage','window','_parcoursController','_parcoursEmergencyOpen','_parcoursDeathReportFlush','sheetsProxy',
+    '_offlineCycleKey','_cycleSetupPending','ONLINE','todayISO','r'];
   const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
   const data=new Map();
   let emergencyCalls=0,sequence=0,failWrites=false,loseQueueAck=false,throwQueueRead=false;
@@ -4159,10 +4188,12 @@ async function checkStandaloneDeathScreen() {
       SID:{fondateur:'SIM_F'},CYCLE:{initialized:true,dateDebut:'2026-10-01',numCycle:1,nbBetes:2,
         betes:[{id:'SIM01'},{id:'SIM02'}]},LIVE:{loaded:true,beteIds:['SIM01','SIM02'],deceased:[],sold:[],incidents:[]},
       MOCK:{betes:2},BoanGerantParcours:gerantParcours,GERANT_PARCOURS_ENABLED:true,GERANT_PARCOURS_SCREEN:null,
-      GERANT_DEATH_REPORT_UI:{open:false,form:null,error:'',saved:false},
+      GERANT_DEATH_REPORT_UI:{open:false,form:null,error:'',saved:false,busy:false,transmitted:false},
       GERANT_LOCAL_DEATH_CACHE:{controller:null,raw:null,cycle:'',reports:[]},GERANT_LOCAL_DEATH_ERROR:'',
       localStorage:storage,window:{crypto:{getRandomValues:bytes=>{bytes.fill(++sequence);return bytes;}}},
-      _parcoursController:()=>controller,_parcoursEmergencyOpen:()=>{emergencyCalls++;},todayISO:()=> '2026-10-04',r:()=>{}});
+      _parcoursController:()=>controller,_parcoursEmergencyOpen:()=>{emergencyCalls++;},
+      _offlineCycleKey:()=>`2026-10-01#${context.CYCLE.numCycle}`,_cycleSetupPending:()=>false,ONLINE:true,
+      sheetsProxy:async()=>({ok:false,error:'Panne simulée'}),todayISO:()=> '2026-10-04',r:()=>{}});
     const daily=gerantParcours.createQueue(storage,async()=>({ok:true}),'SIM_F');
     daily.enqueue(['fixture_day_finished_01','2026-10-01#1','2026-10-04','termine','{"answers":{"water":"OUI"}}']);
     const dailyBefore=JSON.stringify(daily.events());
@@ -4175,7 +4206,8 @@ async function checkStandaloneDeathScreen() {
     context._deathReportOpen(false);
     assert.equal(context.GERANT_DEATH_REPORT_UI.form.id,id,'A reopened draft retains its identity');
     assert.equal(context.GERANT_DEATH_REPORT_UI.form.description,'<img src=x>');
-    assert.equal(context._deathReportSave().pending,true);
+    const firstSave=await context._deathReportSave();
+    assert.equal(firstSave.pending,true,JSON.stringify(firstSave));
     const state=gerantParcours.createDeathReportQueue(storage,async()=>({ok:false}),'SIM_F').read();
     assert.equal(state.pending[0],id);
     assert.equal(state.events[0].health.treatment,'Soin fictif');
@@ -4185,22 +4217,31 @@ async function checkStandaloneDeathScreen() {
     assert.deepEqual(Array.from(context._pendingDeathIdsForHerd()),['SIM01']);
     assert.equal(emergencyCalls,1,'The manager is offered the RGA contact after local saving');
     assert.match(context._deathReportHtml(),/Non transmis/,'Local storage must not be presented as a transmitted report');
+    const sentQueue=gerantParcours.createDeathReportQueue(storage,async()=>({ok:true,confirmed:true}),'SIM_F');
+    await sentQueue.flush('2026-10-01#1');
+    assert.deepEqual(Array.from(context._pendingDeathIdsForHerd()),['SIM01'],
+      'An acknowledged send stays suspended until the RGA decision is visible locally');
+    const sentReport=sentQueue.read().events[0];
+    context.LIVE.incidents=[{date:'04/10/2026',id:'SIM01',type:'Décès à confirmer',grav:'3',
+      desc:sentReport.description,act:'Décès non confirmé le 05/10/2026 par la RGA; Signalement autonome '+sentReport.id,clos:'OUI'}];
+    assert.deepEqual(Array.from(context._pendingDeathIdsForHerd()),[],
+      'A matching synchronized RGA refusal restores the animal');
     context.GERANT_DEATH_REPORT_UI.open=false;
     context._deathReportOpen(false);
     context._deathReportInput('animalId','SIM02');
     context._deathReportInput('description','Deuxième déclaration');
     const retryId=context.GERANT_DEATH_REPORT_UI.form.id;
     loseQueueAck=true;
-    assert.equal(context._deathReportSave().ok,false,'An uncertain local acknowledgement is not reported as saved');
+    assert.equal((await context._deathReportSave()).ok,false,'An uncertain local acknowledgement is not reported as saved');
     assert.match(context._deathReportHtml(),/<option value="SIM02" selected>/,
       'A saved animal remains selected when its local acknowledgement is lost');
-    assert.equal(context._deathReportSave().pending,true,'An identical local retry must resume despite the animal suspension');
+    assert.equal((await context._deathReportSave()).pending,true,'An identical local retry must resume despite the animal suspension');
     const retried=gerantParcours.createDeathReportQueue(storage,async()=>({ok:false}),'SIM_F').read();
     assert.equal(retried.events.filter(item=>item.id===retryId).length,1,'The retry retains one event with the same ID');
     context.GERANT_DEATH_REPORT_UI.open=false;
     context._deathReportOpen(false);
     context.CYCLE.numCycle=2;
-    assert.equal(context._deathReportSave().ok,false,'A cycle change blocks the saved draft');
+    assert.equal((await context._deathReportSave()).ok,false,'A cycle change blocks the saved draft');
     assert.equal(gerantParcours.createDeathReportQueue(storage,async()=>({ok:false}),'SIM_F').read().events.length,2);
     context.CYCLE.numCycle=1;
     data.set('boanr_death_report_draft_v1_SIM_F','invalid json');
@@ -4961,12 +5002,14 @@ async function checkInterruptedSheetWrite() {
 async function checkParcoursDeathDecision() {
   const previous={state:context.S,live:context.LIVE,sid:context.SID,read:context.readSheet,append:context.appendRow,
     write:context.sheetsProxyWriteMatrix,ready:context._sessionReady,pending:context._cycleSetupPending,clear:context._clearSheetReadCache,
-    load:context.loadLiveData,status:context.setStatusMsg,render:context.r,online:context.ONLINE,offline:context._offlineWrites,today:context.todayISO,cycle:context.CYCLE};
+    load:context.loadLiveData,status:context.setStatusMsg,render:context.r,online:context.ONLINE,offline:context._offlineWrites,
+    proxy:context.sheetsProxy,today:context.todayISO,cycle:context.CYCLE,parcours:context.BoanGerantParcours};
   try {
     const incident={date:'03/10/2026',id:'SIM01',type:'Décès à confirmer',grav:'3',desc:'Déclaration fictive',act:'',clos:'NON'};
     const tabs={SIM_F:{Sante_Mortalite:[],Incidents:[[incident.date,incident.id,incident.type,incident.grav,incident.desc,'','NON']]},
       SIM_G:{Sante_Mortalite:[],Incidents:[[incident.date,incident.id,incident.type,incident.grav,incident.desc,'','NON']]}};
     context.S={user:'gerant',sending:false,msg:''};context.LIVE={incidents:[{...incident}],deceased:[]};context.SID={fondateur:'SIM_F',gerant:'SIM_G'};context.ONLINE=true;
+    context.BoanGerantParcours=gerantParcours;
     context.CYCLE={dateDebut:'2026-10-01',numCycle:1};
     context._offlineWrites=()=>[];
     context._cycleSetupPending=()=>false;context._sessionReady=async()=>true;context._clearSheetReadCache=()=>{};context.loadLiveData=async()=>{};context.setStatusMsg=message=>{context.S.msg=message;};context.r=()=>{};
@@ -4981,6 +5024,47 @@ async function checkParcoursDeathDecision() {
       const match=/^Incidents!A(\d+):G\d+$/.exec(range);assert.ok(match);
       if (sid===failCloseSid) return {ok:false,error:'Simulated closure failure'};
       tabs[sid].Incidents[Number(match[1])-5]=Array.from(matrix[0]);return {ok:true};
+    };
+    context.sheetsProxy=async(action,sid,range,request)=>{
+      assert.equal(action,'decideParcoursDeath');
+      assert.equal(sid,'SIM_F');
+      assert.equal(range,'Incidents!A:G');
+      const sids=['SIM_G','SIM_F'],day=context._frDateLoose(request.date);
+      const expectedPrefix=request.confirmed?'Décès confirmé le ':'Décès non confirmé le ';
+      for (const target of sids) {
+        const matches=tabs[target].Incidents.map((row,index)=>({row,index})).filter(item=>{
+          const row=item.row;
+          return context._frDateLoose(row[0])===day&&String(row[1])===request.animalId
+            &&row[2]==='Décès à confirmer'&&String(row[3])===request.gravity&&String(row[4])===request.description;
+        });
+        if (matches.length!==1) return {ok:false,error:'Incident absent ou en double'};
+        if (matches[0].row[6]==='OUI'
+          &&!String(matches[0].row[5]||'').toLowerCase().startsWith(expectedPrefix.toLowerCase())) {
+          return {ok:false,error:'Une décision opposée existe'};
+        }
+        const deaths=tabs[target].Sante_Mortalite.filter(row=>String(row[1])===request.animalId&&row[6]==='OUI'
+          &&context.normalizeCycleDate(row[0])>=request.cycle.slice(0,10));
+        if (deaths.length&&(!request.confirmed||deaths.length!==1||context._frDateLoose(deaths[0][0])!==day)) {
+          return {ok:false,error:'Mortalité existante incompatible'};
+        }
+      }
+      const decisionDate=context.isoToFr(request.decisionDate);
+      const marker=/Signalement autonome ([a-zA-Z0-9_-]{16,80})/.exec(String(tabs.SIM_G.Incidents
+        .filter(row=>String(row[1])===request.animalId&&context._frDateLoose(row[0])===day)[0][5]||''));
+      const actionText=expectedPrefix+decisionDate+' par la RGA'
+        +(marker?'; Signalement autonome '+marker[1]:'');
+      const deathRow=[day,request.animalId,'Décès confirmé',actionText,'',actionText,'OUI','','','',''];
+      if (request.confirmed) for (const target of sids) {
+        if (!tabs[target].Sante_Mortalite.some(row=>String(row[1])===request.animalId&&row[6]==='OUI')) {
+          tabs[target].Sante_Mortalite.push(deathRow.slice());
+        }
+      }
+      for (const target of sids) {
+        if (target===failCloseSid) return {ok:false,error:'Simulated closure failure'};
+        const row=tabs[target].Incidents.filter(item=>String(item[1])===request.animalId&&context._frDateLoose(item[0])===day)[0];
+        if (row[6]!=='OUI') {row[5]=actionText;row[6]='OUI';}
+      }
+      return {ok:true,confirmed:true,decision:request.confirmed?'confirmed':'refused'};
     };
     assert.equal((await context.submitParcoursDeathDecision(true)).ok,false,'The manager cannot decide a pending death');
     assert.equal(tabs.SIM_F.Sante_Mortalite.length,0);
@@ -5005,7 +5089,8 @@ async function checkParcoursDeathDecision() {
     context._offlineWrites=()=>[{sid:'SIM_F',range:'Sante_Mortalite!A:K',vals:[incident.date,incident.id,'','','','','OUI']}];
     assert.equal((await context.submitParcoursDeathDecision(false)).ok,false,'A queued confirmation cannot be reversed');
     context._offlineWrites=()=>[];
-    await context.submitParcoursDeathDecision(true);
+    const firstDecision=await context.submitParcoursDeathDecision(true);
+    assert.equal(firstDecision.ok,true,JSON.stringify(firstDecision));
     assert.equal(tabs.SIM_F.Sante_Mortalite.length,1);
     assert.equal(tabs.SIM_G.Sante_Mortalite.length,1);
     assert.equal(tabs.SIM_F.Sante_Mortalite[0][6],'OUI','An RGA confirmation records mortality');
@@ -5043,7 +5128,8 @@ async function checkParcoursDeathDecision() {
 
     const partial={date:'06/10/2026',id:'SIM03',type:'Décès à confirmer',grav:'3',desc:'Signalement partiel',act:'',clos:'NON'};
     for (const sid of ['SIM_F','SIM_G']) tabs[sid].Incidents.push([partial.date,partial.id,partial.type,partial.grav,partial.desc,'','NON']);
-    tabs.SIM_F.Sante_Mortalite.push([partial.date,partial.id,'Décès confirmé','','','','OUI']);
+    const partialAction='Décès confirmé le 06/10/2026 par la RGA';
+    tabs.SIM_F.Sante_Mortalite.push([partial.date,partial.id,'Décès confirmé',partialAction,'',partialAction,'OUI','','','','']);
     context.LIVE.incidents.push({...partial});
     context.openParcoursDeathDecision(2);
     assert.equal((await context.submitParcoursDeathDecision(false)).ok,false,'A partial confirmation cannot be reversed as a refusal');
@@ -5069,9 +5155,10 @@ async function checkParcoursDeathDecision() {
     assert.equal((await context.submitParcoursDeathDecision(false)).ok,true,'A death from an older cycle does not block a refusal');
   } finally {
     context.S=previous.state;context.LIVE=previous.live;context.SID=previous.sid;context.readSheet=previous.read;context.appendRow=previous.append;context.ONLINE=previous.online;context._offlineWrites=previous.offline;
-    context.sheetsProxyWriteMatrix=previous.write;context._sessionReady=previous.ready;context._cycleSetupPending=previous.pending;
+    context.sheetsProxyWriteMatrix=previous.write;context.sheetsProxy=previous.proxy;context._sessionReady=previous.ready;context._cycleSetupPending=previous.pending;
     context._clearSheetReadCache=previous.clear;context.loadLiveData=previous.load;context.setStatusMsg=previous.status;context.r=previous.render;context.todayISO=previous.today;
     context.CYCLE=previous.cycle;
+    context.BoanGerantParcours=previous.parcours;
   }
 }
 

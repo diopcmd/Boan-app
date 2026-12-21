@@ -10,6 +10,7 @@ import treasuryLedger from '../services/treasury-ledger.js';
 import idempotencyModule from './parcours-idempotency.cjs';
 import financialLockModule from './financial-lock.cjs';
 import quarantineModule from './parcours-quarantine.cjs';
+import deathReportModule from './parcours-death-report.cjs';
 
 const {parseEntry:parseParcoursEntry,parsePendingDeathEntry:parsePendingDeathEntry}=projectionModule;
 const {writeProjections:writeParcoursProjections}=sheetWriterModule;
@@ -138,6 +139,101 @@ async function withFinancialLock(sid,ledger,operation) {
     record:{status:'pending',eventId:randomUUID(),row:ledger},
     ttlSeconds:60
   },operation);
+}
+
+function createSheetsIdempotencyStore() {
+  const directConfig=process.env.UPSTASH_REDIS_REST_URL||process.env.UPSTASH_REDIS_REST_TOKEN;
+  return createIdempotencyStore({
+    url:directConfig?process.env.UPSTASH_REDIS_REST_URL:process.env.KV_REST_API_URL,
+    token:directConfig?process.env.UPSTASH_REDIS_REST_TOKEN:process.env.KV_REST_API_TOKEN,
+    fetch:fetch
+  });
+}
+
+async function acquireParcoursCycleLease(sid) {
+  let store;
+  try {store=createSheetsIdempotencyStore();}
+  catch (error) {return {ok:false,status:503,error:'Protection du cycle indisponible; aucune écriture effectuée'};}
+  const key='boanr:parcours-death:cycle:'+encodeURIComponent(sid);
+  let reservation;
+  try {
+    reservation=await store.reserve(key,{status:'pending',eventId:'cycle:'+randomUUID(),row:'cycle'},120);
+  } catch (error) {return {ok:false,status:503,error:'Protection du cycle indisponible; aucune écriture effectuée'};}
+  if (!reservation||reservation.state!=='reserved') {
+    return {ok:false,status:409,error:'Un signalement, une décision ou un changement de cycle est en cours'};
+  }
+  return {ok:true,store:store,key:key,value:reservation.value};
+}
+
+async function releaseParcoursCycleLease(lease) {
+  try {
+    if (!await lease.store.release(lease.key,lease.value)) throw new Error('Verrou du cycle non libéré');
+  } catch (error) {console.error('[parcours] libération du verrou de cycle impossible',error);}
+}
+
+function cycleConfigUpdates(action,range,values,data) {
+  const updates=action==='write'?[{range:range,values:[Array.isArray(values)&&Array.isArray(values[0])?values[0]:values]}]
+    :action==='batchUpdateValues'?(data||[]):[];
+  return updates.filter(function(item){return item&&typeof item.range==='string'
+    &&/^Config_Cycle![A-Z]+1(?::[A-Z]+1)?$/.test(item.range);});
+}
+
+async function guardDeathSheetMutation(action,sid,range,values,data,headers) {
+  const updates=action==='write'?[{range:range,values:Array.isArray(values)&&Array.isArray(values[0])?values:[values]}]
+    :action==='batchUpdateValues'?(data||[]):[];
+  const directSheet=String(range||'').split('!')[0];
+  if (action==='clear'&&['Incidents','Sante_Mortalite'].indexOf(directSheet)>=0) {
+    return {ok:false,status:403,error:'Les incidents et décisions de mortalité ne peuvent pas être effacés par une écriture générique'};
+  }
+  if (action==='append') {
+    if (directSheet==='Incidents'&&String(values&&values[2]||'').trim().toLowerCase()==='décès à confirmer') {
+      return {ok:false,status:403,error:'Un signalement de décès doit passer par le parcours sécurisé'};
+    }
+    if (directSheet==='Sante_Mortalite'&&String(values&&values[6]||'').trim().toUpperCase()==='OUI') {
+      return {ok:false,status:403,error:'Une mortalité doit être confirmée par la RGA'};
+    }
+  }
+  for (const update of updates) {
+    const sheet=String(update&&update.range||'').split('!')[0];
+    if (['Incidents','Sante_Mortalite'].indexOf(sheet)<0) continue;
+    const last=sheet==='Incidents'?'G':'K',columns=sheet==='Incidents'?7:11;
+    const match=new RegExp('^'+sheet+'!A(\\d+):'+last+'(\\d+)$').exec(update.range);
+    if (!match) return {ok:false,status:403,error:'Écriture partielle de décision de mortalité interdite'};
+    const start=Number(match[1]),end=Number(match[2]),count=end-start+1;
+    if (start<5||end>(sheet==='Incidents'?500:200)||count<1||count>196) {
+      return {ok:false,status:400,error:'Plage de décision de mortalité invalide'};
+    }
+    const incoming=update.values;
+    if (!Array.isArray(incoming)||incoming.length!==count||incoming.some(function(row){
+      return !Array.isArray(row)||row.length>columns;
+    })) return {ok:false,status:400,error:'Lignes de décision de mortalité invalides'};
+    const readRange=sheet+'!A'+start+':'+last+end;
+    const parts=readRange.split('!');
+    const response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sid)
+      +'/values/'+encodeURIComponent(parts[0])+'!'+parts[1]+'?valueRenderOption=UNFORMATTED_VALUE',{headers:headers});
+    const result=await response.json();
+    if (!response.ok||!result||result.error||typeof result.range!=='string'
+      ||result.range.replace(/^'([^']+)'!/,'$1!')!==readRange
+      ||(result.majorDimension!==undefined&&result.majorDimension!=='ROWS')
+      ||(result.values!==undefined&&(!Array.isArray(result.values)||result.values.length>count
+        ||result.values.some(function(row){return !Array.isArray(row)||row.length>columns;})))) {
+      return {ok:false,status:502,error:'Décès existants impossibles à vérifier; aucune écriture effectuée'};
+    }
+    const current=result.values||[];
+    for (let index=0;index<count;index++) {
+      const before=current[index]||[],next=incoming[index];
+      if (sheet==='Incidents') {
+        if (String(before[2]||'').trim().toLowerCase()==='décès à confirmer'
+          ||String(next[2]||'').trim().toLowerCase()==='décès à confirmer') {
+          return {ok:false,status:403,error:'Un signalement de décès doit être traité par la décision sécurisée de la RGA'};
+        }
+      } else if (String(before[6]||'').trim().toUpperCase()==='OUI'
+        ||String(next[6]||'').trim().toUpperCase()==='OUI') {
+        return {ok:false,status:403,error:'Une mortalité doit être confirmée par la décision sécurisée de la RGA'};
+      }
+    }
+  }
+  return {ok:true};
 }
 
 async function appendTreasuryEventsUnlocked(sid,role,requested,headers) {
@@ -439,7 +535,7 @@ export default async function handler(req, res) {
 
   if (['read', 'readCommercialHistory', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid', 'ensureCycleFicheGrid', 'appendParcoursJournal', 'readRgaContact',
     'ensureTreasury', 'readTreasury', 'appendTreasuryEvents', 'readTreasuryAssignments', 'appendTreasuryAssignments', 'readFounderSavings', 'appendFounderSavings',
-    'saveParcoursQuarantine', 'readParcoursQuarantine'].indexOf(action) === -1) {
+    'saveParcoursQuarantine', 'readParcoursQuarantine', 'saveStandaloneDeathReport', 'decideParcoursDeath'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
 
@@ -464,8 +560,94 @@ export default async function handler(req, res) {
   const baseUrl = enc ? `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${enc}` : '';
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
+  let cycleMutationLease=null;
   try {
     let response, responseData;
+    const configUpdates=cycleConfigUpdates(action,range,values,data);
+    if (configUpdates.length) {
+      cycleMutationLease=await acquireParcoursCycleLease(process.env.SID_FONDATEUR);
+      if (!cycleMutationLease.ok) return res.status(cycleMutationLease.status).json({ok:false,error:cycleMutationLease.error});
+      let currentRows;
+      try {currentRows=await readInternalSheetRows(sid,'Config_Cycle!A1:S1',headers);}
+      catch (error) {return res.status(502).json({ok:false,error:'Configuration du cycle impossible à vérifier; aucune écriture effectuée'});}
+      const current=currentRows[0]||[];
+      let identityChanged=false;
+      for (const update of configUpdates) {
+        const match=/^Config_Cycle!([A-Z]+)1(?::([A-Z]+)1)?$/.exec(update.range);
+        const matrix=update.values;
+        if (!match||!Array.isArray(matrix)||matrix.length!==1||!Array.isArray(matrix[0])) {
+          return res.status(400).json({ok:false,error:'Mise à jour de cycle invalide'});
+        }
+        const startColumn=columnNumber(match[1]);
+        const candidate=current.slice();
+        matrix[0].forEach(function(value,index){candidate[startColumn-1+index]=value;});
+        if (projectionModule.normalizeSheetDay(current[0])!==projectionModule.normalizeSheetDay(candidate[0])
+          ||Number(current[18]||1)!==Number(candidate[18]||1)
+          ||String(current[13]||'')!==String(candidate[13]||'')) identityChanged=true;
+      }
+      if (identityChanged) {
+        const cycleSids=[process.env.SID_FONDATEUR,process.env.SID_GERANT]
+          .filter(function(target,index,all){return target&&all.indexOf(target)===index;});
+        let incidentCopies;
+        try {
+          incidentCopies=await Promise.all(cycleSids.map(function(target){
+            return readInternalSheetRows(target,'Incidents!A5:G500',headers);
+          }));
+        } catch (error) {return res.status(502).json({ok:false,error:'Signalements impossibles à vérifier; cycle non modifié'});}
+        const unresolved=incidentCopies.some(function(rows){
+          return !Array.isArray(rows)||rows.some(function(row){
+            return row&&String(row[2]||'').trim().toLowerCase()==='décès à confirmer'
+              &&String(row[6]||'').trim().toUpperCase()!=='OUI';
+          });
+        });
+        if (unresolved) return res.status(409).json({ok:false,error:'Décision RGA requise avant de modifier le cycle'});
+      }
+    }
+
+    if (action==='saveStandaloneDeathReport') {
+      const managerSid=process.env.SID_GERANT;
+      if (!managerSid) return res.status(503).json({ok:false,error:'Classeur du gérant non configuré; signalement conservé sur le téléphone'});
+      const directConfig=process.env.UPSTASH_REDIS_REST_URL||process.env.UPSTASH_REDIS_REST_TOKEN;
+      let store;
+      try {
+        store=createIdempotencyStore({
+          url:directConfig?process.env.UPSTASH_REDIS_REST_URL:process.env.KV_REST_API_URL,
+          token:directConfig?process.env.UPSTASH_REDIS_REST_TOKEN:process.env.KV_REST_API_TOKEN,
+          fetch:fetch
+        });
+      } catch (error) {
+        return res.status(503).json({ok:false,error:'Protection indisponible; signalement conservé sur le téléphone'});
+      }
+      const result=await deathReportModule.save({
+        founderSid:sid,managerSid:managerSid,store:store,fetch:fetch,headers:headers,fingerprintKey:process.env.SESSION_SECRET,
+        readSales:function(){
+          return commercialHistory.readHistory('Ventes_Betes',process.env,function(source,sourceRange){
+            return readInternalSheetRows(source,sourceRange,headers);
+          });
+        }
+      },values);
+      return res.status(result.status||200).json(result);
+    }
+
+    if (action==='decideParcoursDeath') {
+      const managerSid=process.env.SID_GERANT;
+      if (!managerSid) return res.status(503).json({ok:false,error:'Classeur du gérant non configuré; aucune décision effectuée'});
+      const directConfig=process.env.UPSTASH_REDIS_REST_URL||process.env.UPSTASH_REDIS_REST_TOKEN;
+      let store;
+      try {
+        store=createIdempotencyStore({
+          url:directConfig?process.env.UPSTASH_REDIS_REST_URL:process.env.KV_REST_API_URL,
+          token:directConfig?process.env.UPSTASH_REDIS_REST_TOKEN:process.env.KV_REST_API_TOKEN,
+          fetch:fetch
+        });
+      } catch (error) {
+        return res.status(503).json({ok:false,error:'Protection indisponible; aucune décision effectuée'});
+      }
+      const result=await deathReportModule.decide({
+        founderSid:sid,managerSid:managerSid,store:store,fetch:fetch,headers:headers,fingerprintKey:process.env.SESSION_SECRET
+      },values);
+      return res.status(result.status||200).json(result);
+    }
 
     if (action==='saveParcoursQuarantine' || action==='readParcoursQuarantine') {
       const options={sid:sid,fetch:fetch,headers:headers};
@@ -508,6 +690,11 @@ export default async function handler(req, res) {
         result=await quarantineModule.save(options,values);
       }
       return res.status(result.status||200).json(result);
+    }
+
+    const deathMutationGuard=await guardDeathSheetMutation(action,sid,range,values,data,headers);
+    if (!deathMutationGuard.ok) {
+      return res.status(deathMutationGuard.status||403).json({ok:false,error:deathMutationGuard.error});
     }
 
     if (normalizeRole(sessionPayload.role)==='gerant' && (action==='write'||action==='batchUpdateValues')) {
@@ -664,6 +851,9 @@ export default async function handler(req, res) {
       return res.status(200).json({ok:true,contact:selectRgaContact(responseData.values || [])});
 
     } else if (action === 'appendParcoursJournal') {
+      const cycleLease=await acquireParcoursCycleLease(sid);
+      if (!cycleLease.ok) return res.status(cycleLease.status).json({ok:false,error:cycleLease.error});
+      try {
       const event=values;
       let projections=[];
       if (event[3]==='termine') {
@@ -779,6 +969,7 @@ export default async function handler(req, res) {
       }
 
       return res.status(200).json({ok:true,duplicate:journalAlreadyHasEvent});
+      } finally {await releaseParcoursCycleLease(cycleLease);}
 
     } else if (action === 'read') {
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers });
@@ -917,7 +1108,7 @@ export default async function handler(req, res) {
     }
   } catch (e) {
     return res.status(502).json({ error: 'Service Google indisponible' });
-  }
+  } finally {if (cycleMutationLease&&cycleMutationLease.ok) await releaseParcoursCycleLease(cycleMutationLease);}
 }
 
 function selectRgaContact(rows) {
@@ -1393,6 +1584,16 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
       && range==='Quarantaine_Parcours!A:D'
       && quarantineModule.validate(extra.values,[String(process.env.SID_FONDATEUR||''),String(process.env.SID_GERANT||'')])
       ? {ok:true} : {ok:false,err:'Copie en quarantaine non autorisée ou invalide'};
+  }
+  if (action === 'saveStandaloneDeathReport') {
+    return role==='gerant'&&String(sid)===String(process.env.SID_FONDATEUR)
+      &&range==='Incidents!A:G'&&deathReportModule.validate(extra.values)
+      ? {ok:true} : {ok:false,err:'Signalement autonome non autorisé ou invalide'};
+  }
+  if (action === 'decideParcoursDeath') {
+    return role==='rga'&&String(sid)===String(process.env.SID_FONDATEUR)
+      &&range==='Incidents!A:G'&&deathReportModule.validateDecision(extra.values)
+      ? {ok:true} : {ok:false,err:'Décision de décès non autorisée ou invalide'};
   }
   if (action === 'readParcoursQuarantine') {
     return role==='fondateur' && String(sid)===String(process.env.SID_FONDATEUR)

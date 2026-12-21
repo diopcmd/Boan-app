@@ -3573,7 +3573,7 @@ function _deathReportInput(field,value) {
 }
 function _deathReportSave() {
   var ui=GERANT_DEATH_REPORT_UI,form=ui&&ui.form;
-  if (!ui.open||!form||ui.saved||ui.draftBlocked||S.user!=='gerant') return {ok:false};
+  if (!ui.open||!form||ui.saved||ui.busy||ui.draftBlocked||S.user!=='gerant') return {ok:false};
   try {
     var cycle=BoanGerantParcours.cycleKey(normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle);
     if (form.sid!==SID.fondateur||form.cycle!==cycle) throw new Error('Le classeur ou le cycle a changé. Contacte la RGA et demande une vérification.');
@@ -3589,7 +3589,7 @@ function _deathReportSave() {
       if (validation) throw new Error(validation);
     }
     queue.enqueue(report);
-    ui.saved=true;ui.error='';
+    ui.saved=true;ui.busy=true;ui.transmitted=false;ui.error='';
     try {
       localStorage.removeItem(_deathReportDraftKey());
       if (localStorage.getItem(_deathReportDraftKey())!==null) throw new Error('Brouillon encore présent');
@@ -3597,10 +3597,45 @@ function _deathReportSave() {
     catch (error) { ui.error='Brouillon conservé sur le téléphone. Demande à la direction de le vérifier.'; }
     try { _parcoursEmergencyOpen(); }
     catch (error) {ui.error='Signalement conservé localement, mais contact RGA indisponible. Appelle la direction.';r();}
-    return {ok:true,pending:true};
+    r();
+    return _parcoursDeathReportFlush().then(function(result){
+      ui.busy=false;
+      ui.transmitted=!!(result&&result.sent>0);
+      if (!ui.transmitted) ui.error=result&&result.error||'Signalement conservé sur ce téléphone. Réessaie ou contacte la RGA.';
+      else ui.error='';
+      r();
+      return ui.transmitted?{ok:true,confirmed:true}:{ok:true,pending:true,error:ui.error};
+    });
   } catch (error) {
     ui.error=error&&error.message||'Signalement non enregistré. Contacte la RGA.';
     r();return {ok:false,error:ui.error};
+  }
+}
+function _parcoursDeathReportFlush() {
+  if (!ONLINE||!S||S.user!=='gerant'||!S.sessionToken||!SID.fondateur||_cycleSetupPending()) {
+    return Promise.resolve({sent:0,error:'Connexion et cycle requis; signalement conservé sur ce téléphone'});
+  }
+  var sid=SID.fondateur,token=S.sessionToken,cycle;
+  try {cycle=_offlineCycleKey();} catch (error) {return Promise.resolve({sent:0,error:'Cycle impossible à vérifier'});}
+  if (!cycle) return Promise.resolve({sent:0,error:'Cycle impossible à vérifier'});
+  try {
+    var queue=BoanGerantParcours.createDeathReportQueue(localStorage,function(report){
+      if (!ONLINE||!S||S.user!=='gerant'||S.sessionToken!==token||SID.fondateur!==sid||_offlineCycleKey()!==cycle) {
+        return Promise.resolve({ok:false,error:'Session ou cycle modifié; signalement conservé sur ce téléphone'});
+      }
+      return sheetsProxy('saveStandaloneDeathReport',sid,'Incidents!A:G',report).then(function(result){
+        if (!S||S.user!=='gerant'||S.sessionToken!==token||SID.fondateur!==sid||_offlineCycleKey()!==cycle) {
+          return {ok:false,error:'Session ou cycle modifié; signalement conservé sur ce téléphone'};
+        }
+        return result&&result.ok===true&&result.confirmed===true
+          ? {ok:true,confirmed:true}
+          : {ok:false,error:result&&result.error||'Envoi non confirmé'};
+      });
+    },SID.fondateur);
+    return queue.flush(cycle);
+  } catch (error) {
+    console.error('[parcours] envoi du signalement impossible',error);
+    return Promise.resolve({sent:0,error:error&&error.message||'Envoi impossible; signalement conservé sur ce téléphone'});
   }
 }
 function _deathReportHtml() {
@@ -3609,9 +3644,14 @@ function _deathReportHtml() {
     if (!ui.error) ui.error='Classeur modifié. Contacte la RGA et rouvre le signalement.';
     ui.draftBlocked=true;ui.saved=false;
   }
-  if (ui.saved) return '<div class="stitle">Signalement gardé sur ce téléphone</div>'
-    +'<div class="al al-r">Non transmis : la RGA ne peut pas le voir dans l’application. Appelle-la.</div>'
+  if (ui.saved) return '<div class="stitle">'+(ui.transmitted?'Signalement transmis à la RGA':'Signalement enregistré')+'</div>'
+    +'<div class="al '+(ui.transmitted?'al-g':'al-r')+'">'+(ui.transmitted
+      ?'La RGA peut maintenant vérifier ce signalement dans l’application.'
+      :'Non transmis : il reste sur ce téléphone et la RGA ne peut pas encore le voir.')+'</div>'
     +(ui.error?'<div class="al al-o">'+_escHtml(ui.error)+'</div>':'')
+    +(!ui.transmitted?'<button type="button" class="btn-sec" style="width:100%;min-height:48px" '+(ui.busy?'disabled ':'')
+      +'onclick="_parcoursDeathReportFlush().then(function(result){GERANT_DEATH_REPORT_UI.busy=false;GERANT_DEATH_REPORT_UI.transmitted=!!(result&&result.sent>0);GERANT_DEATH_REPORT_UI.error=GERANT_DEATH_REPORT_UI.transmitted?\'\':result&&result.error||\'Envoi à vérifier\';r()})">'
+      +(ui.busy?'Envoi…':'Réessayer l’envoi')+'</button>':'')
     +'<button type="button" class="btn-sec" style="width:100%;min-height:48px" onclick="_parcoursEmergencyOpen()">Contacter la RGA</button>'
     +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="GERANT_DEATH_REPORT_UI.open=false;r()">Retour</button>';
   if (!ui.draftBlocked) {
@@ -3627,14 +3667,15 @@ function _deathReportHtml() {
     catch (error) {ui.error='Troupeau impossible à vérifier. Contacte la RGA.';ui.draftBlocked=true;}
   }
   return '<div class="stitle">Signaler un décès</div>'
-    +'<div class="al al-o">Envoi sécurisé indisponible : la RGA ne verra pas ce signalement dans l’application. Appelle-la.</div>'
+    +'<div class="al al-o">Le signalement sera transmis de façon sécurisée après son enregistrement sur ce téléphone.</div>'
     +(ui.error?'<div class="al al-r" role="alert">'+_escHtml(ui.error)+'</div>':'')
     +(!ui.draftBlocked?'<label>Date<input type="date" style="width:100%;min-height:48px" value="'+_escHtml(form.day)+'" onchange="_deathReportInput(\'day\',this.value)"></label>'
       +'<label>Bête<select style="width:100%;min-height:48px" onchange="_deathReportInput(\'animalId\',this.value)"><option value="">Choisir une bête</option>'
       +animals.map(function(id){return '<option value="'+_escHtml(id)+'"'+(id===form.animalId?' selected':'')+'>'+_escHtml(id)+'</option>';}).join('')+'</select></label>'
       +'<label>Que s’est-il passé ?<textarea rows="3" maxlength="500" style="width:100%;min-height:88px" oninput="_deathReportInput(\'description\',this.value)">'+_escHtml(form.description)+'</textarea></label>'
       +'<label>Soin donné, si nécessaire<input maxlength="500" style="width:100%;min-height:48px" value="'+_escHtml(form.treatment)+'" oninput="_deathReportInput(\'treatment\',this.value)"></label>'
-      +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" onclick="_deathReportSave()">Garder le signalement sur ce téléphone</button>':'')
+      +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(ui.busy?'disabled ':'')
+      +'onclick="_deathReportSave()">'+(ui.busy?'Enregistrement et envoi…':'Enregistrer et transmettre à la RGA')+'</button>':'')
     +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursEmergencyOpen()">Contacter la RGA</button>'
     +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="GERANT_DEATH_REPORT_UI.open=false;r()">Retour</button>';
 }
@@ -5823,7 +5864,10 @@ function _replayOfflineWrite(item, retriedMissingSheet, typedSheetReady, cycleVe
 var _offlineWriteFlushRunning = false;
 function _flushOfflineWrites() {
   if (!ONLINE || !S.sessionToken || _offlineWriteFlushRunning) return Promise.resolve({sent:0});
-  if (S.user==='gerant') _parcoursQuarantineSync();
+  if (S.user==='gerant') {
+    _parcoursQuarantineSync();
+    _parcoursDeathReportFlush();
+  }
   var queue = _offlineWrites();
   if (!queue.length) return Promise.resolve({sent:0});
   _offlineWriteFlushRunning = true;
@@ -8359,7 +8403,10 @@ function refreshActorData(forcePrices) {
   LIVE.source='loading';
   r();
   return Promise.resolve(loadLiveData()).then(function(){
-    if (S.user==='gerant') _parcoursQuarantineSync();
+    if (S.user==='gerant') {
+      _parcoursQuarantineSync();
+      _parcoursDeathReportFlush();
+    }
     if (['fondateur','rga'].indexOf(S.user)!==-1) {
       GERANT_PARCOURS_MONITOR=null;
       if (S.page==='app' && S.tab==='dashboard') { _loadTreasuryLedger(true); r(); }
@@ -11159,8 +11206,21 @@ function _pendingDeathIdsForHerd() {
         },SID.fondateur).read();
         GERANT_STANDALONE_DEATH_PENDING=standalone.pending.length;
         standalone.events.forEach(function(report){
-          if (report.cycle===start+'#'+cycleNumber&&standalone.pending.indexOf(report.id)>=0
-            &&(LIVE.deceased||[]).indexOf(report.animalId)<0&&pending.indexOf(report.animalId)<0) pending.push(report.animalId);
+          if (report.cycle!==start+'#'+cycleNumber) return;
+          var description=String(report.description||'').trim();
+          var matching=incidents.filter(function(incident){
+            var incidentDescription=String(incident&&incident.desc||'');
+            return incident&&_isPendingDeathIncident(incident)&&_frDateLoose(incident.date)===_frDateLoose(report.day)
+              &&String(incident.id||'').trim()===report.animalId&&String(incident.grav||'')==='3'
+              &&incidentDescription.slice(0,description.length)===description
+              &&(incidentDescription.length===description.length||incidentDescription.charAt(description.length)==='\n')
+              &&String(incident.act||'').indexOf('Signalement autonome '+report.id)>=0;
+          });
+          var refused=matching.length===1&&_normCell(matching[0].clos)==='oui'
+            &&_normCell(matching[0].act).indexOf('décès non confirmé le ')===0;
+          if (!refused&&(LIVE.deceased||[]).indexOf(report.animalId)<0&&pending.indexOf(report.animalId)<0) {
+            pending.push(report.animalId);
+          }
         });
       }
     } catch (error) {
@@ -11254,6 +11314,8 @@ function submitParcoursDeathDecision(confirmed) {
   var decisionDate=todayISO();
   var action=confirmed?'Décès confirmé le '+isoToFr(decisionDate)+' par la RGA'
     :'Décès non confirmé le '+isoToFr(decisionDate)+' par la RGA; bête réintégrée';
+  var autonomousMarker=/Signalement autonome ([a-zA-Z0-9_-]{16,80})/.exec(String(incident.act||''));
+  if (autonomousMarker) action+='; Signalement autonome '+autonomousMarker[1];
   var deathRow=[incident.date,incident.id,'Décès confirmé',action,'',action,'OUI','','','',''];
   S.sending=true;S.msg='';r();
   return _sessionReady().then(function(ready){
@@ -11263,42 +11325,14 @@ function submitParcoursDeathDecision(confirmed) {
       return item&&sids.indexOf(item.sid)>=0&&item.range==='Sante_Mortalite!A:K'&&Array.isArray(item.vals)
         &&_normCell(item.vals[1])===_normCell(incident.id)&&_normCell(item.vals[6])==='oui';
     })) throw new Error('Une confirmation de décès attend sa synchronisation');
-    return Promise.all(sids.map(function(sid){
-      return Promise.all([readSheet(sid,'Incidents!A5:G500',{force:true}),readSheet(sid,'Sante_Mortalite!A5:K200',{force:true})])
-        .then(function(sources){
-          if (!Array.isArray(sources[0])||!Array.isArray(sources[1])) throw new Error('Lecture des incidents ou décès impossible');
-          var matches=sources[0].filter(function(row){
-            return _frDateLoose(row[0])===_frDateLoose(incident.date)&&_normCell(row[1])===_normCell(incident.id)
-              &&_normCell(row[2])===_normCell(incident.type)&&_normCell(row[3])===_normCell(incident.grav)
-              &&_normCell(row[4])===_normCell(incident.desc);
-          });
-          if (matches.length!==1) throw new Error('Incident manquant ou en double : vérification nécessaire');
-          if (_normCell(matches[0][6])==='oui') {
-            var prior=_normCell(matches[0][5]);
-            var expected=confirmed?'décès confirmé le ':'décès non confirmé le ';
-            if (prior.indexOf(expected)!==0) throw new Error('Une autre décision est déjà enregistrée');
-          }
-          var deaths=sources[1].filter(function(row){
-            if (_normCell(row[1])!==_normCell(incident.id)||_normCell(row[6])!=='oui') return false;
-            var deathDate=normalizeCycleDate(row[0]);
-            if (!deathDate) throw new Error('Date de décès illisible : vérification nécessaire');
-            return deathDate>=cycleStart;
-          });
-          if (deaths.length && (!confirmed || deaths.length!==1 || _frDateLoose(deaths[0][0])!==_frDateLoose(incident.date))) {
-            throw new Error('Un décès est déjà enregistré pour cette bête : vérification nécessaire');
-          }
-        });
-    })).then(function(){
-      return confirmed?_parcoursEnsureConfirmedDeathRow(SID.fondateur,deathRow).then(function(founderResult){
-        if (founderResult&&founderResult.pending) return {pending:true};
-        return Promise.all(sids.filter(function(sid){return sid!==SID.fondateur;}).map(function(sid){return _parcoursEnsureConfirmedDeathRow(sid,deathRow);}))
-          .then(function(results){return {pending:results.some(function(result){return result&&result.pending;})};});
-      }):null;
-    }).then(function(result){
-      if (result&&result.pending) throw new Error('Décès conservé sur le téléphone; synchronisation requise avant clôture');
-      return sids.filter(function(sid){return sid!==SID.fondateur;}).reduce(function(queue,sid){
-        return queue.then(function(){return _parcoursCloseDeathIncidentOnSid(sid,incident,action);});
-      },Promise.resolve()).then(function(){return _parcoursCloseDeathIncidentOnSid(SID.fondateur,incident,action);});
+    var request={cycle:BoanGerantParcours.cycleKey(cycleStart,CYCLE.numCycle),date:incident.date,
+      animalId:String(incident.id),gravity:String(incident.grav||'1'),description:String(incident.desc||''),
+      confirmed:confirmed,decisionDate:decisionDate};
+    return sheetsProxy('decideParcoursDeath',SID.fondateur,'Incidents!A:G',request).then(function(result){
+      var expectedDecision=confirmed?'confirmed':'refused';
+      if (!result||result.ok!==true||result.confirmed!==true||result.decision!==expectedDecision) {
+        throw new Error(result&&result.error||'Décision de décès non confirmée');
+      }
     });
   }).then(function(){
     incident.act=action;incident.clos='OUI';

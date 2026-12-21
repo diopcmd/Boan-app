@@ -21,12 +21,14 @@ function installFunction(context,html,name) {
 async function checkCommercialRouting() {
   const env={SID_FONDATEUR:'F',SID_FALLOU:'C',SID_GERANT:'G',SID_RGA:'R',
     SESSION_SECRET:'fictional-session-secret-at-least-32-characters',
+    UPSTASH_REDIS_REST_URL:'https://redis.example.invalid',UPSTASH_REDIS_REST_TOKEN:'fictional-redis-token',
     SA_PRIVATE_KEY:'fictional-key',SA_CLIENT_EMAIL:'fixture@example.invalid'};
   const old=['14/12/2026','SIM-A','Gobra',300,2000,600000,'Acheteur fictif','','CASH','DIRECT',''];
   const recent=['15/12/2026','SIM-B','Gobra',310,2000,620000,'Acheteur fictif','','CASH','DIRECT',''];
   const rows={F:{Ventes_Betes:[old,recent],Suivi_Aliments:[['30/11/2026','Ripas',100],['01/12/2026','Ripas',120]]},
     C:{Ventes_Betes:[],Suivi_Aliments:[]}};
   let missing='',missingSheet='',calls=[];
+  const redisValues=new Map();
   const readRows=async(sid,range)=>{
     calls.push({sid,range});
     if (sid===missing) throw new Error('Panne simulée');
@@ -75,6 +77,21 @@ async function checkCommercialRouting() {
     commercialHistory:history,
     fetch:async(url,options={})=>{
       if (url.includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'fictional-token',expires_in:3600})};
+      if (url.includes('redis.example.invalid')) {
+        const command=JSON.parse(options.body),name=command[0],key=command[1];
+        let result=null;
+        if (name==='SET') {if (command.indexOf('NX')<0||!redisValues.has(key)) {redisValues.set(key,command[2]);result='OK';}}
+        else if (name==='GET') result=redisValues.get(key)||null;
+        else if (name==='EVAL') {
+          const target=command[3];
+          if (redisValues.get(target)===command[4]) {
+            if (command[1].indexOf("'DEL'")>=0) redisValues.delete(target);
+            else redisValues.set(target,command[5]);
+            result=1;
+          } else result=0;
+        }
+        return {ok:true,json:async()=>({result:result})};
+      }
       const match=/\/spreadsheets\/([^/]+)\/values\/([^?]+)/.exec(url);
       assert.ok(match,'Only simulated Sheets calls are accepted');
       const sid=match[1],range=decodeURIComponent(match[2]),sheet=range.split('!')[0];
