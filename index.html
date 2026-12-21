@@ -3,7 +3,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1e4a1e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -4075,6 +4075,51 @@ function _parcoursScreenRebase(screen) {
   screen.step=_parcoursScreenNext(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
   return true;
 }
+function _parcoursTextDraftKey(screen,key) {
+  return 'boanr_parcours_text_'+encodeURIComponent(screen.context)+'_'+key;
+}
+function _parcoursTextDraftSubject(screen,key) {
+  return key==='incidentDescription'
+    ? JSON.stringify([screen.answers.incident,screen.answers.incidentType,screen.answers.incidentAnimal,screen.answers.incidentId])
+    : JSON.stringify([screen.answers.weeklyIncidents]);
+}
+function _parcoursTextDraftValue(screen,key) {
+  var draft=screen.textDrafts&&screen.textDrafts[key];
+  if (!draft) {
+    try {
+      var raw=localStorage.getItem(_parcoursTextDraftKey(screen,key));
+      draft=raw?JSON.parse(raw):null;
+    } catch(error) {
+      screen.textDraftError='Brouillon local inaccessible. Appelle la direction si nécessaire.';
+    }
+  }
+  var answer=typeof screen.answers[key]==='string'?screen.answers[key]:'';
+  return draft && typeof draft.value==='string' && draft.subject===_parcoursTextDraftSubject(screen,key)
+    && (draft.base===answer||draft.value===answer) ? draft.value : answer;
+}
+function _parcoursTextChanged(key,value) {
+  var screen=GERANT_PARCOURS_SCREEN;
+  if (!screen || screen.loading || screen.busy || screen.finished || screen.conflict
+    || ['incidentDescription','weeklyIncidentDescription'].indexOf(key)<0 || typeof value!=='string') return;
+  var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
+  if (!question || question.type!=='text' || question.key!==key) return;
+  var draft={value:value,base:typeof screen.answers[key]==='string'?screen.answers[key]:'',
+    subject:_parcoursTextDraftSubject(screen,key)};
+  screen.textDrafts=screen.textDrafts||{};
+  screen.textDrafts[key]=draft;
+  try {
+    var storageKey=_parcoursTextDraftKey(screen,key),raw=JSON.stringify(draft);
+    localStorage.setItem(storageKey,raw);
+    if (localStorage.getItem(storageKey)!==raw) throw new Error('Brouillon non confirmé');
+    screen.textDraftError='';
+  } catch(error) {
+    console.error('[parcours] brouillon texte non enregistré',error);
+    screen.textDraftError='Enregistrement local impossible. Garde la page ouverte et appelle la direction.';
+    S._lsQuotaError=true;
+  }
+  var status=document.getElementById('parcours-text-status');
+  if(status) status.textContent=screen.textDraftError||'Brouillon gardé sur ce téléphone. Appuie sur Continuer pour valider.';
+}
 function _parcoursInputDraftKey(screen) { return 'parcours_input_'+screen.context; }
 function _parcoursPersistInput(screen,kind) {
   if (!screen) return;
@@ -4243,6 +4288,18 @@ function _parcoursScreenTextAnswer(key, value) {
   var answers=JSON.parse(JSON.stringify(screen.answers));
   answers[key]=value.trim();
   return _parcoursScreenSave(screen,answers).then(function(saved){
+    if (saved&&saved.ok) {
+      try {
+        var storageKey=_parcoursTextDraftKey(screen,key);
+        localStorage.removeItem(storageKey);
+        if (localStorage.getItem(storageKey)!==null) throw new Error('Suppression non confirmée');
+        if (screen.textDrafts) delete screen.textDrafts[key];
+        screen.textDraftError='';
+      } catch(error) {
+        console.error('[parcours] nettoyage du brouillon texte impossible',error);
+        setStatusMsg('err:Brouillon local à vérifier avant de quitter la page.',6000);
+      }
+    }
     if (!saved||!saved.ok||key!=='incidentDescription'||answers.incidentType!=='deces') return saved;
     if (!ONLINE) return saved;
     var sync=screen.syncPromise||_parcoursScreenSync(screen);
@@ -5080,7 +5137,8 @@ function _parcoursScreenPage() {
         +(current.key==='facility_waterers'?'<div class="al al-o" style="margin-bottom:10px">Ce contrôle SOP revient 14 jours après sa validation. S’il est reporté, il reste dû jusqu’à validation.</div>':'')
         +'<h2 style="font-size:22px;line-height:1.3;margin:0 0 16px">'+_escHtml(currentLabel)+'</h2>'
         +(current.type==='text'
-          ?'<textarea id="parcours-answer-text" rows="3" maxlength="500" style="width:100%;min-height:88px;margin-top:8px;padding:12px;border:1px solid #486b48;border-radius:6px;background:#102010;color:inherit;font:inherit" placeholder="Ex. : bête blessée à la patte">'+_escHtml(screen.answers[current.key]||'')+'</textarea>'
+          ?'<textarea id="parcours-answer-text" rows="3" maxlength="500" '+(screen.busy?'disabled ':'')+'style="width:100%;min-height:88px;margin-top:8px;padding:12px;border:1px solid #486b48;border-radius:6px;background:#102010;color:inherit;font:inherit" placeholder="Ex. : bête blessée à la patte" oninput="_parcoursTextChanged(\''+current.key+'\',this.value)">'+_escHtml(_parcoursTextDraftValue(screen,current.key))+'</textarea>'
+            +'<div id="parcours-text-status" role="status" style="font-size:12px">'+_escHtml(screen.textDraftError||'Appuie sur Continuer pour valider.')+'</div>'
             +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenTextAnswer(\''+current.key+'\',document.getElementById(\'parcours-answer-text\').value)">Continuer</button>'
           :current.choices.map(function(choice,index){return '<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenPick('+index+')">'+_escHtml(choice[1])+'</button>';}).join(''))
         +(screen.day!==screen.requestedDay?'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenAskUnknown()">Je ne sais plus</button>':'')
@@ -8064,6 +8122,7 @@ function initSwipe() {
   if (!el) return;
   el.addEventListener('touchstart', function(e){
     SWIPE.active = false;
+    if (e.touches.length!==1 || (window.visualViewport && window.visualViewport.scale>1.01)) return;
     var target = e.target;
     while (target && target !== el) {
       var style = window.getComputedStyle ? window.getComputedStyle(target) : null;
@@ -8077,6 +8136,10 @@ function initSwipe() {
   }, {passive:true});
   el.addEventListener('touchend', function(e){
     if (!SWIPE.active) return;
+    if (e.touches.length || (window.visualViewport && window.visualViewport.scale>1.01)) {
+      SWIPE.active=false;
+      return;
+    }
     var dx = e.changedTouches[0].clientX - SWIPE.x0;
     var dy = e.changedTouches[0].clientY - SWIPE.y0;
     SWIPE.active = false;
@@ -8086,6 +8149,7 @@ function initSwipe() {
     if (dx < 0 && idx < utabs.length-1) chTabSwipe(utabs[idx+1], 'left');
     if (dx > 0 && idx > 0) chTabSwipe(utabs[idx-1], 'right');
   }, {passive:true});
+  el.addEventListener('touchcancel', function(){ SWIPE.active=false; }, {passive:true});
   _initScrollHide();
 }
 
@@ -10322,11 +10386,33 @@ function _archiveCycle(snap) {
         if (!headerResult || headerResult.ok === false) {
           return {ok:false, err:headerResult && (headerResult.error || headerResult.err) || 'En-tête snapshot impossible à écrire'};
         }
-        var alreadyArchived = archiveRows.slice(1).some(function(entry){
-          if (!entry || !entry[0]) return false;
-          try { return JSON.parse(entry[0]).id === archiveId; } catch(e) { return false; }
-        });
-        if (alreadyArchived) return {ok:true, alreadyArchived:true};
+        var matches = [];
+        for (var i=1; i<archiveRows.length; i++) {
+          var entry = archiveRows[i];
+          if (!entry || !entry[0]) continue;
+          var saved;
+          try { saved = JSON.parse(entry[0]); }
+          catch(e) { return {ok:false, err:'Archive de cycle illisible à la ligne '+(i+1)+' — vérification requise'}; }
+          if (!saved || typeof saved!=='object' || Array.isArray(saved) || typeof saved.id!=='string') {
+            return {ok:false, err:'Archive de cycle invalide à la ligne '+(i+1)+' — vérification requise'};
+          }
+          if (saved.id===archiveId) matches.push(saved);
+        }
+        if (matches.length) {
+          function canonical(value) {
+            return JSON.stringify(value,function(key,item){
+              if (!item || typeof item!=='object' || Array.isArray(item)) return item;
+              return Object.keys(item).sort().reduce(function(sorted,name){
+                sorted[name]=item[name];
+                return sorted;
+              },Object.create(null));
+            });
+          }
+          if (matches.length!==1 || canonical(matches[0])!==canonical(JSON.parse(fullSnapshot))) {
+            return {ok:false, err:'Une archive différente ou multiple utilise déjà cette identité de cycle — vérification requise'};
+          }
+          return {ok:true, alreadyArchived:true};
+        }
         return appendRow(SID.fondateur, 'Historique_Cycles!A:AC', row);
       });
     });
@@ -10487,7 +10573,7 @@ function saveCycle(archiveConfirmed){
   if (_prevCycleSnap && _prevCycleSnap.dateDebut && archiveConfirmed !== true) {
     var _archivesToConfirm = [];
     var _pendingArchive = lsGet('_cycleToArchive');
-    if (_pendingArchive && _pendingArchive.dateDebut && _cycleArchiveId(_pendingArchive) !== _cycleArchiveId(_prevCycleSnap)) {
+    if (_pendingArchive && _pendingArchive.dateDebut) {
       _archivesToConfirm.push(_pendingArchive);
     }
     _archivesToConfirm.push(_prevCycleSnap);
@@ -12439,17 +12525,97 @@ function _treasurySetOpeningCycle(ids,action) {
       });
     }).catch(function(error){_treasuryError(error&&error.message||'Rattachement à vérifier');return {ok:false,error:error&&error.message};});
 }
-function _treasuryAppend(input) {
+function _treasuryPendingKey() {
+  if (!SID.fondateur || ['fondateur','rga'].indexOf(S.user)<0) throw new Error('Session financière indisponible');
+  return 'boanr_treasury_pending_'+encodeURIComponent(SID.fondateur)+'_'+S.user;
+}
+function _treasuryReadPending() {
+  var raw=localStorage.getItem(_treasuryPendingKey());
+  if (!raw) return null;
+  var pending=JSON.parse(raw);
+  if (!pending || !pending.input || typeof pending.input.id!=='string' || typeof pending.uncertain!=='boolean') {
+    throw new Error('Saisie financière locale invalide; vérification requise');
+  }
+  return pending;
+}
+function _treasurySavePending(pending) {
+  var key=_treasuryPendingKey(),raw=JSON.stringify(pending);
+  localStorage.setItem(key,raw);
+  if (localStorage.getItem(key)!==raw) throw new Error('Conservation locale non confirmée');
+}
+function _treasuryClearPending() {
+  var key=_treasuryPendingKey();
+  localStorage.removeItem(key);
+  if (localStorage.getItem(key)!==null) throw new Error('Suppression locale non confirmée');
+}
+function _treasuryEventMatches(event,input) {
+  return event && event.id===input.id && event.kind===input.kind && event.date===input.date
+    && event.month===input.month && event.category===input.category && event.amount===Number(input.amount)
+    && event.label===String(input.label||'').trim() && event.reason===String(input.reason||'').trim()
+    && event.linkedId===String(input.linkedId||'');
+}
+function _treasuryRetryPending() {
+  try {
+    var pending=_treasuryReadPending();
+    if (!pending) { _treasuryError('Aucune écriture en attente sur ce téléphone.');return Promise.resolve({ok:false}); }
+    return _treasuryAppend(pending.input,true);
+  } catch(error) {
+    _treasuryError('Saisie financière locale inaccessible : '+error.message);
+    return Promise.resolve({ok:false,error:error.message});
+  }
+}
+function _treasuryAppend(input,retry) {
   var state=TREASURY_LEDGER_STATE;
   if(state.loading) { _treasuryError('Attends la fin du chargement avant d’enregistrer.');return Promise.resolve({ok:false}); }
   if(state.busy) return Promise.resolve({ok:false,error:'Enregistrement déjà en cours'});
+  var pending,wasUncertain,scopeKey;
+  try {
+    scopeKey=_treasuryPendingKey();
+    pending=_treasuryReadPending();
+    if(pending && (!retry || JSON.stringify(pending.input)!==JSON.stringify(input))) {
+      _treasuryError('Une écriture précédente reste à vérifier. Utilise le bouton de reprise avant toute nouvelle écriture.');
+      return Promise.resolve({ok:false});
+    }
+    if(!pending) pending={input:input,uncertain:false};
+    wasUncertain=pending.uncertain;
+    pending.uncertain=true;
+    _treasurySavePending(pending);
+  } catch(error) {
+    _treasuryError('Impossible de conserver cette écriture sur le téléphone; aucun envoi effectué. '+error.message);
+    return Promise.resolve({ok:false,error:error.message});
+  }
   state.busy=true;state.error='';state.warning='';r();
   return sheetsProxy('appendTreasuryEvents',SID.fondateur,'Tresorerie!A:K',null,{events:[input]}).then(function(result){
-    if(!result||!result.ok) { _treasuryError(result&&result.error||'Écriture financière non confirmée');return result||{ok:false}; }
-    state.events.push({id:input.id,kind:input.kind,date:input.date,enteredAt:new Date().toISOString(),role:S.user,
-      month:input.month,category:input.category,amount:Number(input.amount),label:input.label||'',reason:input.reason||'',linkedId:input.linkedId||''});
-    state.busy=false;state.error='';state.warning=result.warning||'';r();return result;
-  }).catch(function(error){_treasuryError(error&&error.message||'Écriture financière à vérifier');return {ok:false,error:error&&error.message};});
+    if(_treasuryPendingKey()!==scopeKey) throw new Error('Session changée pendant l’envoi; reprends cette écriture avec le rôle initial');
+    if(!result||!result.ok) {
+      if(!wasUncertain&&result&&(result.status===400||result.status===409)) _treasuryClearPending();
+      throw new Error(result&&result.error||'Écriture financière non confirmée');
+    }
+    var warning=result.warning||'';
+    return sheetsProxy('readTreasury',SID.fondateur,'Tresorerie!A1:K10000').then(function(readResult){
+      if(_treasuryPendingKey()!==scopeKey) throw new Error('Session changée pendant la vérification; reprends cette écriture avec le rôle initial');
+      if(!readResult||!readResult.ok) throw new Error(readResult&&readResult.error||'Relecture du journal impossible');
+      var events=BoanTreasuryLedger.eventsFromRows(readResult.values||[]);
+      if(!events.some(function(event){return _treasuryEventMatches(event,input);})) {
+        throw new Error('Écriture non retrouvée à la relecture du journal');
+      }
+      state.events=events;
+      _treasuryClearPending();
+      state.busy=false;state.error='';state.warning=warning;r();
+      return {ok:true};
+    });
+  }).catch(function(error){
+    var pendingMessage=' Vérifie les saisies de ce téléphone avant une nouvelle opération.';
+    try {
+      if(_treasuryPendingKey()===scopeKey) pendingMessage=_treasuryReadPending()
+          ?' Utilise le bouton de reprise pour vérifier cette écriture avant une nouvelle opération.'
+          :' Vérifie la saisie avant de réessayer.';
+    } catch(readError) {
+      pendingMessage=' Saisie locale inaccessible : '+readError.message;
+    }
+    _treasuryError((error&&error.message||'Écriture financière à vérifier')+pendingMessage);
+    return {ok:false,error:state.error};
+  });
 }
 function _treasuryAddAllocation() {
   var category=document.getElementById('treasury-allocation-category');
@@ -12641,6 +12807,20 @@ function _treasuryDashboardCard() {
 function _treasuryRender() {
   var state=TREASURY_LEDGER_STATE;
   var html='';
+  if(SID.fondateur && ['fondateur','rga'].indexOf(S.user)>=0) {
+    try {
+      var pending=_treasuryReadPending();
+      if(pending) {
+        var entry=pending.input;
+        html+='<div class="card" role="alert" style="border-color:#a88b4a;margin-bottom:12px"><strong>Écriture à vérifier sur ce téléphone</strong>'
+          +'<div>'+_escHtml(entry.kind)+' · '+_escHtml(entry.date)+' · '+_escHtml(entry.category)+' · '+_treasuryMoney(entry.amount)+'</div>'
+          +'<div class="treasury-note">'+_escHtml(entry.label||'')+'</div>'
+          +'<button class="treasury-action" onclick="_treasuryRetryPending()" '+(state.busy||state.loading?'disabled':'')+'>Vérifier et reprendre cette écriture</button></div>';
+      }
+    } catch(error) {
+      html+='<div class="card" role="alert">Saisies financières locales indisponibles : '+_escHtml(error.message)+'</div>';
+    }
+  }
   if(state.error) html+='<div class="card" role="alert" style="border-color:#9c4a4a;color:#ffb5b5;margin-bottom:12px">'+_escHtml(state.error)
     +'<button class="treasury-action" style="margin-left:10px" onclick="_loadTreasuryLedger(true)">Réessayer</button></div>';
   if(state.warning) html+='<div class="card" role="status" style="border-color:#a88b4a;color:#f4d28a;margin-bottom:12px">'+_escHtml(state.warning)+'</div>';

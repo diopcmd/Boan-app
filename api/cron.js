@@ -25,6 +25,13 @@ export default async function handler(req, res) {
 
   try {
     var jobResult = await runCnaasReminderJob();
+    if (!jobResult || jobResult.ok !== true) {
+      return res.status(500).json({
+        ok: false,
+        error: 'Cron failure',
+        job: jobResult
+      });
+    }
     return res.status(200).json({
       ok: true,
       message: 'Cron executed',
@@ -223,8 +230,8 @@ async function readSheetRows(sid, range, token) {
     headers: { Authorization: 'Bearer ' + token }
   });
   var data = await response.json();
-  if (data && data.error) {
-    throw new Error(data.error.message || 'Sheets read error');
+  if (!response.ok || !data || data.error) {
+    throw new Error(data && data.error && data.error.message || 'Sheets read error');
   }
   return data.values || [];
 }

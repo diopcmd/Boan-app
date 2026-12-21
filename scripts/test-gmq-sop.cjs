@@ -15,6 +15,8 @@ const treasuryLedger=require('../services/treasury-ledger.js');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const previewHtml = fs.readFileSync(path.join(__dirname, '..', 'simulation-parcours.html'), 'utf8');
 assert.match(html,/var GERANT_PARCOURS_ENABLED = true;/,'The guided Gérant workflow is enabled for deployment');
+assert.doesNotMatch(html,/<meta name="viewport"[^>]*(?:user-scalable\s*=\s*no|maximum-scale\s*=\s*1(?:\.0*)?(?:[,\s"]))/i,
+  'The application must not prevent users from zooming');
 assert.match(previewHtml,/connect-src 'none'/,'The local preview must not connect to a network');
 assert.doesNotMatch(previewHtml,/(?:src|href)=["']https?:/i,'The local preview must not load external assets');
 assert.equal(gerantParcours.questionnaireDay('2026-10-02T17:59:00Z'),null);
@@ -383,11 +385,12 @@ for (const name of [
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
-  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryParseAssignments', '_treasuryCycleOpening', '_treasurySetOpeningCycle', '_treasuryCycleExpenses', '_treasuryCycleBalance', '_treasuryPeriodSnapshot', '_treasuryCycleSnapshot', '_treasuryDashboardCard', '_loadTreasuryLedger', '_treasuryAppend', 'sheetsProxy',
+  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryParseAssignments', '_treasuryCycleOpening', '_treasurySetOpeningCycle', '_treasuryCycleExpenses', '_treasuryCycleBalance', '_treasuryPeriodSnapshot', '_treasuryCycleSnapshot', '_treasuryDashboardCard', '_loadTreasuryLedger', '_treasuryPendingKey', '_treasuryReadPending', '_treasurySavePending', '_treasuryClearPending', '_treasuryEventMatches', '_treasuryRetryPending', '_treasuryAppend', 'sheetsProxy',
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
   '_parcoursHasPendingSourceWrites', '_parcoursWeighingRows', '_parcoursScreenContext', '_parcoursScreenCurrent', '_parcoursScreenNext', '_parcoursScreenApply', '_parcoursScreenOpen', '_parcoursScreenSave', '_parcoursScreenFinish', '_parcoursScreenAnswer', '_parcoursScreenResolve', '_parcoursScreenSync',
+  '_parcoursTextDraftKey', '_parcoursTextDraftSubject', '_parcoursTextDraftValue', '_parcoursTextChanged',
   '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput',
   '_parcoursScreenRebase',
   '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationKey', '_parcoursRationOpen', '_parcoursRationRefresh', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
@@ -1575,12 +1578,12 @@ async function checkCycleGainArchive() {
     'TREASURY_LEDGER_STATE','_treasuryPeriodSnapshot','_treasuryMoney','fmt'];
   const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
   try {
-    let written=null;
+    let written=null, archiveCells=[['Snapshot cycle JSON']], appendCount=0;
     Object.assign(context,{
       SID:{fondateur:'SIM_F'},CYCLE:{prixAlim:0},LIVE:{alimPrix:[]},STOCK_MVTS:[],
       _feedCostFromMovements:()=>0,
-      sheetsProxy:async(action)=>action==='read'?{ok:true,values:[['Snapshot cycle JSON']]}:{ok:true},
-      appendRow:async(sid,range,row)=>{written=row;return {ok:true};}
+      sheetsProxy:async(action)=>action==='read'?{ok:true,values:archiveCells}:{ok:true},
+      appendRow:async(sid,range,row)=>{written=row;appendCount++;return {ok:true};}
     });
     const snapshot={dateDebut:'2026-11-01',dateFin:'2026-12-15',numCycle:1,nbBetes:2,nbBetesFin:1,
       deces:0,poidsDepart:300,poidsFin:350,capital:1000,recetteVente:2000,recetteVenteConfirmee:true,
@@ -1610,6 +1613,56 @@ async function checkCycleGainArchive() {
     cycleView=context.viewLiv();
     assert.match(cycleView,/660kg[\s\S]*Gain estimé/);
     assert.match(cycleView,/bêtes vendues ne sont pas incluses/);
+
+    const stored={id:'2026-11-01|1',cycle:{},snapshot:{...snapshot}};
+    archiveCells=[['Snapshot cycle JSON'],[JSON.stringify(stored)]];
+    const previousCount=appendCount;
+    const retry=await context._archiveCycle({...snapshot});
+    assert.equal(retry.ok,true);
+    assert.equal(retry.alreadyArchived,true,'An identical snapshot is a confirmed retry');
+    assert.equal(appendCount,previousCount);
+    const reordered={...snapshot};
+    delete reordered.dateDebut;
+    reordered.dateDebut=snapshot.dateDebut;
+    assert.equal((await context._archiveCycle(reordered)).alreadyArchived,true,'Property order does not change archive identity');
+    const conflict=await context._archiveCycle({...snapshot,capital:9999});
+    assert.equal(conflict.ok,false,'An existing identity with different content must block closure');
+    assert.match(conflict.err,/archive différente/);
+    assert.equal(appendCount,previousCount);
+    archiveCells.push([JSON.stringify(stored)]);
+    assert.equal((await context._archiveCycle(snapshot)).ok,false,'Duplicate archive identities require verification');
+    archiveCells=[['Snapshot cycle JSON'],['{invalide']];
+    const malformed=await context._archiveCycle(snapshot);
+    assert.equal(malformed.ok,false,'Unreadable archive data cannot be silently ignored');
+    assert.match(malformed.err,/illisible/);
+    assert.equal(appendCount,previousCount);
+  } finally { keys.forEach(key=>{context[key]=previous[key];}); }
+}
+
+async function checkPendingArchiveBeforeReplacement() {
+  const keys=['S','CYCLE','MODAL','LIVE','MOCK','STOCK_MVTS','lsGet','lsSet','r','todayISO',
+    '_cycleClosureData','_cycleClosureValidationError','_cycleSaveValidationError',
+    '_cycleIndividualGain','_parcoursArchiveCycleScore','_archiveCycle'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const pending={dateDebut:'2026-11-01',numCycle:1,capital:123};
+  const saved={_cycleToArchive:pending};
+  const attempts=[];
+  try {
+    Object.assign(context,{
+      S:{user:'fondateur'},CYCLE:{initialized:true,dateDebut:'2026-11-01',numCycle:1,capital:456},
+      MODAL:{data:{}},LIVE:{loaded:false,pesees:[],deceased:[],sold:[],ventes:[],alimPrix:[]},
+      MOCK:{},STOCK_MVTS:[],lsGet:key=>saved[key]||null,lsSet:(key,value)=>{saved[key]=value;},
+      r:()=>{},todayISO:()=> '2026-12-15',_cycleClosureData:()=>({recetteVente:'0'}),
+      _cycleClosureValidationError:()=>'',_cycleSaveValidationError:()=>'',_cycleIndividualGain:()=>null,
+      _parcoursArchiveCycleScore:async()=>({ok:true}),
+      _archiveCycle:async snap=>{attempts.push(snap);return {ok:false,err:'simulation'};}
+    });
+    context.saveCycle();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(attempts.length,1);
+    assert.equal(attempts[0],pending,'A pending snapshot with the same identity must be attempted first');
+    assert.equal(saved._cycleToArchive,pending,'A failed pending archive must remain recoverable');
+    assert.equal(context.CYCLE.capital,456,'An archive failure must not replace the active cycle');
   } finally { keys.forEach(key=>{context[key]=previous[key];}); }
 }
 
@@ -2141,6 +2194,74 @@ async function checkTreasuryLedger() {
   await checkTreasurySavingsUI();
   await checkTreasuryCycleLoading();
   await checkTreasuryAssignmentRetry();
+  await checkTreasuryPendingRetry();
+}
+
+async function checkTreasuryPendingRetry() {
+  const keys=['S','SID','BoanTreasuryLedger','TREASURY_LEDGER_STATE','r','sheetsProxy','localStorage','fmt'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const storage=new Map(),rows=[],calls=[];
+  let loseResponse=true,failRead=false;
+  const input={id:'expense-fixture-000001',kind:'expense',date:'2026-12-18',month:'2026-12',category:'food',amount:12000,label:'Aliment'};
+  try {
+    Object.assign(context,{
+      S:{user:'rga'},SID:{fondateur:'F'},BoanTreasuryLedger:treasuryLedger,
+      TREASURY_LEDGER_STATE:{loaded:false,loading:false,busy:false,events:[]},r:()=>{},fmt:value=>String(value),
+      localStorage:{getItem:key=>storage.has(key)?storage.get(key):null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
+      sheetsProxy:async(action,sid,range,values,extra)=>{
+        if(action==='readTreasury') return failRead?{ok:false,error:'Lecture indisponible'}:{ok:true,values:rows};
+        const event=extra.events[0]; calls.push({...event});
+        if(!rows.some(row=>row[0]===event.id)) rows.push([event.id,event.kind,event.date,'2026-12-18T12:00:00.000Z',
+          'rga',event.month,event.category,event.amount,event.label,'','']);
+        if(loseResponse){loseResponse=false;throw new Error('Réponse perdue');}
+        return {ok:true,duplicate:true};
+      }
+    });
+    assert.equal((await context._treasuryAppend(input)).ok,false);
+    assert.equal(rows.length,1,'A lost response may follow a committed write');
+    assert.match(context._treasuryRender(),/Écriture à vérifier sur ce téléphone/);
+    assert.equal((await context._treasuryAppend({...input,id:'other-fixture-00000001'})).ok,false,
+      'A new operation cannot replace an uncertain one');
+    assert.equal(calls.length,1);
+    context.TREASURY_LEDGER_STATE={loaded:false,loading:false,busy:false,events:[]};
+    failRead=true;
+    assert.equal((await context._treasuryRetryPending()).ok,false,'An unsuccessful reread leaves the original operation pending');
+    assert.equal(storage.size,1);
+    failRead=false;
+    assert.equal((await context._treasuryRetryPending()).ok,true);
+    assert.equal(storage.size,0);
+    assert.deepEqual(calls.map(call=>call.id),[input.id,input.id,input.id],'Retries keep the original identifier');
+    assert.equal(rows.length,1,'The ledger contains one expense after repeated attempts');
+    assert.equal(context.TREASURY_LEDGER_STATE.events.length,1);
+
+    context.sheetsProxy=async()=>({ok:false,status:409,error:'Budget insuffisant'});
+    assert.equal((await context._treasuryAppend({...input,id:'rejected-fixture-000001'})).ok,false);
+    assert.equal(storage.size,0,'A first explicit refusal can be corrected');
+    let first=true;
+    context.sheetsProxy=async()=>{
+      if(first){first=false;throw new Error('Résultat incertain');}
+      return {ok:false,status:409,error:'Opération en cours'};
+    };
+    assert.equal((await context._treasuryAppend({...input,id:'uncertain-fixture-0001'})).ok,false);
+    assert.equal((await context._treasuryRetryPending()).ok,false);
+    assert.equal(storage.size,1,'A later refusal cannot erase a previously uncertain request');
+    storage.clear();
+    let finish;
+    context.sheetsProxy=()=>new Promise(resolve=>{finish=resolve;});
+    const switching=context._treasuryAppend({...input,id:'switch-fixture-00000001'});
+    context.S={user:'fondateur'};
+    context._treasurySavePending({input:{...input,id:'founder-fixture-000001'},uncertain:true});
+    finish({ok:false,status:409,error:'Refus'});
+    assert.equal((await switching).ok,false);
+    assert.equal(storage.size,2,'A role change must not remove either role’s pending operation');
+    context.S={user:'rga'};
+    storage.clear();
+    let sent=false;
+    context.localStorage.setItem=()=>{throw new Error('Stockage indisponible');};
+    context.sheetsProxy=async()=>{sent=true;return {ok:true};};
+    assert.equal((await context._treasuryAppend({...input,id:'storage-fixture-000001'})).ok,false);
+    assert.equal(sent,false,'Never send if the operation cannot first be kept locally');
+  } finally { keys.forEach(key=>{context[key]=saved[key];}); }
 }
 
 async function checkTreasuryAssignmentRetry() {
@@ -2172,18 +2293,27 @@ async function checkTreasuryAssignmentRetry() {
 }
 
 async function checkTreasuryCycleLoading() {
-  const keys=['S','SID','CYCLE','fmt','todayISO','BoanTreasuryLedger','TREASURY_LEDGER_STATE','r','sheetsProxy','_readCommercialHistory'];
+  const keys=['S','SID','CYCLE','fmt','todayISO','BoanTreasuryLedger','TREASURY_LEDGER_STATE','r','sheetsProxy','_readCommercialHistory','localStorage'];
   const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
   try {
     let confirmed=false;
+    const storage=new Map();
+    const rows=[['allocation-test-000001','allocation','2026-12-01','2026-12-01T12:00:00.000Z','fondateur','2026-12','food',100000,'Budget']];
     Object.assign(context,{
       S:{user:'rga',sessionToken:'fixture'},SID:{fondateur:'F'},CYCLE:{dateDebut:'2026-12-01'},
       fmt:value=>String(Math.round(Number(value)||0)),todayISO:()=> '2026-12-18',
       BoanTreasuryLedger:treasuryLedger,r:()=>{},
       TREASURY_LEDGER_STATE:{loaded:false,loading:false,busy:false,error:'',warning:'',events:[],assignments:[],savings:[],month:''},
-      sheetsProxy:async(action)=>action==='readTreasuryAssignments'?{ok:true,values:[['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le']]}:action==='readTreasury'?{ok:true,values:[
-        ['allocation-test-000001','allocation','2026-12-01','2026-12-01T12:00:00.000Z','fondateur','2026-12','food',100000,'Budget']
-      ]}:{ok:true},
+      localStorage:{getItem:key=>storage.has(key)?storage.get(key):null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
+      sheetsProxy:async(action,sid,range,input,extra)=>{
+        if(action==='readTreasuryAssignments') return {ok:true,values:[['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le']]};
+        if(action==='readTreasury') return {ok:true,values:rows};
+        if(action==='appendTreasuryEvents') {
+          const event=extra.events[0];
+          rows.push([event.id,event.kind,event.date,'2026-12-18T12:00:00.000Z','rga',event.month,event.category,event.amount,event.label]);
+        }
+        return {ok:true};
+      },
       _readCommercialHistory:async()=>confirmed
         ?{confirmed:true,rows:[['18/12/2026','B01','','','',50000,'','','CASH']]}
         :{confirmed:false,rows:null,error:'Ventes indisponibles'}
@@ -2561,11 +2691,20 @@ function checkSwipeIgnoresHorizontalScroller() {
   context.chTabSwipe=(tab,direction)=>swipes.push({tab,direction});
   context.initSwipe();
   listeners.touchstart({target:cell,touches:[{clientX:300,clientY:100}]});
-  listeners.touchend({changedTouches:[{clientX:180,clientY:104}]});
+  listeners.touchend({touches:[],changedTouches:[{clientX:180,clientY:104}]});
   assert.equal(swipes.length,0,'Horizontal table scrolling must not swipe the app tab');
   listeners.touchstart({target:outside,touches:[{clientX:300,clientY:100}]});
-  listeners.touchend({changedTouches:[{clientX:180,clientY:104}]});
+  listeners.touchend({touches:[],changedTouches:[{clientX:180,clientY:104}]});
   assert.deepEqual(swipes,[{tab:'saisie',direction:'left'}],'Horizontal swipe outside a scroller must still change tabs');
+  listeners.touchstart({target:outside,touches:[{clientX:300,clientY:100}]});
+  listeners.touchstart({target:outside,touches:[{clientX:300,clientY:100},{clientX:250,clientY:100}]});
+  listeners.touchend({touches:[{clientX:250,clientY:100}],changedTouches:[{clientX:100,clientY:100}]});
+  assert.equal(swipes.length,1,'Pinching must not switch tabs');
+  context.visualViewport={scale:2};
+  listeners.touchstart({target:outside,touches:[{clientX:300,clientY:100}]});
+  listeners.touchend({touches:[],changedTouches:[{clientX:100,clientY:100}]});
+  assert.equal(swipes.length,1,'Panning a zoomed page must not switch tabs');
+  delete context.visualViewport;
 }
 
 function checkLivrablesBeteEmptyState() {
@@ -2857,13 +2996,32 @@ async function checkCronQuerySecretRejected() {
     .replace(/import \{[\s\S]*?\} from '\.\/\_notify\.js';\r?\n/,'')
     .replace('export default async function handler','async function cronHandler')
     +'\nglobalThis.cronHandler=cronHandler;';
-  const context=vm.createContext({process:{env:{CRON_SECRET:'test-cron-secret-with-at-least-32-characters'}}});
+  const context=vm.createContext({Buffer:Buffer,timingSafeEqual:require('node:crypto').timingSafeEqual,
+    process:{env:{CRON_SECRET:'test-cron-secret-with-at-least-32-characters'}}});
   installSecurityHelpers(context);
   new vm.Script(source).runInContext(context);
   let status=0;
   const response={setHeader:()=>{},status(code){status=code;return this;},json(){return this;},end(){return this;}};
   await context.cronHandler({method:'GET',headers:{},query:{secret:context.process.env.CRON_SECRET}},response);
   assert.equal(status,401,'Cron secrets supplied in URLs must not authorize requests');
+  let body;
+  response.json=function(value){body=value;return this;};
+  const authorized={method:'GET',headers:{authorization:'Bearer '+context.process.env.CRON_SECRET}};
+  context.runCnaasReminderJob=async()=>({ok:false,reason:'google_token_unavailable'});
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'A failed cron job must reach monitoring as an HTTP error');
+  assert.equal(body.ok,false);
+  assert.equal(body.job.reason,'google_token_unavailable');
+  context.runCnaasReminderJob=async()=>({ok:true,sent:false,overdueCount:0});
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.ok,true,'A completed job remains successful');
+  context.runCnaasReminderJob=async()=>{throw new Error('Failure');};
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'An exception must also be reported as a failure');
+  context.fetch=async()=>({ok:false,json:async()=>({})});
+  await assert.rejects(context.readSheetRows('SIM','Ventes_CNAAS!A4:I500','token'),/Sheets read error/,
+    'An HTTP error with an empty body is not an empty task list');
 }
 
 async function checkTokenEndpointRetired() {
@@ -4121,6 +4279,7 @@ async function checkGerantFacilityEmergency() {
   }
   await checkGerantGuidedWeighing();
   await checkGerantGuidedCare();
+  await checkGerantTextDraft();
   await checkInterruptedSheetWrite();
   await checkParcoursDeathDecision();
   await checkIncidentClosure();
@@ -4678,6 +4837,70 @@ async function checkGerantGuidedCare() {
   }
 }
 
+async function checkGerantTextDraft() {
+  const keys=['GERANT_PARCOURS_SCREEN','BoanGerantParcours','S','ONLINE','localStorage','document',
+    '_parcoursScreenCurrent','_parcoursScreenSave'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const storage=new Map(),status={textContent:''};
+  let saveResult={ok:false,error:'Journal indisponible'},saves=0;
+  const answers={headcount:'2',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',
+    incident:'OUI',incidentType:'sante',incidentAnimal:'SIM01',incidentId:'SIM01',incidentSeverity:'2'};
+  function makeScreen() {
+    const screen={context:'SIM_F|2026-10-01#1|2026-10-03',day:'2026-10-03',cycle:'2026-10-01#1',
+      animals:['SIM01','SIM02'],answers:{...answers},weighings:[],protocols:[],sopDue:false};
+    screen.step=gerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,[],[],false)
+      .findIndex(question=>question.key==='incidentDescription');
+    return screen;
+  }
+  try {
+    Object.assign(context,{
+      S:{user:'gerant'},ONLINE:false,BoanGerantParcours:gerantParcours,
+      localStorage:{getItem:key=>storage.has(key)?storage.get(key):null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
+      document:{getElementById:()=>status},_parcoursScreenCurrent:()=>true,
+      _parcoursScreenSave:async(screen,next)=>{saves++;if(saveResult.ok)screen.answers=next;return saveResult;}
+    });
+    let screen=makeScreen();
+    context.GERANT_PARCOURS_SCREEN=screen;
+    context._parcoursTextChanged('incidentDescription','Blessure à la patte');
+    assert.equal(saves,0,'Typing alone must not send or validate an incident');
+    assert.match(status.textContent,/Brouillon gardé/);
+    screen=makeScreen();
+    context.GERANT_PARCOURS_SCREEN=screen;
+    assert.equal(context._parcoursTextDraftValue(screen,'incidentDescription'),'Blessure à la patte',
+      'An unfinished incident survives reopening');
+    screen.answers.incidentAnimal='SIM02';screen.answers.incidentId='SIM02';
+    assert.equal(context._parcoursTextDraftValue(screen,'incidentDescription'),'',
+      'A draft for another animal must not be reused');
+    screen.answers.incidentAnimal='SIM01';screen.answers.incidentId='SIM01';
+    assert.equal((await context._parcoursScreenTextAnswer('incidentDescription','Blessure à la patte')).ok,false);
+    assert.equal(storage.size,1,'A failed validation preserves the typed text');
+    saveResult={ok:true};
+    assert.equal((await context._parcoursScreenTextAnswer('incidentDescription','Blessure à la patte')).ok,true);
+    assert.equal(storage.size,0,'A confirmed local answer removes its intermediate draft');
+    assert.equal(screen.answers.incidentDescription,'Blessure à la patte');
+    const weekly={context:'SIM_F|2026-10-01#1|2026-10-02',day:'2026-10-02',cycle:'2026-10-01#1',
+      animals:['SIM01','SIM02'],answers:{...answers,incident:'NON',weeklyFeed:'OUI',weeklyIncidents:'OUI'},
+      weighings:[],protocols:[],sopDue:false};
+    weekly.step=gerantParcours.questionsForDay(weekly.answers,weekly.animals,weekly.day,[],[],false)
+      .findIndex(question=>question.key==='weeklyIncidentDescription');
+    context.GERANT_PARCOURS_SCREEN=weekly;
+    context._parcoursTextChanged('weeklyIncidentDescription','Problème cette semaine');
+    const weeklyReopened={...weekly,answers:{...weekly.answers},textDrafts:null};
+    assert.equal(context._parcoursTextDraftValue(weeklyReopened,'weeklyIncidentDescription'),'Problème cette semaine',
+      'The weekly incident description also survives reopening');
+    weeklyReopened.context='SIM_F|2026-10-01#2|2026-10-02';
+    assert.equal(context._parcoursTextDraftValue(weeklyReopened,'weeklyIncidentDescription'),'',
+      'Drafts from another cycle must not be reused');
+    storage.clear();
+    screen=makeScreen();context.GERANT_PARCOURS_SCREEN=screen;
+    context.localStorage.setItem=()=>{throw new Error('Stockage indisponible');};
+    context._parcoursTextChanged('incidentDescription','Nouvelle observation');
+    assert.match(status.textContent,/Enregistrement local impossible/);
+    assert.equal(context._parcoursTextDraftValue(screen,'incidentDescription'),'Nouvelle observation',
+      'Storage failure must not erase the visible text while the page remains open');
+  } finally { keys.forEach(key=>{context[key]=previous[key];}); }
+}
+
 async function checkGerantIncompleteDisplay() {
   const previous={screen:context.GERANT_PARCOURS_SCREEN,current:context._parcoursScreenCurrent,contextFn:context._parcoursScreenContext,
     service:context.BoanGerantParcours,light:context.LIGHT_MODE,emergency:context.GERANT_PARCOURS_EMERGENCY,sid:context.SID,
@@ -4699,6 +4922,7 @@ async function checkGerantIncompleteDisplay() {
     const screen={requestedDay:'2026-10-03',day:'2026-10-03',cycle:'2026-10-01#1',animals:['SIM01'],journal:{days:{}},answers:answers,step:10,weighings:null,protocols:null,loading:false,error:'',conflict:false,finished:false,busy:false};
     context.GERANT_PARCOURS_SCREEN=screen;
     assert.ok(context._parcoursScreenPage().includes('parcours-answer-text'));
+    assert.ok(context._parcoursScreenPage().includes('_parcoursTextChanged('),'Text entry saves its intermediate draft');
     assert.ok(context._parcoursScreenPage().includes('Continuer'));
     assert.ok(!context._parcoursScreenPage().includes('Tes réponses sont enregistrées.'));
     assert.ok(!context._parcoursScreenPage().includes('ALERTE TEST'),'No weather alert during questions');
@@ -5369,7 +5593,7 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
