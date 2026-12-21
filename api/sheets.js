@@ -11,6 +11,7 @@ import idempotencyModule from './parcours-idempotency.cjs';
 import financialLockModule from './financial-lock.cjs';
 import quarantineModule from './parcours-quarantine.cjs';
 import deathReportModule from './parcours-death-report.cjs';
+import tableRowWriteModule from './table-row-write.cjs';
 
 const {parseEntry:parseParcoursEntry,parsePendingDeathEntry:parsePendingDeathEntry}=projectionModule;
 const {writeProjections:writeParcoursProjections}=sheetWriterModule;
@@ -31,6 +32,48 @@ async function readInternalSheetRows(sid, range, headers) {
   const result=await response.json();
   if (!response.ok||!result||result.error) throw new Error('Lecture interne impossible');
   return Array.isArray(result.values)?result.values:[];
+}
+
+function genericTableRowUpdates(action,range,values,data) {
+  const updates=action==='write'?[{range:range,values:values}]
+    :action==='batchUpdateValues'?(data||[]):[];
+  return updates.map(function(update){
+    if (!update||typeof update.range!=='string') return null;
+    const match=/^([A-Za-z_]+)!([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(update.range);
+    const parsed=match&&tableRowWriteModule.TABLES[match[1]];
+    if (!parsed) return null;
+    const firstColumn=tableRowWriteModule.columnNumber(match[2]);
+    const lastColumn=tableRowWriteModule.columnNumber(match[4]||match[2]);
+    const row=Number(match[3]),end=Number(match[5]||row);
+    if (lastColumn<firstColumn) return {invalid:true};
+    if (firstColumn>tableRowWriteModule.columnNumber(parsed.lastColumn)
+      ||row>parsed.end||end<parsed.start) return null;
+    const valueRows=Array.isArray(update.values)&&Array.isArray(update.values[0])?update.values:[update.values];
+    if (row!==end||!Array.isArray(update.values)||valueRows.length!==1
+      ||!Array.isArray(valueRows[0])||valueRows[0].some(Array.isArray)) return {invalid:true};
+    return {sheet:match[1],row:row,lastColumn:parsed.lastColumn,cycleScoped:!!parsed.cycleScoped};
+  }).filter(Boolean);
+}
+
+async function readTableRowsStrict(sid, sheet, start, end, lastColumn, headers) {
+  const range=sheet+'!A'+start+':'+lastColumn+end;
+  const encoded=encodeURIComponent(sheet)+'!A'+start+':'+lastColumn+end;
+  const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${encoded}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`,{headers:headers});
+  const result=await response.json();
+  const returnedRange=result&&typeof result.range==='string'?result.range.replace(/^'([^']+)'!/,'$1!'):'';
+  if (!response.ok||!result||result.error) {
+    const error=new Error('Lecture du tableau impossible');
+    const message=result&&result.error&&result.error.message;
+    error.missingSheet=typeof message==='string'
+      &&new RegExp("Unable to parse range:\\s*'?"+sheet+"!","i").test(message);
+    throw error;
+  }
+  if (returnedRange!==range
+    ||(result.majorDimension!==undefined&&result.majorDimension!=='ROWS')
+    ||(result.values!==undefined&&!Array.isArray(result.values))) {
+    throw new Error('Lecture du tableau impossible');
+  }
+  return result.values||[];
 }
 
 async function ensureParcoursJournalSheet(sid, headers) {
@@ -171,11 +214,121 @@ async function releaseParcoursCycleLease(lease) {
   } catch (error) {console.error('[parcours] libération du verrou de cycle impossible',error);}
 }
 
+function cycleTransitionKey() {
+  return 'boanr:cycle-transition:'+encodeURIComponent(process.env.SID_FONDATEUR||'');
+}
+
+function cycleIdentityFingerprint(row) {
+  return createHmac('sha256',process.env.SESSION_SECRET||'')
+    .update(JSON.stringify([
+      projectionModule.normalizeSheetDay(row&&row[0]),
+      Number(row&&row[18]||1),
+      String(row&&row[13]||'')
+    ])).digest('hex');
+}
+
+async function readCycleTransition(store) {
+  if (!store||typeof store.get!=='function') {
+    return {ok:false,status:503,error:'État de transition du cycle indisponible'};
+  }
+  let raw;
+  try {raw=await store.get(cycleTransitionKey());}
+  catch (error) {return {ok:false,status:503,error:'État de transition du cycle indisponible'};}
+  if (!raw) return {ok:true,active:null};
+  let value;
+  try {value=JSON.parse(raw);}
+  catch (error) {return {ok:false,status:503,error:'État de transition du cycle invalide'};}
+  const match=value&&typeof value.eventId==='string'&&/^cycle-transition:[a-zA-Z0-9_-]{16,80}$/.exec(value.eventId);
+  if (!match||value.status!=='pending'||typeof value.row!=='string') {
+    return {ok:false,status:503,error:'État de transition du cycle invalide'};
+  }
+  return {ok:true,active:{raw:raw,value:value,id:value.eventId.slice('cycle-transition:'.length)}};
+}
+
+function cycleTransitionMutationAllowed(action,sid,range,values,data,requests,body,active,role) {
+  const transitionId=body&&body.cycleTransitionId;
+  const cycleSids=[process.env.SID_FONDATEUR,process.env.SID_GERANT].filter(Boolean);
+  if (role!=='fondateur'||cycleSids.indexOf(String(sid))<0||!active||transitionId!==active.id) return false;
+  if (action==='clear') {
+    const allowed=[
+      'Fiche_Quotidienne!A5:Z9999','SOP_Check!A4:Z200','Stock_Nourriture!A5:Z500',
+      'Pesees!A4:Z200','Sante_Mortalite!A5:Z200','Hebdomadaire!A4:Z200',
+      'KPI_Mensuels!A4:Z50','KPI_Hebdo!A4:Z50','Config_App!A1:B200'
+    ];
+    return allowed.indexOf(range)>=0;
+  }
+  if (action==='ensureCycleFicheGrid') return range==='Fiche_Quotidienne!A5:Z9999';
+  if (action==='ensureHistoryGrid') return range==='Historique_Cycles!A1:AC2';
+  if (action==='batchUpdateSpreadsheet') {
+    return Array.isArray(requests)&&requests.length===1&&requests[0]&&requests[0].addSheet
+      &&requests[0].addSheet.properties&&requests[0].addSheet.properties.title==='Config_App';
+  }
+  const updates=action==='write'?[{range:range,values:[Array.isArray(values)&&Array.isArray(values[0])?values[0]:values]}]
+    :action==='batchUpdateValues'?(data||[]):[];
+  if (!updates.length) return false;
+  return updates.every(function(update){
+    if (!update||typeof update.range!=='string'||!Array.isArray(update.values)) return false;
+    if (update.range==='Config_Cycle!A1') {
+      return update.values.length===1&&Array.isArray(update.values[0])
+        &&cycleIdentityFingerprint(update.values[0])===active.value.row;
+    }
+    if (update.range==='Config_App!A1') return true;
+    if (update.range==='Historique_Cycles!AC1') {
+      return update.values.length===1&&Array.isArray(update.values[0])&&update.values[0][0]==='Snapshot cycle JSON';
+    }
+    const archiveRange=/^Historique_Cycles!A(\d+):AC\1$/.exec(update.range);
+    if (archiveRange) {
+      return Number(archiveRange[1])>=2&&Number(archiveRange[1])<=200&&update.values.length===1
+        &&Array.isArray(update.values[0])&&update.values[0].length<=29;
+    }
+    if (update.range==='Stock_Nourriture!G4') {
+      return update.values.length===1&&Array.isArray(update.values[0])&&update.values[0][0]==='Type mouvement';
+    }
+    if (update.range==='Stock_Nourriture!A5') {
+      return update.values.length<=496&&update.values.every(function(row){
+        return Array.isArray(row)&&row.length<=7;
+      });
+    }
+    return false;
+  });
+}
+
+function isCycleTransitionScopedMutation(action,range,data,requests) {
+  const sheets=['Config_Cycle','Config_App','Fiche_Quotidienne','SOP_Check','Stock_Nourriture','Incidents',
+    'Pesees','Pesees_Suivi','Sante_Mortalite','Hebdomadaire','KPI_Mensuels','KPI_Hebdo','Historique_Cycles',
+    'Ventes_Betes','Ventes_CNAAS','Suivi_Aliments','Suivi_Marche','Tresorerie','Tresorerie_Cycles','Epargne_Fondateur'];
+  if (action==='ensureCycleFicheGrid'||action==='ensureHistoryGrid') return true;
+  if (action==='batchUpdateSpreadsheet') {
+    return Array.isArray(requests)&&requests.some(function(request){
+      return request&&request.addSheet&&request.addSheet.properties&&request.addSheet.properties.title==='Config_App';
+    });
+  }
+  const ranges=action==='batchUpdateValues'?(data||[]).map(function(item){return item&&item.range;}):[range];
+  return ranges.some(function(value){
+    return typeof value==='string'&&sheets.indexOf(value.split('!')[0])>=0;
+  });
+}
+
 function cycleConfigUpdates(action,range,values,data) {
   const updates=action==='write'?[{range:range,values:[Array.isArray(values)&&Array.isArray(values[0])?values[0]:values]}]
     :action==='batchUpdateValues'?(data||[]):[];
   return updates.filter(function(item){return item&&typeof item.range==='string'
     &&/^Config_Cycle![A-Z]+1(?::[A-Z]+1)?$/.test(item.range);});
+}
+
+function authorizeTableRowAppend(sessionPayload,sid,range,values) {
+  const parsed=tableRowWriteModule.parseRange(range);
+  if (!parsed||!Array.isArray(values)||!values.length||values.length>tableRowWriteModule.columnNumber(parsed.table.lastColumn)
+    ||values.some(function(value){return Array.isArray(value)
+      ||(value!==null&&['string','number','boolean'].indexOf(typeof value)<0);})) {
+    return {ok:false,err:'Ajout de ligne invalide'};
+  }
+  const role=normalizeRole(sessionPayload.role);
+  if (parsed.sheet==='Stock_Nourriture'&&role==='gerant') {
+    return authorizeSheetsAccess(sessionPayload,sid,'Stock_Nourriture!A:G','append',{values:values});
+  }
+  const row=parsed.sheet+'!A'+parsed.table.start+':'+parsed.table.lastColumn+parsed.table.start;
+  return authorizeSheetsAccess(sessionPayload,sid,row,'write',{values:values});
 }
 
 async function guardDeathSheetMutation(action,sid,range,values,data,headers) {
@@ -533,15 +686,22 @@ export default async function handler(req, res) {
     }
   }
 
-  if (['read', 'readCommercialHistory', 'append', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'updateObjectives', 'ensureHistoryGrid', 'ensureCycleFicheGrid', 'appendParcoursJournal', 'readRgaContact',
+  if (['read', 'readCommercialHistory', 'append', 'appendTableRow', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'beginCycleTransition', 'updateObjectives', 'ensureHistoryGrid', 'ensureCycleFicheGrid', 'appendParcoursJournal', 'readRgaContact',
     'ensureTreasury', 'readTreasury', 'appendTreasuryEvents', 'readTreasuryAssignments', 'appendTreasuryAssignments', 'readFounderSavings', 'appendFounderSavings',
     'saveParcoursQuarantine', 'readParcoursQuarantine', 'saveStandaloneDeathReport', 'decideParcoursDeath'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
 
-  var auth = authorizeSheetsAccess(sessionPayload, sid, range, action, { data: data, requests: requests, updates: updates, values: values, events: events });
+  var auth = action==='appendTableRow'
+    ? authorizeTableRowAppend(sessionPayload,sid,range,values)
+    : authorizeSheetsAccess(sessionPayload, sid, range, action, { data: data, requests: requests, updates: updates, values: values, events: events });
   if (!auth.ok) {
     return res.status(403).json({ error: auth.err || 'Accès refusé' });
+  }
+  const appendTableSheet=action==='append'&&tableRowWriteModule.TABLES[String(range||'').split('!')[0]];
+  if (appendTableSheet&&!(String(range)==='Stock_Nourriture!A:G'
+    &&normalizeRole(sessionPayload.role)==='gerant')) {
+    return res.status(403).json({ok:false,error:'Les tableaux formatés doivent passer par l’allocation serveur'});
   }
 
   let token;
@@ -560,18 +720,90 @@ export default async function handler(req, res) {
   const baseUrl = enc ? `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${enc}` : '';
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
-  let cycleMutationLease=null;
+  let cycleMutationLease=null,cycleTransitionStore=null;
   try {
     let response, responseData;
+    if (action==='beginCycleTransition') {
+      const transitionId=req.body.cycleTransitionId;
+      if (normalizeRole(sessionPayload.role)!=='fondateur'
+        ||typeof transitionId!=='string'||!/^([a-zA-Z0-9_-]){16,80}$/.test(transitionId)
+        ||!Array.isArray(values)||values.length!==19) {
+        return res.status(400).json({ok:false,error:'Identité de transition invalide'});
+      }
+      const day=projectionModule.normalizeSheetDay(values[0]),number=Number(values[18]||1);
+      if (!day||!Number.isInteger(number)||number<1||number>999999||typeof values[13]!=='string') {
+        return res.status(400).json({ok:false,error:'Configuration du nouveau cycle invalide'});
+      }
+      let animals;
+      try {animals=JSON.parse(values[13]);}
+      catch (error) {return res.status(400).json({ok:false,error:'Registre des bêtes du nouveau cycle invalide'});}
+      if (!Array.isArray(animals)) return res.status(400).json({ok:false,error:'Registre des bêtes du nouveau cycle invalide'});
+      cycleMutationLease=await acquireParcoursCycleLease(process.env.SID_FONDATEUR);
+      if (!cycleMutationLease.ok) return res.status(cycleMutationLease.status).json({ok:false,error:cycleMutationLease.error});
+      const transitionState=await readCycleTransition(cycleMutationLease.store);
+      if (!transitionState.ok) return res.status(transitionState.status).json({ok:false,error:transitionState.error});
+      const targetIdentity=cycleIdentityFingerprint(values);
+      if (transitionState.active) {
+        if (transitionState.active.id===transitionId&&transitionState.active.value.row===targetIdentity) {
+          return res.status(200).json({ok:true,resumed:true});
+        }
+        return res.status(409).json({ok:false,error:'Une autre transition de cycle est déjà en cours'});
+      }
+      const cycleSids=[process.env.SID_FONDATEUR,process.env.SID_GERANT]
+        .filter(function(target,index,all){return target&&all.indexOf(target)===index;});
+      let currentRows,incidentCopies;
+      try {
+        currentRows=await Promise.all(cycleSids.map(function(target){
+          return readInternalSheetRows(target,'Config_Cycle!A1:S1',headers);
+        }));
+        incidentCopies=await Promise.all(cycleSids.map(function(target){
+          return readInternalSheetRows(target,'Incidents!A5:G500',headers);
+        }));
+      } catch (error) {
+        return res.status(502).json({ok:false,error:'Cycle ou signalements impossibles à vérifier; archivage non commencé'});
+      }
+      if (currentRows.some(function(rows){
+        const row=Array.isArray(rows)&&rows[0],currentDay=row&&projectionModule.normalizeSheetDay(row[0]);
+        const currentNumber=Number(row&&row[18]||1);
+        return currentDay===day&&Number.isInteger(currentNumber)&&currentNumber===number;
+      })) {
+        return res.status(409).json({ok:false,error:'La date et le numéro du cycle sont déjà actifs dans un classeur'});
+      }
+      if (incidentCopies.some(function(rows){
+        return !Array.isArray(rows)||rows.some(function(row){
+          return row&&String(row[2]||'').trim().toLowerCase()==='décès à confirmer'
+            &&String(row[6]||'').trim().toUpperCase()!=='OUI';
+        });
+      })) return res.status(409).json({ok:false,error:'Décision RGA requise avant de modifier le cycle'});
+      let reservation;
+      try {
+        reservation=await cycleMutationLease.store.reserve(cycleTransitionKey(),{
+          status:'pending',eventId:'cycle-transition:'+transitionId,row:targetIdentity
+        },0);
+      } catch (error) {
+        return res.status(503).json({ok:false,error:'Transition du cycle impossible à enregistrer; archivage non commencé'});
+      }
+      if (!reservation||reservation.state!=='reserved') {
+        return res.status(409).json({ok:false,error:'Une autre transition de cycle est déjà en cours'});
+      }
+      return res.status(200).json({ok:true,resumed:false});
+    }
+
     const configUpdates=cycleConfigUpdates(action,range,values,data);
     if (configUpdates.length) {
       cycleMutationLease=await acquireParcoursCycleLease(process.env.SID_FONDATEUR);
       if (!cycleMutationLease.ok) return res.status(cycleMutationLease.status).json({ok:false,error:cycleMutationLease.error});
+      const transitionState=await readCycleTransition(cycleMutationLease.store);
+      if (!transitionState.ok) return res.status(transitionState.status).json({ok:false,error:transitionState.error});
+      const requestedTransitionId=req.body.cycleTransitionId;
+      if (transitionState.active&&requestedTransitionId!==transitionState.active.id) {
+        return res.status(409).json({ok:false,error:'Un changement de cycle est en cours; reprends sa synchronisation'});
+      }
       let currentRows;
       try {currentRows=await readInternalSheetRows(sid,'Config_Cycle!A1:S1',headers);}
       catch (error) {return res.status(502).json({ok:false,error:'Configuration du cycle impossible à vérifier; aucune écriture effectuée'});}
       const current=currentRows[0]||[];
-      let identityChanged=false;
+      let identityChanged=false,candidateCycle=current.slice();
       for (const update of configUpdates) {
         const match=/^Config_Cycle!([A-Z]+)1(?::([A-Z]+)1)?$/.exec(update.range);
         const matrix=update.values;
@@ -579,13 +811,23 @@ export default async function handler(req, res) {
           return res.status(400).json({ok:false,error:'Mise à jour de cycle invalide'});
         }
         const startColumn=columnNumber(match[1]);
-        const candidate=current.slice();
-        matrix[0].forEach(function(value,index){candidate[startColumn-1+index]=value;});
-        if (projectionModule.normalizeSheetDay(current[0])!==projectionModule.normalizeSheetDay(candidate[0])
-          ||Number(current[18]||1)!==Number(candidate[18]||1)
-          ||String(current[13]||'')!==String(candidate[13]||'')) identityChanged=true;
+        matrix[0].forEach(function(value,index){candidateCycle[startColumn-1+index]=value;});
+        if (projectionModule.normalizeSheetDay(current[0])!==projectionModule.normalizeSheetDay(candidateCycle[0])
+          ||Number(current[18]||1)!==Number(candidateCycle[18]||1)
+          ||String(current[13]||'')!==String(candidateCycle[13]||'')) identityChanged=true;
       }
+      const requestedIdentity=cycleIdentityFingerprint(candidateCycle);
       if (identityChanged) {
+        if (normalizeRole(sessionPayload.role)!=='fondateur'
+          ||typeof requestedTransitionId!=='string'||!/^([a-zA-Z0-9_-]){16,80}$/.test(requestedTransitionId)) {
+          return res.status(403).json({ok:false,error:'Un changement de cycle doit passer par la transition sécurisée du fondateur'});
+        }
+        if (!transitionState.active) {
+          return res.status(409).json({ok:false,error:'La transition doit être démarrée avant de modifier le cycle'});
+        }
+        if (transitionState.active.value.row!==requestedIdentity) {
+          return res.status(409).json({ok:false,error:'Une transition différente est déjà en cours'});
+        }
         const cycleSids=[process.env.SID_FONDATEUR,process.env.SID_GERANT]
           .filter(function(target,index,all){return target&&all.indexOf(target)===index;});
         let incidentCopies;
@@ -601,6 +843,8 @@ export default async function handler(req, res) {
           });
         });
         if (unresolved) return res.status(409).json({ok:false,error:'Décision RGA requise avant de modifier le cycle'});
+      } else if (transitionState.active&&transitionState.active.value.row!==requestedIdentity) {
+        return res.status(409).json({ok:false,error:'Écriture refusée pendant une transition de cycle'});
       }
     }
 
@@ -692,9 +936,150 @@ export default async function handler(req, res) {
       return res.status(result.status||200).json(result);
     }
 
+    if (action==='appendTableRow') {
+      const parsed=tableRowWriteModule.parseRange(range);
+      if (!parsed) return res.status(400).json({ok:false,error:'Plage de tableau invalide'});
+      const input={sid:sid,range:range,values:values,operationId:req.body.operationId,targetLine:req.body.targetLine};
+      let store;
+      if (parsed.table.cycleScoped) {
+        const cycleParts=/^(\d{4}-\d{2}-\d{2})#([1-9]\d{0,5})$/.exec(String(req.body.cycle||''));
+        const day=cycleParts&&projectionModule.normalizeSheetDay(cycleParts[1]);
+        const cycleSids=[process.env.SID_FONDATEUR,process.env.SID_GERANT]
+          .filter(function(target,index,all){return target&&all.indexOf(target)===index;});
+        if (!cycleParts||day!==cycleParts[1]||cycleSids.indexOf(String(sid))<0||!process.env.SID_FONDATEUR) {
+          return res.status(409).json({ok:false,error:'Cycle de la saisie invalide; elle reste en attente'});
+        }
+        cycleMutationLease=await acquireParcoursCycleLease(process.env.SID_FONDATEUR);
+        if (!cycleMutationLease.ok) return res.status(cycleMutationLease.status).json({ok:false,error:cycleMutationLease.error});
+        store=cycleMutationLease.store;
+        const transitionState=await readCycleTransition(store);
+        if (!transitionState.ok) return res.status(transitionState.status).json({ok:false,error:transitionState.error});
+        if (transitionState.active) {
+          return res.status(409).json({ok:false,error:'Le nouveau cycle est en cours de préparation; saisie conservée'});
+        }
+        let cycles;
+        try {
+          cycles=await Promise.all(cycleSids.map(function(target){
+            return readInternalSheetRows(target,'Config_Cycle!A1:S1',headers);
+          }));
+        } catch (error) {
+          return res.status(502).json({ok:false,error:'Cycle impossible à vérifier; saisie conservée'});
+        }
+        const expected=req.body.cycle;
+        const matches=cycles.every(function(rows){
+          const row=rows[0],cycleDay=row&&projectionModule.normalizeSheetDay(row[0]),number=row&&Number(row[18]||1);
+          return cycleDay===cycleParts[1]&&number===Number(cycleParts[2]);
+        });
+        if (!matches) return res.status(409).json({ok:false,error:'Cycle différent ou illisible; saisie conservée pour vérification'});
+        input.cycle=expected;
+      } else {
+        try {store=createSheetsIdempotencyStore();}
+        catch (error) {return res.status(503).json({ok:false,error:'Protection des écritures indisponible; saisie conservée'});}
+      }
+      if (!parsed.table.cycleScoped) {
+        const transitionState=await readCycleTransition(store);
+        if (!transitionState.ok) return res.status(transitionState.status).json({ok:false,error:transitionState.error});
+        if (transitionState.active&&!(parsed.sheet==='Historique_Cycles'
+          &&normalizeRole(sessionPayload.role)==='fondateur'&&String(sid)===String(process.env.SID_FONDATEUR)
+          &&req.body.cycleTransitionId===transitionState.active.id)) {
+          return res.status(409).json({ok:false,error:'Écriture différée pendant la transition du cycle'});
+        }
+      }
+      const result=await tableRowWriteModule.append({
+        store:store,
+        fingerprintKey:process.env.SESSION_SECRET,
+        readRows:function(target,sheet,start,end,lastColumn){
+          return readTableRowsStrict(target,sheet,start,end,lastColumn,headers);
+        },
+        readRow:async function(target,sheet,line,lastColumn){
+          const rows=await readTableRowsStrict(target,sheet,line,line,lastColumn,headers);
+          return rows[0]||[];
+        },
+        writeRow:async function(target,sheet,line,lastColumn,rowValues){
+          const url='https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(target)
+            +'/values/'+encodeURIComponent(sheet)+'!A'+line+':'+lastColumn+line
+            +'?valueInputOption='+(sheet==='Contacts_Refs'?'RAW':'USER_ENTERED');
+          const response=await fetch(url,{method:'PUT',headers:headers,body:JSON.stringify({values:[rowValues]})});
+          const data=await response.json();
+          if (!response.ok||!data||data.error||data.updatedRows!==1) throw new Error('Écriture de ligne impossible');
+        },
+        authorize:async function(rowRange,rowValues){
+          const deathGuard=await guardDeathSheetMutation('write',sid,rowRange,rowValues,undefined,headers);
+          if (!deathGuard.ok) return {ok:false,status:deathGuard.status,error:deathGuard.error};
+          if (parsed.sheet==='Stock_Nourriture'&&normalizeRole(sessionPayload.role)==='gerant') {
+            return authorizeSheetsAccess(sessionPayload,sid,'Stock_Nourriture!A:G','append',{values:rowValues});
+          }
+          const rowAuth=authorizeSheetsAccess(sessionPayload,sid,rowRange,'write',{values:rowValues});
+          return rowAuth.ok?rowAuth:{ok:false,status:403,error:rowAuth.err};
+        }
+      },input);
+      return res.status(result.status||200).json(result);
+    }
+
     const deathMutationGuard=await guardDeathSheetMutation(action,sid,range,values,data,headers);
     if (!deathMutationGuard.ok) {
       return res.status(deathMutationGuard.status||403).json({ok:false,error:deathMutationGuard.error});
+    }
+
+    if (['append','write','clear','batchUpdateValues','batchUpdateSpreadsheet','ensureCycleFicheGrid','ensureHistoryGrid',
+      'appendTreasuryEvents','appendTreasuryAssignments','appendFounderSavings'].indexOf(action)>=0
+      &&isCycleTransitionScopedMutation(action,range,data,requests)) {
+      cycleTransitionStore=cycleMutationLease&&cycleMutationLease.ok?cycleMutationLease.store:null;
+      if (!cycleTransitionStore) {
+        try {cycleTransitionStore=createSheetsIdempotencyStore();}
+        catch (error) {return res.status(503).json({ok:false,error:'Protection de transition du cycle indisponible'});}
+      }
+      const transitionState=await readCycleTransition(cycleTransitionStore);
+      if (!transitionState.ok) return res.status(transitionState.status).json({ok:false,error:transitionState.error});
+      if (transitionState.active&&!cycleTransitionMutationAllowed(
+        action,sid,range,values,data,requests,req.body,transitionState.active,normalizeRole(sessionPayload.role)
+      )) {
+        return res.status(409).json({ok:false,error:'Un nouveau cycle est en cours de préparation; écriture différée'});
+      }
+    }
+
+    const genericRowTargets=genericTableRowUpdates(action,range,values,data);
+    if (genericRowTargets.some(function(target){return target.invalid;})) {
+      return res.status(400).json({ok:false,error:'Les écritures génériques doivent viser une seule ligne de tableau'});
+    }
+    if (genericRowTargets.length) {
+      const needsCycleLease=genericRowTargets.some(function(target){
+        return target.cycleScoped||target.sheet==='Historique_Cycles';
+      });
+      if (needsCycleLease&&!cycleMutationLease) {
+        cycleMutationLease=await acquireParcoursCycleLease(process.env.SID_FONDATEUR);
+        if (!cycleMutationLease.ok) return res.status(cycleMutationLease.status).json({ok:false,error:cycleMutationLease.error});
+      }
+      if (needsCycleLease) {
+        const transitionState=await readCycleTransition(cycleMutationLease.store);
+        if (!transitionState.ok) return res.status(transitionState.status).json({ok:false,error:transitionState.error});
+        if (transitionState.active) {
+          if (!cycleTransitionMutationAllowed(action,sid,range,values,data,requests,req.body,
+            transitionState.active,normalizeRole(sessionPayload.role))) {
+            return res.status(409).json({ok:false,error:'Écriture différée pendant la transition du cycle'});
+          }
+        } else {
+          for (const target of genericRowTargets) {
+            let rows;
+            try {rows=await readTableRowsStrict(sid,target.sheet,target.row,target.row,target.lastColumn,headers);}
+            catch (error) {return res.status(502).json({ok:false,error:'Ligne existante impossible à vérifier; aucune écriture effectuée'});}
+            const existing=rows[0]||[];
+            if (!existing.some(function(cell){return cell!==''&&cell!==null&&cell!==undefined;})) {
+              return res.status(409).json({ok:false,error:'Une nouvelle ligne doit passer par l’allocation serveur'});
+            }
+          }
+        }
+      } else {
+        for (const target of genericRowTargets) {
+          let rows;
+          try {rows=await readTableRowsStrict(sid,target.sheet,target.row,target.row,target.lastColumn,headers);}
+          catch (error) {return res.status(502).json({ok:false,error:'Ligne existante impossible à vérifier; aucune écriture effectuée'});}
+          const existing=rows[0]||[];
+          if (!existing.some(function(cell){return cell!==''&&cell!==null&&cell!==undefined;})) {
+            return res.status(409).json({ok:false,error:'Une nouvelle ligne doit passer par l’allocation serveur'});
+          }
+        }
+      }
     }
 
     if (normalizeRole(sessionPayload.role)==='gerant' && (action==='write'||action==='batchUpdateValues')) {
@@ -854,6 +1239,9 @@ export default async function handler(req, res) {
       const cycleLease=await acquireParcoursCycleLease(sid);
       if (!cycleLease.ok) return res.status(cycleLease.status).json({ok:false,error:cycleLease.error});
       try {
+      const transitionState=await readCycleTransition(cycleLease.store);
+      if (!transitionState.ok) return res.status(transitionState.status).json({ok:false,error:transitionState.error});
+      if (transitionState.active) return res.status(409).json({ok:false,error:'Le nouveau cycle est en cours de préparation; réponses conservées sur le téléphone'});
       const event=values;
       let projections=[];
       if (event[3]==='termine') {
@@ -1092,8 +1480,53 @@ export default async function handler(req, res) {
         });
         responseData = await response.json();
       }
+      const batchSucceeded=response.ok&&!(responseData&&responseData.error);
+      if (batchSucceeded&&req.body.cycleTransitionId&&(data||[]).some(function(update){
+        return update&&update.range==='Config_App!A1';
+      })) {
+        const transitionState=await readCycleTransition(cycleTransitionStore);
+        if (!transitionState.ok) return res.status(503).json({ok:false,error:'Configuration écrite; verrou de transition à confirmer'});
+        if (transitionState.active&&transitionState.active.id===req.body.cycleTransitionId) {
+          const configUpdates=(data||[]).filter(function(update){return update&&update.range==='Config_App!A1';});
+          const configUpdate=configUpdates.length===1?configUpdates[0]:null;
+          let currentCycles,currentAppRows;
+          const cycleSids=[process.env.SID_FONDATEUR,process.env.SID_GERANT]
+            .filter(function(target,index,all){return target&&all.indexOf(target)===index;});
+          try {
+            currentCycles=await Promise.all(cycleSids.map(function(target){
+              return readInternalSheetRows(target,'Config_Cycle!A1:S1',headers);
+            }));
+            currentAppRows=await readInternalSheetRows(process.env.SID_FONDATEUR,'Config_App!A1:B200',headers);
+          } catch (error) {
+            return res.status(503).json({ok:false,error:'Configuration écrite; classeurs du cycle à vérifier, verrou maintenu'});
+          }
+          function configValue(key) {
+            const rows=Array.isArray(currentAppRows)?currentAppRows.filter(function(row){
+              return Array.isArray(row)&&row[0]===key&&row.length===2;
+            }):[];
+            if(rows.length!==1) return undefined;
+            try {return typeof rows[0][1]==='string'?JSON.parse(rows[0][1]):rows[0][1];}
+            catch (error) {return rows[0][1];}
+          }
+          const cycleRows=currentCycles.map(function(rows){return Array.isArray(rows)&&rows[0]||[];});
+          const targetDay=cycleRows[0]&&projectionModule.normalizeSheetDay(cycleRows[0][0]);
+          const targetNumber=Number(cycleRows[0]&&cycleRows[0][18]||1);
+          const cycleRowsMatch=cycleRows.length>0&&cycleRows.every(function(row){
+            return cycleIdentityFingerprint(row)===transitionState.active.value.row;
+          });
+          if (!configUpdate||!cycleRowsMatch||!targetDay||!Number.isInteger(targetNumber)
+            ||projectionModule.normalizeSheetDay(configValue('cycleDebut'))!==targetDay
+            ||Number(configValue('numCycle'))!==targetNumber) {
+            return res.status(409).json({ok:false,error:'Config_App ne confirme pas le cycle des deux classeurs; verrou maintenu'});
+          }
+          let released=false;
+          try {released=await cycleTransitionStore.release(cycleTransitionKey(),transitionState.active.raw);}
+          catch (error) {return res.status(503).json({ok:false,error:'Configuration écrite; verrou de transition à confirmer'});}
+          if (!released) return res.status(503).json({ok:false,error:'Configuration écrite; verrou de transition à confirmer'});
+        }
+      }
       return res.status(200).json({
-        ok: response.ok && !(responseData && responseData.error),
+        ok: batchSucceeded,
         error: responseData && responseData.error && responseData.error.message,
       });
 
@@ -1528,6 +1961,12 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   var allowedSids = getAllowedSidsForRole(role);
   if (allowedSids.indexOf(String(sid)) === -1) {
     return { ok: false, err: 'SID non autorisé pour ce rôle' };
+  }
+
+  if (action==='beginCycleTransition') {
+    return role==='fondateur'&&String(sid)===String(process.env.SID_FONDATEUR)
+      &&range==='Config_Cycle!A1:S1'&&Array.isArray(extra.values)&&extra.values.length===19
+      ?{ok:true}:{ok:false,err:'Transition de cycle réservée au Fondateur'};
   }
 
   if (action === 'ensureTreasury') {

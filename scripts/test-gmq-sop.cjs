@@ -381,7 +381,7 @@ for (const name of [
   '_appendTypedWeighingRow', 'saveBalanceWeighing', 'saveTapeEstimate', 'loadTypedWeighingHistory',
   '_venteCnaasTaskKey', '_venteCnaasMatches', '_taskBelongsToCurrentCycle', '_cloneVenteCnaasTask', '_mergeVenteCnaasTasks', '_getVenteCnaasTasks', '_getVenteCnaasPendingTasks', '_queueVenteCnaasTask', '_resolveVenteCnaasTaskRowIndex', '_updateVenteCnaasTaskInSheet', '_markVenteCnaasDone',
   'ensureTypedWeighingSheet',
-  '_offlineCycleScoped', '_offlineCycleKey', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', 'appendRow',
+  '_offlineCycleScoped', '_offlineCycleKey', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', '_sendOfflineTableWrite', 'appendRow',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
@@ -431,6 +431,7 @@ for (const name of [
 const actualTaskBelongsToCurrentCycle=context._taskBelongsToCurrentCycle;
 const actualAppendRow=context.appendRow;
 const actualReplayOfflineWrite=context._replayOfflineWrite;
+const actualSendOfflineTableWrite=context._sendOfflineTableWrite;
 const actualSaveMvts=context.saveMvts;
 const actualSheetsProxy=context.sheetsProxy;
 for (const name of ['_readCommercialHistory','loadAlimPrix']) {
@@ -1297,7 +1298,7 @@ async function checkTypedWeighing() {
     loadHistory:context.loadTypedWeighingHistory,readShared:context._readSharedRows,render:context.r,
     readSheet:context.readSheet,batchUpdate:context.sheetsProxyBatchUpdateSpreadsheet,
     sheetsProxy:context.sheetsProxy,ready:context._typedWeighingSheetReady,
-    tableRanges:context.TABLE_RANGES,replay:context._replayOfflineWrite,
+    tableRanges:context.TABLE_RANGES,replay:context._replayOfflineWrite,sendTable:context._sendOfflineTableWrite,
     ensure:context.ensureTypedWeighingSheet,rowMatches:context._rowMatchesWrite,
     removeOffline:context._removeOfflineWrite,clearReadCache:context._clearSheetReadCache,
     columnName:context._columnName
@@ -1526,6 +1527,7 @@ async function checkTypedWeighing() {
     context._clearSheetReadCache=()=>{};
     context._columnName=()=> 'I';
     context.sheetsProxy=async()=>({ok:true,values:[]});
+    context._sendOfflineTableWrite=async()=>({ok:true});
     const replay=await context._replayOfflineWrite({
       id:'SIM-QUEUE',sid:'SIM-F',range:'Pesees_Suivi!A:I',targetLine:4,
       vals:['09/11/2026','','B01','ESTIMÉE',250,150,120,'','2026-10-01']
@@ -1554,6 +1556,7 @@ async function checkTypedWeighing() {
     context._typedWeighingSheetReady=previous.ready;
     context.TABLE_RANGES=previous.tableRanges;
     context._replayOfflineWrite=previous.replay;
+    context._sendOfflineTableWrite=previous.sendTable;
     context.ensureTypedWeighingSheet=previous.ensure;
     context._rowMatchesWrite=previous.rowMatches;
     context._removeOfflineWrite=previous.removeOffline;
@@ -1735,7 +1738,11 @@ async function checkCycleGainArchive() {
     Object.assign(context,{
       SID:{fondateur:'SIM_F'},CYCLE:{prixAlim:0},LIVE:{alimPrix:[]},STOCK_MVTS:[],
       _feedCostFromMovements:()=>0,
-      sheetsProxy:async(action)=>action==='read'?{ok:true,values:archiveCells}:{ok:true},
+      sheetsProxy:async(action,sid,range,row)=> {
+        if(action==='read') return {ok:true,values:archiveCells};
+        if(action==='appendTableRow') {written=row;appendCount++;return {ok:true};}
+        return {ok:true};
+      },
       appendRow:async(sid,range,row)=>{written=row;appendCount++;return {ok:true};}
     });
     const snapshot={dateDebut:'2026-11-01',dateFin:'2026-12-15',numCycle:1,nbBetes:2,nbBetesFin:1,
@@ -1795,7 +1802,7 @@ async function checkCycleGainArchive() {
 async function checkPendingArchiveBeforeReplacement() {
   const keys=['S','CYCLE','MODAL','LIVE','MOCK','STOCK_MVTS','lsGet','lsSet','r','todayISO',
     '_cycleClosureData','_cycleClosureValidationError','_cycleSaveValidationError',
-    '_cycleIndividualGain','_parcoursArchiveCycleScore','_archiveCycle'];
+    '_cycleIndividualGain','_parcoursArchiveCycleScore','_archiveCycle','_cycleConfigRow','_parcoursCreateId','sheetsProxy'];
   const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
   const pending={dateDebut:'2026-11-01',numCycle:1,capital:123};
   const saved={_cycleToArchive:pending};
@@ -1807,6 +1814,8 @@ async function checkPendingArchiveBeforeReplacement() {
       MOCK:{},STOCK_MVTS:[],lsGet:key=>saved[key]||null,lsSet:(key,value)=>{saved[key]=value;},
       r:()=>{},todayISO:()=> '2026-12-15',_cycleClosureData:()=>({recetteVente:'0'}),
       _cycleClosureValidationError:()=>'',_cycleSaveValidationError:()=>'',_cycleIndividualGain:()=>null,
+      _cycleConfigRow:()=>Array(19).fill(''),_parcoursCreateId:()=> 'p_0123456789abcdef0123456789abcdef',
+      sheetsProxy:async()=>({ok:true}),
       _parcoursArchiveCycleScore:async()=>({ok:true}),
       _archiveCycle:async snap=>{attempts.push(snap);return {ok:false,err:'simulation'};}
     });
@@ -1985,11 +1994,16 @@ function checkCycleResetClearsSubmissions() {
   const saveSource=html.slice(html.indexOf('function saveCycle('),html.indexOf('function saveCycle(')+12000);
   const setupSource=html.slice(html.indexOf('function _syncPendingCycleSetup('),html.indexOf('function _openCycleInitModal('));
   assert.ok(!setupSource.includes("'Incidents!A5:Z200'"),'A new cycle must not clear the incidents sheet');
+  assert.ok(setupSource.indexOf("var beginTransition=setupStage==='config'?sheetsProxy('beginCycleTransition'")>=0
+    &&setupSource.indexOf("var beginTransition=setupStage==='config'?sheetsProxy('beginCycleTransition'")
+      <setupSource.indexOf("sheetsProxyWriteMatrix(sid,'Config_Cycle!A1'"),
+    'The transition marker must be persisted before the first Config_Cycle write');
   assert.ok(setupSource.indexOf("sheetsProxy('ensureCycleFicheGrid'")>=0,'Cycle setup must prepare the daily fiche grid');
   assert.ok(setupSource.indexOf("sheetsProxy('ensureCycleFicheGrid'")<setupSource.indexOf('var dataRanges=['),
     'Cycle setup must extend both fiche grids before clearing operational data');
   assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')>=0,'saveCycle must clear activity markers');
-  assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')<saveSource.indexOf("lsSet('_cycleConfigPending'"),'Markers must be cleared before the pending config replays them to Config_App');
+  assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')<saveSource.indexOf("lsSet('_cycleConfigPending', {cycle:CYCLE,stage:'config'"),
+    'Markers must be cleared before the Config_Cycle/Config_App setup stage is replayed');
 }
 
 function checkSimulatorDefaults() {
@@ -3344,6 +3358,7 @@ async function checkSheetsHandlerProjection() {
       normalizeSheetDay:require('../api/parcours-projection.cjs').normalizeSheetDay,noHerdExemptRanges:require('../api/parcours-projection.cjs').noHerdExemptRanges,
       scoreActivationDay:gerantParcours.scoreActivationDay},
     sheetWriterModule:{writeProjections:writeParcoursProjections},
+    tableRowWriteModule:require('../api/table-row-write.cjs'),
     commercialHistory:require('../api/commercial-history.cjs'),
     fetch: async (url) => String(url).includes('oauth2.googleapis.com')
       ? { json: async () => ({ access_token: 'SIM-TOKEN', expires_in: 3600 }) }
@@ -3509,6 +3524,10 @@ async function checkSheetsHandlerProjection() {
   let incidentReadFailure=false,incidentReadResult,incidentWrites=0,incidentReads=0;
   sheetsContext.fetch=async(url,options)=>{
     if (String(url).includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'SIM-TOKEN',expires_in:3600})};
+    if (String(url).includes('redis.example.invalid')) {
+      const command=JSON.parse(options.body);
+      return {ok:true,json:async()=>({result:command[0]==='GET'?null:command[0]==='SET'?'OK':1})};
+    }
     if (!options.method||options.method==='GET') {
       incidentReads++;
       return incidentReadFailure?{ok:false,json:async()=>({error:{message:'unavailable'}})}
@@ -3558,17 +3577,18 @@ async function checkSheetsHandlerProjection() {
   }
   incidentReadResult=null;incidentExisting=['01/10/2026','SIM01','Autre','1','Incident','','NON'];
   await sheetsContext.sheetsHandler(managerWrite,response);
-  assert.equal(status,200,'Ordinary incident updates remain available');
+  assert.equal(status,200,'Ordinary incident updates remain available: '+JSON.stringify(body));
   assert.equal(incidentWrites,1);
   incidentExisting=null;
   await sheetsContext.sheetsHandler({...managerWrite,body:{...managerWrite.body,values:['01/10/2026','SIM02','Décès à confirmer','3','Signalement','','NON']}},response);
   assert.equal(status,403,'A new death report must use the dedicated protected report action');
   assert.equal(incidentWrites,1);
+  incidentExisting=normalIncident;
   const beforeDuplicateReads=incidentReads;
   await sheetsContext.sheetsHandler({...batchWrite,body:{...batchWrite.body,data:[
     {range:'Incidents!A5:G5',values:[normalIncident]},{range:'Incidents!A5:G5',values:[normalIncident]}]}},response);
   assert.equal(status,400,'A batch cannot write the same incident row twice');
-  assert.equal(incidentReads,beforeDuplicateReads+2,'Both candidate rows are checked before the duplicate-range request is rejected');
+  assert.equal(incidentReads,beforeDuplicateReads+4,'Existing-row and protected-incident checks run before duplicate ranges are rejected');
   assert.equal(incidentWrites,1);
   const typedRequest={...request,headers:{...request.headers,'x-session-token':gerantToken},
     body:{action:'read',sid:'SIM-FOUNDER',range:'Pesees_Suivi!A4:I500'}};
@@ -3595,22 +3615,41 @@ async function checkSheetsHandlerProjection() {
     +require('node:crypto').createHmac('sha256',secret).update(contactPayload).digest('hex');
   const contactRow=['fixture_contact_phone_001','RGA','','Responsable','','00221 77 123 45 67','','00221781234567','','','','OUI','rga','17/12/2026 20:00'];
   let storedContact;
+  const contactRedis=new Map();
   sheetsContext.fetch=async(url,options)=>{
     if(String(url).includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'SIM-TOKEN',expires_in:3600})};
-    assert.ok(String(url).includes('/values/Contacts_Refs!'));
+    if(String(url).includes('redis.example.invalid')) {
+      const command=JSON.parse(options.body),key=command[1];
+      let result=null;
+      if(command[0]==='SET') {
+        if(command.indexOf('NX')<0||!contactRedis.has(key)) {contactRedis.set(key,command[2]);result='OK';}
+      } else if(command[0]==='GET') result=contactRedis.get(key)||null;
+      else if(command[0]==='EVAL') {
+        const target=command[3];
+        if(contactRedis.get(target)===command[4]) {
+          if(command[1].indexOf("'DEL'")>=0) contactRedis.delete(target);
+          else contactRedis.set(target,command[5]);
+          result=1;
+        } else result=0;
+      }
+      return {ok:true,json:async()=>({result:result})};
+    }
+    assert.ok(String(url).includes('/values/Contacts_Refs!')||String(url).includes('/values/Contacts_Refs%21'));
     if(options.method==='POST'||options.method==='PUT') {
       assert.ok(String(url).includes('valueInputOption=RAW'),
         'Contact writes must preserve international prefixes as text instead of formulas or numbers');
       storedContact=JSON.parse(options.body).values[0];
       assert.deepEqual(storedContact,contactRow);
-      return {ok:true,json:async()=>({updates:{updatedRows:1}})};
+      return {ok:true,json:async()=>({updatedRows:1,updates:{updatedRows:1}})};
     }
-    return {ok:true,json:async()=>({values:[storedContact]})};
+    const requestedRange=decodeURIComponent(String(url).match(/values\/([^?]+)/)[1]);
+    return {ok:true,json:async()=>({range:requestedRange,majorDimension:'ROWS',values:storedContact?[storedContact]:[]})};
   };
-  for(const action of ['append','write']) {
+  for(const action of ['appendTableRow','write']) {
     await sheetsContext.sheetsHandler({...request,headers:{...request.headers,'x-session-token':contactToken},
-      body:{action,sid:'SIM-FOUNDER',range:action==='append'?'Contacts_Refs!A4:N4':'Contacts_Refs!A4',values:contactRow}},response);
-    assert.equal(status,200);
+      body:{action,sid:'SIM-FOUNDER',range:action==='appendTableRow'?'Contacts_Refs!A:N':'Contacts_Refs!A4',
+        values:contactRow,operationId:'fixture_contact_phone_001'}},response);
+    assert.equal(status,200,JSON.stringify(body));
     assert.equal(body.ok,true,JSON.stringify(body));
   }
   await sheetsContext.sheetsHandler({...request,headers:{...request.headers,'x-session-token':gerantToken},
@@ -4034,6 +4073,16 @@ async function checkOfflineCycleReplay() {
     _rowMatchesWrite:(row,values)=>JSON.stringify(row)===JSON.stringify(values),
     _rowIsEmpty:row=>!row||row.length===0,
     _firstUnreservedTableRow:()=>{throw new Error('an uncertain target must not be reallocated');},
+    _sendOfflineTableWrite:async item=>{
+      calls.push({action:'appendTableRow',sid:item.sid,range:item.range,values:item.vals,targetLine:item.targetLine});
+      if (remoteRow&&remoteRow.length&&JSON.stringify(remoteRow)!==JSON.stringify(item.vals)) {
+        return {ok:false,requiresReview:true,error:'Ligne réservée à vérifier'};
+      }
+      if (!remoteRow||!remoteRow.length) remoteRow=item.vals;
+      const index=queue.findIndex(saved=>saved.id===item.id);
+      if(index>=0)queue.splice(index,1);
+      return {ok:true,duplicate:JSON.stringify(remoteRow)===JSON.stringify(item.vals)};
+    },
     readSheet:async(sid)=>{const date=sid==='F'?remoteCycle:mirrorCycle;return date?[[date]]:null;},
     sheetsProxy:async(action,sid,range,values)=>{
       calls.push({action,sid,range,values});
@@ -4067,19 +4116,19 @@ async function checkOfflineCycleReplay() {
   const conflict=await sandbox._replayOfflineWrite(item);
   assert.equal(conflict.ok,false);
   assert.match(conflict.err,/à vérifier/,'A changed target needs manual review');
-  assert.equal(calls.filter(call=>call.action==='write').length,0,'An uncertain write is never relocated');
+  assert.equal(calls.filter(call=>call.action==='appendTableRow').length,1,'A stale local target is checked by the server before writing');
   remoteRow=[];
-  assert.equal((await sandbox._replayOfflineWrite(item)).requiresReview,true,
-    'An empty target does not prove that the original request will not arrive later');
-  assert.equal(calls.filter(call=>call.action==='write').length,0,'An uncertain write is never retried automatically');
+  assert.equal((await sandbox._replayOfflineWrite(item)).ok,true,
+    'A checkpointed operation can safely write its still-empty reserved row');
+  assert.equal(calls.filter(call=>call.action==='appendTableRow').length,2);
   remoteRow=values;
   assert.equal((await sandbox._replayOfflineWrite(item)).ok,true,'The same row confirms an earlier successful write');
-  assert.equal(calls.filter(call=>call.action==='write').length,0);
+  assert.equal(calls.filter(call=>call.action==='appendTableRow').length,3);
   calls.length=0;
   sandbox._firstUnreservedTableRow=()=>6;
   const unsent=sandbox._enqueueOfflineWrite('F','Incidents!A:G',values,null);
   assert.equal((await sandbox._replayOfflineWrite(unsent)).ok,true,'A write with no previous target can be allocated');
-  assert.equal(calls.filter(call=>call.action==='write').length,1);
+  assert.equal(calls.filter(call=>call.action==='appendTableRow').length,1);
 }
 
 async function checkQuarantineUi() {
@@ -4199,6 +4248,8 @@ async function checkStandaloneDeathScreen() {
     const dailyBefore=JSON.stringify(daily.events());
     context._deathReportOpen(true);
     assert.equal(context.GERANT_DEATH_REPORT_UI.form.description,'Symptôme fictif');
+    assert.doesNotMatch(context._deathReportHtml(),/>Contacter la RGA<\/button>/,
+      'The death report form does not duplicate the emergency RGA contact action');
     const id=context.GERANT_DEATH_REPORT_UI.form.id;
     context._deathReportInput('description','<img src=x>');
     assert.ok(context._deathReportHtml().includes('&lt;img src=x&gt;'),'User-entered descriptions are escaped');
@@ -4837,6 +4888,8 @@ async function checkGerantRgaContact() {
     assert.ok(page.includes('Dans WhatsApp, touche le téléphone pour appeler'),
       'WhatsApp opens the contact, not an automatic call');
     assert.ok(page.includes('Retour au parcours'));
+    assert.match(page,/<button type="button" class="btn-sec" onclick="GERANT_PARCOURS_EMERGENCY=false;_deathReportOpen\(false\)">Signaler un décès<\/button>/,
+      'The standalone death report is launched from the RGA emergency screen');
     context.GERANT_PARCOURS_RGA.contact={name:'<RGA>',phone:'77 123 45 67',whatsapp:''};
     assert.ok(context._parcoursScreenPage().includes('href="https://wa.me/221771234567"'),
       'Without a separate WhatsApp number, the validated phone number is used');
@@ -4992,7 +5045,7 @@ async function checkInterruptedSheetWrite() {
     assert.equal(result.pending,true,'An interrupted write remains pending');
     assert.equal(result.pendingId,'SIM-1');
     assert.equal(queue.length,1,'An interrupted write must not enqueue the same record twice');
-    assert.equal(queue[0].targetLine,5,'The original row reservation must be retained for replay');
+    assert.equal(queue[0].targetLine,null,'The server, not the client, owns the shared row reservation');
   } finally {
     context.ONLINE=previous.online;context.TABLE_RANGES=previous.ranges;context._sessionReady=previous.ready;
     context.sheetsProxy=previous.proxy;context._firstUnreservedTableRow=previous.allocate;context._enqueueOfflineWrite=previous.enqueue;
@@ -5804,6 +5857,8 @@ async function checkGerantIncompleteDisplay() {
     context._parcoursOpenExtra('sante');
     assert.equal(context.S.tab,'dashboard','The manager stays in the guided experience');
     assert.ok(context._parcoursScreenPage().includes('Quel problème ?'));
+    assert.doesNotMatch(context._parcoursScreenPage(),/>Signaler un décès<\/button>/,
+      'The care form routes death reports through the RGA emergency screen');
     assert.ok(!context._parcoursScreenPage().includes('subtabs'),'The manager must not see the founder’s tabbed forms');
     assert.equal(context.S.fsa.dec,'NON');
     context.S.fsa.id='SIM01';context.S.fsa.sym='Toux';
@@ -5840,6 +5895,8 @@ async function checkGerantIncompleteDisplay() {
     context.GERANT_PARCOURS_RATION=false;
     const managerHome=context._parcoursScreenPage();
     assert.ok(managerHome.includes('Ration du jour'),'The ration remains accessible before 18 h');
+    assert.doesNotMatch(managerHome,/>Signaler un décès<\/button>/,
+      'The death report launcher is available from the emergency screen only');
     assert.doesNotMatch(managerHome,/Stock aliments|_parcoursInventoryOpen|Météo · Thiès/,'Stock and weather are absent from the manager home');
     context.GERANT_PARCOURS_INVENTORY.open=true;
     assert.doesNotMatch(context._parcoursScreenPage(),/STOCK ALIMENTS · RELEVÉ|Ce qu’il reste réellement/,
@@ -6166,12 +6223,12 @@ async function checkGerantDailyInventory() {
     _clearSheetReadCache:()=>{},
     sheetsProxy:async(action,sid,range,row)=>{
       outbound++;
-      assert.equal(action,'append','Offline inventory replay must use the same idempotent server path, never a generic overwrite');
+      assert.equal(action,'appendTableRow','Offline inventory replay must use the locked server allocator, never a generic overwrite');
       assert.equal(row[2],0);
       return {ok:true};
     }
   });
-  new vm.Script(actualAppendRow.toString()+'\n'+actualReplayOfflineWrite.toString()).runInContext(inventoryQueue);
+  new vm.Script(actualAppendRow.toString()+'\n'+actualReplayOfflineWrite.toString()+'\n'+actualSendOfflineTableWrite.toString()).runInContext(inventoryQueue);
   assert.equal((await inventoryQueue.appendRow('F','Stock_Nourriture!A:G',['03/10/2026','Ripas',0,'','','','INVENTAIRE_SOIR'])).pending,true);
   assert.equal(outbound,0);
   inventoryQueue.ONLINE=true;

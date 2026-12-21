@@ -34,7 +34,7 @@
 - Les réponses de prévisualisation utilisent la seule clé locale `boanr_simulation_isolee_parcours_v1`. Cette prévisualisation ne crée aucune fiche, ne contacte pas la RGA et n'envoie aucune réponse dans Sheets. Elle ne représente que la fiche quotidienne et non le parcours complet.
 - `services/gerant-parcours.js` contient les règles de fenêtre 18 h–2 h Dakar, d'échéances, de points, d'archives, de synthèse de la fiche, de relecture du journal et de file locale. `GERANT_PARCOURS_ENABLED` active l'écran guidé pour le rôle Gérant; l'onglet Rapports est retiré de la navigation du Fondateur.
 - Le proxy accepte l'action spécialisée `appendParcoursJournal` pour les événements du Gérant sur `Parcours_Gerant!A:E` dans le classeur Fondateur. Au premier accès autorisé, l'onglet manquant est créé automatiquement, sans en-tête ou colonne nouvelle. Les lectures sont limitées à Direction, Gérant et RGA; les autres écritures sur ce journal sont refusées.
-- L'ajout au journal du parcours acquiert un verrou Redis partagé avec les décisions de décès et les changements de cycle. Redis absent ou indisponible bloque l'écriture sans effacer le brouillon; une contention renvoie un conflit réessayable. À la fin du parcours, une fiche quotidienne existante du même jour est remplacée uniquement si sa ligne est unique et si l'écriture est autorisée ; plusieurs lignes de ce jour sont refusées. Le verrou coordonne les écritures de l'application, mais Google Sheets ne fournit pas de transaction multi-feuilles et les modifications manuelles directes dans Sheets ne prennent pas ce verrou.
+- L'ajout au journal du parcours acquiert un verrou Redis partagé avec les décisions de décès et les changements de cycle. Redis absent ou indisponible bloque l'écriture sans effacer le brouillon; une contention renvoie un conflit réessayable. À la fin du parcours, une fiche quotidienne existante du même jour est remplacée uniquement si sa ligne est unique et si l'écriture est autorisée ; plusieurs lignes de ce jour sont refusées. Une transition de cycle persistante bloque ces mutations jusqu'à la confirmation de `Config_App`. Le verrou coordonne les écritures de l'application, mais Google Sheets ne fournit pas de transaction multi-feuilles et les modifications manuelles directes dans Sheets ne prennent pas ce verrou.
 - L'interface guidée est réservée au rôle Gérant lorsque son verrou est activé. Le Fondateur conserve ses onglets existants ; les ventes, prix et finances restent de sa responsabilité.
 - Le Fondateur peut aussi ouvrir la vue Gérant depuis son menu acteur : la session reste celle du Fondateur. Le proxy accepte alors les mêmes événements de parcours et la même lecture limitée du contact RGA qu'avec une session Gérant, sans élargir l'accès aux autres rôles. Les réponses déjà en attente restent dans la file et peuvent être réessayées.
 - Le tableau de bord Fondateur/RGA relit directement `Config_Cycle` avant d'afficher le journal du Gérant, sans dépendre du chargement des pesées ou d'autres feuilles. Une identité de cycle différente, une lecture impossible ou une configuration locale en attente reste bloquante ; « Réessayer » relit le cycle et le journal. Si les autres données ne sont pas toutes confirmées, les points sont indiqués comme provisoires.
@@ -77,7 +77,7 @@
 - Les points nouvellement gagnés sont animés brièvement ; l'animation respecte la préférence système de réduction des mouvements.
 - L'en-tête du parcours propose le même choix clair/sombre que l'application via `toggleLight()` et conserve les réponses en cours. La maquette autonome propose aussi un choix de thème, enregistré séparément dans son stockage de simulation. Simulation navigateur à 320 px : basculement dans les deux sens, préférence et brouillon conservés après rechargement, sans écriture de production.
 - Le parcours guidé propose « Ration du jour » à toute heure, y compris avant 18 h. À l'ouverture et chaque minute tant que la vue reste active, il relit sans cache `Config_Cycle` et `Config_App` du Fondateur, vérifie l'identité du cycle et les versions avant affichage confirmé, et ignore les réponses tardives après fermeture ou changement de contexte. Le bouton d'actualisation permet de réessayer ; en cas d'échec, la ration locale reste explicitement non confirmée. Il affiche pour une bête le plan applicable à la date du jour et, s'il existe, la date du prochain changement. Une publication prend effet à la date choisie, au plus tôt le lendemain. Les réponses du questionnaire ne sont pas modifiées.
-- La Direction et la RGA disposent d'une fiche Contact RGA dans les livrables. Chaque ouverture d'« Urgence RGA » relit ce contact via `readRgaContact`, qui ne retourne au Gérant que le nom et les numéros du contact RGA actif du classeur Fondateur, sans exposer les autres contacts. L'écran propose deux grandes actions : appel classique (`tel:`) et WhatsApp (`wa.me`). WhatsApp ouvre le contact ; le Gérant doit ensuite toucher l'icône téléphone pour appeler, comme indiqué à l'écran. Aucun appel ni message n'est lancé automatiquement. Le numéro WhatsApp dédié est prioritaire, sinon le numéro de téléphone valide est utilisé. Hors ligne, le numéro enregistré reste accessible avec un avertissement ; une erreur de lecture est affichée avec une action d'actualisation. Un contact absent ou invalide n'offre aucun lien d'appel inutilisable ; une lecture confirmant sa suppression vide le cache. Une réponse ancienne ne remplace pas celle d'une actualisation plus récente. Le retour conserve le parcours en cours. Aucun numéro réel n'est préconfiguré.
+- La Direction et la RGA disposent d'une fiche Contact RGA dans les livrables. Chaque ouverture d'« Urgence RGA » relit ce contact via `readRgaContact`, qui ne retourne au Gérant que le nom et les numéros du contact RGA actif du classeur Fondateur, sans exposer les autres contacts. L'écran propose deux grandes actions : appel classique (`tel:`) et WhatsApp (`wa.me`), ainsi que le bouton « Signaler un décès » qui ouvre le formulaire dédié. Le formulaire de décès ne duplique pas l'action « Contacter la RGA ». WhatsApp ouvre le contact ; le Gérant doit ensuite toucher l'icône téléphone pour appeler, comme indiqué à l'écran. Aucun appel ni message n'est lancé automatiquement. Le numéro WhatsApp dédié est prioritaire, sinon le numéro de téléphone valide est utilisé. Hors ligne, le numéro enregistré reste accessible avec un avertissement ; une erreur de lecture est affichée avec une action d'actualisation. Un contact absent ou invalide n'offre aucun lien d'appel inutilisable ; une lecture confirmant sa suppression vide le cache. Une réponse ancienne ne remplace pas celle d'une actualisation plus récente. Le retour conserve le parcours en cours. Aucun numéro réel n'est préconfiguré.
 - À l'enregistrement des contacts, les champs téléphone principal, secondaire et WhatsApp normalisent les numéros valides au format international `00…`, avec le même normaliseur que les liens d'appel. Un numéro sénégalais local de neuf chiffres commençant par 3 ou 7 reçoit `00221` ; les formes `+221`, `221` et `00221` sont acceptées sans doubler l'indicatif. Par exemple, `77 123 45 67` devient `00221771234567`. Le proxy utilise `RAW` pour les ajouts et modifications de `Contacts_Refs` : les numéros restent du texte, leurs zéros initiaux sont conservés et un `+` n'est pas interprété comme une formule. Les autres feuilles gardent leur mode d'écriture. Les liens d'appel normalisent ensuite `00221` vers le format international attendu. Cette protection ne répare pas les cellules déjà en erreur ; celles-ci nécessitent une correction explicite du contact existant.
 - Limites restantes : les tests sont locaux/fictifs et ne valident pas les identifiants/configurations des classeurs de production, la concurrence réelle Google Sheets ou un téléphone réel. Le journal est créé au premier accès, mais l'accès et les écritures doivent être contrôlés en production après déploiement. Le contrôle read-before-write empêche les répétitions visibles sur un téléphone, sans garantie atomique multi-appareils.
 - Les lectures Google en échec ne sont plus renvoyées comme des tables vides. Les tâches CNAAS restent consultables après changement de cycle. Les formulaires et historiques de pesée temporaires sont vidés au changement de cycle, et une réponse tardive ne rouvre pas l'ancien historique.
@@ -338,7 +338,8 @@ La couverture est simulée jour par jour à partir du stock net **de chaque ingr
 ### Clôture et archivage cycle
 
 Les résultats de clôture sont sauvegardés dans `_cycleClosureDraft`, intégrés à `_cycleToArchive`, puis écrits dans `Historique_Cycles`. `saveCycle()` doit attendre la confirmation de l’archive avant de vider les feuilles opérationnelles. En cas d’échec Sheets, la reprise locale doit être conservée et une erreur explicite affichée.
-La création refuse une date de début et un numéro identiques à ceux du cycle actif, afin de ne pas réutiliser sa clé de journal Gérant. Ce contrôle ne répare pas les collisions existantes et ne vérifie pas les archives plus anciennes ; les incidents restent filtrés par date, sans identifiant de cycle.
+La création refuse une date de début et un numéro identiques à ceux déjà actifs dans l'un des deux classeurs, afin de ne pas réutiliser sa clé de journal Gérant. Ce contrôle ne répare pas les collisions existantes et ne vérifie pas les archives plus anciennes ; les incidents restent filtrés par date, sans identifiant de cycle.
+Avant toute écriture de `Config_Cycle` (y compris lors d'une reprise sans archivage), la transition reçoit un identifiant persistant et le serveur verrouille les écritures opérationnelles, afin qu'aucune dernière saisie de l'ancien cycle ne soit perdue entre l'archive et le nettoyage. L'archive, `Config_Cycle` des deux classeurs, les effacements, le stock initial puis `Config_App` sont séquencés; une reprise réutilise le même identifiant et répète sans danger l'étape non confirmée. Le verrou Redis n'est libéré qu'après que le serveur a vérifié la concordance des deux `Config_Cycle` et la date/numéro présents dans `Config_App`. Tant que la transition est active, les saisies, ventes, décisions et modifications opérationnelles sont refusées/conservées; ne pas supprimer `_cycleConfigPending` ou `_cycleTransitionPending` pour contourner ce verrou. Les modifications manuelles directes dans Sheets ne prennent pas le verrou.
 L'en-tête du parcours Gérant ajoute 8 px à la zone de sécurité supérieure pour les iPhone installés sur l'écran d'accueil ; vérifier le rendu sur un appareil réel.
 | `appendRow()` / `readSheet()` | Toutes les lectures/écritures Sheets |
 | `saveCycle()` | Reset cycle corrompu — données perdues |
@@ -452,11 +453,13 @@ var url = '.../values/' + enc + '!A5:G500?...';
 var url = '.../values/' + encodeURIComponent('Stock_Nourriture!A5:G500');
 ```
 
-#### 3. Pattern read-then-PUT — JAMAIS `INSERT_ROWS` dans les onglets formatés
+#### 3. Allocation des lignes — uniquement côté serveur
 ```js
 // Les onglets ont des en-têtes et un formatage conditionnel.
-// INSERT_ROWS décale les lignes et casse le formatage.
-// appendRow() fait : READ colonne A → chercher la 1ère ligne vide → PUT sans écraser une ligne occupée
+// Le navigateur transmet un identifiant d'opération stable à appendTableRow.
+// Le serveur verrouille le tableau, réserve une ligne dans Redis, puis écrit et vérifie cette ligne.
+// Ne pas choisir une ligne libre dans le navigateur ni contourner appendTableRow par write/batchUpdateValues.
+// Les append génériques, écritures partielles sur ligne vide et lots multi-lignes sont refusés pour ces tableaux.
 //
 // TABLE_RANGES définit la première ligne de saisie et la dernière ligne réservée :
 //   Fiche_Quotidienne : start=5, end=9999  ← en-tête ligne 4
@@ -474,24 +477,24 @@ var url = '.../values/' + encodeURIComponent('Stock_Nourriture!A5:G500');
 // Si l'onglet n'existe toujours pas → {ok:false, err:'Impossible de créer...'}
 ```
 
-#### 5. Écriture batch vs appendRow parallèles
+#### 5. Sérialisation des écritures
 ```js
-// ❌ DANGEREUX — plusieurs appendRow() simultanés sur le même onglet :
-// Chacun lit row_count=N au même instant → tous écrivent à la ligne N+1 → écrasement
-// ✅ CORRECT — écriture batch unique (voir saveCycle() stockLines L3967)
-// Pour les writes multirôles : writeAll([SID.gerant, SID.fondateur], range, vals)
-// → Promise.all sur les SIDs, pas plusieurs appendRow() parallèles sur le même SID
+// Les lignes des tableaux passent par api/table-row-write.cjs et son verrou Redis partagé.
+// Les écritures cycle-scopées utilisent aussi le verrou de cycle partagé entre les classeurs.
+// Pendant la création d'un cycle, config, effacements, stock initial et Config_App sont séquencés.
+// Google Sheets ne fournit pas de transaction multi-feuilles : la transition reste verrouillée et reprenable.
 ```
 
 ### Mécanisme hors-ligne — `offline_writes`
 
 `appendRow()` conserve les écritures de journaux tabulaires dans `boanr_offline_writes`
-avant de les envoyer. Une entrée contient les valeurs, le SID et la ligne cible; la reprise
-relit la ligne pour reconnaître une réponse réseau ambiguë et éviter les doublons.
-Les entrées ne sont acquittées qu'après confirmation ou vérification de la ligne. Elles
-sont fusionnées aux lectures de `loadLiveData()` et signalées dans le badge de sync.
-La reprise ne joue que les SIDs disponibles dans la session; la configuration du cycle
-garde son flux de reprise dédié. Ne pas contourner `appendRow()` pour les journaux.
+avant de les envoyer. Une nouvelle entrée conserve un identifiant d'opération stable, mais
+la ligne est choisie par le serveur sous verrou; une réponse réseau incertaine est vérifiée
+avant tout nouvel écrit. Les entrées ne sont acquittées qu'après confirmation ou reprise
+idempotente. Elles sont fusionnées aux lectures de `loadLiveData()` et signalées dans le
+badge de sync. Une écriture d'un cycle différent reste en attente/revue et n'est pas injectée
+dans le cycle courant. La configuration du cycle garde son flux de reprise dédié. Ne pas
+contourner `appendRow()` pour les journaux.
 
 ### Erreurs silencieuses — cas à connaître
 

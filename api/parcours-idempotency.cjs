@@ -18,6 +18,10 @@ function createIdempotencyStore(options) {
     return data.result;
   }
 
+  async function get(key) {
+    return command(['GET',key]);
+  }
+
   async function reserve(key, record, ttlSeconds) {
     var value=JSON.stringify(record);
     var reserveCommand=['SET',key,value,'NX'];
@@ -50,7 +54,7 @@ function createIdempotencyStore(options) {
     return Number(await command(['EVAL',script,'1',key,reservedValue]))===1;
   }
 
-  return {reserve:reserve,complete:complete,replace:replace,release:release};
+  return {get:get,reserve:reserve,complete:complete,replace:replace,release:release};
 }
 
 module.exports={createIdempotencyStore:createIdempotencyStore};

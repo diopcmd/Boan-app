@@ -3652,7 +3652,6 @@ function _deathReportHtml() {
     +(!ui.transmitted?'<button type="button" class="btn-sec" style="width:100%;min-height:48px" '+(ui.busy?'disabled ':'')
       +'onclick="_parcoursDeathReportFlush().then(function(result){GERANT_DEATH_REPORT_UI.busy=false;GERANT_DEATH_REPORT_UI.transmitted=!!(result&&result.sent>0);GERANT_DEATH_REPORT_UI.error=GERANT_DEATH_REPORT_UI.transmitted?\'\':result&&result.error||\'Envoi à vérifier\';r()})">'
       +(ui.busy?'Envoi…':'Réessayer l’envoi')+'</button>':'')
-    +'<button type="button" class="btn-sec" style="width:100%;min-height:48px" onclick="_parcoursEmergencyOpen()">Contacter la RGA</button>'
     +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="GERANT_DEATH_REPORT_UI.open=false;r()">Retour</button>';
   if (!ui.draftBlocked) {
     try {
@@ -3676,7 +3675,6 @@ function _deathReportHtml() {
       +'<label>Soin donné, si nécessaire<input maxlength="500" style="width:100%;min-height:48px" value="'+_escHtml(form.treatment)+'" oninput="_deathReportInput(\'treatment\',this.value)"></label>'
       +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(ui.busy?'disabled ':'')
       +'onclick="_deathReportSave()">'+(ui.busy?'Enregistrement et envoi…':'Enregistrer et transmettre à la RGA')+'</button>':'')
-    +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursEmergencyOpen()">Contacter la RGA</button>'
     +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="GERANT_DEATH_REPORT_UI.open=false;r()">Retour</button>';
 }
 function _parcoursController() {
@@ -5114,7 +5112,6 @@ function _parcoursExtraHtml(screen) {
     html+=_parcoursExtraAnimalSelect(screen,care.id,'S.fsa.id=this.value')
       +'<label>Quel problème ?<input style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(care.sym)+'" oninput="S.fsa.sym=this.value"></label>'
       +'<label>Quel soin a été fait ?<input style="width:100%;min-height:48px;margin:6px 0 12px" value="'+_escHtml(care.tra)+'" oninput="S.fsa.tra=this.value"></label>'
-      +'<button type="button" class="btn-sec" style="width:100%;min-height:48px" onclick="_deathReportOpen(true)">Signaler un décès</button>'
       +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(disabled?'disabled ':'')+'onclick="_parcoursSaveExtraCare()">Enregistrer</button>'
       +(S.msg?'<div style="margin-top:8px">'+_escHtml(S.msg.replace(/^(ok|err|sync):/,''))+'</div>':'');
   } else if (['balance','ruban'].indexOf(screen.weighingMethod)<0) {
@@ -5278,6 +5275,7 @@ function _parcoursScreenPage() {
       +'<div class="rga-emergency-footer">'
       +(!rgaState.loading && (rgaState.error || !phone && !whatsapp)
         ?'<button type="button" class="btn-sec" onclick="_parcoursEmergencyOpen()">Actualiser le contact</button>':'')
+      +'<button type="button" class="btn-sec" onclick="GERANT_PARCOURS_EMERGENCY=false;_deathReportOpen(false)">Signaler un décès</button>'
       +'<button type="button" class="btn-sec" onclick="GERANT_PARCOURS_EMERGENCY=false;r()">Retour au parcours</button></div></section></main>';
   }
   try { _pendingDeathIdsForHerd(); }
@@ -5314,8 +5312,7 @@ function _parcoursScreenPage() {
     return header+'<main class="cnt"><div class="card">'+_parcoursExtraHtml(GERANT_PARCOURS_SCREEN)+'</div>'+emergencyButton+'</main>';
   }
   header+='<div class="cnt" style="padding-bottom:0">'
-    +'<button type="button" class="btn-sec" style="width:100%;min-height:54px" onclick="_parcoursRationOpen()">Ration du jour</button>'
-    +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" onclick="_deathReportOpen(false)">Signaler un décès</button></div>';
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:54px" onclick="_parcoursRationOpen()">Ration du jour</button></div>';
   if (LIVE._salesError) header+='<div class="cnt"><div class="al al-o">'+_escHtml(LIVE._salesError)+' — statut vendu à vérifier</div></div>';
   if (typeof BoanGerantParcours === 'undefined') return header+'<main class="cnt"><div class="al al-r">Impossible de continuer. Appelle la direction.</div>'+emergencyButton+'</main>';
   var day = BoanGerantParcours.questionnaireDay(Date.now());
@@ -5457,11 +5454,11 @@ function _parcoursScreenPage() {
   return header+'<main class="cnt"><div class="card">'+scorePanel+body+'</div>'+extraActions+emergencyButton+'</main>';
 }
 
-function sheetsProxyClear(sid, range) {
-  return sheetsProxy('clear', sid, range);
+function sheetsProxyClear(sid, range, extra) {
+  return sheetsProxy('clear', sid, range, undefined, extra);
 }
 
-function sheetsProxyBatchUpdateSpreadsheet(sid, requests) {
+function sheetsProxyBatchUpdateSpreadsheet(sid, requests, extra) {
   if (!S.sessionToken) return Promise.resolve({ ok:false, error:'Session invalide' });
   return fetch('/api/sheets', {
     method: 'POST',
@@ -5469,7 +5466,7 @@ function sheetsProxyBatchUpdateSpreadsheet(sid, requests) {
       'Content-Type': 'application/json',
       'X-Session-Token': S.sessionToken || ''
     },
-    body: JSON.stringify({ action: 'batchUpdateSpreadsheet', sid: sid, requests: requests || [] })
+    body: JSON.stringify(Object.assign({ action: 'batchUpdateSpreadsheet', sid: sid, requests: requests || [] }, extra || {}))
   })
   .then(function(res){ return res.json(); })
   .then(function(data){
@@ -5479,7 +5476,7 @@ function sheetsProxyBatchUpdateSpreadsheet(sid, requests) {
   .catch(function(e){ return { ok:false, error:e.message }; });
 }
 
-function sheetsProxyBatchUpdateValues(sid, data) {
+function sheetsProxyBatchUpdateValues(sid, data, extra) {
   if (!S.sessionToken) return Promise.resolve({ ok:false, error:'Session invalide' });
   return fetch('/api/sheets', {
     method: 'POST',
@@ -5487,7 +5484,7 @@ function sheetsProxyBatchUpdateValues(sid, data) {
       'Content-Type': 'application/json',
       'X-Session-Token': S.sessionToken || ''
     },
-    body: JSON.stringify({ action: 'batchUpdateValues', sid: sid, data: data || [] })
+    body: JSON.stringify(Object.assign({ action: 'batchUpdateValues', sid: sid, data: data || [] }, extra || {}))
   })
   .then(function(res){ return res.json(); })
   .then(function(resp){
@@ -5497,8 +5494,8 @@ function sheetsProxyBatchUpdateValues(sid, data) {
   .catch(function(e){ return { ok:false, error:e.message }; });
 }
 
-function sheetsProxyWriteMatrix(sid, range, matrixValues) {
-  return sheetsProxyBatchUpdateValues(sid, [{ range: range, values: matrixValues || [] }]);
+function sheetsProxyWriteMatrix(sid, range, matrixValues, extra) {
+  return sheetsProxyBatchUpdateValues(sid, [{ range: range, values: matrixValues || [] }], extra);
 }
 
 // Plages des tableaux formatés — start = 1ère ligne de saisie (après en-tête), end = dernière ligne réservée
@@ -5619,6 +5616,23 @@ function _offlinePendingResult(item, error) {
     err: 'Saisie conservée localement; synchronisation en attente'+(error?': '+error:'')
   };
 }
+function _sendOfflineTableWrite(item) {
+  var extra={operationId:item.id};
+  if (item.cycle) extra.cycle=item.cycle;
+  if (item.targetLine) extra.targetLine=item.targetLine;
+  return sheetsProxy('appendTableRow',item.sid,item.range,item.vals,extra).then(function(result){
+    if (!result||!result.ok) return {
+      ok:false,error:result&&result.error||'Écriture de ligne non confirmée',
+      status:result&&result.status,retryable:!!(result&&result.retryable),
+      requiresReview:!!(result&&result.requiresReview),missingSheet:!!(result&&result.missingSheet)
+    };
+    _removeOfflineWrite(item.id);
+    _clearSheetReadCache();
+    return {ok:true,duplicate:!!result.duplicate,row:result.row};
+  }).catch(function(error){
+    return {ok:false,error:error&&error.message||'Écriture de ligne interrompue'};
+  });
+}
 
 var _pendingCycleSetupPromise = null;
 var _cycleContinueAfterPendingSync = false;
@@ -5701,19 +5715,22 @@ function appendRow(sid, range, vals) {
           return {ok:false,err:readResult.error||'Erreur lecture'};
         });
       }
-      var targetLine = _firstUnreservedTableRow(readResult.values||[],tr,sid,sheetName,null);
-      if (targetLine === null) return {ok:false,err:'Tableau "'+sheetName+'" complet (ligne '+tr.end+')'};
-      var item = _enqueueOfflineWrite(sid,range,vals,targetLine);
+      var item = _enqueueOfflineWrite(sid,range,vals,null);
       if (!item) return {ok:false,err:'Impossible de sécuriser la saisie localement; libérez de l’espace et réessayez'};
-      return sheetsProxy('write',sid,sheetName+'!A'+targetLine,vals).then(function(writeResult){
-        if (writeResult.ok) {
-          _removeOfflineWrite(item.id);
-          _clearSheetReadCache();
-          return {ok:true};
+      return _sendOfflineTableWrite(item).then(function(writeResult){
+        if (writeResult.ok) return writeResult;
+        if (writeResult.missingSheet) {
+          return createMissingSheet('Unable to parse range: '+sheetName+'!').then(function(created){
+            return created&&created.created
+              ? _sendOfflineTableWrite(item).then(function(retry){
+                return retry.ok?retry:_offlinePendingResult(item,retry.error);
+              })
+              : _offlinePendingResult(item,writeResult.error);
+          });
         }
-        return _offlinePendingResult(item,writeResult.error);
-      }).catch(function(error){
-        return _offlinePendingResult(item,error && error.message || error);
+        return writeResult.requiresReview
+          ? {ok:false,pending:true,requiresReview:true,pendingId:item.id,err:writeResult.error}
+          : _offlinePendingResult(item,writeResult.error);
       });
     }).catch(function(error){
       return queueWithoutTarget(error && error.message || error);
@@ -5789,75 +5806,30 @@ function _replayOfflineWrite(item, retriedMissingSheet, typedSheetReady, cycleVe
       return {ok:false,err:'Cycle impossible à vérifier; saisie conservée sur ce téléphone'};
     });
   }
-  if (tableName==='Stock_Nourriture' && item.vals[6]==='INVENTAIRE_SOIR') {
-    return sheetsProxy('append',item.sid,'Stock_Nourriture!A:G',item.vals).then(function(result){
-      if (!result||!result.ok) return {ok:false,err:result&&result.error||'Relevé de stock non confirmé'};
-      _removeOfflineWrite(item.id);
-      _clearSheetReadCache();
-      return {ok:true};
-    });
-  }
   if (tableName==='Pesees_Suivi'&&!typedSheetReady) {
     return ensureTypedWeighingSheet(item.sid).then(function(result){
       return result&&result.ok?_replayOfflineWrite(item,retriedMissingSheet,true,cycleVerified):{ok:false};
     });
   }
-
-  function persistTarget(line) {
-    item.targetLine = line;
-    var writes = _offlineWrites().map(function(saved){
-      if (saved.id===item.id) saved.targetLine=line;
-      return saved;
-    });
-    return _persistOfflineWrites(writes);
-  }
-  function writeTarget(line) {
-    if (!persistTarget(line)) return Promise.resolve({ok:false});
-    return sheetsProxy('write',item.sid,tableName+'!A'+line,item.vals).then(function(result){
-      if (!result.ok) return {ok:false};
-      _removeOfflineWrite(item.id);
-      _clearSheetReadCache();
-      return {ok:true};
-    });
-  }
-  function allocateNewTarget() {
-    var readRange = tableName+'!A'+tableRange.start+':A'+tableRange.end;
-    return sheetsProxy('read',item.sid,readRange).then(function(result){
-      if (!result.ok) return {ok:false};
-      var line = _firstUnreservedTableRow(result.values||[],tableRange,item.sid,tableName,item.id);
-      return line === null ? {ok:false} : writeTarget(line);
-    });
-  }
-  function ensureSheet(error) {
-    var message = String(error||'');
-    if (retriedMissingSheet || (message.indexOf('Unable to parse range')===-1 && message.indexOf('not found')===-1)) {
-      return Promise.resolve({ok:false});
+  return _sendOfflineTableWrite(item).then(function(result){
+    if (result.ok) return result;
+    if (!result.missingSheet||retriedMissingSheet) {
+      return result.requiresReview
+        ? {ok:false,requiresReview:true,err:result.error}
+        : {ok:false,err:result.error||'Écriture non confirmée'};
     }
-    return sheetsProxyBatchUpdateSpreadsheet(item.sid,[{addSheet:{properties:{title:tableName}}}]).then(function(result){
-      if (!result || !result.ok) return {ok:false};
+    return sheetsProxyBatchUpdateSpreadsheet(item.sid,[{addSheet:{properties:{title:tableName}}}]).then(function(created){
+      if (!created||!created.ok) return {ok:false,err:result.error||'Création de la feuille impossible'};
+      if (tableName==='Pesees_Suivi') {
+        var headers=['Date','Heure','Bete ID','Type','Poids kg','TP cm','LC cm','Observation','Cycle debut'];
+        return sheetsProxy('write',item.sid,'Pesees_Suivi!A1',headers).then(function(headerResult){
+          return headerResult&&headerResult.ok
+            ? _replayOfflineWrite(item,true,true,cycleVerified)
+            : {ok:false,err:headerResult&&headerResult.error||'En-tête de pesées non confirmé'};
+        });
+      }
       return _replayOfflineWrite(item,true,false,cycleVerified);
     });
-  }
-
-  if (!item.targetLine) return allocateNewTarget().then(function(result){
-    if (result.ok) return result;
-    return sheetsProxy('read',item.sid,tableName+'!A'+tableRange.start+':A'+tableRange.end)
-      .then(function(readResult){
-        return readResult.ok ? {ok:false} : ensureSheet(readResult.error);
-      });
-  });
-
-  var lastColumn = _columnName(item.vals.length);
-  var rowRange = tableName+'!A'+item.targetLine+':'+lastColumn+item.targetLine;
-  return sheetsProxy('read',item.sid,rowRange).then(function(rowResult){
-    if (!rowResult.ok) return ensureSheet(rowResult.error);
-    var row = rowResult.values && rowResult.values[0];
-    if (_rowMatchesWrite(row,item.vals)) {
-      _removeOfflineWrite(item.id);
-      _clearSheetReadCache();
-      return {ok:true};
-    }
-    return {ok:false,requiresReview:true,err:'Ligne initiale vide ou modifiée; résultat de la saisie à vérifier par la direction'};
   });
 }
 
@@ -6013,7 +5985,8 @@ function loadLiveData() {
   // On vide _cycleToArchive AVANT l'appel pour éviter double-écriture si loadLiveData
   // est appelé plusieurs fois. On restaure uniquement en cas d'échec réseau réel.
   var _pendingArch = lsGet('_cycleToArchive');
-  if (_pendingArch && _pendingArch.dateDebut && SID.fondateur && !S._cycleSaveInProgress) {
+  if (_pendingArch && _pendingArch.dateDebut && SID.fondateur && !S._cycleSaveInProgress
+    && !lsGet('_cycleTransitionPending')) {
     lsSet('_cycleToArchive', null); // vider en amont — empêche double-écriture
     _archiveCycle(_pendingArch).then(function(res){
       if (res && res.ok === false) {
@@ -6069,6 +6042,14 @@ function loadLiveData() {
 
   // Rejouer une configuration de cycle non confirmée avant toute lecture distante.
   var _pendingCycle = lsGet('_cycleConfigPending');
+  if (!_pendingCycle) {
+    var pendingTransition=lsGet('_cycleTransitionPending');
+    if(pendingTransition&&pendingTransition.cycle) {
+      _pendingCycle={cycle:pendingTransition.cycle,stage:pendingTransition.stage||'archive',
+        transitionId:pendingTransition.transitionId,archives:pendingTransition.archives||[]};
+      lsSet('_cycleConfigPending',_pendingCycle);
+    }
+  }
   var _pendingSync = Promise.resolve();
   if (_pendingCycle && (_pendingCycle.dateDebut || (_pendingCycle.cycle && _pendingCycle.cycle.dateDebut)) && S.user === 'fondateur') {
     CYCLE = Object.assign(CYCLE, _pendingCycle.cycle || _pendingCycle);
@@ -7836,7 +7817,7 @@ function _submitActual(type) {
 // Écrit les variables étendues dans l'onglet Config_App (format clé-valeur)
 // L'onglet est créé automatiquement s'il n'existe pas encore
 var _configAppSyncQueue = Promise.resolve();
-function _syncConfigAppOnce() {
+function _syncConfigAppOnce(cycleTransitionId) {
   if (!SID.fondateur) return Promise.resolve({ok:false, error:'Aucun SID fondateur configuré'});
   if (S.user !== 'fondateur') return Promise.resolve({ok:true,skipped:true});
   return _sessionReady().then(function(sessionReady) {
@@ -7877,7 +7858,8 @@ function _syncConfigAppOnce() {
     // Créer l'onglet Config_App uniquement si pas encore confirmé ce cycle (optim : évite 1 appel Sheets inutile à chaque enregistrement)
     var ensureConfigApp = Promise.resolve();
     if (!_configAppTabOk) {
-      ensureConfigApp = sheetsProxyBatchUpdateSpreadsheet(sid, [{ addSheet: { properties: { title: 'Config_App' } } }])
+      ensureConfigApp = sheetsProxyBatchUpdateSpreadsheet(sid, [{ addSheet: { properties: { title: 'Config_App' } } }],
+        cycleTransitionId?{cycleTransitionId:cycleTransitionId}:undefined)
         .then(function(){ _configAppTabOk = true; }).catch(function(){ _configAppTabOk = true; }); // l'onglet peut déjà exister
     }
     var methodRow=rows.filter(function(row){return row[0]==='peseeMethode';})[0];
@@ -7899,11 +7881,12 @@ function _syncConfigAppOnce() {
           LIVE._weighingMethodConfirmed={key:_parcoursMethodKey(),method:savedMethod};
           lsSet('cycle',CYCLE);
         }
-        return sheetsProxyClear(sid, 'Config_App!A1:B200').then(function(clearResult){
+        var transitionExtra=cycleTransitionId?{cycleTransitionId:cycleTransitionId}:undefined;
+        return sheetsProxyClear(sid, 'Config_App!A1:B200',transitionExtra).then(function(clearResult){
           if (!clearResult || clearResult.ok === false) {
             return {ok:false, error:clearResult && (clearResult.error || clearResult.err) || 'Effacement Config_App échoué'};
           }
-          return sheetsProxyWriteMatrix(sid, 'Config_App!A1', rows).then(function(writeResult){
+          return sheetsProxyWriteMatrix(sid, 'Config_App!A1', rows,transitionExtra).then(function(writeResult){
             if (!writeResult || writeResult.ok === false) {
               return {ok:false, error:writeResult && (writeResult.error || writeResult.err) || 'Ecriture Config_App échouée'};
             }
@@ -7915,11 +7898,11 @@ function _syncConfigAppOnce() {
   }).catch(function(err){ return {ok:false, error:err && err.message || 'Synchronisation Config_App échouée'}; });
 }
 
-function _syncConfigApp() {
+function _syncConfigApp(cycleTransitionId) {
   _configAppSyncQueue = _configAppSyncQueue.then(function(){
-    return _syncConfigAppOnce();
+    return _syncConfigAppOnce(cycleTransitionId);
   }, function(){
-    return _syncConfigAppOnce();
+    return _syncConfigAppOnce(cycleTransitionId);
   });
   return _configAppSyncQueue;
 }
@@ -8834,6 +8817,17 @@ function _cycleClosureValidationError(data) {
   return '';
 }
 
+function _cycleConfigRow(cycle) {
+  cycle=cycle||CYCLE;
+  return [
+    cycle.dateDebut,cycle.nbBetes,cycle.poidsDepart,cycle.race,cycle.ration,
+    cycle.capital,cycle.objectifPrix,cycle.budgetSante,cycle.veterinaire,
+    cycle.foirail,cycle.commission,cycle.contactUrgence,cycle.peseeFreq,
+    JSON.stringify(cycle.betes||[]),JSON.stringify(cycle.stockLines||[]),
+    cycle.dureeMois,JSON.stringify(cycle.simCharges||{}),cycle.prixAlim||0,cycle.numCycle||1
+  ];
+}
+
 function _syncPendingCycleSetup() {
   if(S.user!=='fondateur') {
     return Promise.reject(new Error('Seul le fondateur peut reprendre la synchronisation du cycle'));
@@ -8841,9 +8835,35 @@ function _syncPendingCycleSetup() {
   var pendingState=lsGet('_cycleConfigPending');
   var pendingCycle=pendingState&&pendingState.cycle?pendingState.cycle:pendingState;
   var setupStage=pendingState&&pendingState.stage||'config';
+  var cycleTransitionId=pendingState&&pendingState.transitionId||_parcoursCreateId();
+  var transitionExtra={cycleTransitionId:cycleTransitionId};
   if(pendingCycle) CYCLE=Object.assign(CYCLE,pendingCycle);
+  lsSet('_cycleConfigPending',{cycle:CYCLE,stage:setupStage,transitionId:cycleTransitionId});
+  if(setupStage==='archive') {
+    var transitionArchives=pendingState&&Array.isArray(pendingState.archives)?pendingState.archives:[];
+    return sheetsProxy('beginCycleTransition',SID.fondateur,'Config_Cycle!A1:S1',
+      _cycleConfigRow(CYCLE),transitionExtra).then(function(beginResult){
+      if(!beginResult||beginResult.ok!==true) throw new Error(beginResult&&beginResult.error||'Transition de cycle non confirmée');
+      return transitionArchives.reduce(function(chain,snapshot){
+        return chain.then(function(){
+          return _parcoursArchiveCycleScore(snapshot).then(function(scoreResult){
+            if(!scoreResult||!scoreResult.ok) throw new Error(scoreResult&&scoreResult.error||'Score du cycle non archivé');
+            return _archiveCycle(snapshot,cycleTransitionId);
+          }).then(function(archiveResult){
+            if(!archiveResult||archiveResult.ok!==true) {
+              throw new Error(archiveResult&&(archiveResult.error||archiveResult.err)||'Archive du cycle non confirmée');
+            }
+          });
+        });
+      },Promise.resolve()).then(function(){
+        lsSet('_cycleToArchive',null);
+        lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'config',transitionId:cycleTransitionId});
+        return _syncPendingCycleSetup();
+      });
+    });
+  }
   if(setupStage==='configApp') {
-    return _syncConfigApp().then(function(configResult){
+    return _syncConfigApp(cycleTransitionId).then(function(configResult){
       if(!configResult||configResult.ok!==true) {
         throw new Error(configResult&&configResult.error||'Configuration étendue du cycle non confirmée');
       }
@@ -8859,40 +8879,39 @@ function _syncPendingCycleSetup() {
     [SID.fondateur,SID.gerant].forEach(function(sid){
       if(sid&&uniqueSids.indexOf(sid)===-1) uniqueSids.push(sid);
     });
-    var cycleValues=[[
-      CYCLE.dateDebut,CYCLE.nbBetes,CYCLE.poidsDepart,CYCLE.race,CYCLE.ration,
-      CYCLE.capital,CYCLE.objectifPrix,CYCLE.budgetSante,CYCLE.veterinaire,
-      CYCLE.foirail,CYCLE.commission,CYCLE.contactUrgence,CYCLE.peseeFreq,
-      JSON.stringify(CYCLE.betes||[]),JSON.stringify(CYCLE.stockLines||[]),
-      CYCLE.dureeMois,JSON.stringify(CYCLE.simCharges||{}),CYCLE.prixAlim||0,CYCLE.numCycle||1
-    ]];
-    var configWrite=setupStage==='config'?Promise.all(uniqueSids.map(function(sid){
-      return sheetsProxyWriteMatrix(sid,'Config_Cycle!A1',cycleValues);
-    })).then(function(results){
-      var failedIndex=results.findIndex(function(result){return !result||result.ok===false;});
-      if(failedIndex>=0) {
-        var failedSid=uniqueSids[failedIndex];
-        var workbook=failedSid===SID.fondateur?'Fondateur':failedSid===SID.gerant?'Gérant':'autre';
-        var failedResult=results[failedIndex]||{};
-        throw new Error('Classeur '+workbook+' — '+(failedResult.error||failedResult.err||'Ecriture Config_Cycle échouée'));
-      }
-      lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'clear'});
+    var cycleValues=[_cycleConfigRow(CYCLE)];
+    var beginTransition=setupStage==='config'?sheetsProxy('beginCycleTransition',SID.fondateur,
+      'Config_Cycle!A1:S1',cycleValues[0],transitionExtra).then(function(result){
+        if(!result||result.ok!==true) throw new Error(result&&result.error||'Transition de cycle non confirmée');
+      }):Promise.resolve();
+    var configWrite=setupStage==='config'?beginTransition.then(function(){
+      return uniqueSids.reduce(function(chain,sid){
+        return chain.then(function(){
+          return sheetsProxyWriteMatrix(sid,'Config_Cycle!A1',cycleValues,transitionExtra).then(function(result){
+            if(!result||result.ok===false) {
+              var workbook=sid===SID.fondateur?'Fondateur':sid===SID.gerant?'Gérant':'autre';
+              throw new Error('Classeur '+workbook+' — '+(result&& (result.error||result.err)||'Ecriture Config_Cycle échouée'));
+            }
+          });
+        });
+      },Promise.resolve());
+    }).then(function(){
+      lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'clear',transitionId:cycleTransitionId});
     }):Promise.resolve();
 
     return configWrite.then(function(){
       _clearSheetReadCache();
       if(setupStage==='stock') return;
-      return Promise.all(uniqueSids.map(function(sid){
-        return sheetsProxy('ensureCycleFicheGrid',sid,'Fiche_Quotidienne!A5:Z9999');
-      })).then(function(gridResults){
-        var gridFailedIndex=gridResults.findIndex(function(result){return !result||result.ok===false;});
-        if(gridFailedIndex>=0) {
-          var failedSid=uniqueSids[gridFailedIndex];
-          var workbook=failedSid===SID.fondateur?'Fondateur':failedSid===SID.gerant?'Gérant':'autre';
-          var failedResult=gridResults[gridFailedIndex]||{};
-          throw new Error('Classeur '+workbook+' — '+(failedResult.error||failedResult.err||'Préparation de la grille Fiche_Quotidienne échouée'));
-        }
-      }).then(function(){
+      return uniqueSids.reduce(function(chain,sid){
+        return chain.then(function(){
+          return sheetsProxy('ensureCycleFicheGrid',sid,'Fiche_Quotidienne!A5:Z9999',undefined,transitionExtra).then(function(result){
+            if(!result||result.ok===false) {
+              var workbook=sid===SID.fondateur?'Fondateur':sid===SID.gerant?'Gérant':'autre';
+              throw new Error('Classeur '+workbook+' — '+(result&&(result.error||result.err)||'Préparation de la grille Fiche_Quotidienne échouée'));
+            }
+          });
+        });
+      },Promise.resolve()).then(function(){
         var dataRanges=[
           'Fiche_Quotidienne!A5:Z9999',
           'SOP_Check!A4:Z200',
@@ -8901,22 +8920,26 @@ function _syncPendingCycleSetup() {
           'Sante_Mortalite!A5:Z200',
           'Hebdomadaire!A4:Z200'
         ];
-        var clearPromises=[];
+        var clearTasks=[];
         [SID.gerant,SID.fondateur].filter(function(sid,index,all){
           return sid&&all.indexOf(sid)===index;
         }).forEach(function(sid){
-          dataRanges.forEach(function(range){clearPromises.push(sheetsProxyClear(sid,range));});
-          clearPromises.push(sheetsProxyWriteMatrix(sid,'Stock_Nourriture!G4',[['Type mouvement']]));
+          dataRanges.forEach(function(range){clearTasks.push(function(){return sheetsProxyClear(sid,range,transitionExtra);});});
+          clearTasks.push(function(){return sheetsProxyWriteMatrix(sid,'Stock_Nourriture!G4',[['Type mouvement']],transitionExtra);});
         });
         var kpiRanges=['KPI_Mensuels!A4:Z50','KPI_Hebdo!A4:Z50'];
         kpiRanges.forEach(function(range){
-          if(SID.fondateur) clearPromises.push(sheetsProxyClear(SID.fondateur,range));
+          if(SID.fondateur) clearTasks.push(function(){return sheetsProxyClear(SID.fondateur,range,transitionExtra);});
         });
 
-        return Promise.all(clearPromises).then(function(clearResults){
-          var clearFailed=clearResults.filter(function(result){return !result||result.ok===false;});
-          if(clearFailed.length) throw new Error(clearFailed[0].error||clearFailed[0].err||'Nettoyage des données du cycle précédent échoué');
-          lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'stock'});
+        return clearTasks.reduce(function(chain,task){
+          return chain.then(function(){
+            return task().then(function(result){
+              if(!result||result.ok===false) throw new Error(result&&(result.error||result.err)||'Nettoyage des données du cycle précédent échoué');
+            });
+          });
+        },Promise.resolve()).then(function(){
+          lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'stock',transitionId:cycleTransitionId});
         });
       });
     }).then(function(){
@@ -8933,18 +8956,19 @@ function _syncPendingCycleSetup() {
           String(_feedPlanForDate(CYCLE.dateDebut,CYCLE.dateDebut).totalPerHead*(CYCLE.nbBetes||4)),
           weeks.toFixed(1),weeks<4?'OUI':'NON',''];
       });
-      var stockWrites=initialStockRows.length?Promise.all(
-        [SID.gerant,SID.fondateur].filter(function(sid,index,all){
-          return sid&&all.indexOf(sid)===index;
-        }).map(function(sid){
-          return sheetsProxyWriteMatrix(sid,'Stock_Nourriture!A5',initialStockRows);
-        })
-      ):Promise.resolve([]);
-      return stockWrites.then(function(stockResults){
-        var stockFailed=stockResults.filter(function(result){return !result||result.ok===false;});
-        if(stockFailed.length) throw new Error(stockFailed[0].error||stockFailed[0].err||'Ecriture du stock initial échouée');
-        lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'configApp'});
-        return _syncConfigApp().then(function(configResult){
+      var stockSids=[SID.gerant,SID.fondateur].filter(function(sid,index,all){
+        return sid&&all.indexOf(sid)===index;
+      });
+      var stockWrites=initialStockRows.length?stockSids.reduce(function(chain,sid){
+        return chain.then(function(){
+          return sheetsProxyWriteMatrix(sid,'Stock_Nourriture!A5',initialStockRows,transitionExtra).then(function(result){
+            if(!result||result.ok===false) throw new Error(result&&(result.error||result.err)||'Ecriture du stock initial échouée');
+          });
+        });
+      },Promise.resolve()):Promise.resolve();
+      return stockWrites.then(function(){
+        lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'configApp',transitionId:cycleTransitionId});
+        return _syncConfigApp(cycleTransitionId).then(function(configResult){
           if(!configResult||configResult.ok!==true) {
             throw new Error(configResult&&configResult.error||'Configuration étendue du cycle non confirmée');
           }
@@ -8959,6 +8983,7 @@ function _resumePendingCycleSetup() {
   _pendingCycleSetupPromise = _syncPendingCycleSetup().then(function(){
     lsSet('_cycleConfigPending',null);
     lsSet('_cycleToArchive',null);
+    lsSet('_cycleTransitionPending',null);
     _clearSheetReadCache();
     _pendingCycleSetupPromise = null;
     if (_cycleContinueAfterPendingSync) {
@@ -10623,7 +10648,7 @@ function _cycleIndividualGain(animals, weights, sales, soldIds, start, end, conf
   return {complete:complete,total:total,details:details};
 }
 
-function _archiveCycle(snap) {
+function _archiveCycle(snap, cycleTransitionId) {
   if (!snap || !snap.dateDebut) return Promise.resolve(false); // cycle jamais initialisé — rien à archiver
   if (!SID.fondateur) return Promise.resolve(false);
 
@@ -10737,9 +10762,10 @@ function _archiveCycle(snap) {
         return {ok:false, err:existing && existing.error || 'Lecture de l’archive cycle impossible'};
       }
       var archiveRows = existing.values || [];
+      var transitionExtra=cycleTransitionId?{cycleTransitionId:cycleTransitionId}:undefined;
       var headerWrite = archiveRows[0] && archiveRows[0][0]
         ? Promise.resolve({ok:true})
-        : sheetsProxyWriteMatrix(SID.fondateur, 'Historique_Cycles!AC1', [['Snapshot cycle JSON']]);
+        : sheetsProxyWriteMatrix(SID.fondateur, 'Historique_Cycles!AC1', [['Snapshot cycle JSON']],transitionExtra);
       return headerWrite.then(function(headerResult){
         if (!headerResult || headerResult.ok === false) {
           return {ok:false, err:headerResult && (headerResult.error || headerResult.err) || 'En-tête snapshot impossible à écrire'};
@@ -10771,7 +10797,11 @@ function _archiveCycle(snap) {
           }
           return {ok:true, alreadyArchived:true};
         }
-        return appendRow(SID.fondateur, 'Historique_Cycles!A:AC', row);
+        var operationId='archive_'+String(archiveId).replace(/[^a-zA-Z0-9_-]/g,'_');
+        return sheetsProxy('appendTableRow',SID.fondateur,'Historique_Cycles!A:AC',row,
+          Object.assign({operationId:operationId},transitionExtra||{})).then(function(result){
+          return result&&result.ok?result:{ok:false,err:result&&(result.error||result.err)||'Ajout de l’archive non confirmé'};
+        });
       });
     });
   }).catch(function(err){ return {ok:false, err:err && err.message || 'Erreur lecture archive cycle'}; });
@@ -10935,6 +10965,22 @@ function saveCycle(archiveConfirmed){
       _archivesToConfirm.push(_pendingArchive);
     }
     _archivesToConfirm.push(_prevCycleSnap);
+    var transitionPending=lsGet('_cycleTransitionPending');
+    var transitionId=transitionPending&&transitionPending.transitionId||_parcoursCreateId();
+    var nextCycle=transitionPending&&transitionPending.cycle
+      ?transitionPending.cycle:Object.assign({},CYCLE,MODAL.data,{initialized:true});
+    nextCycle.dateDebut=normalizeCycleDate(nextCycle.dateDebut||todayISO())||todayISO();
+    nextCycle.ration=6;
+    nextCycle.feedPlanVersion=FEED_PLAN_VERSION;
+    nextCycle.gonogo={cash:false,betes:false,contrats:false,infra:false,securite:false};
+    nextCycle.simCharges={};
+    nextCycle._mktUpdated='';
+    nextCycle._sopResetAt='';
+    var transitionArchives=transitionPending&&Array.isArray(transitionPending.archives)
+      ?transitionPending.archives:_archivesToConfirm;
+    if(transitionPending&&Array.isArray(transitionPending.archives)) _archivesToConfirm=transitionArchives.slice();
+    lsSet('_cycleTransitionPending',{cycle:nextCycle,stage:'archive',transitionId:transitionId,archives:transitionArchives});
+    lsSet('_cycleConfigPending',{cycle:nextCycle,stage:'archive',transitionId:transitionId,archives:transitionArchives});
     S._cycleSaveInProgress = true;
     S.msg = 'sync:Archivage du cycle '+(_prevCycleSnap.numCycle||1)+' avant son remplacement…';
     r();
@@ -10947,7 +10993,7 @@ function saveCycle(archiveConfirmed){
       lsSet('_cycleToArchive', pendingSnapshot);
       return _parcoursArchiveCycleScore(pendingSnapshot).then(function(scoreResult){
         if (!scoreResult||!scoreResult.ok) throw new Error(scoreResult&&scoreResult.error||'Score de cycle non archivé');
-        return _archiveCycle(pendingSnapshot);
+        return _archiveCycle(pendingSnapshot,transitionId);
       }).then(function(result){
         if (!result || result.ok !== true) {
           throw new Error(result && (result.err || result.error) || 'Google Sheets n’a pas confirmé l’archive');
@@ -10955,9 +11001,13 @@ function saveCycle(archiveConfirmed){
         return confirmArchiveAt(index + 1);
       });
     }
-    confirmArchiveAt(0).catch(function(err){
+    sheetsProxy('beginCycleTransition',SID.fondateur,'Config_Cycle!A1:S1',_cycleConfigRow(nextCycle),
+      {cycleTransitionId:transitionId}).then(function(beginResult){
+      if(!beginResult||beginResult.ok!==true) throw new Error(beginResult&&beginResult.error||'Transition de cycle non confirmée');
+      return confirmArchiveAt(0);
+    }).catch(function(err){
       S._cycleSaveInProgress = false;
-      S.msg = 'err:Cycle non clôturé — archive non confirmée. '+(err && err.message || 'Réessayez après vérification de la connexion.');
+      S.msg = 'err:Cycle non clôturé — transition ou archive non confirmée. '+(err && err.message || 'Réessayez après vérification de la connexion.');
       S._cycleSaveError = err&&err.message||'Archive non confirmée';
       r();
     });
@@ -10994,7 +11044,9 @@ function saveCycle(archiveConfirmed){
   saveMvts();
   lsSet('cycle', CYCLE);
   // Conserver la configuration jusqu'à confirmation de l'écriture distante.
-  lsSet('_cycleConfigPending', {cycle:CYCLE,stage:'config'});
+  var activeCycleTransition=lsGet('_cycleTransitionPending');
+  var cycleTransitionId=activeCycleTransition&&activeCycleTransition.transitionId||_parcoursCreateId();
+  lsSet('_cycleConfigPending', {cycle:CYCLE,stage:'config',transitionId:cycleTransitionId});
   MOCK.betes = CYCLE.nbBetes || MOCK.betes;
   MOCK.sem = 1; // Nouveau cycle démarre à la semaine 1
   MOCK.stock = 0;
@@ -11095,6 +11147,7 @@ function saveCycle(archiveConfirmed){
       // Config_Cycle, les onglets nettoyés, le stock initial et Config_App sont confirmés.
       lsSet('_cycleConfigPending', null);
       lsSet('_cycleToArchive', null);
+      lsSet('_cycleTransitionPending',null);
       S._cycleSaveInProgress = false;
       MODAL.open = false;
       S._cycleSaveError = '';

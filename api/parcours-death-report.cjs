@@ -128,6 +128,10 @@ async function save(options,report) {
   try {
     cycleLease=await options.store.reserve(cycleLeaseKey,{status:'pending',eventId:randomUUID(),row:'cycle'},120);
     if (!cycleLease||cycleLease.state!=='reserved') return {ok:false,status:409,error:'Une décision ou un changement de cycle est en cours; réessaie'};
+    if (typeof options.store.get!=='function') return {ok:false,status:503,error:'État de transition du cycle indisponible; signalement conservé'};
+    if (await options.store.get('boanr:cycle-transition:'+encodeURIComponent(options.founderSid))) {
+      return {ok:false,status:409,error:'Le nouveau cycle est en cours de préparation; signalement conservé sur le téléphone'};
+    }
     lease=await options.store.reserve(leaseKey,{status:'pending',eventId:randomUUID(),row:'death-case'},120);
     if (!lease||lease.state!=='reserved') return {ok:false,status:409,error:'Un signalement ou une décision est en cours pour cette bête; réessaie'};
     let cycles;
@@ -271,6 +275,10 @@ async function decide(options,decision) {
     cycleLease=await options.store.reserve('boanr:parcours-death:cycle:'+encodeURIComponent(options.founderSid),
       {status:'pending',eventId:randomUUID(),row:'cycle'},120);
     if (!cycleLease||cycleLease.state!=='reserved') return {ok:false,status:409,error:'Une décision ou un changement de cycle est en cours; réessaie'};
+    if (typeof options.store.get!=='function') return {ok:false,status:503,error:'État de transition du cycle indisponible; aucune décision effectuée'};
+    if (await options.store.get('boanr:cycle-transition:'+encodeURIComponent(options.founderSid))) {
+      return {ok:false,status:409,error:'Le nouveau cycle est en cours de préparation; aucune décision effectuée'};
+    }
     lease=await options.store.reserve(leaseKey,{status:'pending',eventId:randomUUID(),row:'death-case'},120);
     if (!lease||lease.state!=='reserved') return {ok:false,status:409,error:'Un signalement ou une décision est en cours pour cette bête; réessaie'};
     const cycleRows=await Promise.all(sids.map(function(sid){return read(options,sid,'Config_Cycle!A1:S1',1,19);}));

@@ -71,6 +71,7 @@ async function checkCommercialRouting() {
     createSign:()=>({update(){},sign:()=> 'fictional-signature'}),
     process:{env},isAllowedOrigin:()=>true,
     projectionModule:projection,sheetWriterModule:require('../api/parcours-sheet-writer.cjs'),
+    tableRowWriteModule:require('../api/table-row-write.cjs'),
     idempotencyModule:require('../api/parcours-idempotency.cjs'),
     financialLockModule:require('../api/financial-lock.cjs'),
     treasuryLedger:require('../services/treasury-ledger.js'),randomUUID:crypto.randomUUID,
