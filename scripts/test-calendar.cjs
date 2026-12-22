@@ -23,6 +23,7 @@ let loseCreateResponse = false;
 let raceCreate = false;
 let rejectCreate = false;
 let createCount = 0;
+let nextWriteFault = '';
 
 function response(data, status) {
   const code = status || 200;
@@ -101,6 +102,9 @@ async function fakeFetch(url, options) {
       gate.started();
       await gate.promise;
     }
+    const fault = nextWriteFault;
+    nextWriteFault = '';
+    if (fault === 'rejected') return response({ error: 'write rejected' }, 503);
     const updates = JSON.parse(options.body).data;
     const apply = partialNextWrite ? updates.slice(0, 1) : updates;
     partialNextWrite = false;
@@ -110,6 +114,8 @@ async function fakeFetch(url, options) {
       const rowNumber = Number(match[1]);
       rows[rowNumber - 1] = update.values[0].slice();
     });
+    if (fault === 'lost-response') throw new Error('simulated lost write response');
+    if (fault === 'read-unavailable') valuesUnavailable = true;
     return response({ totalUpdatedRows: apply.length });
   }
   if (String(url).indexOf('/values/') >= 0) {
@@ -235,6 +241,13 @@ async function run() {
   assert.equal(core.validateEvent(Object.assign(event('Trop tard', '2026-03-29'), { end: '21:01' })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Fin avant début', '2026-03-29'), { end: '08:59' })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Mauvais jour', '2026-02-30'), {})).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('Limites', '2026-03-29'), { start: '06:00', end: '21:00' })).ok, true);
+  assert.equal(core.validateEvent(Object.assign(event('', '2026-03-29'), {})).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('Catégorie invalide', '2026-03-29'), { category: 'Autre' })).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('Répétition invalide', '2026-03-29'), { recurrence: 'daily' })).ok, false);
+  assert.equal((await call('fondateur', { action: 'list', from: '2026-03-30', to: '2026-03-23' })).status, 400);
+  assert.equal((await call('fondateur', { action: 'list', from: '2026-03-01', to: '2026-06-01' })).status, 400);
+  assert.equal((await call('unknown', range)).status, 401);
 
   const allRoles = ['fondateur', 'gerant', 'rga', 'fallou'];
   const creatorRoles = ['fondateur', 'rga', 'fallou'];
@@ -279,6 +292,16 @@ async function run() {
     event: event('Intrusion refusée', '2026-03-23')
   });
   assert.equal(spoofedUpdate.status, 403, 'body role cannot grant permissions');
+  for (const actor of ['rga', 'fallou']) {
+    const otherId = actor === 'rga' ? ownerIds.fallou : ownerIds.rga;
+    for (const action of ['update', 'cancel', 'delete']) {
+      const forbidden = await call(actor, {
+        action: action, scope: 'occurrence', id: otherId, expectedVersion: 1,
+        event: event('Modification refusée', '2026-03-23')
+      });
+      assert.equal(forbidden.status, 403, actor + ' cannot ' + action + ' another role’s event');
+    }
+  }
   const managerUpdate = await call('gerant', {
     action: 'update', scope: 'occurrence', id: rgaId, expectedVersion: 1,
     event: event('Modification interdite', '2026-03-23')
@@ -308,8 +331,15 @@ async function run() {
   assert.equal(listed.data.events.some(function(item) { return item.title === 'Occurrence déplacée' && item.date === '2026-03-25'; }), true);
   assert.equal(listed.data.events.some(function(item) { return item.title === 'Série déplacée' && item.date === '2026-03-23'; }), false,
     JSON.stringify(listed.data.events.filter(function(item) { return item.id === seriesId || item.seriesId === seriesId; })));
+  const movedDay = await call('rga', { action: 'list', from: '2026-03-25', to: '2026-03-25' });
+  const movedOccurrence = movedDay.data.events.find(function(item) { return item.title === 'Occurrence déplacée'; });
+  assert.equal(movedOccurrence.parentVersion, 1, 'a moved occurrence retains its series version outside the original date range');
+  const wrongDay = await call('rga', {
+    action: 'cancel', scope: 'occurrence', id: seriesId, occurrenceDate: '2026-03-24', expectedVersion: 1
+  });
+  assert.equal(wrongDay.status, 404, 'a day that is not part of the series cannot create a phantom occurrence');
   const seriesDeleteCheck = await call('rga', {
-    action: 'delete', scope: 'series', id: seriesId, expectedVersion: 1
+    action: 'delete', scope: 'series', id: seriesId, expectedVersion: movedOccurrence.parentVersion
   });
   assert.equal(seriesDeleteCheck.status, 409);
   assert.equal(seriesDeleteCheck.data.exceptionsCount, 1);
@@ -321,6 +351,44 @@ async function run() {
   assert.equal(rows.slice(1).map(core.rowToRecord).some(function(item) {
     return item && item.kind === 'exception' && item.seriesId === seriesId;
   }), false, 'moved exception is deleted together with its series');
+
+  const changingSeries = await create('rga', 'Série à ajuster', '2026-03-23', 'weekly');
+  const cancelOne = await call('rga', {
+    action: 'cancel', scope: 'occurrence', id: changingSeries, occurrenceDate: '2026-03-30', expectedVersion: 1
+  });
+  assert.equal(cancelOne.status, 200);
+  const cancelledList = await call('rga', { action: 'list', from: '2026-03-23', to: '2026-03-30' });
+  const seriesInstances = cancelledList.data.events.filter(function(item) { return item.seriesId === changingSeries || item.id === changingSeries; });
+  assert.equal(seriesInstances.find(function(item) { return item.occurrenceDate === '2026-03-30'; }).cancelled, true);
+  assert.equal(seriesInstances.find(function(item) { return item.occurrenceDate === '2026-03-23'; }).cancelled, false);
+  const changeSeries = {
+    action: 'update', scope: 'series', id: changingSeries, expectedVersion: 1,
+    event: event('Série décalée', '2026-03-24', 'weekly')
+  };
+  const confirmChange = await call('rga', changeSeries);
+  assert.equal(confirmChange.status, 409);
+  assert.equal(confirmChange.data.confirmationRequired, 'exceptionsStay');
+  assert.equal(stored(changingSeries).date, '2026-03-23');
+  assert.equal((await call('rga', Object.assign({}, changeSeries, { confirmExceptionsStay: true }))).status, 200);
+  assert.equal(stored(changingSeries).version, 2);
+  const removeRecurrence = await call('rga', {
+    action: 'update', scope: 'series', id: changingSeries, expectedVersion: 2,
+    event: event('Sans répétition', '2026-03-24')
+  });
+  assert.equal(removeRecurrence.status, 400, 'exceptions prevent removing recurrence');
+  const removeOldException = await call('rga', {
+    action: 'delete', scope: 'occurrence', id: changingSeries, occurrenceDate: '2026-03-30', expectedVersion: 2
+  });
+  assert.equal(removeOldException.status, 200, 'existing exceptions remain editable after the series weekday changes');
+  const cancelSeries = await call('rga', {
+    action: 'cancel', scope: 'series', id: changingSeries, expectedVersion: 2
+  });
+  assert.equal(cancelSeries.status, 200);
+  const afterCancel = await call('rga', { action: 'list', from: '2026-03-24', to: '2026-03-31' });
+  const cancelledInstances = afterCancel.data.events.filter(function(item) { return item.id === changingSeries; });
+  assert.equal(cancelledInstances.length, 2);
+  assert.ok(cancelledInstances.every(function(item) { return item.seriesCancelled; }),
+    'whole-series cancellation applies to future occurrences');
 
   const cancelledSeries = await create('rga', 'Série récurrente', '2026-03-22', 'weekly');
   const deleteOccurrence = await call('rga', {
@@ -361,6 +429,34 @@ async function run() {
   redisUnavailable = false;
   assert.equal(redisFail.status, 503);
   assert.equal(rows.length, beforeWrites, 'Redis outage prevents Sheet writes');
+
+  nextWriteFault = 'rejected';
+  const rejectedWrite = await call('fondateur', {
+    action: 'create', event: event('Écriture refusée', '2026-03-26')
+  });
+  assert.equal(rejectedWrite.status, 502);
+  assert.equal(rows.some(function(row) { return row[4] === 'Écriture refusée'; }), false);
+  nextWriteFault = 'lost-response';
+  const lostWrite = await call('fondateur', {
+    action: 'create', event: event('Accusé perdu', '2026-03-26')
+  });
+  assert.equal(lostWrite.status, 200, 'a successful write with a lost response is confirmed by rereading');
+  assert.equal(rows.filter(function(row) { return row[4] === 'Accusé perdu'; }).length, 1);
+  nextWriteFault = 'read-unavailable';
+  const uncertainWrite = await call('fondateur', {
+    action: 'create', event: event('Relecture indisponible', '2026-03-26')
+  });
+  assert.equal(uncertainWrite.status, 503);
+  valuesUnavailable = false;
+  const uncertainList = await call('fondateur', range);
+  assert.equal(uncertainList.data.writeBlocked, true);
+  assert.equal(rows.filter(function(row) { return row[4] === 'Relecture indisponible'; }).length, 1);
+  assert.equal((await call('rga', {
+    action: 'create', event: event('Bloqué pendant la vérification', '2026-03-26')
+  })).status, 503);
+  assert.equal((await call('fondateur', {
+    action: 'resolveUncertain', confirmationId: uncertainList.data.uncertain.confirmationId, confirmedSheetReview: true
+  })).status, 200);
 
   const concurrentId = await create('rga', 'Écriture concurrente', '2026-03-24');
   let startWrite;
@@ -416,6 +512,10 @@ async function run() {
   }
   const requests = [];
   const mount = { innerHTML: '' };
+  class FixtureFormData {
+    constructor(form) { this.values = form; }
+    get(name) { return this.values[name] || null; }
+  }
   const fakeWindow = { S: { sessionToken: 'signed-session', authRole: 'fondateur', user: 'rga' } };
   const serviceSource = fs.readFileSync(path.join(__dirname, '..', 'services', 'calendrier.js'), 'utf8');
   const browser = vm.createContext({
@@ -424,7 +524,7 @@ async function run() {
     Intl: Intl,
     Date: FixedDate,
     Promise: Promise,
-    FormData: FormData,
+    FormData: FixtureFormData,
     fetch: async function(url, options) {
       const payload = JSON.parse(options.body);
       requests.push(payload);
@@ -460,6 +560,40 @@ async function run() {
   browser.window.BoanCalendar.open(0);
   assert.match(mount.innerHTML, /Vous agissez avec les droits Direction/);
   assert.match(mount.innerHTML, /Créé par : Direction/);
+  browser.window.BoanCalendar.newAt('2026-12-23', 9);
+  assert.doesNotMatch(mount.innerHTML, /type="time"/, 'Time controls never depend on browser AM/PM locale');
+  assert.match(mount.innerHTML, /Heure de début/);
+  const draft = { title: 'Réunion test', date: '2026-12-23', startHour: '14', startMinute: '05',
+    endHour: '15', endMinute: '30', category: 'Réunion' };
+  browser.window.BoanCalendar.updateDraft(draft);
+  browser.window.BoanCalendar.filter('Réunion');
+  assert.match(mount.innerHTML, /value="14" selected/, 'A calendar redraw preserves the chosen hour');
+  assert.match(mount.innerHTML, /value="Réunion test"/, 'A calendar redraw preserves the unfinished title');
+  browser.window.BoanCalendar.save({ preventDefault: function() {}, currentTarget: draft });
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  const createdRequest = requests.find(function(item) { return item.action === 'create'; });
+  assert.equal(createdRequest.event.start, '14:05');
+  assert.equal(createdRequest.event.end, '15:30');
+  const pendingLists = [];
+  browser.fetch = function() {
+    return new Promise(function(resolve) { pendingLists.push(resolve); });
+  };
+  browser.window.BoanCalendar.setView('Jour');
+  browser.window.BoanCalendar.setView('Semaine');
+  function listResponse(title) {
+    return { ok: true, json: async function() {
+      return { ok: true, role: 'fondateur', events: [{
+        id: title, title: title, date: '2027-01-01', start: '09:00', end: '10:00',
+        category: 'Réunion', creatorRole: 'fondateur', version: 1
+      }] };
+    } };
+  }
+  pendingLists[1](listResponse('Période actuelle'));
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  pendingLists[0](listResponse('Ancienne période'));
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.match(mount.innerHTML, /Période actuelle/, 'a late response cannot replace the selected period');
+  assert.doesNotMatch(mount.innerHTML, /Ancienne période/);
   if (priorTz === undefined) delete process.env.TZ;
   else process.env.TZ = priorTz;
   console.log('Calendrier: validations, droits, récurrences, exceptions, concurrence, Redis et fuseau testés.');

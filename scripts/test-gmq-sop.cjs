@@ -5017,6 +5017,25 @@ async function checkOfflineCycleReplay() {
   assert.doesNotMatch(app.innerHTML,/role="alert"/,'The warning disappears after the queue is readable');
   assert.equal(render.S.msg,'','The resolved storage error does not remain as a stale status');
 
+  const focusedCalendarInput={tagName:'INPUT',value:'Réunion en cours',selectionStart:5,selectionEnd:5,
+    focus:()=>{focusedCalendarInput.focused=true;},setSelectionRange:(start,end)=>{focusedCalendarInput.selection=[start,end];}};
+  const oldCalendar={contains:element=>element===focusedCalendarInput};
+  let currentCalendar=oldCalendar;
+  const newCalendar={parentNode:{replaceChild:(existing,replacement)=>{
+    assert.equal(existing,oldCalendar);
+    assert.equal(replacement,newCalendar);
+    currentCalendar=existing;
+  }}};
+  Object.defineProperty(app,'innerHTML',{configurable:true,set:()=>{currentCalendar=newCalendar;}});
+  render.S.tab='calendrier';
+  render.document.activeElement=focusedCalendarInput;
+  render.document.getElementById=id=>id==='app'?app:id==='calendar-content'?currentCalendar:null;
+  render._renderNow();
+  assert.equal(currentCalendar,oldCalendar,'A page refresh keeps the live calendar DOM');
+  assert.equal(focusedCalendarInput.value,'Réunion en cours','An unfinished calendar draft is preserved');
+  assert.equal(focusedCalendarInput.focused,true,'The calendar input regains focus');
+  assert.deepEqual(focusedCalendarInput.selection,[5,5]);
+
   for (const kind of ['weighing','care']) for (const outcome of ['resolved','rejected','draft-failure']) {
     let readable=true,finish,reject,draft;
     const form=kind==='weighing'

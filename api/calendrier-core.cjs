@@ -199,7 +199,7 @@ function expandEvents(records, from, to) {
     seriesExceptions.forEach(function(exception, occurrenceDate) {
       if (!consumed.has(occurrenceDate) && !exception.deleted
         && exception.date >= from && exception.date <= to) {
-        output.push(Object.assign({ recurring: true, seriesCancelled: series.cancelled }, exception));
+        output.push(Object.assign({ recurring: true, seriesCancelled: series.cancelled, parentVersion: series.version }, exception));
       }
     });
   });

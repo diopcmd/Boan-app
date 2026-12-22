@@ -770,6 +770,7 @@ body.light .simu-wrap [style*="color:#eee"]{color:#1a2e1a !important}
 .calendar-editor label{display:grid;gap:5px;font-size:13px}
 .calendar-editor input,.calendar-editor select{width:100%;padding:8px;background:#142414;color:#fff;border:1px solid #385938;border-radius:8px}
 .calendar-form-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.calendar-time-input{display:flex;align-items:center;gap:6px}
 .calendar-editor .calendar-checkbox{display:flex;align-items:center;gap:8px}
 .calendar-editor .calendar-checkbox input{width:20px;min-height:20px}
 .calendar-danger{border-color:#9c4a4a;color:#ffb0b0}
@@ -3219,8 +3220,11 @@ function _renderNow() {
   var _ae = document.activeElement;
   var _aid = _ae && _ae.id ? _ae.id : null;
   var _atag = _ae ? _ae.tagName : '';
+  var _calendarMount = S.page === 'app' && S.tab === 'calendrier'
+    ? document.getElementById('calendar-content') : null;
+  var _calendarFocus = _calendarMount && _ae && _calendarMount.contains(_ae);
   var _asel0 = null, _asel1 = null;
-  if (_aid && _ae.selectionStart !== undefined) {
+  if ((_aid || _calendarFocus) && _ae.selectionStart !== undefined) {
     try { _asel0 = _ae.selectionStart; _asel1 = _ae.selectionEnd; } catch(e) {}
   }
   // Verrou scroll : bloque le défilement du fond quand un overlay est actif (iOS/Android)
@@ -3260,9 +3264,14 @@ function _renderNow() {
     }
   }
   el.innerHTML = html;
-  // Restaurer focus sur les inputs avec ID (maintient le clavier mobile ouvert)
-  if (_aid && (_atag === 'INPUT' || _atag === 'TEXTAREA')) {
-    var _re = document.getElementById(_aid);
+  if (_calendarMount) {
+    var _newCalendarMount = document.getElementById('calendar-content');
+    if (_newCalendarMount) _newCalendarMount.parentNode.replaceChild(_calendarMount, _newCalendarMount);
+    else _calendarFocus = false;
+  }
+  // Restaurer le focus après le rendu.
+  if (_calendarFocus || (_aid && (_atag === 'INPUT' || _atag === 'TEXTAREA'))) {
+    var _re = _calendarFocus ? _ae : document.getElementById(_aid);
     if (_re) {
       _re.focus({preventScroll: true});
       if (_asel0 !== null && _re.setSelectionRange) {

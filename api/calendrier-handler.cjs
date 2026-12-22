@@ -460,13 +460,18 @@ function createHandler(dependencies) {
       if (repeatedOccurrence && !core.isDate(occurrenceDate)) {
         return { status: 400, error: 'Date d’occurrence invalide.' };
       }
-      if (repeatedOccurrence && selected.recurrence !== 'weekly'
-        && !entries.some(function(entry) {
+      if (repeatedOccurrence) {
+        const existingException = entries.some(function(entry) {
           const record = recordFor(entry);
           return record.kind === 'exception' && record.seriesId === selected.id
             && record.occurrenceDate === occurrenceDate;
-        })) {
-        return { status: 404, error: 'Occurrence introuvable; actualisez le calendrier.' };
+        });
+        const scheduled = selected.recurrence === 'weekly'
+          && occurrenceDate >= selected.date
+          && core.dayOfWeek(occurrenceDate) === core.dayOfWeek(selected.date);
+        if (!existingException && !scheduled) {
+          return { status: 404, error: 'Occurrence introuvable; actualisez le calendrier.' };
+        }
       }
       if (!repeatedOccurrence && scope === 'occurrence' && isSeries) {
         return { status: 400, error: 'Date d’occurrence requise.' };

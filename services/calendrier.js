@@ -8,6 +8,7 @@
     'Interne': '#2f9e6e'
   };
   var views = ['Jour', 'Semaine de travail', 'Semaine', 'Mois'];
+  var loadSequence = 0;
   var state = {
     view: 'Mois',
     cursor: dakarToday(),
@@ -112,11 +113,13 @@
 
   function load() {
     var dates = period();
+    var sequence = ++loadSequence;
     state.loading = true;
     state.error = '';
     render();
     return post({ action: 'list', from: dates.from, to: dates.to })
       .then(function(data) {
+        if (sequence !== loadSequence) return;
         state.events = data.events || [];
         state.role = data.role || '';
         state.writeBlocked = !!data.writeBlocked;
@@ -124,9 +127,11 @@
         state.uncertain = data.uncertain || null;
       })
       .catch(function(error) {
+        if (sequence !== loadSequence) return;
         state.error = error.message || 'Impossible de charger le calendrier.';
       })
       .then(function() {
+        if (sequence !== loadSequence) return;
         state.loading = false;
         render();
       });
@@ -150,7 +155,7 @@
     var classes = 'calendar-event' + (cancelled ? ' is-cancelled' : '');
     if (mode === 'month') {
       return '<button type="button" class="' + classes + '" style="--event-color:' + categories[event.category] + '"'
-        + ' title="' + escapeHtml(label) + '" onclick="BoanCalendar.open(' + index + ');return false">'
+        + ' title="' + escapeHtml(label) + '" onclick="event.stopPropagation();BoanCalendar.open(' + index + ');return false">'
         + '<span>' + escapeHtml(event.start) + '</span> ' + escapeHtml(event.title)
         + (event.recurring ? ' ↻' : '') + (cancelled ? ' <span>Annulé</span>' : '') + '</button>';
     }
@@ -160,7 +165,7 @@
     var height = Math.max(22, (endMinutes - startMinutes) * 0.8);
     return '<button type="button" class="' + classes + ' calendar-event-positioned"'
       + ' style="--event-color:' + categories[event.category] + ';top:' + top + 'px;height:' + height + 'px"'
-      + ' title="' + escapeHtml(label) + '" onclick="BoanCalendar.open(' + index + ');return false">'
+      + ' title="' + escapeHtml(label) + '" onclick="event.stopPropagation();BoanCalendar.open(' + index + ');return false">'
       + escapeHtml(event.start + '–' + event.end) + '<br>' + escapeHtml(event.title)
       + (event.recurring ? ' ↻' : '') + (cancelled ? '<br>Annulé' : '') + '</button>';
   }
@@ -235,6 +240,22 @@
       + '<button type="button" class="btn-sec" onclick="BoanCalendar.cancelScope()">Retour</button></div>';
   }
 
+  function timeSelect(name, value, label) {
+    var parts = (value || '09:00').split(':');
+    function options(first, last, selected) {
+      var html = '';
+      for (var i = first; i <= last; i++) {
+        var option = String(i).padStart(2, '0');
+        html += '<option value="' + option + '"' + (option === selected ? ' selected' : '') + '>' + option + '</option>';
+      }
+      return html;
+    }
+    return '<span class="calendar-time-input"><select name="' + name + 'Hour" aria-label="Heure de ' + label + '">'
+      + options(6, name === 'start' ? 20 : 21, parts[0]) + '</select><span aria-hidden="true">:</span>'
+      + '<select name="' + name + 'Minute" aria-label="Minute de ' + label + '">'
+      + options(0, 59, parts[1]) + '</select></span>';
+  }
+
   function renderEditor() {
     if (!state.editor) return '';
     var event = state.editor;
@@ -244,13 +265,11 @@
     return '<section class="card calendar-editor" aria-labelledby="calendar-editor-title">'
       + '<h2 id="calendar-editor-title">' + (create ? 'Nouvel événement' : 'Modifier l’événement') + '</h2>'
       + '<p class="calendar-editor-note">Créé par : ' + escapeHtml(roleName(create ? role : event.creatorRole)) + '</p>'
-      + '<form onsubmit="BoanCalendar.save(event)">'
+      + '<form oninput="BoanCalendar.updateDraft(this)" onchange="BoanCalendar.updateDraft(this)" onsubmit="BoanCalendar.save(event)">'
       + '<label>Titre<input name="title" maxlength="120" required value="' + escapeHtml(event.title || '') + '"></label>'
-      + '<div class="calendar-form-row"><label>Date<input name="date" type="date" required value="' + escapeHtml(event.date || dakarToday()) + '"></label>'
-      + '<label>Début · heure de Dakar<input name="start" type="time" min="06:00" max="20:59" required value="'
-      + escapeHtml(event.start || '09:00') + '"></label></div>'
-      + '<div class="calendar-form-row"><label>Fin · heure de Dakar<input name="end" type="time" min="06:01" max="21:00" required value="'
-      + escapeHtml(event.end || '10:00') + '"></label>'
+      + '<div class="calendar-form-row"><label>Date<input name="date" type="date" required value="' + escapeHtml(event.date == null ? dakarToday() : event.date) + '"></label>'
+      + '<label>Début · heure de Dakar (24 h)' + timeSelect('start', event.start, 'début') + '</label></div>'
+      + '<div class="calendar-form-row"><label>Fin · heure de Dakar (24 h)' + timeSelect('end', event.end || '10:00', 'fin') + '</label>'
       + '<label>Catégorie<select name="category">' + Object.keys(categories).map(function(category) {
         return '<option value="' + escapeHtml(category) + '"' + (event.category === category ? ' selected' : '') + '>'
           + escapeHtml(category) + '</option>';
@@ -280,6 +299,12 @@
   function render() {
     var mount = document.getElementById('calendar-content');
     if (!mount) return;
+    var focused = document.activeElement;
+    var focusedName = focused && focused.name && mount.contains(focused) ? focused.name : '';
+    var selectionStart = null, selectionEnd = null;
+    if (focusedName) {
+      try { selectionStart = focused.selectionStart; selectionEnd = focused.selectionEnd; } catch (error) {}
+    }
     var session = root.S || {};
     var actingAs = session.authRole || state.role;
     var displayedRole = session.user;
@@ -316,6 +341,15 @@
       + (state.loading ? '<div class="calendar-loading" role="status">Chargement du calendrier…</div>' : '')
       + '<div class="calendar-scroll" aria-label="Calendrier ' + escapeHtml(titleText()) + '">' + grid + '</div>'
       + renderEditor() + '<p class="calendar-timezone">Horaires affichés en heure de Dakar (Africa/Dakar).</p></div>';
+    if (focusedName) {
+      var restored = mount.querySelector('.calendar-editor [name="' + focusedName + '"]');
+      if (restored) {
+        restored.focus({ preventScroll: true });
+        if (selectionStart !== null && restored.setSelectionRange) {
+          try { restored.setSelectionRange(selectionStart, selectionEnd); } catch (error) {}
+        }
+      }
+    }
   }
 
   function freshEvent() {
@@ -355,19 +389,23 @@
     render();
   }
 
-  function save(formEvent) {
-    formEvent.preventDefault();
-    if (state.busy) return;
-    var form = formEvent.currentTarget;
+  function updateDraft(form) {
+    if (!state.editor) return;
     var values = new FormData(form);
-    var current = state.editor || freshEvent();
+    var current = state.editor;
     current.title = values.get('title');
     current.date = values.get('date');
-    current.start = values.get('start');
-    current.end = values.get('end');
+    current.start = values.get('startHour') + ':' + values.get('startMinute');
+    current.end = values.get('endHour') + ':' + values.get('endMinute');
     current.category = values.get('category');
     current.recurrence = values.get('recurrence') ? 'weekly' : '';
-    state.editor = current;
+  }
+
+  function save(formEvent) {
+    formEvent.preventDefault();
+    if (state.busy || !state.editor) return;
+    updateDraft(formEvent.currentTarget);
+    var current = state.editor;
     if (current._new) {
       requestAction('create', 'occurrence', false, false);
       return;
@@ -530,6 +568,7 @@
     save: save,
     setView: setView,
     slot: slot,
-    today: today
+    today: today,
+    updateDraft: updateDraft
   };
 })(window);
