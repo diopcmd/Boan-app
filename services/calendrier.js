@@ -75,6 +75,16 @@
     }[role] || 'Utilisateur';
   }
 
+  function normalizeRole(role) {
+    return role === 'commerciale' ? 'fallou' : role;
+  }
+
+  function canEditEvent(event) {
+    var selected = normalizeRole(root.S && root.S.user);
+    return !!event && !!state.role && state.role === selected
+      && (event._new || selected === 'fondateur' || normalizeRole(event.creatorRole) === selected);
+  }
+
   function period() {
     var cursor = state.cursor;
     if (state.view === 'Jour') return { from: cursor, to: cursor };
@@ -97,7 +107,7 @@
         'Content-Type': 'application/json',
         'X-Session-Token': session.sessionToken
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(Object.assign({}, payload, { actorRole: session.user }))
     }).then(function(response) {
       return response.json().then(function(data) {
         if (!response.ok || !data || !data.ok) {
@@ -260,12 +270,16 @@
     if (!state.editor) return '';
     var event = state.editor;
     var create = event._new;
-    var isRecurring = !create && !!event.recurring;
-    var role = state.role || (root.S && root.S.authRole) || '';
+    var role = state.role || '';
+    var canEdit = canEditEvent(event);
+    var readOnly = !canEdit && !create && state.role
+      && state.role === normalizeRole(root.S && root.S.user);
     return '<section class="card calendar-editor" aria-labelledby="calendar-editor-title">'
-      + '<h2 id="calendar-editor-title">' + (create ? 'Nouvel événement' : 'Modifier l’événement') + '</h2>'
+      + '<h2 id="calendar-editor-title">' + (create ? 'Nouvel événement' : canEdit ? 'Modifier l’événement' : 'Détails de l’événement') + '</h2>'
       + '<p class="calendar-editor-note">Créé par : ' + escapeHtml(roleName(create ? role : event.creatorRole)) + '</p>'
+      + (readOnly ? '<p class="calendar-editor-note" role="status">Lecture seule : seul le rôle créateur ou la Direction peut modifier, annuler ou supprimer cet événement.</p>' : '')
       + '<form oninput="BoanCalendar.updateDraft(this)" onchange="BoanCalendar.updateDraft(this)" onsubmit="BoanCalendar.save(event)">'
+      + '<fieldset' + (!canEdit ? ' disabled' : '') + '>'
       + '<label>Titre<input name="title" maxlength="120" required value="' + escapeHtml(event.title || '') + '"></label>'
       + '<div class="calendar-form-row"><label>Date<input name="date" type="date" required value="' + escapeHtml(event.date == null ? dakarToday() : event.date) + '"></label>'
       + '<label>Début · heure de Dakar (24 h)' + timeSelect('start', event.start, 'début') + '</label></div>'
@@ -276,14 +290,14 @@
       }).join('') + '</select></label></div>'
       + '<label class="calendar-checkbox"><input type="checkbox" name="recurrence"'
       + (event.recurrence === 'weekly' || (create && event.recurrence === 'weekly') ? ' checked' : '')
-      + '> Répéter chaque semaine, sans date de fin</label>'
-      + '<div class="calendar-editor-actions"><button type="submit" class="btn-pri"'
+      + '> Répéter chaque semaine, sans date de fin</label></fieldset>'
+      + '<div class="calendar-editor-actions">' + (canEdit ? '<button type="submit" class="btn-pri"'
       + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Enregistrer</button>'
       + (!create ? '<button type="button" class="btn-sec" onclick="BoanCalendar.chooseAction(\'cancel\')"'
         + (state.busy || state.writeBlocked || eventIsCancelled(event) ? ' disabled' : '') + '>'
         + (eventIsCancelled(event) ? 'Annulé' : 'Annuler')
         + '</button><button type="button" class="btn-sec calendar-danger" onclick="BoanCalendar.chooseAction(\'delete\')"'
-        + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Supprimer</button>' : '')
+          + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Supprimer</button>' : '') : '')
       + '<button type="button" class="btn-sec" onclick="BoanCalendar.close()">Fermer</button></div></form>'
       + renderScopeChoices() + '</section>';
   }
@@ -309,7 +323,8 @@
     var actingAs = session.authRole || state.role;
     var displayedRole = session.user;
     var actingNotice = actingAs === 'fondateur' && displayedRole && displayedRole !== 'fondateur'
-      ? '<div class="al al-o" role="status">Vous agissez avec les droits Direction.</div>' : '';
+      ? '<div class="al al-o" role="status">Vue ' + escapeHtml(roleName(displayedRole))
+        + ' : seules les actions de ce rôle sont autorisées dans le calendrier.</div>' : '';
     var categoryOptions = '<option value="">Toutes les catégories</option>'
       + Object.keys(categories).map(function(category) {
         return '<option value="' + escapeHtml(category) + '"' + (state.filter === category ? ' selected' : '') + '>'
@@ -324,16 +339,17 @@
     mount.innerHTML = '<div class="calendar-app">' + actingNotice
       + '<div class="calendar-toolbar"><button type="button" class="btn-pri" onclick="BoanCalendar.newAt(\''
       + state.cursor + '\',9)"' + (state.writeBlocked ? ' disabled' : '') + '>Nouvel événement</button>'
-      + '<div class="calendar-navigation"><button type="button" class="btn-sec" aria-label="Période précédente"'
+      + '<div class="calendar-navigation"><h1>' + escapeHtml(titleText()) + '</h1>'
+      + '<div class="calendar-navigation-controls"><button type="button" class="btn-sec" aria-label="Période précédente"'
       + ' onclick="BoanCalendar.move(-1)">‹</button><button type="button" class="btn-sec" onclick="BoanCalendar.today()">Aujourd’hui</button>'
       + '<button type="button" class="btn-sec" aria-label="Période suivante" onclick="BoanCalendar.move(1)">›</button>'
-      + '<h1>' + escapeHtml(titleText()) + '</h1></div><div class="calendar-filters">'
+      + '</div></div><div class="calendar-filters">'
       + '<label class="calendar-category-filter">Catégorie<select onchange="BoanCalendar.filter(this.value)">'
       + categoryOptions + '</select></label><div class="calendar-views">' + viewButtons + '</div></div></div>'
       + (state.warning ? '<div class="al al-o" role="status">' + escapeHtml(state.warning) + '</div>' : '')
       + (state.error ? '<div class="al al-r" role="alert">' + escapeHtml(state.error)
         + '<button type="button" class="btn-sec" onclick="BoanCalendar.load()">Réessayer</button></div>' : '')
-      + (state.writeBlocked ? '<div class="al al-r" role="alert">Les modifications sont temporairement bloquées. La Direction doit vérifier l’écriture incertaine dans la feuille « Calendrier » avant de débloquer.</div>'
+      + (state.writeBlocked && state.uncertain ? '<div class="al al-r" role="alert">Les modifications sont temporairement bloquées. La Direction doit vérifier l’écriture incertaine dans la feuille « Calendrier » avant de débloquer.</div>'
         + (state.uncertain && state.role === 'fondateur' ? '<div class="card"><strong>Vérification requise</strong><p>Vérifiez dans Google Sheets les identifiants concernés (' + escapeHtml(state.uncertain.reference || 'Calendrier') + ') avant tout déblocage. La demande est conservée jusqu’à cette vérification.</p>'
           + '<button type="button" class="btn-sec" onclick="BoanCalendar.resolve()">J’ai vérifié la feuille et débloquer</button></div>' : '')
         : state.uncertain && state.role === 'fondateur' ? '<div class="card"><strong>Vérification requise</strong><p>Vérifiez dans Google Sheets les identifiants concernés (' + escapeHtml(state.uncertain.reference || 'Calendrier') + ') avant tout déblocage. La demande est conservée jusqu’à cette vérification.</p>'
@@ -365,6 +381,7 @@
   }
 
   function newAt(date, hour) {
+    if (state.writeBlocked || !state.role || state.role !== normalizeRole(root.S && root.S.user)) return;
     var h = Math.max(6, Math.min(20, Number(hour) || 9));
     state.editor = Object.assign(freshEvent(), {
       date: date || state.cursor,
@@ -403,7 +420,7 @@
 
   function save(formEvent) {
     formEvent.preventDefault();
-    if (state.busy || !state.editor) return;
+    if (state.busy || !canEditEvent(state.editor)) return;
     updateDraft(formEvent.currentTarget);
     var current = state.editor;
     if (current._new) {
@@ -419,7 +436,7 @@
   }
 
   function chooseAction(action) {
-    if (!state.editor || state.busy) return;
+    if (state.busy || !canEditEvent(state.editor)) return;
     if (action === 'delete' && !window.confirm('Supprimer cet événement ? Cette action est définitive.')) return;
     if (state.editor.recurring) {
       state.scopeAction = action;
@@ -431,7 +448,7 @@
 
   function applyScope(scope, overrideAction) {
     var event = state.editor;
-    if (!event) return;
+    if (!canEditEvent(event)) return;
     var action = overrideAction || state.scopeAction;
     if (!action) return;
     if (action === 'delete' && scope === 'series') {
@@ -443,7 +460,7 @@
 
   function requestAction(action, scope, confirmDelete, confirmExceptionsStay) {
     var event = state.editor;
-    if (!event) return;
+    if (!canEditEvent(event)) return;
     var payload = { action: action, scope: scope };
     if (event._new && action === 'create') {
       payload.event = {
@@ -548,8 +565,13 @@
 
   function enter() {
     state.cursor = dakarToday();
+    state.events = [];
     state.editor = null;
     state.error = '';
+    state.role = '';
+    state.warning = '';
+    state.uncertain = null;
+    state.writeBlocked = true;
     load();
   }
 

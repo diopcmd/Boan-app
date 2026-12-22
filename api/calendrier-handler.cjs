@@ -620,9 +620,17 @@ function createHandler(dependencies) {
     const session = verifySession(req.headers['x-session-token']);
     if (!session) return errorResponse(res, 401, 'Session invalide.');
     if (session.role === 'gerant') return errorResponse(res, 403, 'Le calendrier n’est pas accessible au rôle Gérant.');
+    const body = req.body || {};
+    if (typeof body.actorRole !== 'string' || !body.actorRole) {
+      return errorResponse(res, 400, 'Rôle du calendrier manquant. Actualisez l’application.');
+    }
+    const role = core.normalizeRole(body.actorRole);
+    if (core.ROLES.indexOf(role) < 0 || role === 'gerant'
+      || (session.role !== 'fondateur' && role !== session.role)) {
+      return errorResponse(res, 403, 'Rôle du calendrier non autorisé pour cette session.');
+    }
     const sid = String(env.SID_FONDATEUR || '');
     if (!sid) return errorResponse(res, 503, 'Classeur calendrier non configuré.');
-    const body = req.body || {};
     if (body.action === 'list') {
       if (!core.validateRange(body.from, body.to)) return errorResponse(res, 400, 'Période invalide.');
       try {
@@ -655,21 +663,21 @@ function createHandler(dependencies) {
           warning = 'Verrou Redis indisponible : les écritures sont désactivées.';
         }
         return res.status(200).json({ ok: true, events: events, writeBlocked: writeBlocked, warning: warning, uncertain: uncertain,
-          role: session.role, timeZone: 'Africa/Dakar' });
+          role: role, timeZone: 'Africa/Dakar' });
       } catch (error) {
         console.error('[calendrier] lecture impossible', error);
         return errorResponse(res, 503, error.message || 'Calendrier indisponible.');
       }
     }
     if (body.action === 'resolveUncertain') {
-      const result = await resolveUncertain(body, session.role, sid);
+      const result = await resolveUncertain(body, role, sid);
       return res.status(result.status || (result.ok ? 200 : 500)).json(result);
     }
     if (!['create', 'update', 'cancel', 'delete'].includes(body.action)) {
       return errorResponse(res, 400, 'Action calendrier inconnue.');
     }
     try {
-      const result = await mutate(body, session.role, sid);
+      const result = await mutate(body, role, sid);
       return res.status(result.status || (result.ok ? 200 : 500)).json(result);
     } catch (error) {
       console.error('[calendrier] requête échouée', error);

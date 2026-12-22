@@ -26,7 +26,9 @@ Ces simulations ne remplacent pas les validations autorisées sur appareils, ser
 
 ## Calendrier
 
-Le calendrier est accessible à la Direction, à la RGA et à la Commerciale, mais pas au Gérant. L’API vérifie le rôle de la session signée : les rôles autorisés peuvent lire et créer, la Direction gère tous les événements, et la RGA ou la Commerciale ne modifient que les événements de leur rôle.
+Le calendrier est accessible à la Direction, à la RGA et à la Commerciale, mais pas au Gérant. L’API vérifie le rôle de la session signée : les rôles autorisés peuvent lire et créer, la Direction gère tous les événements, et la RGA ou la Commerciale ne peuvent modifier, annuler ou supprimer que les événements de leur rôle. Les événements des autres rôles s’affichent en lecture seule.
+
+Quand la Direction sélectionne la vue RGA ou Commerciale, les actions du calendrier sont limitées à ce rôle et les créations lui sont attribuées. Ce choix limite les actions de la vue, mais ne change pas l’identité de la session Direction : celle-ci conserve la possibilité de reprendre sa propre vue et ses droits. Une session RGA ou Commerciale ne peut pas demander les droits d’un autre rôle. Une ancienne version de l’application doit être actualisée pour envoyer le rôle de la vue.
 
 Les heures sont saisies au format 24 h, en heure de Dakar. Un rafraîchissement interne de l’application conserve le calendrier et la saisie en cours ; un rechargement complet de la page ne conserve pas le brouillon. Une réponse tardive d’une période précédente ne remplace pas la période sélectionnée.
 

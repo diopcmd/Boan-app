@@ -164,7 +164,7 @@ async function call(role, body, selectedHandler) {
   await (selectedHandler || handler)({
     method: 'POST',
     headers: { 'x-session-token': session(role) },
-    body: body
+    body: Object.assign({ actorRole: role }, body)
   }, {
     status: function(value) { status = value; return this; },
     json: function(value) { data = value; return this; }
@@ -271,6 +271,35 @@ async function run() {
     ownerIds[role] = await create(role, 'Événement ' + role, '2026-03-23');
     assert.equal(stored(ownerIds[role]).creatorRole, role, 'role comes from the signed session');
   }
+  assert.equal((await call('fondateur', Object.assign({}, range, { actorRole: undefined }))).status, 400,
+    'outdated clients must refresh rather than silently use founder authority');
+  assert.equal((await call('rga', Object.assign({}, range, { actorRole: 'fondateur' }))).status, 403,
+    'an RGA session cannot request founder authority');
+  assert.equal((await call('fallou', Object.assign({}, range, { actorRole: 'rga' }))).status, 403,
+    'a commercial session cannot impersonate another role');
+  const viewedAsRga = await call('fondateur', Object.assign({}, range, { actorRole: 'rga' }));
+  assert.equal(viewedAsRga.status, 200);
+  assert.equal(viewedAsRga.data.role, 'rga');
+  for (const actorRole of ['rga', 'commerciale']) {
+    for (const action of ['update', 'cancel', 'delete']) {
+      const restricted = await call('fondateur', {
+        actorRole: actorRole, action: action, scope: 'occurrence', id: ownerIds.fondateur,
+        expectedVersion: 1, event: event('Modification refusée', '2026-03-23')
+      });
+      assert.equal(restricted.status, 403, 'founder session in ' + actorRole + ' view cannot ' + action + ' a founder event');
+    }
+  }
+  assert.ok(stored(ownerIds.fondateur));
+  const delegatedCreate = await call('fondateur', {
+    actorRole: 'rga', action: 'create', event: event('Créé en vue RGA', '2026-03-24')
+  });
+  assert.equal(delegatedCreate.status, 200);
+  assert.equal(delegatedCreate.data.event.creatorRole, 'rga');
+  assert.equal((await call('fondateur', {
+    actorRole: 'rga', action: 'delete', scope: 'occurrence', id: delegatedCreate.data.event.id, expectedVersion: 1
+  })).status, 200, 'the selected role can remove its own event');
+  assert.equal((await call('fondateur', Object.assign({}, range, { actorRole: 'commerciale' }))).data.role, 'fallou');
+  assert.equal((await call('fondateur', Object.assign({}, range, { actorRole: 'gerant' }))).status, 403);
   for (const viewer of creatorRoles) {
     const listing = await call(viewer, { action: 'list', from: '2026-03-23', to: '2026-03-23' });
     assert.equal(listing.status, 200);
@@ -495,6 +524,10 @@ async function run() {
     action: 'resolveUncertain', confirmationId: orphanList.data.uncertain.confirmationId, confirmedSheetReview: true
   });
   assert.equal(cannotUnlock.status, 403);
+  assert.equal((await call('fondateur', {
+    actorRole: 'rga', action: 'resolveUncertain',
+    confirmationId: orphanList.data.uncertain.confirmationId, confirmedSheetReview: true
+  })).status, 403, 'RGA view cannot use founder-only recovery');
   const unlocked = await call('fondateur', {
     action: 'resolveUncertain', confirmationId: orphanList.data.uncertain.confirmationId, confirmedSheetReview: true
   });
@@ -517,6 +550,7 @@ async function run() {
     get(name) { return this.values[name] || null; }
   }
   const fakeWindow = { S: { sessionToken: 'signed-session', authRole: 'fondateur', user: 'rga' } };
+  let fixtureOwner = 'fondateur';
   const serviceSource = fs.readFileSync(path.join(__dirname, '..', 'services', 'calendrier.js'), 'utf8');
   const browser = vm.createContext({
     window: fakeWindow,
@@ -530,9 +564,9 @@ async function run() {
       requests.push(payload);
       return { ok: true, json: async function() {
         return {
-          ok: true, role: 'fondateur', events: [{
+          ok: true, role: fakeWindow.S.user, events: [{
             id: 'ui-event', title: 'UI', date: payload.from, occurrenceDate: payload.from,
-            start: '09:00', end: '10:00', category: 'Réunion', creatorRole: 'fondateur',
+            start: '09:00', end: '10:00', category: 'Réunion', creatorRole: fixtureOwner,
             version: 1, recurring: false, cancelled: false
           }]
         };
@@ -546,7 +580,7 @@ async function run() {
   vm.runInContext(serviceSource, browser);
   browser.window.BoanCalendar.enter();
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
-  assert.equal(requests[0].role, undefined, 'UI never submits its displayed role to authorize actions');
+  assert.equal(requests[0].actorRole, 'rga', 'UI requests the selected role as a restriction');
   const expectedParts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Africa/Dakar', year: 'numeric', month: '2-digit', day: '2-digit'
   }).formatToParts(new Date(fixedInstant)).reduce(function(values, part) {
@@ -558,8 +592,18 @@ async function run() {
     'calendar date is determined in Dakar while host device uses another time zone');
   assert.match(mount.innerHTML, /janvier 2027/, 'today uses Dakar’s month across a device-local year boundary');
   browser.window.BoanCalendar.open(0);
-  assert.match(mount.innerHTML, /Vous agissez avec les droits Direction/);
+  assert.match(mount.innerHTML, /Vue RGA/);
   assert.match(mount.innerHTML, /Créé par : Direction/);
+  assert.match(mount.innerHTML, /Lecture seule/);
+  assert.doesNotMatch(mount.innerHTML, />Supprimer<\/button>/, 'other roles cannot see the delete action');
+  const beforeDeniedAction = requests.length;
+  browser.window.BoanCalendar.chooseAction('delete');
+  assert.equal(requests.length, beforeDeniedAction);
+  fixtureOwner = 'rga';
+  browser.window.BoanCalendar.enter();
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  browser.window.BoanCalendar.open(0);
+  assert.match(mount.innerHTML, />Supprimer<\/button>/, 'RGA view may delete its own role’s events');
   browser.window.BoanCalendar.newAt('2026-12-23', 9);
   assert.doesNotMatch(mount.innerHTML, /type="time"/, 'Time controls never depend on browser AM/PM locale');
   assert.match(mount.innerHTML, /Heure de début/);
@@ -572,8 +616,16 @@ async function run() {
   browser.window.BoanCalendar.save({ preventDefault: function() {}, currentTarget: draft });
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
   const createdRequest = requests.find(function(item) { return item.action === 'create'; });
+  assert.equal(createdRequest.actorRole, 'rga');
   assert.equal(createdRequest.event.start, '14:05');
   assert.equal(createdRequest.event.end, '15:30');
+  fakeWindow.S.user = 'fondateur';
+  fixtureOwner = 'rga';
+  browser.window.BoanCalendar.enter();
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  browser.window.BoanCalendar.open(0);
+  assert.match(mount.innerHTML, />Supprimer<\/button>/, 'founder view retains permission to delete other roles’ events');
+  browser.window.BoanCalendar.close();
   const pendingLists = [];
   browser.fetch = function() {
     return new Promise(function(resolve) { pendingLists.push(resolve); });
