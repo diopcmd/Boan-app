@@ -1548,6 +1548,98 @@ async function checkIncidentDescriptionRequired() {
   assert.equal(context.S.msg,'err:Décrire brièvement l’incident');
   context.S=previous.S;
   context.r=previous.r;
+  await checkIncidentKpiFailure();
+}
+
+function checkIncidentDraftRecovery() {
+  const data=new Map(),status={textContent:''};
+  let blocked=false;
+  const draftContext=vm.createContext({
+    S:{user:'gerant',fin:{date:'',id:'',type:'',grav:'1',desc:'',act:'',clos:''}},
+    SID:{fondateur:'F'},
+    CYCLE:{dateDebut:'2026-10-01'},
+    cycle:'2026-10-01#1',
+    _offlineCycleKey:()=>draftContext.cycle,
+    document:{getElementById:()=>status},
+    console:{error:()=>{}},
+    localStorage:{
+      getItem:key=>data.has(key)?data.get(key):null,
+      setItem:(key,value)=>{if(blocked) throw new Error('storage unavailable');data.set(key,value);},
+      removeItem:key=>data.delete(key)
+    }
+  });
+  for (const name of ['_incidentDraftKey','_incidentDraftStatus','_saveIncidentDraft',
+    '_clearIncidentDraft','_restoreIncidentDraft','_incidentDraftInput']) {
+    let source='';
+    for (const line of html.slice(html.indexOf('function '+name+'(')).split('\n')) {
+      source+=line+'\n';
+      try {new vm.Script(source).runInContext(draftContext);break;} catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+  }
+  const input=(key,value)=>draftContext._incidentDraftInput(key,value);
+  draftContext._restoreIncidentDraft();
+  input('id','B01');input('type','Eau');input('grav','3');input('desc','Alerte');input('clos','NON');
+  draftContext.S.fin={date:'',id:'',type:'',grav:'1',desc:'',act:'',clos:''};
+  draftContext._restoreIncidentDraft();
+  assert.equal(draftContext.S.fin.id,'B01');
+  assert.equal(draftContext.S.fin.grav,'3');
+  assert.equal(draftContext.S.fin.desc,'Alerte');
+  input('desc','');draftContext._restoreIncidentDraft();
+  assert.equal(draftContext.S.fin.desc,'','A rerender must not restore text deleted by the user');
+  draftContext.cycle='2026-10-01#2';
+  draftContext.S.fin={date:'',id:'',type:'',grav:'1',desc:'',act:'',clos:''};
+  draftContext._restoreIncidentDraft();
+  assert.equal(draftContext.S.fin.id,'','Cycles sharing a start date must not share drafts');
+  draftContext.cycle='2026-10-01#1';draftContext.SID.fondateur='OTHER';
+  draftContext.S.fin={date:'',id:'',type:'',grav:'1',desc:'',act:'',clos:''};
+  draftContext._restoreIncidentDraft();
+  assert.equal(draftContext.S.fin.id,'','Different workbooks must not share drafts');
+  draftContext.SID.fondateur='F';draftContext.S.user='rga';
+  draftContext.S.fin={date:'',id:'',type:'',grav:'1',desc:'',act:'',clos:''};
+  draftContext._restoreIncidentDraft();
+  assert.equal(draftContext.S.fin.id,'','Different roles must not share drafts');
+  blocked=true;input('desc','Saisie non sauvegardée');
+  assert.match(status.textContent,/non enregistré/);
+  blocked=false;draftContext.S.user='gerant';
+  draftContext._clearIncidentDraft();
+  draftContext.S.fin={date:'',id:'',type:'',grav:'1',desc:'',act:'',clos:''};
+  draftContext._restoreIncidentDraft();
+  assert.equal(draftContext.S.fin.id,'','A cleared draft must not reappear');
+}
+
+async function checkIncidentKpiFailure() {
+  let incidentPending=false,kpiResult={ok:false,err:'KPI indisponible'},cleared=0;
+  const c=vm.createContext({
+    S:{user:'fondateur',fin:{date:'2026-10-02',id:'B01',type:'Eau',grav:'2',desc:'Incident',act:'',clos:'NON'}},
+    SID:{fondateur:'F',gerant:'G'},CYCLE:{},
+    _cycleSetupPending:()=>false,r:()=>{},haptic:()=>{},addHistory:()=>{},
+    today:()=> '02/10/2026',todayISO:()=> '2026-10-02',isoToFr:()=> '02/10/2026',
+    lsSet:()=>true,_syncConfigApp:async()=>({ok:false}),_clearIncidentDraft:()=>{cleared++;},
+    setStatusMsg:()=>{},setTimeout:()=>{},_flushOfflineWrites:()=>{},console,
+    appendRow:async (sid,range)=>range==='KPI_Mensuels!A:K'
+      ? kpiResult : {ok:true,pending:incidentPending}
+  });
+  for (const name of ['_incidentKpiResult','_submitActual']) {
+    let source='';
+    for (const line of html.slice(html.indexOf('function '+name+'(')).split('\n')) {
+      source+=line+'\n';
+      try {new vm.Script(source).runInContext(c);break;} catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+  }
+  let result=await c._submitActual('inc');
+  assert.equal(result.ok,true,'A failed KPI must not turn a recorded incident into a failed submission');
+  assert.equal(result.pending,false);
+  assert.match(c.S.msg,/KPI non confirmé/);
+  assert.equal(cleared,1);
+  c.S.fin={date:'2026-10-02',id:'B01',type:'Eau',grav:'2',desc:'Incident',act:'',clos:'NON'};
+  incidentPending=true;kpiResult={ok:true};
+  result=await c._submitActual('inc');
+  assert.equal(result.pending,true,'A queued incident remains pending even if the KPI is confirmed');
+  assert.match(c.S.msg,/synchronisation Sheets en attente/);
 }
 
 async function checkFieldBounds() {
@@ -1851,7 +1943,7 @@ async function checkTypedWeighing() {
     context.TABLE_RANGES={Pesees_Suivi:{start:4,end:500}};
     context.ensureTypedWeighingSheet=async()=>{ensureReplayCount++;return{ok:true};};
     context._rowMatchesWrite=()=>true;
-    context._removeOfflineWrite=()=>{};
+    context._removeOfflineWrite=()=>true;
     context._clearSheetReadCache=()=>{};
     context._columnName=()=> 'I';
     context.sheetsProxy=async()=>({ok:true,values:[]});
@@ -3753,6 +3845,15 @@ async function checkCronQuerySecretRejected() {
   assert.deepEqual(JSON.parse(JSON.stringify(body.job.warnings)),
     ['future_pending_dates','out_of_cycle_pending_dates']);
   assert.match(digest.text,/Dates futures ou hors cycle à vérifier : 2/);
+  const nextCycleDay=new Date(Date.now()+72*3600000).toISOString().slice(0,10);
+  context.readSheetRows=async()=>[[futureDate,'SIM-BOTH','','',100,'PENDING','','',nextCycleDay]];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.futureDateCount,1);
+  assert.equal(body.job.outOfCycleDateCount,1);
+  assert.match(digest.subject,/1 date\(s\) hors calendrier/);
+  assert.match(digest.text,/Dates futures ou hors cycle à vérifier : 1/);
+  assert.match(digest.text,/future, hors cycle/);
   context.readSheetRows=async()=>Array.from({length:26},(_,index)=>
     ['01/01/2020','SIM-'+String(index).padStart(2,'0'),'','',100,'PENDING']);
   await context.cronHandler(authorized,response);
@@ -4670,6 +4771,36 @@ async function checkSheetsHandlerProjection() {
 }
 
 async function checkOfflineCycleReplay() {
+  let raw='{invalid',dropWrites=false;
+  const guarded=vm.createContext({
+    S:{},localStorage:{
+      getItem:()=>raw,
+      setItem:(key,value)=>{if (!dropWrites) raw=value;}
+    },
+    _offlineCycleScoped:()=>false,console:{error:()=>{}},
+    sheetsProxy:async()=>({ok:true,row:5}),_clearSheetReadCache:()=>{}
+  });
+  for (const name of ['_offlineWritesForMutation','_persistOfflineWrites','_enqueueOfflineWrite',
+    '_removeOfflineWrite','_sendOfflineTableWrite']) {
+    let source='';
+    for (const line of html.slice(html.indexOf('function '+name+'(')).split('\n')) {
+      source+=line+'\n';
+      try {new vm.Script(source).runInContext(guarded);break;} catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+  }
+  assert.equal(guarded._enqueueOfflineWrite('F','Incidents!A:G',['x'],null),null);
+  assert.equal(raw,'{invalid','A corrupt queue must not be overwritten');
+  assert.equal(guarded._removeOfflineWrite('one'),false);
+  assert.equal(raw,'{invalid');
+  raw=JSON.stringify([{id:'one',sid:'F',range:'Incidents!A:G',vals:['x']}]);
+  dropWrites=true;
+  const removal=await guarded._sendOfflineTableWrite({id:'one',sid:'F',range:'Incidents!A:G',vals:['x']});
+  assert.equal(removal.ok,false,'An unconfirmed local removal must not report complete synchronization');
+  assert.equal(removal.requiresReview,true);
+  assert.match(removal.error,/confirmée dans Sheets/);
+  assert.equal(JSON.parse(raw).length,1);
   const queue=[],calls=[];
   let remoteCycle='2026-10-01',mirrorCycle='2026-10-01',remoteRow=['03/10/2026','SIM01','Autre'];
   const sandbox=vm.createContext({
@@ -4677,8 +4808,8 @@ async function checkOfflineCycleReplay() {
     SID:{fondateur:'F',gerant:'G'},BoanGerantParcours:gerantParcours,
     TABLE_RANGES:{Incidents:{start:5,end:200}},
     normalizeCycleDate:value=>value||'',_cycleSetupPending:()=>false,
-    _offlineWrites:()=>queue,_persistOfflineWrites:()=>true,
-    _removeOfflineWrite:id=>{const index=queue.findIndex(item=>item.id===id);if(index>=0)queue.splice(index,1);},
+    _offlineWrites:()=>queue,_offlineWritesForMutation:()=>queue,_persistOfflineWrites:()=>true,
+    _removeOfflineWrite:id=>{const index=queue.findIndex(item=>item.id===id);if(index>=0)queue.splice(index,1);return true;},
     _clearSheetReadCache:()=>{},_columnName:()=> 'C',
     _rowMatchesWrite:(row,values)=>JSON.stringify(row)===JSON.stringify(values),
     _rowIsEmpty:row=>!row||row.length===0,
@@ -6830,7 +6961,7 @@ async function checkGerantDailyInventory() {
     _enqueueOfflineWrite:(sid,range,vals)=>{const item={id:'inventory-queued',sid,range,vals};queue.push(item);return item;},
     _offlinePendingResult:(item,error)=>({ok:true,pending:true,err:error}),
     _sessionReady:async()=>true,
-    _removeOfflineWrite:id=>{const index=queue.findIndex(item=>item.id===id);if(index>=0)queue.splice(index,1);},
+    _removeOfflineWrite:id=>{const index=queue.findIndex(item=>item.id===id);if(index>=0)queue.splice(index,1);return true;},
     _clearSheetReadCache:()=>{},
     sheetsProxy:async(action,sid,range,row)=>{
       outbound++;
@@ -7063,7 +7194,7 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkWeighingMethodConfiguration).then(checkProtectedSopProjection).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkWeighingMethodConfiguration).then(checkProtectedSopProjection).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkIncidentDraftRecovery).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');

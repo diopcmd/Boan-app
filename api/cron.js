@@ -254,20 +254,23 @@ function buildOverdueDigest(overdue, pendingCount, invalidDates, missingIds, fut
       textLines.push('... +' + (invalidDates.length - invalidList.length) + ' autres éléments');
       invalidRows.push('<li>... +' + esc(String(invalidDates.length - invalidList.length)) + ' autres éléments</li>');
     }
-    var dateAnomalyRows = [];
-    var dateAnomalies = mergeTasksByRow(futureDates, outOfCycleDates);
-    if (dateAnomalies.length) {
-      textLines.push('', 'Dates futures ou hors cycle à vérifier : ' + dateAnomalies.length);
-      dateAnomalies.slice(0, 25).forEach(function(t) {
-        var reason = futureDates.indexOf(t) >= 0 ? 'future' : 'hors cycle';
-        textLines.push('- Ligne ' + t.rowIndex + ' | ' + t.id + ' | ' + t.dateVente + ' | ' + reason);
-        dateAnomalyRows.push('<li>Ligne ' + esc(String(t.rowIndex)) + ' — ' + esc(t.id)
-          + ' — ' + esc(t.dateVente) + ' — ' + esc(reason) + '</li>');
-      });
-      if (dateAnomalies.length > 25) {
-        textLines.push('... +' + (dateAnomalies.length - 25) + ' autres éléments');
-        dateAnomalyRows.push('<li>... +' + esc(String(dateAnomalies.length - 25)) + ' autres éléments</li>');
-      }
+  }
+  var dateAnomalyRows = [];
+  var dateAnomalies = mergeTasksByRow(futureDates, outOfCycleDates);
+  if (dateAnomalies.length) {
+    textLines.push('', 'Dates futures ou hors cycle à vérifier : ' + dateAnomalies.length);
+    dateAnomalies.slice(0, 25).forEach(function(t) {
+      var reasons = [];
+      if (futureDates.indexOf(t) >= 0) reasons.push('future');
+      if (outOfCycleDates.indexOf(t) >= 0) reasons.push('hors cycle');
+      var reason = reasons.join(', ');
+      textLines.push('- Ligne ' + t.rowIndex + ' | ' + t.id + ' | ' + t.dateVente + ' | ' + reason);
+      dateAnomalyRows.push('<li>Ligne ' + esc(String(t.rowIndex)) + ' — ' + esc(t.id)
+        + ' — ' + esc(t.dateVente) + ' — ' + esc(reason) + '</li>');
+    });
+    if (dateAnomalies.length > 25) {
+      textLines.push('... +' + (dateAnomalies.length - 25) + ' autres éléments');
+      dateAnomalyRows.push('<li>... +' + esc(String(dateAnomalies.length - 25)) + ' autres éléments</li>');
     }
   }
   var missingIdRows = [];
@@ -285,8 +288,7 @@ function buildOverdueDigest(overdue, pendingCount, invalidDates, missingIds, fut
 
   var subject = '[BOAN] CNAAS - ' + overdue.length + ' vente(s) en retard'
     + (invalidDates.length ? ' - ' + invalidDates.length + ' date(s) à vérifier' : '')
-    + (futureDates.length || outOfCycleDates.length
-      ? ' - ' + (futureDates.length + outOfCycleDates.length) + ' date(s) hors calendrier' : '')
+    + (dateAnomalies.length ? ' - ' + dateAnomalies.length + ' date(s) hors calendrier' : '')
     + (missingIds.length ? ' - ' + missingIds.length + ' ligne(s) sans identifiant' : '');
   var text = textLines.join('\n');
   var html = [

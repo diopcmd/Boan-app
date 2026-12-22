@@ -900,29 +900,76 @@ function parseISO(iso) { if(!iso) return null; var p=iso.split('-'); return new 
 function lsGet(k) { try { return JSON.parse(localStorage.getItem('boanr_'+k)); } catch(e) { return null; } }
 function lsSet(k,v) { try { localStorage.setItem('boanr_'+k, JSON.stringify(v)); return true; } catch(e) { if(e && e.name==='QuotaExceededError'){ console.warn('[BOAN] localStorage plein — données non sauvées localement'); S._lsQuotaError = true; } return false; } }
 function _incidentDraftKey() {
-  return 'incident_draft_'+String(S&&S.user||'unknown')+'_'+String(CYCLE&&CYCLE.dateDebut||'unknown');
+  var cycle=_offlineCycleKey();
+  if (!S.user || !SID.fondateur || !cycle) return '';
+  return 'boanr_incident_draft_v2_'+encodeURIComponent(JSON.stringify([SID.fondateur,S.user,cycle]));
+}
+function _incidentDraftStatus(message) {
+  S._incidentDraftError=message;
+  var status=document.getElementById('incident-draft-status');
+  if (status) status.textContent=message||'Brouillon gardé sur ce téléphone ; il n’est pas encore envoyé.';
 }
 function _saveIncidentDraft() {
   if (!S || !S.fin) return;
-  lsSet(_incidentDraftKey(), {
+  var key=_incidentDraftKey();
+  var draft={
     date:String(S.fin.date||''), id:String(S.fin.id||''), type:String(S.fin.type||''),
     grav:String(S.fin.grav||''), desc:String(S.fin.desc||''), act:String(S.fin.act||''),
     clos:String(S.fin.clos||'')
-  });
+  };
+  try {
+    if (!key) throw new Error('Cycle ou classeur non confirmé');
+    var raw=JSON.stringify(draft);
+    localStorage.setItem(key,raw);
+    if (localStorage.getItem(key)!==raw) throw new Error('Brouillon non confirmé');
+    if (S._incidentDraftDiscardKey===key) S._incidentDraftDiscardKey='';
+    _incidentDraftStatus('');
+  } catch (error) {
+    console.error('[incident] brouillon local non enregistré',error);
+    _incidentDraftStatus('Brouillon non enregistré sur ce téléphone. Gardez cette page ouverte.');
+  }
 }
 function _clearIncidentDraft() {
-  try { localStorage.removeItem('boanr_'+_incidentDraftKey()); } catch(e) {}
+  var key=_incidentDraftKey();
+  if (!key) return;
+  try {
+    localStorage.removeItem(key);
+    if (localStorage.getItem(key)!==null) throw new Error('Brouillon encore présent');
+    S._incidentDraftError='';
+    if (S._incidentDraftDiscardKey===key) S._incidentDraftDiscardKey='';
+  } catch (error) {
+    console.error('[incident] suppression du brouillon impossible',error);
+    S._incidentDraftError='Ancien brouillon non supprimé ; vérifiez-le avant une nouvelle saisie.';
+    S._incidentDraftDiscardKey=key;
+  }
 }
 function _restoreIncidentDraft() {
-  if (!S || !S.fin || S.fin.desc || S.fin.act) return;
-  var draft=lsGet(_incidentDraftKey());
-  if (!draft || typeof draft!=='object') return;
-  Object.keys(draft).forEach(function(key) {
-    if (Object.prototype.hasOwnProperty.call(S.fin,key)) S.fin[key]=draft[key];
-  });
+  if (!S || !S.fin) return;
+  var key=_incidentDraftKey();
+  if (S._incidentDraftForm===S.fin && S._incidentDraftScope===key) return;
+  S._incidentDraftForm=S.fin;
+  S._incidentDraftScope=key;
+  if (!key || S._incidentDraftDiscardKey===key || S.fin.id || S.fin.type || S.fin.desc || S.fin.act) return;
+  try {
+    var raw=localStorage.getItem(key),draft=raw?JSON.parse(raw):null;
+    if (!draft) {
+      var oldKey='boanr_incident_draft_'+String(S.user)+'_'+String(CYCLE.dateDebut||'unknown');
+      if (localStorage.getItem(oldKey)!==null) {
+        _incidentDraftStatus('Ancien brouillon conservé sur ce téléphone ; demandez à la direction de le vérifier.');
+      }
+      return;
+    }
+    var fields=['date','id','type','grav','desc','act','clos'];
+    if (typeof draft!=='object' || Array.isArray(draft)
+      || fields.some(function(field){return typeof draft[field]!=='string';})) throw new Error('Brouillon invalide');
+    fields.forEach(function(field){S.fin[field]=draft[field];});
+  } catch (error) {
+    console.error('[incident] lecture du brouillon impossible',error);
+    _incidentDraftStatus('Brouillon local inaccessible ou invalide ; vérifiez avant de poursuivre.');
+  }
 }
 function _incidentDraftInput(field,value) {
-  if (!S || !S.fin || ['date','type','grav','desc','act','clos'].indexOf(field)<0) return;
+  if (!S || !S.fin || ['date','id','type','grav','desc','act','clos'].indexOf(field)<0) return;
   S.fin[field]=String(value||'');
   _saveIncidentDraft();
 }
@@ -5571,9 +5618,20 @@ function _offlineWrites() {
   var writes = lsGet('offline_writes');
   return Array.isArray(writes) ? writes : [];
 }
+function _offlineWritesForMutation() {
+  var raw=localStorage.getItem('boanr_offline_writes');
+  if (raw===null) return [];
+  var writes=JSON.parse(raw);
+  if (!Array.isArray(writes) || writes.some(function(item){
+    return !item || typeof item!=='object' || Array.isArray(item) || typeof item.id!=='string' || !item.id;
+  })) throw new Error('File locale invalide');
+  return writes;
+}
 function _persistOfflineWrites(writes) {
   try {
-    localStorage.setItem('boanr_offline_writes', JSON.stringify(writes));
+    var raw=JSON.stringify(writes);
+    localStorage.setItem('boanr_offline_writes', raw);
+    if (localStorage.getItem('boanr_offline_writes')!==raw) throw new Error('Sauvegarde non confirmée');
     return true;
   } catch(e) {
     S._lsQuotaError = true;
@@ -5590,7 +5648,12 @@ function _offlineCycleKey() {
   catch (error) { return ''; }
 }
 function _enqueueOfflineWrite(sid, range, vals, targetLine) {
-  var writes = _offlineWrites();
+  var writes;
+  try { writes=_offlineWritesForMutation(); }
+  catch (error) {
+    console.error('[offline-write] file locale illisible; aucune modification',error);
+    return null;
+  }
   var item = {
     id: Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),
     sid: sid, range: range, vals: vals.slice(), targetLine: targetLine || null,
@@ -5601,8 +5664,13 @@ function _enqueueOfflineWrite(sid, range, vals, targetLine) {
   return _persistOfflineWrites(writes) ? item : null;
 }
 function _removeOfflineWrite(id) {
-  var writes = _offlineWrites().filter(function(item){return item.id!==id;});
-  _persistOfflineWrites(writes);
+  try {
+    var writes = _offlineWritesForMutation().filter(function(item){return item.id!==id;});
+    return _persistOfflineWrites(writes);
+  } catch (error) {
+    console.error('[offline-write] file locale illisible; suppression impossible',error);
+    return false;
+  }
 }
 function _columnName(index) {
   var name = '';
@@ -5659,7 +5727,8 @@ function _sendOfflineTableWrite(item) {
       status:result&&result.status,retryable:!!(result&&result.retryable),
       requiresReview:!!(result&&result.requiresReview),missingSheet:!!(result&&result.missingSheet)
     };
-    _removeOfflineWrite(item.id);
+    if (!_removeOfflineWrite(item.id)) return {ok:false,requiresReview:true,
+      error:'Écriture confirmée dans Sheets, mais file locale impossible à actualiser ; vérification nécessaire'};
     _clearSheetReadCache();
     return {ok:true,duplicate:!!result.duplicate,row:result.row};
   }).catch(function(error){
@@ -5675,7 +5744,7 @@ function appendRow(sid, range, vals) {
   var sheetName = range.split('!')[0];
   if (sheetName==='Stock_Nourriture' && vals[6]==='INVENTAIRE_SOIR') {
     var inventoryWrite=_enqueueOfflineWrite(sid,range,vals,null);
-    if (!inventoryWrite) return Promise.resolve({ok:false,err:'Impossible de conserver le relevé sur ce téléphone'});
+    if (!inventoryWrite) return Promise.resolve({ok:false,err:'File locale inaccessible ou invalide ; conservez les données et contactez la direction'});
     if (!ONLINE) return Promise.resolve(_offlinePendingResult(inventoryWrite,'appareil hors ligne'));
     return _sessionReady().then(function(ready){
       if (!ready) return _offlinePendingResult(inventoryWrite,'session indisponible');
@@ -5719,7 +5788,7 @@ function appendRow(sid, range, vals) {
 
   function queueWithoutTarget(error) {
     var item = _enqueueOfflineWrite(sid, range, vals, null);
-    return item ? _offlinePendingResult(item, error) : {ok:false,err:'Impossible de conserver la saisie hors ligne; libérez de l’espace local et réessayez'};
+    return item ? _offlinePendingResult(item, error) : {ok:false,err:'File locale inaccessible ou invalide ; conservez les données et contactez la direction'};
   }
   function createMissingSheet(error) {
     var message = String(error||'');
@@ -5749,7 +5818,7 @@ function appendRow(sid, range, vals) {
         });
       }
       var item = _enqueueOfflineWrite(sid,range,vals,null);
-      if (!item) return {ok:false,err:'Impossible de sécuriser la saisie localement; libérez de l’espace et réessayez'};
+      if (!item) return {ok:false,err:'File locale inaccessible ou invalide ; conservez les données et contactez la direction'};
       return _sendOfflineTableWrite(item).then(function(writeResult){
         if (writeResult.ok) return writeResult;
         if (writeResult.missingSheet) {
@@ -7282,6 +7351,15 @@ function _feedPriceValidationError(form) {
   return '';
 }
 
+function _incidentKpiResult(incident, kpi) {
+  if (!kpi || !kpi.ok) {
+    return {ok:true,pending:!!incident.pending,
+      err:[incident.err,'Incident enregistré ou conservé ; indicateur KPI non confirmé'+(kpi&&kpi.err?': '+kpi.err:'')].filter(Boolean).join(' ; ')};
+  }
+  return {ok:true,pending:!!(incident.pending||kpi.pending),
+    err:[incident.err,kpi.err].filter(Boolean).join(' ; ')};
+}
+
 function _saleValidationError(form) {
   var date=normalizeCycleDate(form.date);
   if (!date) return 'Saisir une date de vente valide';
@@ -7671,7 +7749,15 @@ function _submitActual(type) {
   } else if(type==='inc'){
     var f=S.fin; var td=isoToFr(f.date);
     p=writeAll([SID.gerant,SID.fondateur],'Incidents!A:G',[td,f.id,f.type,f.grav,f.desc,f.act,f.clos])
-    .then(function(res){if(res.ok&&parseInt(f.grav)>=2)return kpiAppend([td,'','','','','','','',1,'','Incident G'+f.grav]);return res;});
+    .then(function(res){
+      if (!res.ok||parseInt(f.grav)<2) return res;
+      return kpiAppend([td,'','','','','','','',1,'','Incident G'+f.grav]).then(function(kpi){
+        return _incidentKpiResult(res,kpi);
+      },function(error){
+        console.error('[incident] KPI non confirmé',error);
+        return _incidentKpiResult(res,{ok:false,err:error&&error.message||'Erreur KPI'});
+      });
+    });
   } else if(type==='pesee'){
     var f=S.fp; var td=isoToFr(f.date);
     var reference = _peseeReference(f.id,f.date,LIVE.pesees);
@@ -8753,6 +8839,7 @@ function yn(val,k,obj){
 // Met à jour OUI/NON sans reconstruire tout le DOM (évite la disparition du clavier)
 function ynPick(cid, obj, k, val) {
   if (S[obj]) S[obj][k] = val;
+  if (obj==='fin' && k==='clos') _saveIncidentDraft();
   var c = document.getElementById(cid);
   if (c) {
     var bs = c.querySelectorAll('.rb');
@@ -14167,21 +14254,22 @@ function viewSaisie(){
     form='<div class="card">'+prog
       +(_incCount>0?'<div class="al al-o" style="margin-bottom:8px">'+_incCount+' incident(s) saisi(s) aujourd\'hui — vous pouvez en ajouter un autre</div>':'')
       +'<div class="frow">'
-      +fl('Date','<input type="date" value="'+f.date+'" oninput="_incidentDraftInput(\'date\',this.value)">',f.date)
-      +beteDropdown(f.id, 'S.fin.id', '', [])
+      +fl('Date','<input type="date" value="'+_escHtml(f.date)+'" oninput="_incidentDraftInput(\'date\',this.value)">',f.date)
+      +beteDropdown(f.id, 'S.fin.id', '_incidentDraftInput(\'id\',this.value)', [])
       +'<div style="font-size:10px;color:#88aa88;margin-top:-10px;margin-bottom:4px">Optionnel — laisser vide si non lié à une bête</div>'
       +'</div>'
-      +fl('Type incident *','<input placeholder=" " value="'+f.type+'" oninput="_incidentDraftInput(\'type\',this.value)">',f.type)
+      +fl('Type incident *','<input placeholder=" " value="'+_escHtml(f.type)+'" oninput="_incidentDraftInput(\'type\',this.value)">',f.type)
       +'<div class="fg"><label>Gravité</label><div class="rg">'
-      +'<div class="rb '+(f.grav==='1'?'on':'')+'" onclick="S.fin.grav=\'1\';r()">1 Mineur</div>'
-      +'<div class="rb '+(f.grav==='2'?'on':'')+'" onclick="S.fin.grav=\'2\';r()">2 Important</div>'
-      +'<div class="rb '+(f.grav==='3'?'on':'')+'" onclick="S.fin.grav=\'3\';r()">3 URGENCE</div>'
+      +'<div class="rb '+(f.grav==='1'?'on':'')+'" onclick="_incidentDraftInput(\'grav\',\'1\');r()">1 Mineur</div>'
+      +'<div class="rb '+(f.grav==='2'?'on':'')+'" onclick="_incidentDraftInput(\'grav\',\'2\');r()">2 Important</div>'
+      +'<div class="rb '+(f.grav==='3'?'on':'')+'" onclick="_incidentDraftInput(\'grav\',\'3\');r()">3 URGENCE</div>'
       +'</div></div>'
       +(f.grav==='3'?'<div class="al al-r">URGENCE — Appeler la direction immediatement</div>':'')
       +(f.grav==='2'?'<div class="al al-o">Important — Prévenir la direction aujourd\'hui</div>':'')
-      +fl('Description *','<textarea rows="2" placeholder=" " oninput="_incidentDraftInput(\'desc\',this.value)">'+f.desc+'</textarea>',f.desc)
-      +fl('Action effectuée','<textarea rows="2" placeholder=" " oninput="_incidentDraftInput(\'act\',this.value)">'+f.act+'</textarea>',f.act)
+      +fl('Description *','<textarea rows="2" placeholder=" " oninput="_incidentDraftInput(\'desc\',this.value)">'+_escHtml(f.desc)+'</textarea>',f.desc)
+      +fl('Action effectuée','<textarea rows="2" placeholder=" " oninput="_incidentDraftInput(\'act\',this.value)">'+_escHtml(f.act)+'</textarea>',f.act)
       +'<div class="fg"><label>Clôturée ?</label>'+yn(f.clos,'clos','fin')+'</div>'
+      +'<div id="incident-draft-status" role="status" style="font-size:12px;color:#c8a06a">'+_escHtml(S._incidentDraftError||'Brouillon gardé sur ce téléphone après modification ; il n’est pas encore envoyé.')+'</div>'
       +'<button '+(S.sending?'disabled':'')+' onclick="doSubmit(\'inc\')">Enregistrer</button>'+msgHtml()+'</div>'
       +(LIVE.loaded ? (function(){
         var ci = S._closeInc;
