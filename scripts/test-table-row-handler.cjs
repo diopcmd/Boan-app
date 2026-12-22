@@ -16,20 +16,30 @@ const sheetWriter=require('../api/parcours-sheet-writer.cjs');
 const treasuryLedger=require('../services/treasury-ledger.js');
 
 async function main() {
+  function waitWithTimeout(promise,message) {
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error(message)),3000);
+      promise.then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});
+    });
+  }
+
   const secret='fixture-handler-session-secret-longer-than-thirty-two-characters';
   const env={SESSION_SECRET:secret,SA_PRIVATE_KEY:'fixture-key',SA_CLIENT_EMAIL:'fixture@example.invalid',
     SID_FONDATEUR:'F',SID_GERANT:'G',SID_RGA:'R',SID_FALLOU:'C',
     UPSTASH_REDIS_REST_URL:'https://redis.example.invalid',UPSTASH_REDIS_REST_TOKEN:'fixture-token'};
-  const redis=new Map(),sheets={F:{Incidents:[],Contacts_Refs:[]},G:{Incidents:[],Contacts_Refs:[]}};
+  const redis=new Map(),queues=new Map(),queueTickets=new Set(),
+    sheets={F:{Incidents:[],Contacts_Refs:[]},G:{Incidents:[],Contacts_Refs:[]}};
   const cycles={F:Array(19).fill(''),G:Array(19).fill('')};
   cycles.F[0]=cycles.G[0]='2026-10-01';cycles.F[18]=cycles.G[18]='1';
-  let writes=0,loseNextResponse=false,loseNextConfigResponse=false,tamperNextConfigWrite=false,lastConfigRanges=[],
-    holdNextClear=false,clearStartedResolve=null,clearGatePromise=null;
+  let writes=0,configWrites=0,loseNextResponse=false,loseNextConfigResponse=false,tamperNextConfigWrite=false,lastConfigRanges=[],
+    holdNextClear=false,clearStartedResolve=null,clearGatePromise=null,holdNextConfigWrite=false,
+    configWriteStartedResolve=null,configWriteGatePromise=null,waitForConfigQueueWait=false,configQueueWaitResolve=null;
   const source=fs.readFileSync(path.join(__dirname,'..','api','sheets.js'),'utf8')
     .replace(/^import .*;\r?\n/gm,'').replace('export default async function handler','async function handler');
   const context=vm.createContext({
     Buffer,createSign:()=>({update(){},sign(){return 'fixture-signature';}}),
     createHmac:crypto.createHmac,timingSafeEqual:crypto.timingSafeEqual,randomUUID:crypto.randomUUID,
+    setTimeout:setTimeout,
     isAllowedOrigin:()=>true,process:{env},projectionModule:projection,commercialHistory:commercialHistory,
     idempotencyModule:idempotency,financialLockModule:financialLock,quarantineModule:quarantine,
     deathReportModule:deathReport,tableRowWriteModule:tableRowWrite,sheetWriterModule:sheetWriter,
@@ -39,15 +49,55 @@ async function main() {
       if (String(url).includes('redis.example.invalid')) {
         const command=JSON.parse(request.body),name=command[0],key=command[1];
         let result=null;
-        if (name==='SET') {if (command.indexOf('NX')<0||!redis.has(key)) {redis.set(key,command[2]);result='OK';}}
+        if (name==='SET') {
+          if (command.indexOf('NX')<0||!redis.has(key)) {redis.set(key,command[2]);result='OK';}
+        }
         else if (name==='GET') result=redis.get(key)||null;
         else if (name==='EVAL') {
-          const target=command[3];
-          if (redis.get(target)===command[4]) {
-            if (command[1].indexOf("'DEL'")>=0) redis.delete(target);
-            else redis.set(target,command[5]);
-            result=1;
-          } else result=0;
+          const script=command[1],queueKey=command[3];
+          if (script.indexOf('BOAN_CONFIG_QUEUE_ENQUEUE')>=0) {
+            const queue=queues.get(queueKey)||[];
+            queue.push(command[5]);queues.set(queueKey,queue);queueTickets.add(command[4]);result=queue.length;
+          } else if (script.indexOf('BOAN_CONFIG_QUEUE_ACQUIRE')>=0) {
+            const leaseKey=command[4],ticketKey=command[5],ticket=command[6];
+            const queue=queues.get(queueKey)||[],head=queue[0]||'';
+            const owner=redis.get(leaseKey);
+            if (head===ticket&&queueTickets.has(ticketKey)) {
+              if (owner===ticket) result=1;
+              else if (!owner) {redis.set(leaseKey,ticket);result=1;}
+              else result=0;
+            } else if (!owner&&head&&!queueTickets.has(queueKey+':ticket:'+head)) {
+              queue.shift();
+              result=0;
+            } else result=0;
+            if (waitForConfigQueueWait&&result===0&&head!==ticket) {
+              waitForConfigQueueWait=false;
+              configQueueWaitResolve();
+            }
+          } else if (script.indexOf('BOAN_CONFIG_QUEUE_RELEASE')>=0) {
+            const leaseKey=command[4],ticketKey=command[5],ticket=command[6];
+            const queue=queues.get(queueKey)||[];
+            if (redis.get(leaseKey)===ticket&&queue[0]===ticket) {
+              queue.shift();redis.delete(leaseKey);queueTickets.delete(ticketKey);result=1;
+            } else result=0;
+          } else if (script.indexOf('BOAN_CONFIG_QUEUE_CANCEL')>=0) {
+            const leaseKey=command[4],ticketKey=command[5],ticket=command[6];
+            const queue=queues.get(queueKey)||[];
+            if (redis.get(leaseKey)===ticket) result=0;
+            else {
+              const index=queue.indexOf(ticket);
+              if (index>=0) queue.splice(index,1);
+              queueTickets.delete(ticketKey);
+              result=1;
+            }
+          } else {
+            const target=command[3];
+            if (redis.get(target)===command[4]) {
+              if (command[1].indexOf("'DEL'")>=0) redis.delete(target);
+              else redis.set(target,command[5]);
+              result=1;
+            } else result=0;
+          }
         }
         return {ok:true,json:async()=>({result:result})};
       }
@@ -55,11 +105,23 @@ async function main() {
       if (String(url).includes('/values:batchUpdate')) {
         const updates=JSON.parse(request.body).data||[];
         if (updates.some(update=>String(update.range).startsWith('Config_App!'))) {
+          configWrites++;
           lastConfigRanges=updates.map(update=>update.range);
+          if (holdNextConfigWrite) {
+            holdNextConfigWrite=false;
+            configWriteStartedResolve();
+            await configWriteGatePromise;
+          }
         }
         updates.forEach(update=>{
           const target=String(update.range||'').split('!')[0];
-          if (target==='Config_Cycle') cycles[decodeURIComponent(String(url).match(/spreadsheets\/([^/]+)/)[1])]=update.values[0];
+          if (target==='Config_Cycle') {
+            const workbook=decodeURIComponent(String(url).match(/spreadsheets\/([^/]+)/)[1]);
+            const column=/^Config_Cycle!([A-Z]+)1$/.exec(update.range);
+            assert.ok(column,'Unexpected simulated cycle range: '+update.range);
+            const start=column[1].split('').reduce((value,letter)=>value*26+letter.charCodeAt(0)-64,0)-1;
+            update.values[0].forEach((value,index)=>{cycles[workbook][start+index]=value;});
+          }
           if (target==='Config_App') {
             const workbook=sheets[decodeURIComponent(String(url).match(/spreadsheets\/([^/]+)/)[1])];
             const matchRow=/^Config_App!A(\d+):B\1$/.exec(update.range);
@@ -172,17 +234,34 @@ async function main() {
   const syncBody={action:'syncConfigApp',range:'Config_App!A:B',values:[['known','"new"']],
     expectedConfigApp:configBefore,baselineConfigApp:configBefore,baselineLocalConfigApp:[['known','"old"']]};
   assert.equal((await callAction('gerant',syncBody)).status,403);
-  assert.equal((await callAction('fondateur',syncBody)).status,200,'A matching snapshot can update the configuration');
+  const firstConfigResult=await callAction('fondateur',syncBody);
+  assert.equal(firstConfigResult.status,200,JSON.stringify(firstConfigResult.body));
   assert.equal(sheets.F.Config_App[0][1],'"new"');
   assert.equal(sheets.F.Config_App[1][1],'"preserved"','Unknown configuration keys are preserved');
   assert.deepEqual(lastConfigRanges,['Config_App!A1:B1'],'Unrelated rows are not rewritten');
-  assert.equal((await callAction('fondateur',syncBody)).status,409,'A stale snapshot cannot overwrite a concurrent change');
+  assert.equal((await callAction('fondateur',syncBody)).status,200,
+    'A stale snapshot can confirm an already applied change without rewriting');
   const configAfter=sheets.F.Config_App.map(row=>row.slice());
   loseNextConfigResponse=true;
   const interrupted={...syncBody,values:[['known','"later"']],expectedConfigApp:configAfter,
     baselineConfigApp:configAfter,baselineLocalConfigApp:[['known','"new"']]};
   assert.equal((await callAction('fondateur',interrupted)).status,503,'A lost response is not reported as success');
-  assert.equal((await callAction('fondateur',interrupted)).status,409,'A lost response does not permit a stale retry');
+  const writesAfterConfigLoss=configWrites;
+  sheets.F.Config_App[1][1]='"other-device"';
+  const recovered=await callAction('fondateur',interrupted);
+  assert.equal(recovered.status,200,
+    'A lost response can be confirmed without rewriting its already applied value');
+  assert.equal(configWrites,writesAfterConfigLoss,'Confirming a lost response does not write again');
+  assert.equal(sheets.F.Config_App[1][1],'"other-device"','A separate change is preserved during confirmation');
+  assert.deepEqual(JSON.parse(JSON.stringify(recovered.body.configRows)),
+    [['known','"later"'],['custom','"other-device"']],'Confirmation returns the current server values');
+  assert.deepEqual(JSON.parse(JSON.stringify(recovered.body.baselineRows)),
+    [['known','"later"'],['custom','"other-device"']],'Confirmation returns the latest server baseline');
+  assert.equal(sheets.F.Config_App[0][1],'"later"');
+  sheets.F.Config_App[0][1]='"newer"';
+  assert.equal((await callAction('fondateur',interrupted)).status,200,
+    'A later received retry wins even if its local snapshot is stale');
+  assert.equal(sheets.F.Config_App[0][1],'"later"');
   assert.equal((await callAction('fondateur',{...interrupted,
     expectedConfigApp:sheets.F.Config_App.map(row=>row.slice())})).status,200,'A fresh read allows safe confirmation');
   const baseline=[['objectif','100'],['ration','"ancienne"']];
@@ -195,17 +274,48 @@ async function main() {
   assert.equal(sheets.F.Config_App[0][1],120,'The other device’s objective remains unchanged');
   assert.equal(sheets.F.Config_App[1][1],'"nouvelle"');
   assert.deepEqual(JSON.parse(JSON.stringify(merged.body.baselineRows)),
-    [['objectif','100'],['ration','"nouvelle"']],'A skipped stale value must not advance its baseline');
+    [['objectif',120],['ration','"nouvelle"']],'A merged response refreshes the remote baseline');
   const afterMerge=sheets.F.Config_App.map(row=>row.slice());
   assert.equal((await callAction('fondateur',{action:'syncConfigApp',range:'Config_App!A:B',
     values:[['objectif','130'],['ration','"nouvelle"']],expectedConfigApp:afterMerge,
-    baselineConfigApp:merged.body.baselineRows,baselineLocalConfigApp:[['objectif','100'],['ration','"nouvelle"']]})).status,409,
-    'Editing the previously skipped stale value still detects the conflict');
-  assert.deepEqual(sheets.F.Config_App,afterMerge,'A conflicting setting causes no partial update');
+    baselineConfigApp:merged.body.baselineRows,baselineLocalConfigApp:[['objectif','100'],['ration','"nouvelle"']]})).status,200,
+    'A later save overwrites a same-key change from another device');
+  assert.equal(sheets.F.Config_App[0][1],'130');
+  assert.equal(sheets.F.Config_App[1][1],'"nouvelle"');
   const sameValue=await callAction('fondateur',{action:'syncConfigApp',range:'Config_App!A:B',
-    values:[['objectif','120'],['ration','"nouvelle"']],expectedConfigApp:afterMerge,
+    values:[['objectif','130'],['ration','"nouvelle"']],expectedConfigApp:afterMerge,
     baselineConfigApp:merged.body.baselineRows,baselineLocalConfigApp:[['objectif','100'],['ration','"nouvelle"']]});
   assert.equal(sameValue.status,200,'An independently selected identical value can be confirmed');
+  assert.equal(sheets.F.Config_App[0][1],'130');
+
+  const concurrentBase=[['concurrent','"base"']];
+  sheets.F.Config_App=concurrentBase.map(row=>row.slice());
+  let releaseConfigWrite;
+  const configWriteStarted=new Promise(resolve=>{configWriteStartedResolve=resolve;});
+  configWriteGatePromise=new Promise(resolve=>{releaseConfigWrite=resolve;});
+  holdNextConfigWrite=true;
+  const firstConfigWrite=callAction('fondateur',{action:'syncConfigApp',range:'Config_App!A:B',
+    values:[['concurrent','"first"']],expectedConfigApp:concurrentBase,baselineConfigApp:concurrentBase,
+    baselineLocalConfigApp:concurrentBase});
+  await configWriteStarted;
+  const secondQueued=new Promise(resolve=>{configQueueWaitResolve=resolve;});
+  waitForConfigQueueWait=true;
+  const secondConfigWrite=callAction('fondateur',{action:'syncConfigApp',range:'Config_App!A:B',
+    values:[['concurrent','"second"']],expectedConfigApp:concurrentBase,baselineConfigApp:concurrentBase,
+    baselineLocalConfigApp:concurrentBase});
+  await waitWithTimeout(secondQueued,'The second Config_App write did not enter the queue');
+  const thirdQueued=new Promise(resolve=>{configQueueWaitResolve=resolve;});
+  waitForConfigQueueWait=true;
+  const lastConfigWrite=callAction('fondateur',{action:'syncConfigApp',range:'Config_App!A:B',
+    values:[['concurrent','"last"']],expectedConfigApp:concurrentBase,baselineConfigApp:concurrentBase,
+    baselineLocalConfigApp:concurrentBase});
+  await waitWithTimeout(thirdQueued,'The third Config_App write did not enter the queue');
+  releaseConfigWrite();
+  const concurrentResults=await Promise.all([firstConfigWrite,secondConfigWrite,lastConfigWrite]);
+  assert.deepEqual(concurrentResults.map(result=>result.status),[200,200,200],
+    'Concurrent Config_App saves wait in order instead of being dropped');
+  assert.equal(sheets.F.Config_App[0][1],'"last"',
+    'The last received same-key save is applied after the earlier writer releases the lock');
   const shared=[['gmqCible','1'],['poidsCible','400']];
   sheets.F.Config_App=shared.map(row=>row.slice());
   const rgaSync={action:'syncConfigApp',range:'Config_App!A:B',values:[['gmqCible','2'],['poidsCible','400']],
@@ -218,6 +328,26 @@ async function main() {
   assert.equal(founderMerge.status,200,'The Founder’s independent change merges after an RGA update');
   assert.equal(sheets.F.Config_App[0][1],'2');
   assert.equal(sheets.F.Config_App[1][1],'450');
+  sheets.F.Config_App=[['objectifPrix','2400'],['prixAlim','200'],['dureeMois','9']];
+  cycles.F[6]=2100;cycles.F[12]=30;cycles.F[15]=8;cycles.F[17]=100;
+  const projectPrice={action:'batchUpdateValues',expectedCycle:'2026-10-01#1',
+    expectedCycleConfig:{objectifPrix:'2400'},data:[{range:'Config_Cycle!G1',values:[[2400]]}]};
+  assert.equal((await callAction('rga',projectPrice)).status,200,'RGA projects an objective to its permitted workbook');
+  assert.equal(cycles.F[6],2400);
+  assert.equal(cycles.F[12],30);
+  assert.equal(cycles.F[15],8);
+  assert.equal(cycles.F[17],100,'A targeted projection preserves independent settings');
+  sheets.F.Config_App[0][1]='2500';
+  assert.equal((await callAction('fondateur',projectPrice)).status,409,'A stale projection cannot overwrite a newer objective');
+  assert.equal(cycles.F[6],2400);
+  assert.equal((await callAction('fondateur',{...projectPrice,expectedCycle:'2026-10-02#1'})).status,409,
+    'A projection cannot affect another cycle');
+  assert.equal((await callAction('fondateur',{...projectPrice,
+    expectedCycleConfig:{objectifPrix:'2500'}})).status,400,'The reference must describe the actual projected value');
+  assert.equal((await callAction('fondateur',{action:'batchUpdateValues',expectedCycle:'2026-10-01#1',
+    expectedCycleConfig:{},data:[{range:'Config_Cycle!M1',values:[[14]]}]})).status,200);
+  assert.equal(cycles.F[12],14);
+  assert.equal(cycles.F[6],2400,'Updating weighing frequency does not republish a stale objective');
   sheets.F.Config_App=[['known','a'],['known','b']];
   assert.equal((await callAction('fondateur',{...syncBody,expectedConfigApp:sheets.F.Config_App})).status,400,
     'Duplicate configuration keys require explicit review');
@@ -325,5 +455,5 @@ async function main() {
     'The final Config_App write releases the transition lock');
 }
 
-main().then(()=>console.log('PASS: protected Sheets handler row allocation, cycle transition gating and recovery'))
+main().then(()=>console.log('PASS: ordered Config_App writes, protected table allocation, cycle transition gating and recovery'))
   .catch(error=>{console.error(error);process.exitCode=1;});

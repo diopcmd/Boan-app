@@ -233,6 +233,17 @@ function createSheetsIdempotencyStore() {
   });
 }
 
+async function finishConfigAppQueue(store,key,ticket,acquired) {
+  try {
+    const finished=acquired
+      ?await store.releaseOrdered(key,ticket)
+      :await store.cancelOrdered(key,ticket);
+    if (!finished) throw new Error('File de configuration non libérée');
+  } catch (error) {
+    console.error('[config] libération de la file Config_App impossible',error);
+  }
+}
+
 async function acquireParcoursCycleLease(sid) {
   let store;
   try {store=createSheetsIdempotencyStore();}
@@ -355,6 +366,14 @@ function cycleConfigUpdates(action,range,values,data) {
     :action==='batchUpdateValues'?(data||[]):[];
   return updates.filter(function(item){return item&&typeof item.range==='string'
     &&/^Config_Cycle![A-Z]+1(?::[A-Z]+1)?$/.test(item.range);});
+}
+
+function isConfigAppMutation(action,range,data) {
+  if (action==='syncConfigApp'||action==='updateObjectives') return true;
+  const updates=action==='batchUpdateValues'?(data||[]):[{range:range}];
+  return updates.some(function(update){
+    return update&&typeof update.range==='string'&&update.range.split('!')[0]==='Config_App';
+  });
 }
 
 function authorizeTableRowAppend(sessionPayload,sid,range,values) {
@@ -722,6 +741,7 @@ export default async function handler(req, res) {
 
   let { action, sid, range, values, data, requests, updates, events } = req.body || {};
   const configAppSync=action==='syncConfigApp';
+  const configAppMutation=isConfigAppMutation(action,range,data);
   let configObjectiveUpdates=null;
   if (configAppSync) {
     if (['fondateur','rga'].indexOf(normalizeRole(sessionPayload.role))<0||String(sid)!==String(process.env.SID_FONDATEUR)
@@ -773,13 +793,31 @@ export default async function handler(req, res) {
     return res.status(403).json({ok:false,error:'Les tableaux formatés doivent passer par l’allocation serveur'});
   }
 
+  let configAppQueueStore=null,configAppQueueKey=null,configAppQueueTicket=null,configAppQueueAcquired=false;
+  if (configAppMutation) {
+    try {
+      configAppQueueStore=createSheetsIdempotencyStore();
+      configAppQueueKey='boanr:config-app:queue:'+encodeURIComponent(process.env.SID_FONDATEUR||'');
+      configAppQueueTicket='config:'+randomUUID();
+      if (!await configAppQueueStore.enqueueOrdered(configAppQueueKey,configAppQueueTicket,600,180)) {
+        return res.status(503).json({ok:false,error:'File de configuration indisponible; aucune écriture effectuée'});
+      }
+    } catch (error) {
+      return res.status(503).json({ok:false,error:'File de configuration indisponible; aucune écriture effectuée'});
+    }
+  }
+
   let token;
   try {
     token = await getGoogleToken();
   } catch (e) {
+    if (configAppQueueTicket) await finishConfigAppQueue(configAppQueueStore,configAppQueueKey,configAppQueueTicket,false);
     return res.status(502).json({ error: 'Service Google indisponible' });
   }
-  if (!token) return res.status(502).json({ error: 'Service Google indisponible' });
+  if (!token) {
+    if (configAppQueueTicket) await finishConfigAppQueue(configAppQueueStore,configAppQueueKey,configAppQueueTicket,false);
+    return res.status(502).json({ error: 'Service Google indisponible' });
+  }
 
   // ⚠️ Encoder UNIQUEMENT le nom de la feuille, pas la plage A1
   // encodeURIComponent(':') = '%3A' → Sheets API rejette avec "unable to parse range"
@@ -873,6 +911,46 @@ export default async function handler(req, res) {
       try {currentRows=await readInternalSheetRows(sid,'Config_Cycle!A1:S1',headers);}
       catch (error) {return res.status(502).json({ok:false,error:'Configuration du cycle impossible à vérifier; aucune écriture effectuée'});}
       const current=currentRows[0]||[];
+      if (req.body.expectedCycle!==undefined) {
+        const currentCycle=projectionModule.normalizeSheetDay(current[0])+'#'+Number(current[18]||1);
+        if (!/^\d{4}-\d{2}-\d{2}#[1-9]\d{0,5}$/.test(String(req.body.expectedCycle))
+          ||req.body.expectedCycle!==currentCycle) {
+          return res.status(409).json({ok:false,error:'Cycle modifié; aucune écriture effectuée'});
+        }
+      }
+      if (req.body.expectedCycleConfig!==undefined) {
+        const expectedConfig=req.body.expectedCycleConfig;
+        const projectedKeys={G:'objectifPrix',P:'dureeMois',R:'prixAlim'};
+        if (typeof req.body.expectedCycle!=='string'||!expectedConfig||typeof expectedConfig!=='object'||Array.isArray(expectedConfig)
+          ||configUpdates.some(function(update){
+            return !/^Config_Cycle![GMPQR]1$/.test(update.range)
+              ||!Array.isArray(update.values)||update.values.length!==1||!Array.isArray(update.values[0])
+              ||update.values[0].length!==1;
+          })
+          ||Object.keys(expectedConfig).some(function(key){
+            return ['objectifPrix','dureeMois','prixAlim'].indexOf(key)<0||typeof expectedConfig[key]!=='string';
+          })) return res.status(400).json({ok:false,error:'Référence du cycle invalide'});
+        const projected=configUpdates.filter(function(update){
+          return /^Config_Cycle![GPR]1$/.test(update.range);
+        });
+        if (projected.some(function(update){
+          const key=projectedKeys[update.range.split('!')[1][0]];
+          return !Array.isArray(update.values)||update.values.length!==1||!Array.isArray(update.values[0])
+            ||update.values[0].length!==1||!Object.prototype.hasOwnProperty.call(expectedConfig,key)
+            ||!configAppValuesEqual(expectedConfig[key],JSON.stringify(update.values[0][0]));
+        })||Object.keys(expectedConfig).length!==projected.length) {
+          return res.status(400).json({ok:false,error:'Référence du cycle invalide'});
+        }
+        if (projected.length) {
+          let appRows;
+          try {appRows=await readConfigAppRows(process.env.SID_FONDATEUR,headers);}
+          catch (error) {return res.status(502).json({ok:false,error:'Configuration impossible à vérifier; aucune écriture effectuée'});}
+          const app=new Map(appRows.map(function(row){return [row[0],row[1]];}));
+          if (Object.keys(expectedConfig).some(function(key){
+            return !app.has(key)||!configAppValuesEqual(app.get(key),expectedConfig[key]);
+          })) return res.status(409).json({ok:false,error:'Réglage modifié ailleurs; copie du cycle non écrite'});
+        }
+      }
       let identityChanged=false,candidateCycle=current.slice();
       for (const update of configUpdates) {
         const match=/^Config_Cycle!([A-Z]+)1(?::([A-Z]+)1)?$/.exec(update.range);
@@ -1094,8 +1172,26 @@ export default async function handler(req, res) {
     if (['append','write','clear','batchUpdateValues','batchUpdateSpreadsheet','ensureCycleFicheGrid','ensureHistoryGrid',
       'appendTreasuryEvents','appendTreasuryAssignments','appendFounderSavings','updateObjectives'].indexOf(action)>=0
       &&isCycleTransitionScopedMutation(action,range,data,requests)) {
+      if (configAppQueueTicket) {
+        configAppQueueAcquired=await configAppQueueStore.acquireOrdered(configAppQueueKey,configAppQueueTicket,10000,180);
+        if (!configAppQueueAcquired) {
+          return res.status(503).json({ok:false,error:'Synchronisation Config_App occupée; réessaie sans fermer la page'});
+        }
+      }
       if (!cycleMutationLease) {
-        cycleMutationLease=await acquireParcoursCycleLease(process.env.SID_FONDATEUR);
+        if (configAppMutation) {
+          const deadline=Date.now()+10000;
+          do {
+            cycleMutationLease=await acquireParcoursCycleLease(process.env.SID_FONDATEUR);
+            if (cycleMutationLease.ok||cycleMutationLease.status!==409) break;
+            await new Promise(function(resolve){setTimeout(resolve,50);});
+          } while (Date.now()<deadline);
+          if (!cycleMutationLease.ok&&cycleMutationLease.status===409) {
+            return res.status(503).json({ok:false,error:'Configuration occupée; réessaie sans fermer la page'});
+          }
+        } else {
+          cycleMutationLease=await acquireParcoursCycleLease(process.env.SID_FONDATEUR);
+        }
         if (!cycleMutationLease.ok) return res.status(cycleMutationLease.status).json({ok:false,error:cycleMutationLease.error});
       }
       cycleTransitionStore=cycleMutationLease.store;
@@ -1119,38 +1215,34 @@ export default async function handler(req, res) {
       let existing;
       try {existing=await readConfigAppRows(sid,headers);}
       catch (error) {return res.status(502).json({ok:false,error:'Configuration existante impossible à vérifier; aucune écriture effectuée'});}
-      if (JSON.stringify(existing)!==JSON.stringify(expected)) {
-        return res.status(409).json({ok:false,error:'Configuration modifiée ailleurs; recharge avant de synchroniser'});
-      }
       function keyed(rows) {
         return new Map(rows.filter(function(row){return row[0];}).map(function(row){
           return [row[0],row.length>1?row[1]:''];
         }));
       }
-      const remote=keyed(existing),priorRemote=keyed(baseRemote),priorLocal=keyed(baseLocal);
+      const remote=keyed(existing),priorLocal=keyed(baseLocal);
+      if (req.body.cycleTransitionId&&JSON.stringify(existing)!==JSON.stringify(expected)) {
+        return res.status(409).json({ok:false,error:'Configuration modifiée pendant la transition; recharge avant de synchroniser'});
+      }
       const merged=existing.map(function(row){return row.slice();});
-      const nextBaseline=baseRemote.map(function(row){return row.slice();});
       const changed=[];
       for (const row of values) {
         const key=row[0],desired=row[1],current=remote.get(key);
-        if (priorLocal.has(key)&&priorLocal.get(key)===desired) continue;
+        const localChanged=!priorLocal.has(key)||!configAppValuesEqual(priorLocal.get(key),desired);
+        if (!req.body.cycleTransitionId&&!localChanged) continue;
         const alreadyApplied=remote.has(key)&&configAppValuesEqual(current,desired);
-        if (!alreadyApplied&&(remote.has(key)!==priorRemote.has(key)
-          ||(remote.has(key)&&!configAppValuesEqual(current,priorRemote.get(key))))) {
-          return res.status(409).json({ok:false,error:'Un réglage a été modifié sur deux appareils; compare les valeurs avant de recharger ou réessayer'});
-        }
-        const baselineIndex=nextBaseline.findIndex(function(previous){return previous[0]===key;});
-        if (baselineIndex<0) nextBaseline.push(row.slice()); else nextBaseline[baselineIndex]=row.slice();
         if (alreadyApplied) continue;
         const index=merged.findIndex(function(current){return current[0]===row[0];});
         if (index<0) merged.push(row.slice()); else merged[index]=row.slice();
         changed.push(row);
       }
-      if (merged.length>200||nextBaseline.length>200) return res.status(409).json({ok:false,error:'Config_App est pleine; aucune écriture effectuée'});
+      if (merged.length>200) return res.status(409).json({ok:false,error:'Config_App est pleine; aucune écriture effectuée'});
       configAppExpectedResult=normalizeConfigAppRows(merged);
-      configAppNextBaseline=normalizeConfigAppRows(nextBaseline);
+      configAppNextBaseline=normalizeConfigAppRows(merged);
       if (!changed.length) {
-        if (!req.body.cycleTransitionId) return res.status(200).json({ok:true,baselineRows:configAppNextBaseline});
+        if (!req.body.cycleTransitionId) return res.status(200).json({
+          ok:true,baselineRows:configAppNextBaseline,configRows:configAppExpectedResult
+        });
         const unchanged=values.find(function(row){
           return remote.has(row[0])&&configAppValuesEqual(remote.get(row[0]),row[1]);
         });
@@ -1674,7 +1766,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         ok: batchSucceeded,
         error: responseData && responseData.error && responseData.error.message,
-        ...(configAppSync&&batchSucceeded?{baselineRows:configAppNextBaseline}:{}),
+        ...(configAppSync&&batchSucceeded?{baselineRows:configAppNextBaseline,configRows:configAppExpectedResult}:{}),
       });
 
     } else if (action === 'batchUpdateSpreadsheet') {
@@ -1688,7 +1780,12 @@ export default async function handler(req, res) {
     }
   } catch (e) {
     return res.status(502).json({ error: 'Service Google indisponible' });
-  } finally {if (cycleMutationLease&&cycleMutationLease.ok) await releaseParcoursCycleLease(cycleMutationLease);}
+  } finally {
+    if (cycleMutationLease&&cycleMutationLease.ok) await releaseParcoursCycleLease(cycleMutationLease);
+    if (configAppQueueTicket) await finishConfigAppQueue(
+      configAppQueueStore,configAppQueueKey,configAppQueueTicket,configAppQueueAcquired
+    );
+  }
 }
 
 function selectRgaContact(rows) {
@@ -2095,7 +2192,8 @@ function isPeseesSuiviHeader(role, range, values) {
 function canWriteBatchRange(role, sid, sheet, range, values) {
   if(role==='fondateur') return true;
   if(role==='rga'&&String(sid)===String(process.env.SID_FONDATEUR)) {
-    if(sheet==='Config_Cycle'&&range==='Config_Cycle!A1') return true;
+    if(sheet==='Config_Cycle'&&['Config_Cycle!A1','Config_Cycle!G1','Config_Cycle!M1',
+      'Config_Cycle!P1','Config_Cycle!Q1','Config_Cycle!R1'].indexOf(range)>=0) return true;
     if(sheet==='SOP_Protocol'&&['SOP_Protocol!A1','SOP_Protocol!A3','SOP_Protocol!A5'].indexOf(range)>=0) return true;
     if(sheet==='Contacts_Refs'&&['Contacts_Refs!A1','Contacts_Refs!A3'].indexOf(range)>=0) return true;
   }

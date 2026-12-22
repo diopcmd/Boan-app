@@ -5990,6 +5990,11 @@ function _readSharedRows(range, mirrors) {
 function loadLiveData() {
   if (!S.user) return;
   if (_LIVE_LOADING) return; // évite 2 chargements Sheets simultanés (auto-refresh + submit)
+  if (!_cycleSetupPending() && !lsGet('_cycleTransitionPending') && _configAppHasLocalChanges()) {
+    LIVE.source='cache';
+    setStatusMsg('err:Actualisation suspendue : des réglages locaux ne sont pas synchronisés. Enregistre-les ou rétablis leurs valeurs avant de recharger.');
+    return Promise.resolve({ok:false,error:'Réglages locaux non synchronisés'});
+  }
   _LIVE_LOADING = true;
   var _methodRevisionOnLoad=_parcoursMethodRevision;
   LIVE.source = 'loading';
@@ -6089,6 +6094,9 @@ function loadLiveData() {
       ]); }).then(function(res) {
         var rowsBySid    = res[0] || [];
         var appRowsBySid = res[1] || [];
+        if (!_cycleSetupPending() && _configAppHasLocalChanges()) {
+          throw new Error('Réglages locaux non synchronisés');
+        }
 
         // Fusion Config_Cycle multi-SID : garder le cycle le plus récent
         var _bestRow = null;
@@ -6285,7 +6293,9 @@ function loadLiveData() {
           }
         }
         lsSet('cycle', CYCLE);
-      }).catch(function() { /* Sheets inaccessible → garder CYCLE local existant */ });
+      }).catch(function(error) {
+        if (error&&error.message==='Réglages locaux non synchronisés') throw error;
+      });
 
   return step1.then(function() {
     // ── ÉTAPE 2 — Vagues 1+2 fusionnées (parallèle, optimisé) ──
@@ -6616,10 +6626,14 @@ function loadLiveData() {
       r(); // → badge Cache affiché
     });
 
-  }).catch(function() {
+  }).catch(function(error) {
     LIVE.source = 'cache';
     _LIVE_LOADING = false;
+    if (error&&error.message==='Réglages locaux non synchronisés') {
+      setStatusMsg('err:Actualisation suspendue : des réglages locaux ne sont pas synchronisés. Enregistre-les ou rétablis leurs valeurs avant de recharger.');
+    }
     r();
+    return {ok:false,error:error&&error.message||'Actualisation impossible'};
   });
 }
 
@@ -7893,6 +7907,20 @@ function _configAppBaselineRead(sid,transitionId) {
   }
 }
 
+function _configAppHasLocalChanges() {
+  if (!S||S.page!=='app'||['fondateur','rga'].indexOf(S.user)<0||!SID.fondateur) return false;
+  var baseline=_configAppBaselineRead(SID.fondateur);
+  if (!baseline) return false;
+  var editable=['alimentTypes','feedPlanVersions','dureeMois','gmqCible','gmqWarn','poidsCible',
+    'prixAlim','objectifPrix','_mktUpdated','poidsVenteMin','tauxMortMax','coutRevientMax',
+    'margeParBeteMin','alerteSeuilTreso','numCnaas','gonogo','sopProtocol','sopResetAt'];
+  var previous={};
+  baseline.local.forEach(function(row){if (row&&editable.indexOf(row[0])>=0) previous[row[0]]=row[1];});
+  return _configAppRows().some(function(row){
+    return editable.indexOf(row[0])>=0&&Object.prototype.hasOwnProperty.call(previous,row[0])&&previous[row[0]]!==row[1];
+  });
+}
+
 function _configAppBaselineSave(sid,remote,local) {
   var key=encodeURIComponent(sid)+'_'+S.user;
   try {
@@ -7939,7 +7967,7 @@ function _syncConfigObjectives(updates) {
       if (!Array.isArray(result.baselineRows)||!_configAppBaselineSave(sid,result.baselineRows,local)) {
         return {ok:false,error:'Objectifs écrits, mais référence locale non sauvegardée. Recharge avant de continuer.'};
       }
-      return {ok:true};
+      return {ok:true,configRows:result.configRows};
     });
   }).catch(function(error){return {ok:false,error:error&&error.message||'Synchronisation des objectifs échouée'};});
 }
@@ -7995,7 +8023,7 @@ function _syncConfigAppOnce(cycleTransitionId) {
           if (!Array.isArray(writeResult.baselineRows)||!_configAppBaselineSave(sid,writeResult.baselineRows,rows)) {
             return {ok:false,error:'Configuration écrite, mais référence locale non sauvegardée. Recharge avant de continuer.'};
           }
-          return {ok:true};
+          return {ok:true,configRows:writeResult.configRows};
         });
       });
     });
@@ -8017,38 +8045,36 @@ function _syncConfigApp(cycleTransitionId) {
 }
 
 // ── SYNC CONFIG_CYCLE → SHEETS (fondateur/rga uniquement) ──
-// Écrit Config_Cycle!A1:S1 sur les classeurs autorisés au rôle actif.
-function _syncCycle() {
-  // Protection rôle : seul fondateur + RGA peuvent écrire Config_Cycle
-  if (['fondateur', 'rga'].indexOf(S.user) === -1) return Promise.resolve();
+function _syncCycle(fields) {
+  if (['fondateur', 'rga'].indexOf(S.user) === -1) return Promise.resolve({ok:false,error:'Rôle non autorisé'});
+  var columns={objectifPrix:'G',peseeFreq:'M',dureeMois:'P',simCharges:'Q',prixAlim:'R'};
+  var keys=Object.keys(fields||{});
+  if (keys.some(function(key){return !Object.prototype.hasOwnProperty.call(columns,key);})) return Promise.resolve({ok:false,error:'Champ du cycle invalide'});
+  if (!keys.length) return Promise.resolve({ok:true});
+  var cycle=normalizeCycleDate(CYCLE.dateDebut)+'#'+Number(CYCLE.numCycle||1);
+  var data=keys.map(function(key){
+    return {range:'Config_Cycle!'+columns[key]+'1',values:[[fields[key]]]};
+  });
+  var expectedConfig={};
+  keys.forEach(function(key){
+    if (['objectifPrix','dureeMois','prixAlim'].indexOf(key)>=0) expectedConfig[key]=JSON.stringify(fields[key]);
+  });
   return _sessionReady().then(function(sessionReady) {
     if (!sessionReady) return {ok:false, error:'Session invalide'};
-    var vals = [
-      CYCLE.dateDebut, CYCLE.nbBetes, CYCLE.poidsDepart, CYCLE.race, CYCLE.ration,
-      CYCLE.capital, CYCLE.objectifPrix, CYCLE.budgetSante, CYCLE.veterinaire,
-      CYCLE.foirail, CYCLE.commission, CYCLE.contactUrgence, CYCLE.peseeFreq,
-      JSON.stringify(CYCLE.betes||[]),
-      JSON.stringify(CYCLE.stockLines||[]),
-      CYCLE.dureeMois,                          // col P (index 15)
-      JSON.stringify(CYCLE.simCharges||{}),     // col Q (index 16) — charges simulateur
-      CYCLE.prixAlim || 0,                      // col R (index 17) — prix aliment FCFA/kg
-      CYCLE.numCycle || 1                       // col S (index 18) — numéro du cycle
-    ];
-    var writableSids = [SID.fondateur, SID.gerant];
-    var allSids = writableSids.filter(Boolean);
+    var writableSids = S.user==='fondateur' ? [SID.fondateur, SID.gerant] : [SID.fondateur];
+    var allSids = writableSids.filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
     if (!allSids.length) return {ok:false, error:'Aucun SID Google configuré'};
-    return Promise.all(allSids.map(function(sid) {
-      return sheetsProxyWriteMatrix(sid, 'Config_Cycle!A1', [vals]);
-    })).then(function(results) {
-      var failedIndex = results.findIndex(function(result){ return !result || result.ok === false; });
-      if (failedIndex >= 0) {
-        var failedSid = allSids[failedIndex];
-        var workbook = failedSid === SID.fondateur ? 'Fondateur' : failedSid === SID.gerant ? 'Gérant' : 'RGA';
-        var failedResult = results[failedIndex] || {};
-        return {ok:false, error:'Classeur '+workbook+' — '+(failedResult.error || 'Ecriture Config_Cycle échouée')};
-      }
-      return {ok:true};
-    });
+    return allSids.reduce(function(pending,sid) {
+      return pending.then(function(previous) {
+        if (!previous.ok) return previous;
+        return sheetsProxyBatchUpdateValues(sid,data,{expectedCycle:cycle,expectedCycleConfig:expectedConfig})
+          .then(function(result) {
+            if (result&&result.ok) return {ok:true};
+            var workbook = sid === SID.fondateur ? 'Fondateur' : 'Gérant';
+            return {ok:false,error:'Classeur '+workbook+' — '+(result&&(result.error||result.err)||'Ecriture Config_Cycle échouée')};
+          });
+      });
+    },Promise.resolve({ok:true}));
   });
 }
 function updateDureeMois(v) {
@@ -8060,7 +8086,10 @@ function updateDureeMois(v) {
   v = parseInt(v);
   if (isNaN(v) || v < 1 || v > 60) return;
   CYCLE.dureeMois = v; lsSet('cycle', CYCLE); r();
-  Promise.all([_syncCycle(),_syncConfigApp()]).then(function(results){
+  _syncConfigApp().then(function(result){
+    if (!result||result.ok!==true) return [result];
+    return _syncCycle({dureeMois:v}).then(function(cycleResult){return [cycleResult];});
+  }).then(function(results){
     var failed=(results||[]).filter(function(result){return !result||result.ok===false;});
     if(failed.length) {
       var error=failed[0]&&(failed[0].error||failed[0].err);
@@ -8077,7 +8106,12 @@ function updateDureeMois(v) {
 function updatePeseeFreq(v) {
   v = parseInt(v);
   if (isNaN(v) || v <= 0) return;
-  CYCLE.peseeFreq = v; lsSet('cycle', CYCLE); r(); _syncCycle();
+  CYCLE.peseeFreq = v; lsSet('cycle', CYCLE); r();
+  _syncCycle({peseeFreq:v}).then(function(result){
+    if (!result||!result.ok) setStatusMsg('err:Fréquence non synchronisée — '+(result&&(result.error||result.err)||'erreur Sheets'));
+  }).catch(function(error){
+    setStatusMsg('err:Fréquence non synchronisée — '+(error&&error.message||'erreur Sheets'));
+  });
 }
 
 // ── MODE CLAIR / SOMBRE ──
@@ -8494,7 +8528,8 @@ function refreshActorData(forcePrices) {
   if(forcePrices) _clearSheetReadCache();
   LIVE.source='loading';
   r();
-  return Promise.resolve(loadLiveData()).then(function(){
+  return Promise.resolve(loadLiveData()).then(function(result){
+    if (result&&result.ok===false) return result;
     if (S.user==='gerant') {
       _parcoursQuarantineSync();
       _parcoursDeathReportFlush();
@@ -12850,7 +12885,11 @@ function _simSet(key, val) {
   sc[key] = val;
   CYCLE.simCharges = sc;
   lsSet('cycle', CYCLE);
-  _syncCycle(); // persiste dans Config_Cycle col Q → tous les appareils
+  _syncCycle({simCharges:JSON.stringify(sc)}).then(function(result){
+    if (!result||!result.ok) setStatusMsg('err:Charges non synchronisées — '+(result&&(result.error||result.err)||'erreur Sheets'));
+  }).catch(function(error){
+    setStatusMsg('err:Charges non synchronisées — '+(error&&error.message||'erreur Sheets'));
+  });
   r();
 }
 // Retourne les jours réels écoulés depuis le début du cycle (incluant aujourd'hui, min 1)
@@ -14806,7 +14845,21 @@ function saveObjectifs(){
     : _syncConfigObjectives(objectiveUpdates);
   configSync.then(function(configResult){
     if (!configResult||configResult.ok!==true) return [configResult||{ok:false,error:'Configuration non confirmée'}];
-    return Promise.all([_syncCycle(), _syncSopProtocol()]);
+    if (!Array.isArray(configResult.configRows)) return [{ok:false,error:'Configuration confirmée sans valeurs à recopier'}];
+    var cycleUpdates={};
+    for (var i=0;i<configResult.configRows.length;i++) {
+      var row=configResult.configRows[i],key=row&&row[0];
+      if (key!=='objectifPrix'&&key!=='prixAlim') continue;
+      var value;
+      try {value=JSON.parse(row[1]);} catch (error) {
+        return [{ok:false,error:'Valeur du cycle impossible à recopier'}];
+      }
+      if (typeof value!=='number'||!isFinite(value)||(key==='objectifPrix'?value<=0:value<0)) {
+        return [{ok:false,error:'Valeur du cycle invalide'}];
+      }
+      cycleUpdates[key]=value;
+    }
+    return Promise.all([_syncCycle(cycleUpdates), _syncSopProtocol()]);
   }).then(function(results){
     var failed = (results||[]).filter(function(result){ return !result || result.ok === false; });
     if (failed.length) {

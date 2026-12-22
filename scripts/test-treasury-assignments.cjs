@@ -18,7 +18,8 @@ async function main() {
   const cycle=Array(19).fill(''); cycle[0]='13/12/2026';cycle[18]=2;
   const sheets={Tresorerie:[treasuryHeader,opening(openingId),opening(otherId)],
     Epargne_Fondateur:[savingsHeader],Config_Cycle:[cycle]};
-  let lock=null,failRead='',throwRead='',failMetadata=false,invalidMetadata=false,failAppend=false,uncertainAppend=false,throwAfterAppend=false,
+  const locks=new Map();
+  let failRead='',throwRead='',failMetadata=false,invalidMetadata=false,failAppend=false,uncertainAppend=false,throwAfterAppend=false,
     appendCount=0,headerWrites=0,sheetCreations=0,holdRead=null,readStarted=null;
   const reply=(ok,data)=>({ok,json:async()=>data});
   const source=fs.readFileSync(path.join(__dirname,'..','api','sheets.js'),'utf8')
@@ -36,13 +37,16 @@ async function main() {
       if (url.startsWith('https://redis.invalid')) {
         const command=JSON.parse(options.body);
         if (command[0]==='SET') {
-          if (lock) return reply(true,{result:null});
-          lock={key:command[1],value:command[2]};return reply(true,{result:'OK'});
+          if (command.indexOf('NX')>=0&&locks.has(command[1])) return reply(true,{result:null});
+          locks.set(command[1],command[2]);return reply(true,{result:'OK'});
         }
-        if (command[0]==='GET') return reply(true,{result:lock&&lock.value});
+        if (command[0]==='GET') return reply(true,{result:locks.get(command[1])||null});
         if (command[0]==='EVAL') {
-          const matches=lock&&lock.key===command[3]&&lock.value===command[4];
-          if (matches) lock=null;
+          const key=command[3],matches=locks.get(key)===command[4];
+          if (matches) {
+            if (command[1].indexOf("'DEL'")>=0) locks.delete(key);
+            else locks.set(key,command[5]);
+          }
           return reply(true,{result:matches?1:0});
         }
         throw Error('Commande Redis inattendue');
@@ -147,7 +151,10 @@ async function main() {
   for (const invalid of [
     {...a,id:'short'},{...a,openingId:'bad'},{...a,action:'other'},{...a,cycleStart:'2026-02-30'},
     {...a,cycleNumber:'2'},{...a,cycleNumber:0},{...a,cycleNumber:1.5},{...a,extra:'inattendu'}
-  ]) assert.equal((await append([invalid])).status,400);
+  ]) {
+    const invalidResult=await append([invalid]);
+    assert.equal(invalidResult.status,400,JSON.stringify(invalidResult.body));
+  }
   assert.equal((await append([a,a])).status,400);
   assert.equal((await append(Array(21).fill(a))).status,403);
   assert.equal((await append([make('assignment_id_00004','assign','missing_opening_0001')])).status,409);
@@ -230,7 +237,7 @@ async function main() {
     'Les deux opérations partagent le verrou Tresorerie');
   resume();assert.equal((await pending).status,200);holdRead=null;
   assert.equal((await append([make('assignment_id_00011','assign',otherId)])).status,409);
-  assert.equal(lock,null);
+  assert.equal(locks.size,0);
   assert.ok(appendCount>=1);
   assert.equal((await read('rga')).body.values.length,sheets.Tresorerie_Cycles.length);
   const normalAssignments=sheets.Tresorerie_Cycles;

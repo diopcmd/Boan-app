@@ -8,7 +8,7 @@ Ce document conserve le rapport initial du 21 décembre et ajoute ci-dessous l'�
 
 - Branche `main` ; avant l'ajout de ce rapport, le dernier commit publié était `b9e68cd`. A08 et la première version d'A09 sont dans `4830e77` ; les protections de cycle précédentes sont notamment dans `171ccb2`, `17efb5a` et `3afecad`.
 - **Attention : des modifications de code et de tests existent uniquement dans la copie de travail locale. Elles ne sont pas incluses dans le commit de ce rapport et ne sont pas publiées.** Ne pas les écraser, les réinitialiser ou les considérer comme déployées. Vérifier `git status` et lire le diff avant de poursuivre.
-- Ces modifications non commitées touchent `api/sheets.js`, `index.html`, `docs/DOCUMENTATION_TECHNIQUE.md`, `docs/NOTIFICATIONS_RUNBOOK.md`, `scripts/test-commercial-routing.cjs`, `scripts/test-gmq-sop.cjs` et `scripts/test-table-row-handler.cjs`.
+- Ces modifications non commitées touchent `api/parcours-idempotency.cjs`, `api/sheets.js`, `index.html`, `docs/AUDIT_GENERAL.md`, `docs/DOCUMENTATION_TECHNIQUE.md`, `docs/NOTIFICATIONS_RUNBOOK.md`, `scripts/test-commercial-routing.cjs`, `scripts/test-gmq-sop.cjs` et `scripts/test-table-row-handler.cjs`.
 - Les simulations de reprise utilisent des données fictives. Ne pas accéder en écriture aux classeurs de production sans autorisation explicite.
 
 ### Suivi des constats
@@ -23,23 +23,23 @@ Ce document conserve le rapport initial du 21 décembre et ajoute ci-dessous l'�
 | A06 | **Reporté à la demande du Fondateur.** La décision métier retenue est de contrôler le budget disponible à la date réelle ; le traitement des historiques reste à définir avant implémentation. |
 | A07 | Contrôle d'identité et de contenu d'archive renforcé, ainsi que protections de transition. Ne pas considérer les historiques anciens ou toutes les écritures concurrentes comme certifiés sans vérification. |
 | A08 | Correction publiée : succès uniquement après écriture et relecture confirmées. Les sessions existantes ne sont pas révoquées ; les autres limites d'authentification restent à examiner. |
-| A09 | **En cours, non terminé.** Fusion des clés indépendantes publiée, mais les conflits sur une même clé sont encore refusés. La règle demandée est que **la dernière sauvegarde reçue par le serveur gagne**, même si la saisie est plus ancienne. |
+| A09 | **Correction en cours dans la copie locale, non commitée ni déployée.** Une file Redis ordonne les écritures Config_App ; les mises à jour fusionnent les clés indépendantes et la dernière écriture sur une même clé l'emporte. Test fictif avec trois requêtes concurrentes. Les écritures génériques historiques ne font pas toutes la fusion par clé ; Redis/Sheets et les appareils réels restent à valider. |
 | A10 | Sauvegarde locale des brouillons d'incident pendant la frappe publiée ; fermeture, stockage et synchronisation restent à valider sur téléphone réel. |
 | A11 | Zoom rétabli et gestes multipoints protégés ; tests clavier, lecteur d'écran et accessibilité terrain encore nécessaires. |
 | A12 | Propagation des échecs du cron en HTTP 500 publiée. Simulations et précisions de supervision supplémentaires sont locales ; un HTTP 200 ne garantit pas un envoi effectif. |
 | A13–A15 | Constats de l'audit initial non réévalués entièrement dans cette reprise. Vérifier protections d'hébergement, besoins réels de la RGA et notification de vente avant de conclure. |
 
-### Priorité de reprise : A09
+### Reprise A09 — état de la correction locale
 
-Les changements locaux ajoutent une protection partielle des réglages non synchronisés lors de l'actualisation, la confirmation sans réécriture après une réponse perdue lorsque la valeur est déjà présente, et des copies `Config_Cycle` ciblées avec vérification de la valeur canonique. Les copies Fondateur/Gérant ne sont pas atomiques ; la RGA ne modifie que le classeur Fondateur. Une ancienne version de l'application ou une modification directe dans Sheets peut contourner ces protections.
+Les changements locaux ajoutent une file Redis partagée, ordonnée au début du traitement serveur, pour les mutations `Config_App`. Les changements de clés distinctes sont fusionnés ; une mutation plus récente sur une même clé remplace la précédente même si sa saisie est plus ancienne. Après une réponse perdue, une reprise est confirmée sans réécriture si la valeur est déjà présente. Les validations de transition et la relecture restent exigées. Les copies `Config_Cycle` ciblées utilisent les valeurs canoniques confirmées. La RGA ne modifie que le classeur Fondateur ; les copies Fondateur/Gérant ne sont pas atomiques.
 
-**La règle dernier serveur gagnant n'est pas implémentée.** Il reste notamment à traiter l'ordre de réception et la concurrence, les échecs de verrou, les reprises incertaines, les anciens chemins d'écriture et la cohérence de la projection SOP. La garde locale ne protège pas les changements sans référence de session et peut suspendre l'actualisation entière. Préserver les contrôles de transition de cycle et de méthode de pesée ; ne pas supprimer simplement le contrôle de conflit.
+Les écritures génériques historiques sont sérialisées, mais ne bénéficient pas toutes de la fusion par clé. Les changements directs dans Sheets contournent la file. Après un arrêt brutal, une place peut rester bloquée jusqu'à expiration du lease ; Redis indisponible ou attente dépassant 10 secondes bloque l'écriture et exige une reprise. La garde locale ne protège pas les changements sans référence de session et peut suspendre l'actualisation entière. Cette correction est toujours locale ; la validation sur Redis/Sheets réels, la projection SOP, les anciens clients et les appareils terrain reste à faire. Préserver les contrôles de transition de cycle et de méthode de pesée ; ne pas supprimer simplement le contrôle de conflit.
 
-Relire [la documentation technique](DOCUMENTATION_TECHNIQUE.md), `syncConfigApp` dans [api/sheets.js](../api/sheets.js), ainsi que `loadLiveData`, `_syncConfigApp`, `_syncCycle`, `_syncSopProtocol` et `saveObjectifs` dans [index.html](../index.html). Simuler au minimum deux rôles et appareils, clés indépendantes et identiques, ordre inversé, contention, réponse perdue, transition et rechargement. Signaler explicitement les écritures non confirmées.
+Les simulations locales couvrent les clés indépendantes et identiques, trois sauvegardes concurrentes ordonnées, la réponse perdue, la reprise, les transitions et la relecture. Elles n'imitent pas complètement la sémantique du service Redis distant et ne certifient pas les appareils réels. Continuer avec les parcours de deux rôles, l'arrêt brutal, l'expiration du lease, la copie SOP et la cohérence de l'actualisation. Signaler explicitement les écritures non confirmées.
 
 ### Dernière validation locale
 
-Les six suites fictives suivantes et `git diff --check` ont réussi après les changements locaux : `test-table-row-handler.cjs`, `test-table-row-write.cjs`, `test-parcours-death-report.cjs`, `test-parcours-quarantine.cjs`, `test-gmq-sop.cjs` et `test-change-password.cjs`. La suite commerciale est aussi exercée par `test-gmq-sop.cjs`.
+Après la correction A09, `test-table-row-handler.cjs`, `test-parcours-quarantine.cjs`, `test-gmq-sop.cjs` et `git diff --check` ont réussi avec les changements locaux. Le handler simule Redis et Sheets en mémoire, notamment trois écritures concurrentes ; il ne teste pas le service hébergé.
 
 Lors d'une vérification précédente, `test-treasury-assignments.cjs` a **échoué** à la ligne 150 : HTTP 503 obtenu au lieu de 400 attendu. Ne pas annoncer toutes les suites vertes ; diagnostiquer cet échec séparément avant toute conclusion. Les simulations ne prouvent pas le comportement en production.
 
@@ -47,7 +47,7 @@ Sous Windows, si `node` n'est pas dans le PATH, le moteur Node intégré à VS C
 
 ### Suite générale
 
-1. Préserver et examiner le diff local, puis terminer A09 et sa validation sans annoncer de garantie non démontrée.
+1. Préserver le diff local, puis valider A09 avec Redis/Sheets et les appareils réels, notamment l'arrêt brutal, l'expiration du lease et la projection SOP.
 2. Revenir aux autres constats A01–A15 et aux points transversaux encore ouverts ; A06 reste reporté.
 3. Faire valider séparément les décisions métier, le protocole vétérinaire, les parcours sur téléphone et l'exploitation réelle.
 4. Ne pas inclure les modifications locales dans un commit ou les pousser sans demande de l'utilisateur.

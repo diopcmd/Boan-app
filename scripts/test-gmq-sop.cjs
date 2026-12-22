@@ -381,8 +381,8 @@ for (const name of [
   'loadLiveData', 'loadPesees', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
   'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError', '_cycleIndividualGain', '_archiveCycle', '_cycleArchiveId',
   '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue', '_cycleSaveValidationError',
-  '_configAppRows', '_configAppBaselineRead', '_configAppBaselineSave', '_configAppPinTransitionBaseline',
-  '_syncConfigObjectives', '_syncConfigAppOnce', 'saveObjectifs',
+  '_configAppRows', '_configAppBaselineRead', '_configAppHasLocalChanges', '_configAppBaselineSave', '_configAppPinTransitionBaseline',
+  '_syncConfigObjectives', '_syncConfigAppOnce', '_syncCycle', 'saveObjectifs',
   '_openCycleInitModal', 'addModalStock', 'removeModalStock', '_ficheValidationError',
   '_peseeValidationError', 'addStockLigne', '_santeValidationError',
   '_typedWeighingDateError', '_balanceWeighingValidationError', '_tapeEstimateValidationError', '_typedWeighingGain',
@@ -845,6 +845,7 @@ async function checkCnaasCompletionReliability() {
 }
 
 async function checkDeviceSync() {
+  await checkCycleProjections();
   const reads = [];
   const writes = [];
   const errors = [];
@@ -938,6 +939,56 @@ async function checkDeviceSync() {
   }
   const first = await phone('2026-10-25',99,999);
   assert.equal(context.S._parcoursMethodError,'','A confirmed cycle method clears a stale synchronization warning');
+  const originalStatus=context.setStatusMsg,originalRefreshRead=context.readSheet,
+    originalResume=context._resumePendingCycleSetup;
+  try {
+    context.S.page='app';
+    context.setStatusMsg=message=>{context.S.msg=message;};
+    const originalTarget=context.CYCLE.poidsCible;
+    context.CYCLE.poidsCible=450;
+    const blocked=await context.loadLiveData();
+    assert.equal(blocked.ok,false,'Unsaved objective changes block a refresh');
+    assert.equal(context.CYCLE.poidsCible,450,'A refresh must not overwrite an unsaved target');
+    assert.equal(context.LIVE.source,'cache');
+    assert.match(context.S.msg,/réglages locaux/i);
+    let resumed=false;
+    saved._cycleTransitionPending={cycle:{dateDebut:'2026-10-01',numCycle:2},transitionId:'SIM'};
+    context._resumePendingCycleSetup=async()=>{
+      resumed=true;
+      saved._cycleTransitionPending=null;
+      saved._cycleConfigPending=null;
+    };
+    await context.loadLiveData();
+    assert.equal(resumed,true,'An existing cycle transition must be resumed before applying the refresh guard');
+    context.CYCLE.poidsCible=originalTarget;
+    let release,started;
+    const gate=new Promise(resolve=>{release=resolve;});
+    const entered=new Promise(resolve=>{started=resolve;});
+    context.readSheet=async(sid,range,options)=>{
+      if (range==='Config_App!A:B') {started();await gate;}
+      return originalRefreshRead(sid,range,options);
+    };
+    const pending=context.loadLiveData();
+    await entered;
+    context.CYCLE.poidsCible=460;
+    release();
+    assert.equal((await pending).ok,false,'An edit made during a refresh also blocks application of remote data');
+    assert.equal(context.CYCLE.poidsCible,460);
+    assert.equal(context._LIVE_LOADING,false);
+    context.CYCLE.poidsCible=originalTarget;
+    context.S.user='rga';
+    context._configAppBaselineSave('canonical',centralApp,context._configAppRows());
+    context.CYCLE.poidsCible=470;
+    assert.equal((await context.loadLiveData()).ok,false,'The RGA’s unsaved objectives are protected too');
+    assert.equal(context.CYCLE.poidsCible,470);
+    context.CYCLE.poidsCible=originalTarget;
+    context.S.user='fondateur';
+  } finally {
+    context.S.page='login';
+    context.setStatusMsg=originalStatus;
+    context.readSheet=originalRefreshRead;
+    context._resumePendingCycleSetup=originalResume;
+  }
   const second = await phone('2026-09-01',1,12);
   assert.deepEqual(first,second,'Two different phone caches must converge');
   const rga = await phone('2026-10-25',77,300,'rga');
@@ -1058,6 +1109,10 @@ async function checkDeviceSync() {
   context.loadAlimPrix = () => { sequence.push('feed'); };
   await context.refreshActorData(true);
   assert.deepEqual(sequence,['cycle','prices','feed'],'Refresh must load the cycle before filtering prices');
+  sequence.length=0;
+  context.loadLiveData=async()=>{sequence.push('cycle');return {ok:false,error:'Réglages locaux non synchronisés'};};
+  assert.equal((await context.refreshActorData(true)).ok,false);
+  assert.deepEqual(sequence,['cycle'],'A blocked cycle refresh must not continue with price refreshes');
 
   let refreshed = 0;
   context.document = {hidden:false,activeElement:null};
@@ -1138,6 +1193,45 @@ async function checkWeighingMethodConfiguration() {
   await checkRgaConfigMerge();
 }
 
+async function checkCycleProjections() {
+  const keys=['S','SID','CYCLE','_sessionReady','sheetsProxyBatchUpdateValues'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const writes=[];
+  let busy=false;
+  try {
+    context.S={user:'fondateur'};
+    context.SID={fondateur:'F',gerant:'G'};
+    context.CYCLE={dateDebut:'2026-10-01',numCycle:1,objectifPrix:1800,peseeFreq:30};
+    context._sessionReady=async()=>true;
+    context.sheetsProxyBatchUpdateValues=async(sid,data,extra)=>{
+      assert.equal(busy,false,'Copies sharing the cycle lease are written sequentially');
+      busy=true;
+      await Promise.resolve();
+      writes.push(JSON.parse(JSON.stringify({sid,data,extra})));
+      busy=false;
+      return {ok:true};
+    };
+    assert.equal((await context._syncCycle({objectifPrix:2400})).ok,true);
+    assert.deepEqual(writes.map(item=>item.sid),['F','G']);
+    assert.deepEqual(writes[0].data,[{range:'Config_Cycle!G1',values:[[2400]]}]);
+    assert.deepEqual(writes[0].extra,{expectedCycle:'2026-10-01#1',expectedCycleConfig:{objectifPrix:'2400'}});
+    writes.length=0;
+    assert.equal((await context._syncCycle({peseeFreq:14})).ok,true);
+    assert.deepEqual(writes[0].data,[{range:'Config_Cycle!M1',values:[[14]]}],
+      'A weighing-frequency change never republishes a stale objective');
+    context.S.user='rga';writes.length=0;
+    assert.equal((await context._syncCycle({prixAlim:200})).ok,true);
+    assert.deepEqual(writes.map(item=>item.sid),['F'],'RGA writes only its authorized workbook');
+    context.S.user='fondateur';writes.length=0;
+    context.sheetsProxyBatchUpdateValues=async(sid)=>{
+      writes.push(sid);
+      return {ok:false,error:'conflit'};
+    };
+    assert.match((await context._syncCycle({dureeMois:9})).error,/conflit/);
+    assert.deepEqual(writes,['F'],'A failed first copy prevents a misleading mirror write');
+  } finally {keys.forEach(key=>{context[key]=previous[key];});}
+}
+
 async function checkRgaConfigMerge() {
   const keys=['S','SID','CYCLE','readSheet','sheetsProxy','sessionStorage','_syncConfigObjectives',
     '_syncCycle','_syncSopProtocol','_treasuryFloor','lsSet','setStatusMsg'];
@@ -1185,6 +1279,14 @@ async function checkRgaConfigMerge() {
     assert.equal(cycleWrites,0,'A rejected configuration must not write the cycle');
     assert.equal(protocolWrites,0,'A rejected configuration must not write the protocol');
     assert.match(message,/conflit/);
+    let projected;
+    context.CYCLE={objectifPrix:1800,prixAlim:100};
+    context._syncConfigObjectives=async()=>({ok:true,configRows:[['objectifPrix','2400'],['prixAlim','200']]});
+    context._syncCycle=fields=>{projected=JSON.parse(JSON.stringify(fields));return Promise.resolve({ok:true});};
+    context.saveObjectifs();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(projected,{objectifPrix:2400,prixAlim:200},
+      'Cycle copies use confirmed server values rather than another device’s stale local cache');
   } finally {keys.forEach(key=>{context[key]=previous[key];});}
 }
 
@@ -3297,6 +3399,7 @@ async function checkCronQuerySecretRejected() {
     process:{env:{CRON_SECRET:'test-cron-secret-with-at-least-32-characters'}}});
   installSecurityHelpers(context);
   new vm.Script(source).runInContext(context);
+  const reminderJob=context.runCnaasReminderJob;
   let status=0;
   const response={setHeader:()=>{},status(code){status=code;return this;},json(){return this;},end(){return this;}};
   await context.cronHandler({method:'GET',headers:{},query:{secret:context.process.env.CRON_SECRET}},response);
@@ -3319,6 +3422,49 @@ async function checkCronQuerySecretRejected() {
   context.fetch=async()=>({ok:false,json:async()=>({})});
   await assert.rejects(context.readSheetRows('SIM','Ventes_CNAAS!A4:I500','token'),/Sheets read error/,
     'An HTTP error with an empty body is not an empty task list');
+
+  context.runCnaasReminderJob=reminderJob;
+  context.process.env.SID_FONDATEUR='SIM_F';
+  context.getGoogleToken=async()=>null;
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'An unavailable Google token fails the actual reminder job');
+  assert.equal(body.job.reason,'google_token_unavailable');
+  context.getGoogleToken=async()=>'SIM_TOKEN';
+  context.readSheetRows=async()=>{throw new Error('Simulated Sheets outage');};
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'A Sheets outage fails the actual reminder job');
+  context.readSheetRows=async()=>[['01/01/2020','SIM01','','',100,'PENDING']];
+  context.resolveNotificationRecipients=()=>['simulation@example.invalid'];
+  context.isSendGridConfigured=()=>true;
+  context.sendSendGridMail=async()=>({ok:false,error:'Simulated mail failure'});
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'A failed reminder delivery reaches monitoring');
+  assert.equal(body.job.overdueCount,1);
+  context.sendSendGridMail=async()=>({ok:true,providerStatus:202});
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.sent,true,'A successfully delivered reminder remains successful');
+  context.readSheetRows=async()=>[['01/01/2020','SIM01','','',100,'DONE']];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.overdueCount,0,'Completed tasks do not trigger a reminder');
+  context.readSheetRows=async()=>[['01/01/2020','SIM01','','',100,'PENDING']];
+  context.resolveNotificationRecipients=()=>[];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.reason,'no_recipients','Missing recipients are reported as simulation, not delivery');
+  assert.equal(body.job.simulated,true);
+  context.resolveNotificationRecipients=()=>['simulation@example.invalid'];
+  context.isSendGridConfigured=()=>false;
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.reason,'sendgrid_not_configured');
+  assert.equal(body.job.simulated,true,'An unconfigured provider does not claim delivery');
+  context.process.env.SID_FONDATEUR='';
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.reason,'sid_fondateur_missing','Missing workbook is explicitly reported as skipped');
+  assert.equal(body.job.skipped,true);
 }
 
 async function checkTokenEndpointRetired() {

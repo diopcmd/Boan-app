@@ -122,6 +122,8 @@ Attendu: si ventes en retard, cron retourne `sent:true` (ou `simulated:true` sel
 - `job.overdueCount`
 - `job.sent:true` ou `job.simulated:true`
 
+Une réponse HTTP 200 ne garantit pas l'envoi : `job.skipped:true` signale un classeur absent et `job.simulated:true` des destinataires ou un service mail non configurés. La supervision doit vérifier ces champs et `job.reason`, en plus du code HTTP. Les simulations locales couvrent aussi les échecs Google et mail ; elles ne vérifient pas la configuration de production.
+
 ---
 
 ## 5) Hardening recommande (priorite)
