@@ -563,7 +563,7 @@ Browser → POST /api/sheets avec X-Session-Token { action, sid, range, values }
   → Retourne les données autorisées, projetées selon le rôle
 ```
 
-Lorsque `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (ou les variables KV équivalentes) sont configurées, les échecs sont comptés par identifiant et adresse source pendant 15 minutes ; après cinq échecs, l'authentification reçoit HTTP 429. Une erreur Redis renvoie HTTP 503 au lieu de laisser passer une tentative sans protection. Sans ces variables, le limiteur est désactivé et la protection doit être fournie par l'hébergeur.
+Lorsque `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (ou les variables KV équivalentes) sont configurées, les échecs sont comptés par identifiant et par adresse source dans deux compteurs indépendants pendant 15 minutes ; après cinq échecs sur l'un des compteurs, l'authentification reçoit HTTP 429. Une erreur Redis renvoie HTTP 503 au lieu de laisser passer une tentative sans protection. Sans ces variables, le limiteur est désactivé et la protection doit être fournie par l'hébergeur.
 
 ### 2.2 Google OAuth côté serveur
 

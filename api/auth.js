@@ -165,16 +165,22 @@ async function registerAuthFailure(req,sessionSecret,loginKey) {
   if (!redisUrl||!redisToken) return {ok:true,blocked:false,skipped:true};
   const forwarded=String(req.headers['x-forwarded-for']||'').split(',')[0].trim();
   const address=forwarded||String(req.headers['x-real-ip']||'').trim()||'unknown';
-  const digest=createHmac('sha256',sessionSecret).update(loginKey+'|'+address).digest('hex');
-  const key='boan:auth-fail:'+digest;
-  const script="local count=redis.call('INCR',KEYS[1]); if count==1 then redis.call('EXPIRE',KEYS[1],900) end; return count";
+  const accountDigest=createHmac('sha256',sessionSecret).update('account|'+loginKey).digest('hex');
+  const addressDigest=createHmac('sha256',sessionSecret).update('address|'+address).digest('hex');
+  const accountKey='boan:auth-fail:account:'+accountDigest;
+  const addressKey='boan:auth-fail:address:'+addressDigest;
+  const script="local account=redis.call('INCR',KEYS[1]); local address=redis.call('INCR',KEYS[2]); "
+    +"if account==1 then redis.call('EXPIRE',KEYS[1],900) end; "
+    +"if address==1 then redis.call('EXPIRE',KEYS[2],900) end; return {account,address}";
   try {
     const response=await fetch(redisUrl,{method:'POST',
       headers:{Authorization:'Bearer '+redisToken,'Content-Type':'application/json'},
-      body:JSON.stringify(['EVAL',script,'1',key])});
+      body:JSON.stringify(['EVAL',script,'2',accountKey,addressKey])});
     const data=await response.json();
-    if (!response.ok||!data||data.error||!Number.isInteger(Number(data.result))) return {ok:false};
-    return {ok:true,blocked:Number(data.result)>5};
+    if (!response.ok||!data||data.error||!Array.isArray(data.result)
+      || data.result.length!==2
+      || !data.result.every(function(value){return Number.isInteger(Number(value));})) return {ok:false};
+    return {ok:true,blocked:Number(data.result[0])>5||Number(data.result[1])>5};
   } catch (error) {
     return {ok:false};
   }
