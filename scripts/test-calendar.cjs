@@ -687,6 +687,14 @@ async function run() {
     'the calendar does not show a yellow notice that repeats its role restrictions');
   assert.match(mount.innerHTML, /calendar-rsvp-dot/,
     'an invitee gets a subtle in-calendar mark while their presence is pending');
+  assert.match(mount.innerHTML, /class="calendar-day-indicators"/, 'days with events show compact markers');
+  assert.match(mount.innerHTML, /class="calendar-mobile-agenda"[\s\S]*class="calendar-agenda-event"[\s\S]*UI/,
+    'the mobile agenda includes events on the visible adjacent-month days');
+  assert.match(mount.innerHTML, /Présence à confirmer/, 'the mobile agenda identifies pending invitations');
+  browser.window.BoanCalendar.filter('Formation');
+  assert.doesNotMatch(mount.innerHTML, /class="calendar-agenda-event"/, 'the mobile agenda respects the category filter');
+  assert.match(mount.innerHTML, /Aucun événement pour cette période/);
+  browser.window.BoanCalendar.filter('');
   browser.window.BoanCalendar.open(0);
   assert.equal(browser.window.BoanCalendar.isEditorOpen(), true);
   assert.match(mount.innerHTML, /Créé par : Direction/);

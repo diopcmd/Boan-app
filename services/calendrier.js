@@ -269,19 +269,61 @@
     var dates = period();
     var html = '<div class="calendar-grid calendar-month-grid">';
     for (var i = 0; i < 7; i++) {
-      html += '<div class="calendar-heading">' + escapeHtml(formatDate(addDays(dates.from, i), { weekday: 'long' })) + '</div>';
+      var headingDate = addDays(dates.from, i);
+      html += '<div class="calendar-heading"><span class="calendar-heading-long">'
+        + escapeHtml(formatDate(headingDate, { weekday: 'long' })) + '</span><span class="calendar-heading-short">'
+        + escapeHtml(formatDate(headingDate, { weekday: 'short' }).replace(/\.$/, '')) + '</span></div>';
     }
     for (var d = 0; d < 42; d++) {
       var day = addDays(dates.from, d);
       var outside = day.slice(0, 7) !== state.cursor.slice(0, 7);
       var today = day === dakarToday();
+      var items = visibleEvents(day);
       html += '<div class="calendar-day-cell' + (outside ? ' is-outside' : '') + (today ? ' is-today' : '')
         + '" onclick="BoanCalendar.newAt(\'' + day + '\',9)"><span class="calendar-day-number">'
         + escapeHtml(formatDate(day, { day: 'numeric' })) + '</span>';
-      visibleEvents(day).forEach(function(event) { html += eventChip(event, eventIndex(event), 'month'); });
+      items.forEach(function(event) { html += eventChip(event, eventIndex(event), 'month'); });
+      if (items.length) {
+        html += '<span class="calendar-day-indicators" aria-hidden="true">'
+          + items.slice(0, 3).map(function(event) {
+            return '<span class="calendar-day-indicator" style="--event-color:'
+              + (categories[event.category] || '#88aa88') + '"></span>';
+          }).join('') + (items.length > 3 ? '<span class="calendar-day-more">+' + (items.length - 3) + '</span>' : '')
+          + '</span>';
+      }
       html += '</div>';
     }
     return html + '</div>';
+  }
+
+  function renderMobileAgenda() {
+    var dates = period();
+    var groups = '';
+    for (var i = 0; i < 42; i++) {
+      var day = addDays(dates.from, i);
+      var items = visibleEvents(day);
+      if (!items.length) continue;
+      groups += '<div class="calendar-agenda-day"><h3>'
+        + escapeHtml(formatDate(day, { weekday: 'long', day: 'numeric', month: 'long' })) + '</h3>'
+        + items.map(function(event) {
+          var cancelled = eventIsCancelled(event);
+          return '<button type="button" class="calendar-agenda-event' + (cancelled ? ' is-cancelled' : '')
+            + '" style="--event-color:' + (categories[event.category] || '#88aa88') + '"'
+            + ' onclick="BoanCalendar.open(' + eventIndex(event) + ')">'
+            + '<span class="calendar-agenda-time">' + escapeHtml(event.start) + '<small>'
+            + escapeHtml(event.end) + '</small></span><span class="calendar-agenda-details"><strong>'
+            + escapeHtml(event.title) + '</strong><small>' + escapeHtml(event.category)
+            + (event.recurring ? ' · Répété' : '') + (cancelled ? ' · Annulé' : '')
+            + (needsRsvp(event) ? ' · Présence à confirmer' : '')
+            + '</small></span><span class="calendar-agenda-arrow" aria-hidden="true">›</span></button>';
+        }).join('') + '</div>';
+    }
+    return '<section class="calendar-mobile-agenda" aria-label="Événements affichés">'
+      + '<div class="calendar-mobile-agenda-header"><h2>À l’agenda</h2><span>Événements affichés</span></div>'
+      + (groups || '<p class="calendar-agenda-empty">'
+        + (state.loading ? 'Chargement des événements…' : state.error
+          ? 'Les événements ne sont pas disponibles.' : 'Aucun événement pour cette période.')
+        + '</p>') + '</section>';
   }
 
   function renderTimeGrid() {
@@ -289,7 +331,8 @@
     var count = state.view === 'Jour' ? 1 : state.view === 'Semaine de travail' ? 5 : 7;
     var days = [];
     for (var i = 0; i < count; i++) days.push(addDays(dates.from, i));
-    var html = '<div class="calendar-grid calendar-time-grid" style="--day-count:' + count + '"><div class="calendar-heading"></div>';
+    var html = '<div class="calendar-grid calendar-time-grid' + (count === 1 ? ' is-day' : '')
+      + '" style="--day-count:' + count + '"><div class="calendar-heading"></div>';
     days.forEach(function(day) {
       html += '<div class="calendar-heading">' + escapeHtml(formatDate(day, { weekday: 'short', day: 'numeric', month: 'short' }))
         + (day === dakarToday() ? ' · Aujourd’hui' : '') + '</div>';
@@ -488,6 +531,7 @@
           + '<button type="button" class="btn-sec" onclick="BoanCalendar.resolve()">J’ai vérifié la feuille et débloquer</button></div>' : '')
       + (state.loading ? '<div class="calendar-loading" role="status">Chargement du calendrier…</div>' : '')
       + '<div class="calendar-scroll" aria-label="Calendrier ' + escapeHtml(titleText()) + '">' + grid + '</div>'
+      + (state.view === 'Mois' ? renderMobileAgenda() : '')
       + renderEditor() + '<p class="calendar-timezone">Horaires affichés en heure de Dakar (Africa/Dakar).</p></div>';
     if (focusedName) {
       var restored = mount.querySelector('.calendar-editor [name="' + focusedName + '"]');
