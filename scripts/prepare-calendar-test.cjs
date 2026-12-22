@@ -53,6 +53,7 @@ async function main() {
     return sheet.properties && sheet.properties.title === 'Calendrier';
   });
   let writeHeader = true;
+  let extendHeader = false;
 
   if (!exists) {
     const createResponse = await fetch(root + ':batchUpdate', {
@@ -63,16 +64,22 @@ async function main() {
     const created = await createResponse.json();
     if (!createResponse.ok || !created || created.error) throw new Error('Création de la feuille de test impossible.');
   } else {
-    const headerResponse = await fetch(root + '/values/Calendrier!A1:O1?valueRenderOption=UNFORMATTED_VALUE', {
+    const headerResponse = await fetch(root + '/values/Calendrier!A1:R1?valueRenderOption=UNFORMATTED_VALUE', {
       headers: headers
     });
     const headerData = await headerResponse.json();
     if (!headerResponse.ok || !headerData || headerData.error) throw new Error('En-tête de test illisible.');
     if (headerData.values && headerData.values.length) {
-      if (core.HEADERS.some(function(value, index) { return headerData.values[0][index] !== value; })) {
+      const firstRow = headerData.values[0] || [];
+      if (core.HEADERS.every(function(value, index) { return firstRow[index] === value; })) {
+        writeHeader = false;
+      } else if (firstRow.length === 15 && core.HEADERS.slice(0, 15)
+        .every(function(value, index) { return firstRow[index] === value; })) {
+        writeHeader = false;
+        extendHeader = true;
+      } else {
         throw new Error('La feuille Calendrier existe avec un en-tête différent; aucune cellule n’a été modifiée.');
       }
-      writeHeader = false;
     }
   }
 
@@ -82,11 +89,23 @@ async function main() {
       headers: headers,
       body: JSON.stringify({
         valueInputOption: 'RAW',
-        data: [{ range: 'Calendrier!A1:O1', values: [core.HEADERS] }]
+        data: [{ range: 'Calendrier!A1:R1', values: [core.HEADERS] }]
       })
     });
     const written = await writeResponse.json();
     if (!writeResponse.ok || !written || written.error) throw new Error('Écriture de l’en-tête de test impossible.');
+  }
+  if (extendHeader) {
+    const writeResponse = await fetch(root + '/values:batchUpdate?valueInputOption=RAW', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({
+        valueInputOption: 'RAW',
+        data: [{ range: 'Calendrier!P1:R1', values: [core.HEADERS.slice(15)] }]
+      })
+    });
+    const written = await writeResponse.json();
+    if (!writeResponse.ok || !written || written.error) throw new Error('Extension de l’en-tête de test impossible.');
   }
   console.log('Feuille Calendrier préparée uniquement dans le classeur de test fourni.');
 }

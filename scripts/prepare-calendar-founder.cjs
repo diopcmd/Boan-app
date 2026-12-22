@@ -56,6 +56,7 @@ async function main() {
     return sheet.properties && sheet.properties.title === 'Calendrier';
   });
   let writeHeader = true;
+  let extendHeader = false;
 
   if (!exists) {
     const createResponse = await fetch(root + ':batchUpdate', {
@@ -68,7 +69,7 @@ async function main() {
       throw new Error('Création de la feuille Calendrier impossible.');
     }
   } else {
-    const headerResponse = await fetch(root + '/values/Calendrier!A:O?valueRenderOption=UNFORMATTED_VALUE', {
+    const headerResponse = await fetch(root + '/values/Calendrier!A:R?valueRenderOption=UNFORMATTED_VALUE', {
       headers: headers
     });
     const headerData = await headerResponse.json();
@@ -79,10 +80,15 @@ async function main() {
       const firstRow = headerData.values[0] || [];
       const hasHeader = firstRow.some(function(value) { return value !== '' && value != null; });
       if (hasHeader) {
-        if (core.HEADERS.some(function(value, index) { return firstRow[index] !== value; })) {
+        if (core.HEADERS.every(function(value, index) { return firstRow[index] === value; })) {
+          writeHeader = false;
+        } else if (firstRow.length === 15 && core.HEADERS.slice(0, 15)
+          .every(function(value, index) { return firstRow[index] === value; })) {
+          writeHeader = false;
+          extendHeader = true;
+        } else {
           throw new Error('La feuille Calendrier existe avec un en-tête différent; aucune cellule n’a été modifiée.');
         }
-        writeHeader = false;
       } else if (headerData.values.slice(1).some(function(row) {
         return row.some(function(value) { return value !== '' && value != null; });
       })) {
@@ -97,12 +103,26 @@ async function main() {
       headers: headers,
       body: JSON.stringify({
         valueInputOption: 'RAW',
-        data: [{ range: 'Calendrier!A1:O1', values: [core.HEADERS] }]
+        data: [{ range: 'Calendrier!A1:R1', values: [core.HEADERS] }]
       })
     });
     const written = await writeResponse.json();
     if (!writeResponse.ok || !written || written.error) {
       throw new Error('Écriture de l’en-tête Calendrier impossible.');
+    }
+  }
+  if (extendHeader) {
+    const writeResponse = await fetch(root + '/values:batchUpdate?valueInputOption=RAW', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({
+        valueInputOption: 'RAW',
+        data: [{ range: 'Calendrier!P1:R1', values: [core.HEADERS.slice(15)] }]
+      })
+    });
+    const written = await writeResponse.json();
+    if (!writeResponse.ok || !written || written.error) {
+      throw new Error('Extension de l’en-tête Calendrier impossible.');
     }
   }
   console.log('Feuille Calendrier vérifiée ou préparée dans le classeur Fondateur.');

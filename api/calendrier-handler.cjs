@@ -5,7 +5,8 @@ const idempotency = require('./parcours-idempotency.cjs');
 const core = require('./calendrier-core.cjs');
 
 const SHEET = 'Calendrier';
-const RANGE = 'Calendrier!A:O';
+const RANGE = 'Calendrier!A:R';
+const LEGACY_HEADERS = core.HEADERS.slice(0, 15);
 const LOCK_TTL_SECONDS = 120;
 
 function createHandler(dependencies) {
@@ -94,11 +95,18 @@ function createHandler(dependencies) {
     const token = await googleToken();
     const url = 'https://sheets.googleapis.com/v4/spreadsheets/'
       + encodeURIComponent(env.SID_FONDATEUR || '') + '/values/'
-      + encodeURIComponent(SHEET) + '!A:O?valueRenderOption=UNFORMATTED_VALUE';
+      + encodeURIComponent(SHEET) + '!A:R?valueRenderOption=UNFORMATTED_VALUE';
     let response = await request(url, { headers: { Authorization: 'Bearer ' + token } });
     let data = await response.json();
     if (initialize && !response.ok && response.status === 400) {
       await createMissingSheet(token);
+      response = await request(url, { headers: { Authorization: 'Bearer ' + token } });
+      data = await response.json();
+    }
+    if (initialize && response.ok && data && Array.isArray(data.values) && data.values.length
+      && data.values[0].length === LEGACY_HEADERS.length
+      && LEGACY_HEADERS.every(function(header, index) { return data.values[0][index] === header; })) {
+      await googleWrite([{ range: SHEET + '!P1:R1', values: [core.HEADERS.slice(15)] }]);
       response = await request(url, { headers: { Authorization: 'Bearer ' + token } });
       data = await response.json();
     }
@@ -208,6 +216,9 @@ function createHandler(dependencies) {
       end: input.end,
       category: input.category,
       recurrence: input.recurrence || '',
+      attendees: input.attendees || [],
+      responses: {},
+      meetUrl: input.meetUrl || '',
       cancelled: false,
       creatorRole: creatorRole,
       modifiedAt: modifiedAt,
@@ -218,13 +229,21 @@ function createHandler(dependencies) {
 
   function rowUpdate(rowNumber, record) {
     return {
-      range: SHEET + '!A' + rowNumber + ':O' + rowNumber,
+      range: SHEET + '!A' + rowNumber + ':R' + rowNumber,
       values: [record ? core.recordToRow(record) : Array(core.HEADERS.length).fill('')]
     };
   }
 
   function buildTargetIds(records) {
     return records.map(function(record) { return record.id; });
+  }
+
+  function keepResponses(attendees, responses) {
+    const retained = {};
+    attendees.forEach(function(role) {
+      if (responses && responses[role]) retained[role] = responses[role];
+    });
+    return retained;
   }
 
   function equalRecord(entry, expected) {
@@ -429,6 +448,9 @@ function createHandler(dependencies) {
       if (action === 'create') {
         const parsed = core.validateEvent(body.event);
         if (!parsed.ok) return { status: 400, error: parsed.error };
+        if (parsed.event.attendees.indexOf(role) >= 0) {
+          return { status: 400, error: 'L’organisateur ne peut pas être invité à sa propre réunion.' };
+        }
         const id = makeId();
         const record = makeRecord(parsed.event, id, parsed.event.recurrence ? 'series' : 'event',
           role, timestamp, 1);
@@ -440,7 +462,7 @@ function createHandler(dependencies) {
         return result;
       }
 
-      if (!['update', 'cancel', 'delete'].includes(action)) {
+      if (!['update', 'cancel', 'delete', 'rsvp'].includes(action)) {
         return { status: 400, error: 'Action calendrier inconnue.' };
       }
       const scope = body.scope;
@@ -486,6 +508,52 @@ function createHandler(dependencies) {
       if (Number(body.expectedVersion) !== current.version) {
         return { status: 409, error: 'Cet événement a été modifié ailleurs; actualisez avant de continuer.' };
       }
+      if (action === 'rsvp') {
+        if (body.response !== 'confirmed' && body.response !== 'unavailable') {
+          return { status: 400, error: 'Réponse de présence invalide.' };
+        }
+        if (!Array.isArray(current.attendees) || current.attendees.indexOf(role) < 0) {
+          return { status: 403, error: 'Vous n’êtes pas invité à cette réunion.' };
+        }
+        if (role === current.creatorRole) {
+          return { status: 403, error: 'L’organisateur ne peut pas répondre à sa propre invitation.' };
+        }
+        if (selected.cancelled || current.cancelled || current.deleted) {
+          return { status: 409, error: 'Cette réunion est annulée; la réponse ne peut plus être modifiée.' };
+        }
+        if (current.responses && current.responses[role] === body.response) {
+          return { ok: true, event: current };
+        }
+        const responses = Object.assign({}, current.responses || {});
+        responses[role] = body.response;
+        if (repeatedOccurrence) {
+          const next = Object.assign({}, current, {
+            id: exceptionEntry ? current.id : makeId(),
+            kind: 'exception',
+            seriesId: selected.id,
+            occurrenceDate: occurrenceDate,
+            date: exceptionEntry ? current.date : occurrenceDate,
+            recurrence: '',
+            responses: responses,
+            version: current.version + 1,
+            modifiedAt: timestamp
+          });
+          const appendAt = entries.reduce(function(max, entry) { return Math.max(max, entry.rowNumber); }, 1) + 1;
+          updates.push(rowUpdate(exceptionEntry ? exceptionEntry.rowNumber : appendAt, next));
+          expected[next.id] = next;
+        } else {
+          const next = Object.assign({}, current, {
+            responses: responses,
+            version: current.version + 1,
+            modifiedAt: timestamp
+          });
+          updates.push(rowUpdate(target.rowNumber, next));
+          expected[next.id] = next;
+        }
+        const result = await performWrite(sid, entries, updates, expected);
+        if (result.ok) result.event = expected[Object.keys(expected)[0]];
+        return result;
+      }
       if (!core.canAct(role, selected.creatorRole, action)) {
         return { status: 403, error: 'Vous ne disposez pas des droits requis pour cette action.' };
       }
@@ -493,10 +561,15 @@ function createHandler(dependencies) {
       if (action === 'update') {
         const parsed = core.validateEvent(body.event);
         if (!parsed.ok) return { status: 400, error: parsed.error };
+        if (parsed.event.attendees.indexOf(selected.creatorRole) >= 0) {
+          return { status: 400, error: 'L’organisateur ne peut pas être invité à sa propre réunion.' };
+        }
         if (scope === 'series') {
           const related = entries.map(recordFor).filter(function(record) {
             return record && record.kind === 'exception' && record.seriesId === selected.id && !record.deleted;
           });
+          const attendanceChanged = JSON.stringify(parsed.event.attendees) !== JSON.stringify(selected.attendees || [])
+            || parsed.event.meetUrl !== (selected.meetUrl || '');
           if (!parsed.event.recurrence && related.length) {
             return { status: 400, error: 'Cette série possède des exceptions. Conservez la répétition ou supprimez la série avant de la recréer sans répétition.' };
           }
@@ -507,16 +580,33 @@ function createHandler(dependencies) {
           }
           const next = Object.assign({}, selected, parsed.event, {
             kind: parsed.event.recurrence ? 'series' : 'event',
+            responses: keepResponses(parsed.event.attendees, selected.responses),
             version: selected.version + 1,
             modifiedAt: timestamp
           });
           updates.push(rowUpdate(target.rowNumber, next));
           expected[selected.id] = next;
+          if (attendanceChanged) {
+            entries.forEach(function(entry) {
+              const record = recordFor(entry);
+              if (!record || record.kind !== 'exception' || record.seriesId !== selected.id || record.deleted) return;
+              const nextException = Object.assign({}, record, {
+                attendees: parsed.event.attendees,
+                responses: keepResponses(parsed.event.attendees, record.responses),
+                meetUrl: parsed.event.meetUrl,
+                version: record.version + 1,
+                modifiedAt: timestamp
+              });
+              updates.push(rowUpdate(entry.rowNumber, nextException));
+              expected[nextException.id] = nextException;
+            });
+          }
         } else if (repeatedOccurrence) {
           const nextException = makeRecord(parsed.event, exceptionEntry ? current.id : makeId(),
             'exception', selected.creatorRole, timestamp, current.version + 1, {
               seriesId: selected.id,
-              occurrenceDate: occurrenceDate
+              occurrenceDate: occurrenceDate,
+              responses: keepResponses(parsed.event.attendees, current.responses)
             });
           const appendAt = entries.reduce(function(max, entry) { return Math.max(max, entry.rowNumber); }, 1) + 1;
           updates.push(rowUpdate(exceptionEntry ? exceptionEntry.rowNumber : appendAt, nextException));
@@ -524,6 +614,7 @@ function createHandler(dependencies) {
         } else {
           const next = Object.assign({}, selected, parsed.event, {
             kind: parsed.event.recurrence ? 'series' : 'event',
+            responses: keepResponses(parsed.event.attendees, selected.responses),
             version: selected.version + 1,
             modifiedAt: timestamp
           });
@@ -673,7 +764,7 @@ function createHandler(dependencies) {
       const result = await resolveUncertain(body, role, sid);
       return res.status(result.status || (result.ok ? 200 : 500)).json(result);
     }
-    if (!['create', 'update', 'cancel', 'delete'].includes(body.action)) {
+    if (!['create', 'update', 'cancel', 'delete', 'rsvp'].includes(body.action)) {
       return errorResponse(res, 400, 'Action calendrier inconnue.');
     }
     try {

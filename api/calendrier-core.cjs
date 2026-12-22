@@ -7,10 +7,11 @@ const CATEGORIES = Object.freeze({
   'Interne': '#2f9e6e'
 });
 const ROLES = ['fondateur', 'gerant', 'rga', 'fallou'];
+const ATTENDEE_ROLES = ['fondateur', 'rga', 'fallou'];
 const HEADERS = [
   'ID', 'Type', 'ID série', 'Date occurrence d’origine', 'Titre', 'Date',
   'Début', 'Fin', 'Catégorie', 'Répétition', 'Annulé', 'Rôle créateur',
-  'Modifié le', 'Version', 'Supprimé'
+  'Modifié le', 'Version', 'Supprimé', 'Participants', 'Réponses', 'Lien Google Meet'
 ];
 
 function utcDate(year, month, day) {
@@ -31,6 +32,58 @@ function isDate(value) {
 
 function isTime(value) {
   return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+function normalizeRole(role) {
+  return role === 'commerciale' ? 'fallou' : role;
+}
+
+function normalizeAttendees(value) {
+  if (!Array.isArray(value) || value.length > ATTENDEE_ROLES.length) return null;
+  const selected = new Set();
+  for (const candidate of value) {
+    const role = typeof candidate === 'string' ? normalizeRole(candidate) : '';
+    if (ATTENDEE_ROLES.indexOf(role) < 0 || selected.has(role)) return null;
+    selected.add(role);
+  }
+  return ATTENDEE_ROLES.filter(function(role) { return selected.has(role); });
+}
+
+function validateMeetUrl(value) {
+  if (value === undefined || value === null || value === '') return { ok: true, value: '' };
+  if (typeof value !== 'string' || value.length > 300) {
+    return { ok: false, error: 'Le lien Meet doit être une URL valide de 300 caractères maximum.' };
+  }
+  const input = value.trim();
+  if (!input) return { ok: true, value: '' };
+  let url;
+  try { url = new URL(input); }
+  catch (error) { return { ok: false, error: 'Le lien doit être une URL Google Meet valide.' }; }
+  if (url.protocol !== 'https:' || url.hostname !== 'meet.google.com' || url.port
+    || url.username || url.password || url.pathname === '/') {
+    return { ok: false, error: 'Le lien doit provenir de meet.google.com en HTTPS.' };
+  }
+  return { ok: true, value: url.toString() };
+}
+
+function readJsonCell(value, fallback, label) {
+  if (value === undefined || value === null || value === '') return fallback;
+  try { return JSON.parse(String(value)); }
+  catch (error) { throw new Error('Champ ' + label + ' invalide dans la feuille Calendrier.'); }
+}
+
+function normalizeResponses(value, attendees) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const result = {};
+  const keys = Object.keys(value);
+  for (const key of keys) {
+    const role = normalizeRole(key);
+    if (ATTENDEE_ROLES.indexOf(role) < 0 || attendees.indexOf(role) < 0
+      || Object.prototype.hasOwnProperty.call(result, role)
+      || ['confirmed', 'unavailable'].indexOf(value[key]) < 0) return null;
+    result[role] = value[key];
+  }
+  return result;
 }
 
 function validateEvent(input) {
@@ -54,6 +107,10 @@ function validateEvent(input) {
   if (input.recurrence !== '' && input.recurrence !== 'weekly') {
     return { ok: false, error: 'Répétition invalide' };
   }
+  const attendees = normalizeAttendees(input.attendees === undefined ? [] : input.attendees);
+  if (!attendees) return { ok: false, error: 'La liste des participants est invalide.' };
+  const meetUrl = validateMeetUrl(input.meetUrl);
+  if (!meetUrl.ok) return { ok: false, error: meetUrl.error };
   return {
     ok: true,
     event: {
@@ -62,13 +119,11 @@ function validateEvent(input) {
       start: input.start,
       end: input.end,
       category: input.category,
-      recurrence: input.recurrence
+      recurrence: input.recurrence,
+      attendees: attendees,
+      meetUrl: meetUrl.value
     }
   };
-}
-
-function normalizeRole(role) {
-  return role === 'commerciale' ? 'fallou' : role;
 }
 
 function canAct(role, creatorRole, action) {
@@ -83,6 +138,12 @@ function canAct(role, creatorRole, action) {
 
 function rowToRecord(row) {
   if (!Array.isArray(row) || !row[0]) return null;
+  const attendees = normalizeAttendees(readJsonCell(row[15], [], 'participants'));
+  if (!attendees) throw new Error('Liste des participants invalide dans la feuille Calendrier.');
+  const responses = normalizeResponses(readJsonCell(row[16], {}, 'réponses'), attendees);
+  if (!responses) throw new Error('Réponses des participants invalides dans la feuille Calendrier.');
+  const meetUrl = validateMeetUrl(row[17] || '');
+  if (!meetUrl.ok) throw new Error(meetUrl.error);
   return {
     id: String(row[0]),
     kind: String(row[1] || ''),
@@ -98,7 +159,10 @@ function rowToRecord(row) {
     creatorRole: normalizeRole(String(row[11] || '')),
     modifiedAt: String(row[12] || ''),
     version: Number(row[13]) || 1,
-    deleted: String(row[14]).toLowerCase() === 'true'
+    deleted: String(row[14]).toLowerCase() === 'true',
+    attendees: attendees,
+    responses: responses,
+    meetUrl: meetUrl.value
   };
 }
 
@@ -107,7 +171,8 @@ function recordToRow(record) {
     record.id, record.kind, record.seriesId, record.occurrenceDate, record.title,
     record.date, record.start, record.end, record.category, record.recurrence,
     record.cancelled ? 'TRUE' : 'FALSE', record.creatorRole, record.modifiedAt,
-    String(record.version), record.deleted ? 'TRUE' : 'FALSE'
+    String(record.version), record.deleted ? 'TRUE' : 'FALSE',
+    JSON.stringify(record.attendees || []), JSON.stringify(record.responses || {}), record.meetUrl || ''
   ];
 }
 
@@ -212,6 +277,7 @@ function expandEvents(records, from, to) {
 module.exports = {
   CATEGORIES: CATEGORIES,
   ROLES: ROLES,
+  ATTENDEE_ROLES: ATTENDEE_ROLES,
   HEADERS: HEADERS,
   addDays: addDays,
   canAct: canAct,

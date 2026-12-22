@@ -9,6 +9,7 @@
   };
   var views = ['Jour', 'Semaine de travail', 'Semaine', 'Mois'];
   var loadSequence = 0;
+  var modalOpen = false;
   var state = {
     view: 'Mois',
     cursor: dakarToday(),
@@ -85,6 +86,76 @@
       && (event._new || selected === 'fondateur' || normalizeRole(event.creatorRole) === selected);
   }
 
+  function inviteableRoles(event) {
+    var organizer = normalizeRole(event.creatorRole || state.role);
+    return ['fondateur', 'rga', 'fallou'].filter(function(role) { return role !== organizer; });
+  }
+
+  function renderParticipantPicker(event) {
+    var attendees = Array.isArray(event.attendees) ? event.attendees : [];
+    return '<div class="calendar-invite"><div><div class="calendar-section-label">Participants</div>'
+      + '<div class="calendar-editor-note">Choisis qui doit confirmer sa présence.</div></div>'
+      + '<div class="calendar-person-chips" role="group" aria-label="Inviter des participants">'
+      + inviteableRoles(event).map(function(role) {
+        var selected = attendees.indexOf(role) >= 0;
+        return '<button type="button" class="calendar-person-chip' + (selected ? ' is-selected' : '') + '"'
+          + ' aria-pressed="' + (selected ? 'true' : 'false') + '" onclick="BoanCalendar.toggleAttendee(\''
+          + role + '\',this)">' + escapeHtml(roleName(role))
+          + (selected ? '<span aria-hidden="true">✓</span>' : '') + '</button>';
+      }).join('') + '</div></div>';
+  }
+
+  function renderMeetingLink(event) {
+    return event.meetUrl
+      ? '<a class="calendar-meet-link" href="' + escapeHtml(event.meetUrl)
+        + '" target="_blank" rel="noopener noreferrer"><span class="calendar-meet-icon" aria-hidden="true">↗</span>'
+        + '<span><strong>Rejoindre la réunion</strong><small>Google Meet</small></span></a>' : '';
+  }
+
+  function renderAttendance(event) {
+    var attendees = Array.isArray(event.attendees) ? event.attendees : [];
+    if (!attendees.length) return '';
+    var responses = event.responses && typeof event.responses === 'object' ? event.responses : {};
+    var confirmed = attendees.filter(function(role) { return responses[role] === 'confirmed'; }).length;
+    var unavailable = attendees.filter(function(role) { return responses[role] === 'unavailable'; }).length;
+    var pending = attendees.length - confirmed - unavailable;
+    var summary = confirmed + ' confirmé' + (confirmed === 1 ? '' : 's') + ' · '
+      + pending + ' en attente' + (unavailable ? ' · ' + unavailable + ' indisponible' + (unavailable === 1 ? '' : 's') : '');
+    var rows = '';
+    if (event.creatorRole) {
+      rows += '<div class="calendar-person-row"><span class="calendar-person-dot">'
+        + escapeHtml(roleName(event.creatorRole).slice(0, 1)) + '</span><span class="calendar-person-name">'
+        + escapeHtml(roleName(event.creatorRole)) + '</span><span class="calendar-attendee-status is-organizer">Organisateur</span></div>';
+    }
+    rows += attendees.map(function(role) {
+      var response = responses[role];
+      var status = response === 'confirmed' ? 'Confirmé' : response === 'unavailable' ? 'Indisponible' : 'En attente';
+      var statusClass = response === 'confirmed' ? 'is-confirmed' : response === 'unavailable' ? 'is-unavailable' : 'is-pending';
+      return '<div class="calendar-person-row"><span class="calendar-person-dot">'
+        + escapeHtml(roleName(role).slice(0, 1)) + '</span><span class="calendar-person-name">'
+        + escapeHtml(roleName(role)) + '</span><span class="calendar-attendee-status ' + statusClass + '">'
+        + escapeHtml(status) + '</span></div>';
+    }).join('');
+    var selectedRole = normalizeRole(root.S && root.S.user);
+    var canRespond = !event._new && selectedRole !== normalizeRole(event.creatorRole)
+      && attendees.indexOf(selectedRole) >= 0 && !eventIsCancelled(event);
+    var selectedResponse = responses[selectedRole] || '';
+    var actions = canRespond
+      ? '<div class="calendar-rsvp"><span class="calendar-rsvp-prompt">'
+        + (selectedResponse === 'confirmed' ? 'Présence confirmée' : selectedResponse === 'unavailable'
+          ? 'Indisponibilité enregistrée' : 'Ta réponse') + '</span><div class="calendar-rsvp-actions">'
+        + '<button type="button" class="calendar-rsvp-button' + (selectedResponse === 'confirmed' ? ' is-active' : '') + '"'
+        + ' onclick="BoanCalendar.respond(\'confirmed\')"'
+        + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Je serai présent</button>'
+        + '<button type="button" class="calendar-rsvp-button' + (selectedResponse === 'unavailable' ? ' is-active' : '') + '"'
+        + ' onclick="BoanCalendar.respond(\'unavailable\')"'
+        + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Indisponible</button></div></div>' : '';
+    return '<section class="calendar-attendance" aria-label="Participants et présences">'
+      + '<div class="calendar-attendance-header"><div class="calendar-section-label">Présences</div>'
+      + '<span class="calendar-attendance-summary">' + escapeHtml(summary) + '</span></div>'
+      + '<div class="calendar-attendee-list">' + rows + '</div>' + actions + '</section>';
+  }
+
   function period() {
     var cursor = state.cursor;
     if (state.view === 'Jour') return { from: cursor, to: cursor };
@@ -157,17 +228,27 @@
     return !!(event.cancelled || event.seriesCancelled);
   }
 
+  function needsRsvp(event) {
+    var role = normalizeRole(root.S && root.S.user);
+    return !eventIsCancelled(event) && role !== normalizeRole(event.creatorRole)
+      && Array.isArray(event.attendees) && event.attendees.indexOf(role) >= 0
+      && !(event.responses && event.responses[role]);
+  }
+
   function eventChip(event, index, mode) {
     var cancelled = eventIsCancelled(event);
     var repeated = event.recurring ? '<span aria-label="Répété chaque semaine"> ↻</span>' : '';
+    var rsvpMarker = needsRsvp(event)
+      ? '<span class="calendar-rsvp-dot" title="À confirmer" aria-label="Présence à confirmer"></span>' : '';
     var status = cancelled ? ' · Annulé' : '';
-    var label = event.start + ' ' + event.title + repeated + status;
+    var label = event.start + ' ' + event.title + repeated + status
+      + (rsvpMarker ? ' · Présence à confirmer' : '');
     var classes = 'calendar-event' + (cancelled ? ' is-cancelled' : '');
     if (mode === 'month') {
       return '<button type="button" class="' + classes + '" style="--event-color:' + categories[event.category] + '"'
         + ' title="' + escapeHtml(label) + '" onclick="event.stopPropagation();BoanCalendar.open(' + index + ');return false">'
         + '<span>' + escapeHtml(event.start) + '</span> ' + escapeHtml(event.title)
-        + (event.recurring ? ' ↻' : '') + (cancelled ? ' <span>Annulé</span>' : '') + '</button>';
+        + (event.recurring ? ' ↻' : '') + rsvpMarker + (cancelled ? ' <span>Annulé</span>' : '') + '</button>';
     }
     var startMinutes = Number(event.start.slice(0, 2)) * 60 + Number(event.start.slice(3));
     var endMinutes = Number(event.end.slice(0, 2)) * 60 + Number(event.end.slice(3));
@@ -177,7 +258,7 @@
       + ' style="--event-color:' + categories[event.category] + ';top:' + top + 'px;height:' + height + 'px"'
       + ' title="' + escapeHtml(label) + '" onclick="event.stopPropagation();BoanCalendar.open(' + index + ');return false">'
       + escapeHtml(event.start + '–' + event.end) + '<br>' + escapeHtml(event.title)
-      + (event.recurring ? ' ↻' : '') + (cancelled ? '<br>Annulé' : '') + '</button>';
+      + (event.recurring ? ' ↻' : '') + rsvpMarker + (cancelled ? '<br>Annulé' : '') + '</button>';
   }
 
   function eventIndex(event) {
@@ -274,9 +355,15 @@
     var canEdit = canEditEvent(event);
     var readOnly = !canEdit && !create && state.role
       && state.role === normalizeRole(root.S && root.S.user);
-    return '<section class="card calendar-editor" aria-labelledby="calendar-editor-title">'
-      + '<h2 id="calendar-editor-title">' + (create ? 'Nouvel événement' : canEdit ? 'Modifier l’événement' : 'Détails de l’événement') + '</h2>'
-      + '<p class="calendar-editor-note">Créé par : ' + escapeHtml(roleName(create ? role : event.creatorRole)) + '</p>'
+    return '<div class="calendar-editor-backdrop" onclick="if(event.target===this)BoanCalendar.close()"'
+      + ' onkeydown="BoanCalendar.dialogKey(event)">'
+      + '<section class="card calendar-editor" role="dialog" aria-modal="true" aria-labelledby="calendar-editor-title"'
+      + ' onclick="event.stopPropagation()">'
+      + '<div class="calendar-editor-header"><div><h2 id="calendar-editor-title">'
+      + (create ? 'Nouvel événement' : canEdit ? 'Modifier l’événement' : 'Détails de l’événement') + '</h2>'
+      + '<p class="calendar-editor-note">Créé par : '
+      + escapeHtml(roleName(create ? role : event.creatorRole)) + '</p></div>'
+      + '<button type="button" class="calendar-editor-close" aria-label="Fermer" onclick="BoanCalendar.close()">×</button></div>'
       + (readOnly ? '<p class="calendar-editor-note" role="status">Lecture seule : seul le rôle créateur ou la Direction peut modifier, annuler ou supprimer cet événement.</p>' : '')
       + '<form oninput="BoanCalendar.updateDraft(this)" onchange="BoanCalendar.updateDraft(this)" onsubmit="BoanCalendar.save(event)">'
       + '<fieldset' + (!canEdit ? ' disabled' : '') + '>'
@@ -290,7 +377,12 @@
       }).join('') + '</select></label></div>'
       + '<label class="calendar-checkbox"><input type="checkbox" name="recurrence"'
       + (event.recurrence === 'weekly' || (create && event.recurrence === 'weekly') ? ' checked' : '')
-      + '> Répéter chaque semaine, sans date de fin</label></fieldset>'
+      + '> Répéter chaque semaine, sans date de fin</label>'
+      + renderParticipantPicker(event)
+      + '<label>Lien Google Meet (facultatif)<input name="meetUrl" type="url" maxlength="300"'
+      + ' placeholder="https://meet.google.com/…" value="' + escapeHtml(event.meetUrl || '') + '">'
+      + '<span class="calendar-editor-note">Colle le lien de la réunion pour le partager avec les invités.</span></label>'
+      + '</fieldset>' + renderMeetingLink(event) + renderAttendance(event)
       + '<div class="calendar-editor-actions">' + (canEdit ? '<button type="submit" class="btn-pri"'
       + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Enregistrer</button>'
       + (!create ? '<button type="button" class="btn-sec" onclick="BoanCalendar.chooseAction(\'cancel\')"'
@@ -299,7 +391,54 @@
         + '</button><button type="button" class="btn-sec calendar-danger" onclick="BoanCalendar.chooseAction(\'delete\')"'
           + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Supprimer</button>' : '') : '')
       + '<button type="button" class="btn-sec" onclick="BoanCalendar.close()">Fermer</button></div></form>'
-      + renderScopeChoices() + '</section>';
+      + renderScopeChoices() + '</section></div>';
+  }
+
+  function focusEditor() {
+    if (!root.document || !root.document.querySelector) return;
+    var dialog = root.document.querySelector('.calendar-editor');
+    if (!dialog || !dialog.querySelector) return;
+    var target = dialog.querySelector('[name="title"]:not(:disabled)')
+      || dialog.querySelector('.calendar-editor-close');
+    if (target && target.focus) target.focus({ preventScroll: true });
+  }
+
+  function focusCalendarToolbar() {
+    if (!root.document || !root.document.querySelector) return;
+    var button = root.document.querySelector('.calendar-toolbar > .btn-pri');
+    if (button && button.focus) button.focus({ preventScroll: true });
+  }
+
+  function dialogKey(event) {
+    if (!state.editor || !event) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    var dialog = event.currentTarget && event.currentTarget.querySelector
+      ? event.currentTarget.querySelector('.calendar-editor') : null;
+    if (!dialog || !dialog.querySelectorAll) return;
+    var candidates = dialog.querySelectorAll(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'
+    );
+    var focusable = Array.prototype.filter.call(candidates, function(element) {
+      return element.offsetParent !== null;
+    });
+    if (!focusable.length) {
+      event.preventDefault();
+      return;
+    }
+    var first = focusable[0];
+    var last = focusable[focusable.length - 1];
+    if (event.shiftKey && root.document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && root.document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 
   function titleText() {
@@ -359,17 +498,29 @@
         }
       }
     }
+    syncModalOpen();
+  }
+
+  function syncModalOpen() {
+    var open = !!state.editor;
+    if (open === modalOpen) return;
+    modalOpen = open;
+    if (typeof root.r === 'function') root.r();
   }
 
   function freshEvent() {
     return {
       _new: true,
+      creatorRole: state.role,
       title: '',
       date: state.cursor,
       start: '09:00',
       end: '10:00',
       category: 'Réunion',
-      recurrence: ''
+      recurrence: '',
+      attendees: [],
+      responses: {},
+      meetUrl: ''
     };
   }
 
@@ -383,6 +534,7 @@
     });
     state.scopeAction = '';
     render();
+    focusEditor();
   }
 
   function open(index) {
@@ -391,12 +543,14 @@
     state.editor = Object.assign({}, event);
     state.scopeAction = '';
     render();
+    focusEditor();
   }
 
   function close() {
     state.editor = null;
     state.scopeAction = '';
     render();
+    focusCalendarToolbar();
   }
 
   function updateDraft(form) {
@@ -409,6 +563,23 @@
     current.end = values.get('endHour') + ':' + values.get('endMinute');
     current.category = values.get('category');
     current.recurrence = values.get('recurrence') ? 'weekly' : '';
+    current.meetUrl = values.get('meetUrl') || '';
+  }
+
+  function toggleAttendee(role, button) {
+    var event = state.editor;
+    if (!canEditEvent(event) || inviteableRoles(event).indexOf(role) < 0) return;
+    var attendees = Array.isArray(event.attendees) ? event.attendees.slice() : [];
+    var index = attendees.indexOf(role);
+    if (index >= 0) attendees.splice(index, 1);
+    else attendees.push(role);
+    event.attendees = attendees;
+    var selected = attendees.indexOf(role) >= 0;
+    if (button) {
+      button.classList.toggle('is-selected', selected);
+      button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      button.innerHTML = escapeHtml(roleName(role)) + (selected ? '<span aria-hidden="true">✓</span>' : '');
+    } else render();
   }
 
   function save(formEvent) {
@@ -458,7 +629,8 @@
     if (event._new && action === 'create') {
       payload.event = {
         title: event.title, date: event.date, start: event.start, end: event.end,
-        category: event.category, recurrence: event.recurrence
+        category: event.category, recurrence: event.recurrence,
+        attendees: event.attendees || [], meetUrl: event.meetUrl || ''
       };
     } else {
       payload.id = event.recurring && scope === 'occurrence' ? event.seriesId || event.id : event.seriesId || event.id;
@@ -467,7 +639,8 @@
       if (event.recurring && scope === 'occurrence') payload.occurrenceDate = event.occurrenceDate;
       if (action === 'update') payload.event = {
         title: event.title, date: event.date, start: event.start, end: event.end,
-        category: event.category, recurrence: event.recurrence
+        category: event.category, recurrence: event.recurrence,
+        attendees: event.attendees || [], meetUrl: event.meetUrl || ''
       };
       if (confirmDelete) payload.confirmDelete = true;
       if (confirmExceptionsStay) payload.confirmExceptionsStay = true;
@@ -499,6 +672,35 @@
       }
       state.error = error.message || 'Opération calendrier impossible.';
       if (error.status === 503 && /écriture à vérifier|verrou/i.test(state.error)) state.writeBlocked = true;
+      render();
+    });
+  }
+
+  function respond(response) {
+    var event = state.editor;
+    var role = normalizeRole(root.S && root.S.user);
+    if (state.busy || state.writeBlocked || !event || event._new
+      || ['confirmed', 'unavailable'].indexOf(response) < 0
+      || !Array.isArray(event.attendees) || event.attendees.indexOf(role) < 0
+      || role === normalizeRole(event.creatorRole) || eventIsCancelled(event)) return;
+    var payload = {
+      action: 'rsvp',
+      scope: 'occurrence',
+      id: event.seriesId || event.id,
+      expectedVersion: event.version,
+      response: response
+    };
+    if (event.recurring) payload.occurrenceDate = event.occurrenceDate;
+    state.busy = true;
+    state.error = '';
+    render();
+    post(payload).then(function() {
+      state.busy = false;
+      state.editor = null;
+      return load();
+    }).catch(function(error) {
+      state.busy = false;
+      state.error = error.message || 'Réponse de présence impossible à enregistrer.';
       render();
     });
   }
@@ -573,7 +775,9 @@
     cancelScope: function() { state.scopeAction = ''; render(); },
     chooseAction: chooseAction,
     close: close,
+    dialogKey: dialogKey,
     enter: enter,
+    isEditorOpen: function() { return !!state.editor; },
     filter: filter,
     load: load,
     move: move,
@@ -584,6 +788,8 @@
     setView: setView,
     slot: slot,
     today: today,
-    updateDraft: updateDraft
+    toggleAttendee: toggleAttendee,
+    updateDraft: updateDraft,
+    respond: respond
   };
 })(window);
