@@ -16,9 +16,17 @@ const redis = new Map();
 let redisUnavailable = false;
 let delayNextWrite = null;
 let partialNextWrite = false;
+let sheetExists = true;
+let metadataUnavailable = false;
+let valuesUnavailable = false;
+let loseCreateResponse = false;
+let raceCreate = false;
+let rejectCreate = false;
+let createCount = 0;
 
-function response(data, ok) {
-  return { ok: ok !== false, status: ok === false ? 503 : 200, json: async function() { return data; } };
+function response(data, status) {
+  const code = status || 200;
+  return { ok: code >= 200 && code < 300, status: code, json: async function() { return data; } };
 }
 
 function createStore() {
@@ -58,6 +66,34 @@ async function fakeFetch(url, options) {
     return response({ access_token: 'calendar-test-google-token', expires_in: 3600 });
   }
   if (String(url).indexOf('sheets.googleapis.com') < 0) throw new Error('Unexpected test URL');
+  if (String(url).indexOf('?fields=sheets.properties(title)') >= 0) {
+    if (metadataUnavailable) return response({ error: 'metadata unavailable' }, 503);
+    return response({ sheets: sheetExists ? [{ properties: { title: 'Calendrier' } }] : [] });
+  }
+  if (String(url).indexOf(':batchUpdate') >= 0 && String(url).indexOf('/values:batchUpdate') < 0) {
+    createCount++;
+    const requests = JSON.parse(options.body).requests;
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].addSheet.properties.title, 'Calendrier');
+    assert.equal(requests[1].updateCells.start.sheetId, requests[0].addSheet.properties.sheetId);
+    assert.deepEqual(requests[1].updateCells.rows[0].values.map(function(cell) {
+      return cell.userEnteredValue.stringValue;
+    }), core.HEADERS);
+    if (rejectCreate) return response({ error: 'creation refused' }, 403);
+    if (raceCreate) {
+      raceCreate = false;
+      sheetExists = true;
+      rows.splice(0, rows.length, core.HEADERS.slice());
+    }
+    if (sheetExists) return response({ error: 'already exists' }, 400);
+    sheetExists = true;
+    rows.splice(0, rows.length, core.HEADERS.slice());
+    if (loseCreateResponse) {
+      loseCreateResponse = false;
+      throw new Error('simulated lost create response');
+    }
+    return response({ replies: [{ addSheet: { properties: { title: 'Calendrier' } } }, {}] });
+  }
   if (String(url).indexOf('/values:batchUpdate') >= 0) {
     if (delayNextWrite) {
       const gate = delayNextWrite;
@@ -77,6 +113,8 @@ async function fakeFetch(url, options) {
     return response({ totalUpdatedRows: apply.length });
   }
   if (String(url).indexOf('/values/') >= 0) {
+    if (valuesUnavailable) return response({ error: 'read unavailable' }, 503);
+    if (!sheetExists) return response({ error: 'sheet missing' }, 400);
     const values = rows.map(function(row) { return row.slice(); });
     while (values.length > 1 && values[values.length - 1].every(function(cell) { return !cell; })) values.pop();
     return response({ range: 'Calendrier!A1:O' + values.length, values: values });
@@ -114,10 +152,10 @@ function session(role) {
   return encoded + '.' + signature;
 }
 
-async function call(role, body) {
+async function call(role, body, selectedHandler) {
   let status = 200;
   let data;
-  await handler({
+  await (selectedHandler || handler)({
     method: 'POST',
     headers: { 'x-session-token': session(role) },
     body: body
@@ -154,6 +192,44 @@ function stored(id) {
 }
 
 async function run() {
+  const range = { action: 'list', from: '2026-03-23', to: '2026-03-23' };
+  sheetExists = false;
+  assert.equal((await call('gerant', range)).status, 403);
+  assert.equal(createCount, 0, 'unauthorized roles cannot initialize the sheet');
+  metadataUnavailable = true;
+  assert.equal((await call('fondateur', range)).status, 503);
+  assert.equal(createCount, 0, 'metadata failure never triggers creation');
+  metadataUnavailable = false;
+  valuesUnavailable = true;
+  assert.equal((await call('fondateur', range)).status, 503);
+  assert.equal(createCount, 0, 'a read outage is not treated as a missing sheet');
+  valuesUnavailable = false;
+  const unsafeHandler = calendarHandler.createHandler({
+    env: Object.assign({}, env, { CALENDAR_TEST_SPREADSHEET_ID: env.CALENDAR_PRODUCTION_SPREADSHEET_ID }),
+    fetch: fakeFetch,
+    createStore: createStore
+  });
+  assert.equal((await call('fondateur', range, unsafeHandler)).status, 503);
+  assert.equal(createCount, 0, 'invalid test isolation prevents sheet creation');
+  rejectCreate = true;
+  assert.equal((await call('fondateur', range)).status, 503, 'refused creation is not reported as success');
+  assert.equal(sheetExists, false);
+  rejectCreate = false;
+  loseCreateResponse = true;
+  const initialized = await call('rga', range);
+  assert.equal(initialized.status, 200, 'a lost response is confirmed by rereading the initialized sheet');
+  assert.deepEqual(initialized.data.events, []);
+  assert.equal(createCount, 2);
+  sheetExists = false;
+  raceCreate = true;
+  assert.equal((await call('fallou', range)).status, 200, 'concurrent initialization is verified by rereading');
+  assert.equal(createCount, 3);
+  rows[0] = ['en-tête différent'];
+  assert.equal((await call('fondateur', range)).status, 503);
+  assert.deepEqual(rows[0], ['en-tête différent'], 'existing invalid headers are never overwritten');
+  assert.equal(createCount, 3);
+  rows[0] = core.HEADERS.slice();
+
   assert.equal(core.validateEvent(event('OK', '2026-03-29')).ok, true);
   assert.equal(core.validateEvent(Object.assign(event('Trop tôt', '2026-03-29'), { start: '05:59' })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Trop tard', '2026-03-29'), { end: '21:01' })).ok, false);

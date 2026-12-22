@@ -28,9 +28,9 @@ Ces simulations ne remplacent pas les validations autorisées sur appareils, ser
 
 Le calendrier est accessible à la Direction, à la RGA et à la Commerciale, mais pas au Gérant. L’API vérifie le rôle de la session signée : les rôles autorisés peuvent lire et créer, la Direction gère tous les événements, et la RGA ou la Commerciale ne modifient que les événements de leur rôle.
 
-Les événements et exceptions sont stockés dans la feuille `Calendrier` du classeur Fondateur. Préparer cette feuille avant la première utilisation avec l’un des scripts dédiés, qui crée uniquement l’onglet et son en-tête et refuse un en-tête inattendu. Les dates/heures sont en heure de Dakar (`Africa/Dakar`) ; les répétitions hebdomadaires gardent le même jour et la même heure. Les séries et exceptions utilisent des identifiants stables, une version optimiste et un verrou Redis partagé. Si une écriture Sheets a un résultat incertain, le verrou reste actif sans expiration : la Direction doit vérifier les identifiants dans la feuille avant de le débloquer. Les suppressions de séries incluent leurs exceptions en une seule mise à jour ; une exception orpheline n’est pas affichée.
+Les événements et exceptions sont stockés dans la feuille `Calendrier` du classeur Fondateur. Si son absence est confirmée, l’API crée automatiquement l’onglet et son en-tête en une seule opération, puis les vérifie. Une feuille existante, vide ou avec un en-tête différent n’est jamais écrasée ; une erreur de lecture ou un échec de création est signalé. Les dates/heures sont en heure de Dakar (`Africa/Dakar`) ; les répétitions hebdomadaires gardent le même jour et la même heure. Les séries et exceptions utilisent des identifiants stables, une version optimiste et un verrou Redis partagé. Si une écriture Sheets a un résultat incertain, le verrou reste actif sans expiration : la Direction doit vérifier les identifiants dans la feuille avant de le débloquer. Les suppressions de séries incluent leurs exceptions en une seule mise à jour ; une exception orpheline n’est pas affichée.
 
-**Préparer un classeur d’essai isolé de la production :**
+**Préparer au besoin un classeur d’essai isolé de la production :**
 
 ```powershell
 $env:CALENDAR_TEST_SPREADSHEET_ID = "ID_DU_CLASSEUR_DE_TEST"
@@ -39,7 +39,7 @@ $env:CALENDAR_TEST_CONFIRM = "CREATE_OR_CHECK_TEST_SHEET"
 node scripts/prepare-calendar-test.cjs
 ```
 
-Pour préparer le classeur Fondateur, exécuter une seule fois dans un environnement sécurisé où `SID_FONDATEUR`, `SA_PRIVATE_KEY` et `SA_CLIENT_EMAIL` sont déjà configurées :
+La préparation manuelle du classeur Fondateur est facultative. Pour l’effectuer, utiliser un environnement sécurisé où `SID_FONDATEUR`, `SA_PRIVATE_KEY` et `SA_CLIENT_EMAIL` sont déjà configurées :
 
 ```powershell
 $env:CALENDAR_FOUNDER_CONFIRM = "CREATE_OR_CHECK_FOUNDER_CALENDAR_SHEET"

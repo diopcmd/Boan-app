@@ -1,6 +1,6 @@
 'use strict';
 
-const { createHmac, createSign, randomUUID, timingSafeEqual } = require('node:crypto');
+const { createHmac, createSign, randomInt, randomUUID, timingSafeEqual } = require('node:crypto');
 const idempotency = require('./parcours-idempotency.cjs');
 const core = require('./calendrier-core.cjs');
 
@@ -50,13 +50,58 @@ function createHandler(dependencies) {
     return tokenCache.value;
   }
 
-  async function googleRead() {
+  async function createMissingSheet(token) {
+    // Validate test isolation before any request that can modify Sheets.
+    createStore();
+    const root = 'https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(env.SID_FONDATEUR || '');
+    const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+    const metadataResponse = await request(root + '?fields=sheets.properties(title)', { headers: headers });
+    const metadata = await metadataResponse.json();
+    if (!metadataResponse.ok || !metadata || metadata.error || !Array.isArray(metadata.sheets)
+      || metadata.sheets.some(function(sheet) { return !sheet.properties || typeof sheet.properties.title !== 'string'; })) {
+      throw new Error('Impossible de vérifier les feuilles du classeur Calendrier.');
+    }
+    if (metadata.sheets.some(function(sheet) { return sheet.properties.title === SHEET; })) return;
+
+    const sheetId = randomInt(1, 2147483647);
+    try {
+      const response = await request(root + ':batchUpdate', {
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify({ requests: [
+          { addSheet: { properties: { sheetId: sheetId, title: SHEET } } },
+          { updateCells: {
+            start: { sheetId: sheetId, rowIndex: 0, columnIndex: 0 },
+            rows: [{ values: core.HEADERS.map(function(value) {
+              return { userEnteredValue: { stringValue: value } };
+            }) }],
+            fields: 'userEnteredValue'
+          } }
+        ] })
+      });
+      const data = await response.json();
+      if (!response.ok || !data || data.error) {
+        console.error('[calendrier] création non confirmée', response.status);
+      }
+    } catch (error) {
+      console.error('[calendrier] création non confirmée', error);
+    }
+    // Another request may have created the sheet, or the response may have been lost.
+    // The caller must reread and validate the header before proceeding.
+  }
+
+  async function googleRead(initialize) {
     const token = await googleToken();
     const url = 'https://sheets.googleapis.com/v4/spreadsheets/'
       + encodeURIComponent(env.SID_FONDATEUR || '') + '/values/'
       + encodeURIComponent(SHEET) + '!A:O?valueRenderOption=UNFORMATTED_VALUE';
-    const response = await request(url, { headers: { Authorization: 'Bearer ' + token } });
-    const data = await response.json();
+    let response = await request(url, { headers: { Authorization: 'Bearer ' + token } });
+    let data = await response.json();
+    if (initialize && !response.ok && response.status === 400) {
+      await createMissingSheet(token);
+      response = await request(url, { headers: { Authorization: 'Bearer ' + token } });
+      data = await response.json();
+    }
     if (!response.ok || !data || data.error || !Array.isArray(data.values) || !data.values.length
       || data.values[0].length < core.HEADERS.length
       || core.HEADERS.some(function(header, index) { return data.values[0][index] !== header; })) {
@@ -375,7 +420,7 @@ function createHandler(dependencies) {
 
   async function mutate(body, role, sid) {
     return withMutationLock(sid, async function(store, marker) {
-      const entries = await googleRead();
+      const entries = await googleRead(true);
       const action = body.action;
       const timestamp = now().toISOString();
       const updates = [];
@@ -576,7 +621,7 @@ function createHandler(dependencies) {
     if (body.action === 'list') {
       if (!core.validateRange(body.from, body.to)) return errorResponse(res, 400, 'Période invalide.');
       try {
-        const entries = await googleRead();
+        const entries = await googleRead(true);
         const records = entries.map(recordFor);
         const events = core.expandEvents(records, body.from, body.to);
         let writeBlocked = false;
