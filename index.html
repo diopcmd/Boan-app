@@ -7729,10 +7729,8 @@ function _submitActual(type) {
             _notifyImmediate('vente_bete', {
               id: f.id,
               dateVente: td,
-              race: _vRace,
-              acheteur: f.acheteur,
-              total: _vTotal,
-              cycleDebut: CYCLE.dateDebut || ''
+              cycleDebut: CYCLE.dateDebut || '',
+              cycleNumber: CYCLE.numCycle || 1
             }).then(function(nres){
               if (!nres || !nres.ok) {
                 var _err = (nres && (nres.details || nres.error || nres.reason)) || 'erreur inconnue';

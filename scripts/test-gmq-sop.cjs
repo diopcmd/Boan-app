@@ -3360,33 +3360,109 @@ function checkSecurityPolicies() {
 
 async function checkNotificationRoleGuard() {
   const secret='test-session-secret-at-least-32-characters';
+  const crypto=require('node:crypto');
+  const keyPair=crypto.generateKeyPairSync('rsa',{modulusLength:2048,
+    privateKeyEncoding:{type:'pkcs8',format:'pem'},publicKeyEncoding:{type:'spki',format:'pem'}});
+  const cycle=Array(19).fill('');cycle[0]='01/10/2026';cycle[18]='1';
+  const sales=[
+    ['16/12/2026','SIM-B01','Bovin','300','1000','300000','Acheteur vérifié','','CASH','DIRECT',''],
+    ['17/12/2026','SIM-B02','Bovin','280','900','252000','Second acheteur','','CASH','DIRECT',''],
+    ['18/12/2026','SIM-B03','Bovin','260','800','208000','Troisième acheteur','','CASH','DIRECT','']
+  ];
+  const redis=new Map(),sent=[];
+  let sendBehavior='success';
   const source=notifyApi.replace(/^import .*;\r?\n/gm,'')
     .replace(/import \{[\s\S]*?\} from '\.\/\_notify\.js';\r?\n/,'')
     .replace('export default async function handler','async function notifyHandler')
     +'\nglobalThis.notifyHandler=notifyHandler;';
   const context=vm.createContext({
     Buffer:Buffer,
-    createHmac:require('node:crypto').createHmac,
-    timingSafeEqual:require('node:crypto').timingSafeEqual,
-    process:{env:{SESSION_SECRET:secret}},
-    isSendGridConfigured:()=>false,
+    createHash:crypto.createHash,
+    createHmac:crypto.createHmac,
+    createSign:crypto.createSign,
+    timingSafeEqual:crypto.timingSafeEqual,
+    idempotencyModule:{createIdempotencyStore:createIdempotencyStore},
+    commercialHistory:require('../api/commercial-history.cjs'),
+    projectionModule:require('../api/parcours-projection.cjs'),
+    process:{env:{SESSION_SECRET:secret,SA_PRIVATE_KEY:keyPair.privateKey,SA_CLIENT_EMAIL:'fixture@example.invalid',
+      SID_FONDATEUR:'SIM_F',UPSTASH_REDIS_REST_URL:'https://redis.example.invalid',
+      UPSTASH_REDIS_REST_TOKEN:'fixture-token'}},
+    fetch:async function(url,options) {
+      if (url==='https://oauth2.googleapis.com/token') {
+        return {ok:true,json:async()=>({access_token:'fixture-google-token',expires_in:3600})};
+      }
+      if (url.indexOf('sheets.googleapis.com')>=0) {
+        return {ok:true,json:async()=>({values:url.indexOf('/values/Ventes_Betes!')>=0?sales:[cycle]})};
+      }
+      if (url.indexOf('redis.example.invalid')>=0) {
+        const command=JSON.parse(options.body),key=command[1];
+        if (command[0]==='SET') {
+          if (command.indexOf('NX')>=0&&redis.has(key)) return {ok:true,json:async()=>({result:null})};
+          redis.set(key,command[2]);return {ok:true,json:async()=>({result:'OK'})};
+        }
+        if (command[0]==='GET') return {ok:true,json:async()=>({result:redis.get(key)||null})};
+        if (command[0]==='EVAL') {
+          const target=command[3],matches=redis.get(target)===command[4];
+          if (matches) {
+            if (command[1].indexOf("'DEL'")>=0) redis.delete(target);
+            else redis.set(target,command[5]);
+          }
+          return {ok:true,json:async()=>({result:matches?1:0})};
+        }
+      }
+      throw new Error('Unexpected notification request: '+url);
+    },
+    isSendGridConfigured:()=>true,
     resolveNotificationRecipients:()=>['fixture@example.invalid'],
-    sendSendGridMail:async()=>({ok:true})
+    sendSendGridMail:async(message)=>{
+      sent.push(message);
+      const behavior=sendBehavior;sendBehavior='success';
+      if (behavior==='failure') return {ok:false};
+      if (behavior==='uncertain') throw new Error('Simulated timeout');
+      return {ok:true,providerStatus:202};
+    }
   });
   installSecurityHelpers(context);
   new vm.Script(source).runInContext(context);
-  async function call(role,eventType='vente_bete') {
+  async function call(role,eventType='vente_bete',saleOverrides={}) {
     const payload=JSON.stringify({login:role,role,exp:Date.now()+3600000});
     const token=Buffer.from(payload).toString('base64')+'.'+require('node:crypto').createHmac('sha256',secret).update(payload).digest('hex');
     let status=0,body=null;
     const response={setHeader:()=>{},status(code){status=code;return this;},json(value){body=value;return this;},end(){return this;}};
-    await context.notifyHandler({method:'POST',headers:{origin:'https://boan-app-9u5e.vercel.app','x-session-token':token},body:{eventType,payload:{id:'SIM-B01'}}},response);
+    const salePayload=Object.assign({id:'SIM-B01',dateVente:'16/12/2026',cycleDebut:'2026-10-01',
+      cycleNumber:1,total:1,acheteur:'Donnée falsifiée'},saleOverrides);
+    await context.notifyHandler({method:'POST',headers:{origin:'https://boan-app-9u5e.vercel.app','x-session-token':token},
+      body:{eventType,payload:salePayload}},response);
     return {status,body};
   }
   assert.equal((await call('gerant')).status,403,'Gérant cannot trigger the sale notification endpoint');
   assert.equal((await call('rga')).status,403,'RGA cannot trigger the sale notification endpoint');
-  assert.equal((await call('fallou')).status,200,'Commerciale can trigger the notification for a sale');
-  assert.equal((await call('fondateur')).status,200,'Fondateur can trigger the notification for a sale');
+  const first=await call('fallou');
+  assert.equal(first.status,200,'Commerciale can trigger the notification for a verified sale');
+  assert.equal(sent.length,1);
+  assert.match(sent[0].text,/Acheteur vérifié/,'Notification content comes from the verified Sheets row');
+  assert.doesNotMatch(sent[0].text,/Donnée falsifiée/);
+  assert.match(sent[0].text,/300.?000/);
+  const duplicate=await call('fondateur');
+  assert.equal(duplicate.status,200,'A repeated verified sale is acknowledged after the first send');
+  assert.equal(duplicate.body.duplicate,true);
+  assert.equal(sent.length,1,'A repeated sale does not send a duplicate notification');
+  assert.equal((await call('fondateur','vente_bete',{id:'UNKNOWN'})).status,409,
+    'A sale absent from Sheets cannot trigger a notification');
+  assert.equal((await call('fondateur','vente_bete',{dateVente:'15/12/2026'})).status,409,
+    'A sale date must match the verified Sheets row');
+  assert.equal((await call('fondateur','vente_bete',{cycleNumber:2})).status,409,
+    'A notification cannot claim a different cycle');
+  sendBehavior='failure';
+  assert.equal((await call('fondateur','vente_bete',{id:'SIM-B02',dateVente:'17/12/2026'})).status,502,
+    'A confirmed provider rejection remains an error');
+  assert.equal((await call('fondateur','vente_bete',{id:'SIM-B02',dateVente:'17/12/2026'})).status,200,
+    'A confirmed provider rejection releases the reservation for a retry');
+  sendBehavior='uncertain';
+  assert.equal((await call('fondateur','vente_bete',{id:'SIM-B03',dateVente:'18/12/2026'})).status,502,
+    'An uncertain provider result is not reported as success');
+  assert.equal((await call('fondateur','vente_bete',{id:'SIM-B03',dateVente:'18/12/2026'})).status,409,
+    'An uncertain provider result stays reserved to prevent a duplicate send');
   assert.equal((await call('fondateur','arbitrary_event')).status,403,'Unknown events are denied');
 }
 
@@ -6728,7 +6804,7 @@ checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(check
     console.log('PASS: treasury projection reconciles mortality, actual health, manual feed and sales');
   console.log('PASS: Founder Sheets allowlist and RGA/Commerciale Contacts/CNAAS write permissions');
   console.log('PASS: Sheets role read scopes, clear/batch restrictions and sensitive data projections');
-  console.log('PASS: allowlisted CORS origins, header-only cron secret and notification role guard');
+  console.log('PASS: allowlisted CORS origins, header-only cron secret and verified idempotent sale notifications');
   console.log('PASS: browser-facing Google token endpoint retired');
   console.log('PASS: new password overrides use scrypt; legacy Base64 overrides remain verifiable');
   console.log('PASS: typed balance/tape validation, same-type gains, isolated writes and offline sheet bootstrap');

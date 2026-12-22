@@ -28,8 +28,8 @@ Ce document conserve le rapport initial du 21 décembre et ajoute ci-dessous l'�
 | A11 | Zoom rétabli et gestes multipoints protégés ; tests clavier, lecteur d'écran et accessibilité terrain encore nécessaires. |
 | A12 | Propagation des échecs du cron en HTTP 500 publiée. Simulations et précisions de supervision supplémentaires sont locales ; un HTTP 200 ne garantit pas un envoi effectif. |
 | A13 | Aucun limiteur de tentatives de connexion n'apparaît dans `api/auth.js`. Les protections de l'hébergeur et le paramétrage de production restent à vérifier avant de définir une défense complémentaire. |
-| A14 | `ROLE_READABLE_SHEETS.rga` autorise toutes les feuilles connues ; des exceptions protègent certains journaux et des projections masquent quelques colonnes. Une matrice minimale rôle/classeur/feuille/plage reste à valider avec le Fondateur et la RGA. |
-| A15 | L'endpoint vérifie la session, le rôle et le type d'événement, mais ne relit pas la vente dans Sheets et ne déduplique pas les envois. Il accepte donc des détails de vente fournis par le client. |
+| A14 | `ROLE_READABLE_SHEETS.rga` autorise toutes les feuilles connues ; des exceptions protègent certains journaux et des projections masquent quelques colonnes. Un brouillon de matrice fondé sur les lectures de l'application est proposé ci-dessous, sans changement de droits, à valider avec le Fondateur et la RGA. |
+| A15 | La vente et le cycle sont relus dans Sheets, le courriel reprend les valeurs serveur et une clé cycle/date/ID déduplique les envois. Tests fictifs couvrent faux enregistrement, doublon, rejet SendGrid et résultat incertain ; Redis, Sheets et l'envoi réels restent à valider. |
 
 ### A09 — état de la correction publiée
 
@@ -41,9 +41,9 @@ Les simulations locales couvrent les clés indépendantes et identiques, trois s
 
 ### Dernière validation locale
 
-Après la correction A09, `test-table-row-handler.cjs`, `test-parcours-quarantine.cjs`, `test-gmq-sop.cjs` et `git diff --check` ont réussi avec les changements locaux. Le handler simule Redis et Sheets en mémoire, notamment trois écritures concurrentes ; il ne teste pas le service hébergé.
+Après le commit A09 `2cc10dd`, les sept suites ciblées et `git diff --check` ont réussi. L'échec précédent de `test-treasury-assignments.cjs` venait de son mock Redis, qui partageait un verrou unique entre des clés différentes ; le mock indexe maintenant les verrous par clé.
 
-L'échec précédent de `test-treasury-assignments.cjs` venait de son mock Redis : il partageait un verrou unique entre des clés différentes. Le mock indexe maintenant les verrous par clé et la suite passe. Les sept suites ciblées et `git diff --check` ont réussi avant le commit `2cc10dd`. Les simulations ne prouvent pas le comportement en production.
+Après la correction A15, `test-gmq-sop.cjs` réussit avec des simulations Google Sheets, Redis et SendGrid couvrant une vente absente, un cycle/date incorrect, un doublon, un rejet SendGrid et un résultat incertain. Ces simulations ne valident pas les services réels.
 
 Sous Windows, si `node` n'est pas dans le PATH, le moteur Node intégré à VS Code est utilisable avec `ELECTRON_RUN_AS_NODE=1` et `%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`, lancé avec `Start-Process -Wait -PassThru` et sorties capturées. Aucun accès Google de production n'est nécessaire.
 
@@ -52,7 +52,7 @@ Sous Windows, si `node` n'est pas dans le PATH, le moteur Node intégré à VS C
 1. Vérifier le déploiement et valider A09 avec Redis/Sheets et les appareils réels, notamment l'arrêt brutal, l'expiration du lease et la projection SOP.
 2. Pour A13, vérifier les protections de l'hébergeur et définir une politique de limitation avant d'ajouter un verrouillage applicatif.
 3. Pour A14, valider avec le Fondateur et la RGA les plages nécessaires avant de réduire les autorisations de lecture.
-4. Pour A15, lier l'envoi à une vente vérifiée et dédupliquer les notifications ; valider les règles d'identité de vente et de reprise.
+4. Pour A15, valider la lecture et la déduplication sur Redis/Sheets et SendGrid réels, notamment un délai de cycle et un résultat SendGrid incertain.
 5. A06 reste reporté ; faire valider séparément les décisions métier, le protocole vétérinaire, les parcours sur téléphone et l'exploitation réelle. Toute nouvelle publication doit faire l'objet d'une demande explicite.
 
 ---
@@ -149,7 +149,20 @@ Le panneau de solde KPI réel/estimé est situé derrière une seconde branche `
 - **A12 :** propager un échec de cron au résultat de premier niveau et à la supervision ; tester la perte du service Google et l'échec d'envoi.
 - **A13 :** `api/auth.js` ne limite pas les tentatives avant de vérifier le mot de passe ; il peut aussi interroger Google Sheets à chaque tentative. Vérifier les protections Vercel et la journalisation de production avant de choisir une limite applicative et sa portée (adresse, compte, ou les deux).
 - **A14 :** `rga: ['*']` dans `ROLE_READABLE_SHEETS` et les deux SID accessibles permettent à la RGA de demander toutes les plages des feuilles connues sur les deux classeurs. `Config_Passwords` et les journaux financiers ont des protections dédiées ; des projections masquent certaines colonnes santé/commerciales. Établir la matrice minimale avec les personnes métier avant de réduire ces droits.
-- **A15 :** `notify-immediate.js` vérifie la session, le rôle et l'événement, mais accepte les détails client sans relire `Ventes_Betes`. La vente est écrite avant l'appel depuis le navigateur, et une reprise peut renvoyer le même courriel. Vérifier la vente côté serveur et dédupliquer avec une identité de vente stable avant envoi.
+- **A15 :** l'endpoint relit la vente et le cycle côté serveur ; le contenu du courriel vient de `Ventes_Betes` et Redis déduplique par cycle/date/ID avant l'envoi. Un échec certain de SendGrid libère la réservation ; un résultat réseau incertain reste réservé et exige vérification pour éviter un doublon. Les services réels ne sont pas validés.
+
+#### Brouillon de matrice A14 — à valider, aucun droit modifié
+
+| Classeur candidat | Plages minimales observées | Usage côté RGA |
+|---|---|---|
+| Fondateur | `Config_Cycle!A1:S1`, `Config_App!A:B`, `KPI_Mensuels!A4:K50` | Cycle, réglages et tableau de bord |
+| Fondateur | `Pesees!A4:I200`, `Pesees_Suivi!A4:I500`, `Stock_Nourriture!A5:G500`, `Sante_Mortalite!A5:K200` | Troupeau, stock et suivi terrain |
+| Fondateur | `Fiche_Quotidienne!A5:G9999`, `Incidents!A5:G200`, `Hebdomadaire!A4:H200`, `SOP_Check!A4:D200` | Historique des opérations et SOP |
+| Fondateur | `Ventes_Betes!A4:K`, `Ventes_CNAAS!A4:I500`, `Contacts_Refs!A4:N500`, `Suivi_Aliments!A4:C` | Ventes, suivi CNAAS, contacts et prix |
+| Fondateur | `Parcours_Gerant!A1:E50000` | Relecture des parcours du Gérant |
+| Gérant (secours seulement) | Les plages opérationnelles miroir ci-dessus, si la lecture canonique Fondateur échoue | Repli actuellement utilisé par `loadLiveData` |
+
+Cette proposition suit les lectures trouvées dans `loadLiveData` et les parcours explicites ; elle n'est pas une validation métier exhaustive. En particulier, `Config_App!A:B` expose l'ensemble des clés de configuration et `Sante_Mortalite` contient des données de santé. Confirmer chaque plage et le besoin de secours Gérant avec la RGA et le Fondateur avant de transformer cette proposition en allowlist.
 
 **Protections observées :** contrôle de rôle/SID/actions du proxy, journaux financiers dédiés avec verrou et refus en cas d'indisponibilité, annulations liées, séparation des épargnes, jetons Google côté serveur, API hors cache du service worker. Leur existence ne démontre pas l'absence de vulnérabilités.
 

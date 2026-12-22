@@ -1,12 +1,17 @@
 // api/notify-immediate.js - Immediate event notifications
 
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, createSign, timingSafeEqual } from 'node:crypto';
 import {
   isSendGridConfigured,
   resolveNotificationRecipients,
   sendSendGridMail
 } from './_notify.js';
 import { isAllowedOrigin, isAllowedImmediateNotification } from './_security.js';
+import commercialHistory from './commercial-history.cjs';
+import projectionModule from './parcours-projection.cjs';
+import idempotencyModule from './parcours-idempotency.cjs';
+
+const {createIdempotencyStore}=idempotencyModule;
 
 export default async function handler(req, res) {
   var reqOrigin = req.headers.origin || '';
@@ -42,7 +47,18 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'Notification réservée aux événements de vente autorisés' });
     }
 
-    var message = buildMessage(eventType, payload, sessionPayload);
+    var sale;
+    try {
+      sale=await readVerifiedSale(payload);
+    } catch (error) {
+      console.error('[notify] vérification de vente impossible',error);
+      return res.status(503).json({ok:false,error:'Vente impossible à vérifier; notification non envoyée'});
+    }
+    if (!sale) {
+      return res.status(409).json({ok:false,error:'Vente ou cycle non confirmé; notification non envoyée'});
+    }
+
+    var message = buildMessage(eventType, sale, sessionPayload);
     if (!message) {
       return res.status(400).json({ error: 'eventType non supporte' });
     }
@@ -67,18 +83,65 @@ export default async function handler(req, res) {
       });
     }
 
-    var sendRes = await sendSendGridMail({
-      to: recipients,
-      subject: message.subject,
-      text: message.text,
-      html: message.html
-    });
+    var notificationKey='boanr:notify:immediate:sale:'+createHash('sha256')
+      .update([sale.cycleDebut,sale.cycleNumber,sale.dateKey,sale.id].join('\0')).digest('hex');
+    var notificationRecord={
+      status:'pending',
+      eventId:notificationKey,
+      row:JSON.stringify([sale.cycleDebut,sale.cycleNumber,sale.dateKey,sale.id,sale.total])
+    };
+    var notificationStore,reservation;
+    try {
+      notificationStore=createIdempotencyStore({
+        url:process.env.UPSTASH_REDIS_REST_URL||process.env.KV_REST_API_URL,
+        token:process.env.UPSTASH_REDIS_REST_TOKEN||process.env.KV_REST_API_TOKEN,
+        fetch:fetch
+      });
+      reservation=await notificationStore.reserve(notificationKey,notificationRecord,600);
+    } catch (error) {
+      console.error('[notify] réservation anti-doublon indisponible',error);
+      return res.status(503).json({ok:false,error:'Protection anti-doublon indisponible; notification non envoyée'});
+    }
+    if (reservation.state==='complete') {
+      return res.status(200).json({ok:true,eventType:eventType,duplicate:true});
+    }
+    if (reservation.state!=='reserved') {
+      return res.status(409).json({ok:false,error:'Notification déjà en cours ou résultat à vérifier'});
+    }
+
+    var sendRes;
+    try {
+      sendRes=await sendSendGridMail({
+        to:recipients,
+        subject:message.subject,
+        text:message.text,
+        html:message.html
+      });
+    } catch (error) {
+      console.error('[notify] résultat SendGrid incertain',error);
+      return res.status(502).json({ok:false,error:'Résultat SendGrid incertain; notification à vérifier avant reprise'});
+    }
 
     if (!sendRes.ok) {
+      try {
+        if (!await notificationStore.release(notificationKey,reservation.value)) {
+          return res.status(503).json({ok:false,error:'Échec SendGrid; état anti-doublon à vérifier'});
+        }
+      } catch (error) {
+        return res.status(503).json({ok:false,error:'Échec SendGrid; état anti-doublon à vérifier'});
+      }
       return res.status(502).json({
         ok: false,
         error: 'Echec envoi SendGrid'
       });
+    }
+
+    try {
+      if (!await notificationStore.complete(notificationKey,reservation.value,notificationRecord)) {
+        return res.status(503).json({ok:false,error:'Notification envoyée, confirmation anti-doublon impossible; vérification requise'});
+      }
+    } catch (error) {
+      return res.status(503).json({ok:false,error:'Notification envoyée, confirmation anti-doublon impossible; vérification requise'});
     }
 
     return res.status(200).json({
@@ -90,6 +153,90 @@ export default async function handler(req, res) {
   } catch (e) {
     return res.status(500).json({ error: 'Erreur interne de notification' });
   }
+}
+
+async function readVerifiedSale(payload) {
+  var id=String(payload&&payload.id||'').trim();
+  var dateKey=projectionModule.normalizeSheetDay(payload&&payload.dateVente);
+  var cycleDebut=projectionModule.normalizeSheetDay(payload&&payload.cycleDebut);
+  var cycleNumber=Number(payload&&payload.cycleNumber);
+  if (!id||id.length>128||/[\u0000-\u001f\u007f]/.test(id)||!dateKey||!cycleDebut||!Number.isInteger(cycleNumber)
+    ||cycleNumber<1||cycleNumber>999999||!process.env.SID_FONDATEUR) return null;
+
+  var token=await getGoogleToken();
+  if (!token) throw new Error('Google token indisponible');
+  var sales=await commercialHistory.readHistory('Ventes_Betes',process.env,function(sid,range) {
+    return readSheetRows(sid,range,token);
+  });
+  var cycleRows=await readSheetRows(process.env.SID_FONDATEUR,'Config_Cycle!A1:S1',token);
+  var cycle=cycleRows[0]||[];
+  var currentCycleStart=projectionModule.normalizeSheetDay(cycle[0]);
+  var currentCycleNumber=Number(cycle[18]||1);
+  if (cycleDebut!==currentCycleStart||cycleNumber!==currentCycleNumber) return null;
+
+  var row=sales.find(function(candidate){
+    return String(candidate[1]||'').trim()===id
+      &&projectionModule.normalizeSheetDay(candidate[0])===dateKey;
+  });
+  if (!row) return null;
+  var total=Number(row[5]);
+  if (!Number.isFinite(total)||total<=0) return null;
+  return {
+    id:id,
+    dateVente:row[0],
+    dateKey:dateKey,
+    cycleDebut:cycleDebut,
+    cycleNumber:cycleNumber,
+    acheteur:String(row[6]||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim(),
+    total:total
+  };
+}
+
+async function readSheetRows(sid,range,token) {
+  var parts=String(range).split('!');
+  var encoded=encodeURIComponent(parts[0])+'!'+parts[1];
+  var response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'
+    +encodeURIComponent(sid)+'/values/'+encoded
+    +'?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING',{
+      headers:{Authorization:'Bearer '+token}
+    });
+  var data=await response.json();
+  if (!response.ok||!data||data.error) throw new Error('Lecture Sheets impossible');
+  return Array.isArray(data.values)?data.values:[];
+}
+
+var _tokenCache={token:null,exp:0};
+async function getGoogleToken() {
+  if (_tokenCache.token&&Date.now()<_tokenCache.exp-60000) return _tokenCache.token;
+  var privateKey=process.env.SA_PRIVATE_KEY;
+  var clientEmail=process.env.SA_CLIENT_EMAIL;
+  if (!privateKey||!clientEmail) return null;
+  var now=Math.floor(Date.now()/1000);
+  var header=b64u(JSON.stringify({alg:'RS256',typ:'JWT'}));
+  var payload=b64u(JSON.stringify({
+    iss:clientEmail,
+    scope:'https://www.googleapis.com/auth/spreadsheets.readonly',
+    aud:'https://oauth2.googleapis.com/token',
+    exp:now+3600,
+    iat:now
+  }));
+  var signer=createSign('RSA-SHA256');
+  signer.update(header+'.'+payload);
+  var signature=signer.sign(privateKey.replace(/\\n/g,'\n'),'base64')
+    .replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+  var response=await fetch('https://oauth2.googleapis.com/token',{
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion='+header+'.'+payload+'.'+signature
+  });
+  var data=await response.json();
+  if (!response.ok||!data||!data.access_token) return null;
+  _tokenCache={token:data.access_token,exp:Date.now()+Number(data.expires_in||3600)*1000};
+  return _tokenCache.token;
+}
+
+function b64u(value) {
+  return Buffer.from(value).toString('base64').replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
 }
 
 function buildMessage(eventType, payload, actor) {
