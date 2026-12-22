@@ -74,7 +74,7 @@ export default async function handler(req, res) {
           if (overrideRow) {
             role = normalizeRoleKey(overrideRow[0]);
             user = USERS[role];
-            if (!user) return res.status(401).json({ ok:false, error: 'Identifiant ou mot de passe incorrect' });
+            if (!user) return authFailure(req,res,sessionSecret,loginKey);
             expectedPwd = user.pwd;
             if (overrideRow[1]) {
               expectedPwd = overrideRow[1];
