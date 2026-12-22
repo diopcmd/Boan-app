@@ -9,7 +9,9 @@
     {id:'security',label:'Réserve de sécurité'},
     {id:'food',label:'Provision alimentaire'},
     {id:'veterinary',label:'Frais vétérinaires'},
-    {id:'wifi',label:'Wifi'}
+    {id:'wifi',label:'Wifi'},
+    {id:'utilities',label:'Factures eau et électricité'},
+    {id:'transport',label:'Transport'}
   ];
   var SAVINGS_CATEGORIES=[
     {id:'next_cycle',label:'Épargne pour le cycle suivant'},

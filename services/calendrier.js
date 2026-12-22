@@ -319,12 +319,6 @@
     if (focusedName) {
       try { selectionStart = focused.selectionStart; selectionEnd = focused.selectionEnd; } catch (error) {}
     }
-    var session = root.S || {};
-    var actingAs = session.authRole || state.role;
-    var displayedRole = session.user;
-    var actingNotice = actingAs === 'fondateur' && displayedRole && displayedRole !== 'fondateur'
-      ? '<div class="al al-o" role="status">Vue ' + escapeHtml(roleName(displayedRole))
-        + ' : seules les actions de ce rôle sont autorisées dans le calendrier.</div>' : '';
     var categoryOptions = '<option value="">Toutes les catégories</option>'
       + Object.keys(categories).map(function(category) {
         return '<option value="' + escapeHtml(category) + '"' + (state.filter === category ? ' selected' : '') + '>'
@@ -336,8 +330,7 @@
     }).join('');
     var dates = period();
     var grid = state.view === 'Mois' ? renderMonth() : renderTimeGrid();
-    mount.innerHTML = '<div class="calendar-app">' + actingNotice
-      + '<div class="calendar-toolbar"><button type="button" class="btn-pri" onclick="BoanCalendar.newAt(\''
+    mount.innerHTML = '<div class="calendar-app"><div class="calendar-toolbar"><button type="button" class="btn-pri" onclick="BoanCalendar.newAt(\''
       + state.cursor + '\',9)"' + (state.writeBlocked ? ' disabled' : '') + '>Nouvel événement</button>'
       + '<div class="calendar-navigation"><h1>' + escapeHtml(titleText()) + '</h1>'
       + '<div class="calendar-navigation-controls"><button type="button" class="btn-sec" aria-label="Période précédente"'

@@ -4012,6 +4012,68 @@ function _parcoursQuarantinePage(offset) {
     state.loading=false;state.error=error&&error.message||'Quarantaine impossible à lire';r();
   });
 }
+function _parcoursQuarantineRecordHtml(record) {
+  if (record.kind!=='parcours') {
+    return '<details><summary>'+_escHtml(record.kind==='deces'?'Signalement de décès':'Saisie hors ligne')
+      +' · '+_escHtml(record.cycle||'cycle inconnu')+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'
+      +_escHtml(JSON.stringify(record.payload,null,2))+'</pre></details>';
+  }
+  var row=record.payload,stored=row&&Array.isArray(row)?row[4]:null,data=null,answers=null;
+  try {
+    data=typeof stored==='string'?JSON.parse(stored):stored;
+    if (typeof data==='string') data=JSON.parse(data);
+    answers=data&&data.answers;
+    if (typeof answers==='string') answers=JSON.parse(answers);
+  } catch (error) { answers=null; }
+  var day=row&&Array.isArray(row)?row[2]:'';
+  var dateLabel=/^\d{4}-\d{2}-\d{2}$/.test(String(day||''))?String(day).split('-').reverse().join('/'):'date inconnue';
+  var status=row&&Array.isArray(row)?({termine:'Terminée',brouillon:'Brouillon',incertain:'À vérifier'}[row[3]]||row[3]):'';
+  var summary='<summary>Parcours du '+_escHtml(dateLabel)+' · Cycle '+_escHtml(record.cycle||'inconnu')
+    +(status?' · '+_escHtml(status):'')+'</summary>';
+  if (!answers||typeof answers!=='object'||Array.isArray(answers)) {
+    return '<details>'+summary+'<p class="treasury-note">Données historiques non reconnues. La copie originale est conservée ci-dessous pour vérification.</p>'
+      +'<details><summary>Données originales</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'
+      +_escHtml(JSON.stringify(record.payload,null,2))+'</pre></details></details>';
+  }
+  var labels={headcount:'Bêtes comptées',morning:'Repas du matin',afternoon:'Fourrage de l’après-midi',evening:'Repas du soir',
+    water:'Eau',enclosure:'Enclos',incident:'Incident',incidentType:'Type de problème',incidentAnimal:'Bête concernée',
+    incidentSeverity:'Gravité',incidentDescription:'Description de l’incident',incidentId:'Identifiant concerné',
+    weeklyFeed:'Repas de la semaine',weeklyIncidents:'Incidents de la semaine',
+    weeklyIncidentDescription:'Problème de la semaine',weeklyWeight:'Poids vérifié cette semaine',
+    facility_fence:'Nettoyage approfondi de l’enclos',facility_waterers:'Désinfection des abreuvoirs',
+    facility_feeders:'Ration conforme au plan',facility_shelters:'Abri vérifié',facility_equipment:'Matériel vérifié',
+    facility_health:'Santé vérifiée',facility_problem:'Problème SOP'};
+  var incidentTypes={sante:'Bête malade ou blessée',absente:'Bête absente',deces:'Bête morte',eau:'Eau',
+    aliment:'Alimentation',materiel:'Enclos ou matériel',autre:'Autre problème'};
+  function displayValue(key,value) {
+    if (key==='incidentType'&&incidentTypes[value]) return incidentTypes[value];
+    if (value==='OUI') return 'Oui';
+    if (value==='NON') return 'Non';
+    if (key==='resolutions'&&value&&typeof value==='object'&&!Array.isArray(value)) {
+      return Object.keys(value).map(function(field) {
+        var resolution=value[field]==='done'?'Fait':value[field]==='third_party'?'En attente d’un tiers':String(value[field]);
+        return '<div><strong>'+_escHtml(labels[field]||field)+'</strong> : '+_escHtml(resolution)+'</div>';
+      }).join('');
+    }
+    if (value===null||value===undefined||value==='') return '—';
+    return typeof value==='object'?_escHtml(JSON.stringify(value)): _escHtml(String(value));
+  }
+  var fields=Object.keys(answers).map(function(key) {
+    return '<div style="padding:5px 0;border-bottom:1px solid #2a4a2a"><strong>'
+      +_escHtml(labels[key]||key)+'</strong><div>'+displayValue(key,answers[key])+'</div></div>';
+  }).join('');
+  if (data&&typeof data==='object'&&data.sopDue!==undefined) {
+    fields+='<div style="padding:5px 0"><strong>Contrôle SOP exigible</strong><div>'
+      +(data.sopDue?'Oui':'Non')+'</div></div>';
+  }
+  if (data&&data.reward&&typeof data.reward==='object') {
+    fields+='<div style="padding:5px 0"><strong>Récompense</strong><div>'
+      +(data.reward.status==='complete'?'Complète':data.reward.status==='complete_late'?'Complétée en retard':'À vérifier')
+      +(Number.isFinite(Number(data.reward.points))?' · '+_escHtml(String(data.reward.points))+' points':'')
+      +'</div></div>';
+  }
+  return '<details>'+summary+'<div style="padding:6px 0">'+(fields||'<div>Aucune réponse renseignée.</div>')+'</div></details>';
+}
 function _parcoursQuarantineHtml() {
   if (!S || S.user!=='fondateur' || !S.sessionToken || !SID.fondateur) return '';
   var state=FONDATEUR_QUARANTINE;
@@ -4020,13 +4082,10 @@ function _parcoursQuarantineHtml() {
     state=FONDATEUR_QUARANTINE;
   }
   var body=state.loading?'Chargement…':state.error?_escHtml(state.error)
-    :!state.records.length?'Aucune copie dans cette page.':state.records.map(function(record){
-      var label=record.kind==='deces'?'Signalement de décès':record.kind==='parcours'?'Réponses du parcours':'Saisie hors ligne';
-      return '<details><summary>'+_escHtml(label)+' · '+_escHtml(record.cycle||'cycle inconnu')+'</summary>'
-        +'<pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+_escHtml(JSON.stringify(record.payload,null,2))+'</pre></details>';
-    }).join('');
+    :!state.records.length?'Aucune copie dans cette page.':state.records.map(_parcoursQuarantineRecordHtml).join('');
   return '<section class="card"><div class="stitle">Anciennes saisies à vérifier</div>'
-    +'<div class="al al-o">Copies non intégrées aux fiches : à comparer avant toute action.</div>'
+    +(!state.loading&&!state.error&&state.records.length
+      ?'<div class="al al-o">Copies non intégrées aux fiches : à comparer avant toute action.</div>':'')
     +'<div>'+body+'</div>'
     +'<button type="button" class="btn-sec" onclick="_parcoursQuarantinePage('+state.offset+');r()">Actualiser</button>'
     +(state.offset>0?'<button type="button" class="btn-sec" onclick="_parcoursQuarantinePage('+(state.offset-20)+');r()">Précédent</button>':'')

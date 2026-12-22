@@ -404,7 +404,7 @@ for (const name of [
   '_parcoursCreateId', '_deathReportDraftKey', '_deathReportOpen', '_deathReportInput', '_deathReportSave',
   '_parcoursDeathReportFlush', '_deathReportHtml',
   '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
-  '_parcoursQuarantineSync', '_parcoursQuarantinePage', '_parcoursQuarantineHtml',
+  '_parcoursQuarantineSync', '_parcoursQuarantinePage', '_parcoursQuarantineRecordHtml', '_parcoursQuarantineHtml',
   '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds', '_parcoursRefusalMatches', '_pendingDeathIdsForHerd',
   '_contactPhoneForSheet', '_contactToRowVals', '_cloneContactRef', '_contactDefault', '_contactsNowLabel',
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
@@ -2575,6 +2575,18 @@ async function checkTreasuryLedger() {
     id:id+'-treasury-entry-0001',kind,date,enteredAt:date+'T12:00:00.000Z',
     role:'fondateur',month:date.slice(0,7),category,amount,label:id,reason:'',linkedId:''
   },extra);
+  assert.ok(treasuryLedger.CATEGORIES.some(category=>category.id==='utilities'
+    &&category.label==='Factures eau et électricité'));
+  assert.ok(treasuryLedger.CATEGORIES.some(category=>category.id==='transport'&&category.label==='Transport'));
+  const namedEnvelopes=treasuryLedger.replay([
+    event('utilities-allocation','allocation','2026-12-01','utilities',20000),
+    event('transport-allocation','allocation','2026-12-01','transport',30000),
+    event('utilities-expense','expense','2026-12-14','utilities',5000),
+    event('transport-expense','expense','2026-12-15','transport',8000)
+  ],'2026-12');
+  assert.equal(namedEnvelopes.ok,true,'Water/electricity and transport are valid tracked envelope categories');
+  assert.equal(namedEnvelopes.month.categories.utilities.remaining,15000);
+  assert.equal(namedEnvelopes.month.categories.transport.remaining,22000);
   const entries=[
     event('salary-allocation','allocation','2026-12-01','salaries',100000),
     event('security-allocation','allocation','2026-12-01','security',50000),
@@ -2673,6 +2685,8 @@ async function checkTreasuryLedger() {
   context.CYCLE={dateDebut:'2026-12-01'};
   context.TREASURY_LEDGER_STATE={loaded:true,loading:false,busy:false,error:'',events:entries,assignments:[],savings:[],month:'2026-12',cancelId:'',cancelKind:'',salesConfirmed:true,salesRows:[]};
   const rendered=context._treasuryRender();
+  assert.match(rendered,/Factures eau et électricité/,'Water/electricity has its own visible envelope');
+  assert.match(rendered,/>Transport</,'Transport has its own visible envelope');
   assert.ok(!rendered.startsWith('<div class="cnt">'),
     'Treasury content shares the Livrables container instead of adding extra padding');
   assert.match(rendered,/<section class="treasury-summary" aria-labelledby="treasury-summary-title">/);
@@ -2723,6 +2737,8 @@ async function checkTreasuryLedger() {
   context.S={user:'fondateur'};
   const founderRender=context._treasuryRender();
   assert.match(founderRender,/Budgétisation/);
+  assert.match(founderRender,/value="utilities">Factures eau et électricité/);
+  assert.match(founderRender,/value="transport">Transport/);
   assert.match(founderRender,/Épargnes réservées au Fondateur/);
   assert.match(founderRender,/Consommé au démarrage/);
   context.TREASURY_LEDGER_STATE.envelopesOpen=true;
@@ -5174,7 +5190,9 @@ async function checkQuarantineUi() {
   let failing=false;
   const storage={getItem:key=>data.has(key)?data.get(key):null,setItem:(key,value)=>data.set(key,value)};
   const cycle='2026-11-01#2';
-  const old=['fixture_old_journal_001','2026-10-01#1','2026-10-04','brouillon','{"answers":{"incidentDescription":"<img src=x>"}}'];
+  const oldAnswers={headcount:'4',morning:'OUI',incident:'NON',incidentDescription:'<img src=x>'};
+  const old=['fixture_old_journal_001','2026-10-01#1','2026-10-04','termine',
+    JSON.stringify({answers:JSON.stringify(oldAnswers),sopDue:true,reward:{status:'complete',points:4}})];
   const active=['fixture_new_journal_001',cycle,'2026-11-02','brouillon','{"answers":{}}'];
   const journal=gerantParcours.createQueue(storage,async()=>({ok:true}),'SIM_F');
   journal.enqueue(old);journal.enqueue(active);
@@ -5211,8 +5229,18 @@ async function checkQuarantineUi() {
     await Promise.resolve();
     const html=context._parcoursQuarantineHtml();
     assert.match(html,/Anciennes saisies à vérifier/);
+    assert.match(html,/Copies non intégrées aux fiches/,
+      'The review notice appears when quarantined copies are present');
+    assert.match(html,/Parcours du 04\/10\/2026/,'Legacy journal rows show a readable date and status');
+    assert.match(html,/Bêtes comptées/,'Nested serialized answers are rendered as labeled fields');
+    assert.match(html,/Contrôle SOP exigible/);
+    assert.match(html,/4 points/);
     assert.match(html,/&lt;img src=x&gt;/,'Quarantined descriptions are escaped in the founder view');
+    assert.doesNotMatch(html,/&quot;answers&quot;/,'The raw serialized answers are not shown to the founder');
     assert.doesNotMatch(html,/<img src=x>/);
+    context.FONDATEUR_QUARANTINE.records=[];
+    assert.doesNotMatch(context._parcoursQuarantineHtml(),/Copies non intégrées aux fiches/,
+      'The review notice is hidden when there are no quarantined copies');
     context.S.user='gerant';failing=true;
     journal.enqueue(['fixture_another_old_01','2026-10-01#1','2026-10-05','brouillon','{"answers":{}}']);
     assert.equal((await context._parcoursQuarantineSync()).ok,false);

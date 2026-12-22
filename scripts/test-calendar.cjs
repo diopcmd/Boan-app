@@ -591,8 +591,9 @@ async function run() {
   assert.ok(requests[0].from <= expectedDakarToday && requests[0].to >= expectedDakarToday,
     'calendar date is determined in Dakar while host device uses another time zone');
   assert.match(mount.innerHTML, /janvier 2027/, 'today uses Dakar’s month across a device-local year boundary');
+  assert.doesNotMatch(mount.innerHTML, /Vue RGA/,
+    'the calendar does not show a yellow notice that repeats its role restrictions');
   browser.window.BoanCalendar.open(0);
-  assert.match(mount.innerHTML, /Vue RGA/);
   assert.match(mount.innerHTML, /Créé par : Direction/);
   assert.match(mount.innerHTML, /Lecture seule/);
   assert.doesNotMatch(mount.innerHTML, />Supprimer<\/button>/, 'other roles cannot see the delete action');
@@ -626,6 +627,14 @@ async function run() {
   browser.window.BoanCalendar.open(0);
   assert.match(mount.innerHTML, />Supprimer<\/button>/, 'founder view retains permission to delete other roles’ events');
   browser.window.BoanCalendar.close();
+  fakeWindow.S.authRole = 'rga';
+  fakeWindow.S.user = 'rga';
+  browser.window.BoanCalendar.enter();
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.doesNotMatch(mount.innerHTML, /Vue RGA/,
+    'the restricted-view notice is not shown to an actor using their own RGA session');
+  fakeWindow.S.authRole = 'fondateur';
+  fakeWindow.S.user = 'fondateur';
   const pendingLists = [];
   browser.fetch = function() {
     return new Promise(function(resolve) { pendingLists.push(resolve); });
