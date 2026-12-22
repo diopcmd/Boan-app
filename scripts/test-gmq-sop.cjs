@@ -372,7 +372,8 @@ const context = vm.createContext({
   GERANT_QUARANTINE:{running:null,sent:{},error:''},
   FONDATEUR_QUARANTINE:null,
   GERANT_RATION_SYNC: {loading:false,error:'',versions:null,key:''},
-  GERANT_PARCOURS_INVENTORY: {open:false}
+  GERANT_PARCOURS_INVENTORY: {open:false},
+  _offlineWrites:()=>[]
 });
 for (const name of [
   'lsGet', 'lsSet', 'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
@@ -390,9 +391,9 @@ for (const name of [
   '_peseeValidationError', 'addStockLigne', '_santeValidationError',
   '_typedWeighingDateError', '_balanceWeighingValidationError', '_tapeEstimateValidationError', '_typedWeighingGain',
   '_appendTypedWeighingRow', 'saveBalanceWeighing', 'saveTapeEstimate', 'loadTypedWeighingHistory',
-  '_venteCnaasTaskKey', '_venteCnaasMatches', '_taskBelongsToCurrentCycle', '_cloneVenteCnaasTask', '_mergeVenteCnaasTasks', '_getVenteCnaasTasks', '_getVenteCnaasPendingTasks', '_queueVenteCnaasTask', '_resolveVenteCnaasTaskRowIndex', '_updateVenteCnaasTaskInSheet', '_markVenteCnaasDone',
+  '_taskToRowVals', '_venteCnaasTaskKey', '_venteCnaasMatches', '_taskBelongsToCurrentCycle', '_cloneVenteCnaasTask', '_mergeVenteCnaasTasks', '_getVenteCnaasTasks', '_getVenteCnaasPendingTasks', '_queueVenteCnaasTask', '_resolveVenteCnaasTaskRowIndex', '_updateVenteCnaasTaskInSheet', '_markVenteCnaasDone',
   'ensureTypedWeighingSheet',
-  '_offlineCycleScoped', '_offlineCycleKey', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', '_sendOfflineTableWrite', 'appendRow',
+  '_offlineCycleScoped', '_offlineCycleKey', '_offlineWritesForMutation', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', '_sendOfflineTableWrite', 'appendRow',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
@@ -415,7 +416,7 @@ for (const name of [
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
   '_parcoursHasPendingSourceWrites', '_parcoursWeighingRows', '_parcoursScreenContext', '_parcoursScreenCurrent', '_parcoursScreenNext', '_parcoursScreenApply', '_parcoursScreenOpen', '_parcoursScreenSave', '_parcoursScreenFinish', '_parcoursScreenAnswer', '_parcoursScreenResolve', '_parcoursScreenSync',
   '_parcoursTextDraftKey', '_parcoursTextDraftSubject', '_parcoursTextDraftValue', '_parcoursTextChanged',
-  '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput',
+  '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput', '_parcoursMarkInputUncertain',
   '_parcoursScreenRebase',
   '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationKey', '_parcoursRationOpen', '_parcoursRationRefresh', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
   '_parcoursScreenWaitWeighing', '_parcoursRefreshWeighingMethod', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursExtraCompletedAnimals', '_parcoursExtraPendingAnimals', '_parcoursPreviousTapeValues', '_parcoursExtraWeighingSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing', '_parcoursWeatherRefresh',
@@ -808,7 +809,8 @@ function checkCnaasAcrossCycles() {
 async function checkCnaasCompletionReliability() {
   const previous={state:context.S,window:context.window,live:context.LIVE,sid:context.SID,lsGet:context.lsGet,
     save:context._saveVenteCnaasTasks,read:context.readSheet,update:context._updateVenteCnaasTaskInSheet,
-    persist:context._persistVenteCnaasTask,offline:context._offlineWrites,render:context.r,
+    persist:context._persistVenteCnaasTask,offline:context._offlineWrites,render:context.r,proxy:context.sheetsProxy,
+    clearCache:context._clearSheetReadCache,
     status:context.setStatusMsg,history:context.addHistory,now:context._nowDakar,today:context.today};
   try {
     const pending={id:'SIM01',dateVente:'14/12/2026',cycleDebut:'2026-12-01',status:'PENDING'};
@@ -825,6 +827,17 @@ async function checkCnaasCompletionReliability() {
     context.readSheet=async()=>null;
     assert.equal((await context._resolveVenteCnaasTaskRowIndex({...pending,rowIndex:4})).ok,false,
       'A failed read must not be interpreted as a missing row');
+    let cnaasRange='',writtenRange='';
+    context.readSheet=async(sid,range)=>{
+      cnaasRange=range;
+      return Array.from({length:498},(_,index)=>index===497
+        ? ['14/12/2026','SIM01','','',0,'PENDING','','','2026-12-01'] : []);
+    };
+    context.sheetsProxy=async(action,sid,range)=>{writtenRange=range;return {ok:true};};
+    context._clearSheetReadCache=()=>{};
+    assert.equal((await context._updateVenteCnaasTaskInSheet({...pending})).ok,true);
+    assert.equal(cnaasRange,'Ventes_CNAAS!A4:I');
+    assert.equal(writtenRange,'Ventes_CNAAS!A501','The matching task beyond row 500 is updated');
     context._updateVenteCnaasTaskInSheet=async()=>({ok:false,err:'Échec fictif'});
     context._persistVenteCnaasTask=async()=>{appends++;return {ok:true};};
     assert.equal((await context._markVenteCnaasDone('SIM01','14/12/2026','2026-12-01')).ok,false);
@@ -844,6 +857,8 @@ async function checkCnaasCompletionReliability() {
     context.lsGet=previous.lsGet;context._saveVenteCnaasTasks=previous.save;context.readSheet=previous.read;
     context._updateVenteCnaasTaskInSheet=previous.update;context._persistVenteCnaasTask=previous.persist;
     context._offlineWrites=previous.offline;context.r=previous.render;context.setStatusMsg=previous.status;
+    context.sheetsProxy=previous.proxy;
+    context._clearSheetReadCache=previous.clearCache;
     context.addHistory=previous.history;context._nowDakar=previous.now;context.today=previous.today;
   }
 }
@@ -1016,6 +1031,8 @@ async function checkDeviceSync() {
     if (!centralAvailable) return null;
     if (range==='Config_Cycle!A1:S1') return [centralRow];
     if (range==='Config_App!A:B') return centralApp;
+    if (range==='Ventes_CNAAS!A4:I') return Array.from({length:498},(_,index)=>index===497
+      ? ['02/10/2026','SIM-501','','',0,'PENDING','','','2026-10-01'] : []);
     if (range==='Incidents!A5:G200') return [
       ['20/09/2026','SIM01','Incident ancien ouvert','2','','','NON'],
       ['21/09/2026','SIM02','Incident ancien clos','1','','','OUI'],
@@ -1057,6 +1074,8 @@ async function checkDeviceSync() {
     };
   }
   const first = await phone('2026-10-25',99,999);
+  assert.equal(context.LIVE.venteCnaas[0].id,'SIM-501','The dashboard loads tasks beyond row 500');
+  assert.ok(first.reads.includes('Ventes_CNAAS!A4:I'));
   assert.equal(context.S._parcoursMethodError,'','A confirmed cycle method clears a stale synchronization warning');
   const originalStatus=context.setStatusMsg,originalRefreshRead=context.readSheet,
     originalResume=context._resumePendingCycleSetup;
@@ -1111,6 +1130,7 @@ async function checkDeviceSync() {
   const second = await phone('2026-09-01',1,12);
   assert.deepEqual(first,second,'Two different phone caches must converge');
   const rga = await phone('2026-10-25',77,300,'rga');
+  assert.equal(context.LIVE.venteCnaas[0].id,'SIM-501','The RGA dashboard also loads the task');
   const gerant = await phone('2026-10-26',88,400,'gerant');
   assert.deepEqual(Array.from(context.LIVE.incidents,item=>item.type),['Incident ancien ouvert','Incident du cycle'],
     'An open incident from a previous cycle remains visible; a closed old incident does not');
@@ -3730,6 +3750,8 @@ async function checkCronQuerySecretRejected() {
   installSecurityHelpers(context);
   new vm.Script(source).runInContext(context);
   const reminderJob=context.runCnaasReminderJob;
+  const actualCnaasRowCount=context.readCnaasRowCount;
+  const actualCnaasRead=context.readSheetRows;
   let status=0;
   const response={setHeader:()=>{},status(code){status=code;return this;},json(){return this;},end(){return this;}};
   await context.cronHandler({method:'GET',headers:{},query:{secret:context.process.env.CRON_SECRET}},response);
@@ -3764,12 +3786,30 @@ async function checkCronQuerySecretRejected() {
   context.fetch=async()=>({ok:true,json:async()=>({range:'Ventes_CNAAS!A4:I500',values:['invalid']})});
   await assert.rejects(context.readSheetRows('SIM','Ventes_CNAAS!A4:I500','token'),/Sheets read error/,
     'Malformed rows are rejected');
+  context.fetch=async()=>({ok:true,json:async()=>({range:'Ventes_CNAAS!A4:I4',values:[[],[]]})});
+  await assert.rejects(context.readSheetRows('SIM','Ventes_CNAAS!A4:I4','token'),/Sheets read error/,
+    'Values cannot extend beyond the confirmed range');
+  context.fetch=async()=>({ok:true,json:async()=>({range:'Ventes_CNAAS!A4:I4',values:[Array(10).fill('x')]})});
+  await assert.rejects(context.readSheetRows('SIM','Ventes_CNAAS!A4:I4','token'),/Sheets read error/,
+    'Values cannot extend beyond the nine requested columns');
   context.fetch=async()=>({ok:true,json:async()=>({range:"'Ventes_CNAAS'!A4:I500"})});
   assert.equal((await context.readSheetRows('SIM','Ventes_CNAAS!A4:I500','token')).length,0,
     'A valid empty Sheets response remains empty');
 
   context.runCnaasReminderJob=reminderJob;
+  const NativeDate=Date;
+  let frozen=NativeDate.parse('2026-12-21T23:59:59Z');
+  context.Date=class extends NativeDate {
+    constructor(...args){super(...(args.length?args:[frozen]));}
+    static now(){return frozen;}
+  };
+  assert.equal(context.rowToTask(['21/12/2026','SIM'],4).ageHours,23);
+  frozen=NativeDate.parse('2026-12-22T00:00:00Z');
+  assert.equal(context.rowToTask(['21/12/2026','SIM'],4).ageHours,24,
+    'The existing reminder threshold counts from midnight UTC, not the actual sale time');
+  delete context.Date;
   context.process.env.SID_FONDATEUR='SIM_F';
+  context.readCnaasRowCount=async()=>1000;
   context.getGoogleToken=async()=>null;
   await context.cronHandler(authorized,response);
   assert.equal(status,500,'An unavailable Google token fails the actual reminder job');
@@ -3778,7 +3818,7 @@ async function checkCronQuerySecretRejected() {
   context.readSheetRows=async()=>{throw new Error('Simulated Sheets outage');};
   await context.cronHandler(authorized,response);
   assert.equal(status,500,'A Sheets outage fails the actual reminder job');
-  context.readSheetRows=async()=>[['01/01/2020','SIM01','','',100,'PENDING']];
+  context.readSheetRows=async()=>[['01/01/2020','SIM01','','',100,'PENDING','','','2019-01-01']];
   context.resolveNotificationRecipients=()=>['simulation@example.invalid'];
   context.isSendGridConfigured=()=>true;
   context.sendSendGridMail=async()=>({ok:false,error:'Simulated mail failure'});
@@ -3792,9 +3832,9 @@ async function checkCronQuerySecretRejected() {
   let digest;
   context.sendSendGridMail=async mail=>{digest=mail;return {ok:true,providerStatus:202};};
   context.readSheetRows=async()=>[
-    ['01/01/2020','SIM01','','',100,'PENDING'],
-    ['31/02/2020','SIM02','','',100,'PENDING'],
-    ['','SIM03','','',100,'PENDING'],
+    ['01/01/2020','SIM01','','',100,'PENDING','','','2019-01-01'],
+    ['31/02/2020','SIM02','','',100,'PENDING','','','2019-01-01'],
+    ['','SIM03','','',100,'PENDING','','','2019-01-01'],
     ['date inconnue','SIM04','','',100,'DONE']
   ];
   await context.cronHandler(authorized,response);
@@ -3817,7 +3857,7 @@ async function checkCronQuerySecretRejected() {
   assert.equal(status,500,'Invalid dates must not be silently ignored when sending is unavailable');
   assert.equal(body.job.reason,'invalid_dates_sendgrid_not_configured');
   context.isSendGridConfigured=()=>true;
-  context.readSheetRows=async()=>[['31/02/2020','SIM<02>','','',100,'PENDING']];
+  context.readSheetRows=async()=>[['31/02/2020','SIM<02>','','',100,'PENDING','','','2019-01-01']];
   await context.cronHandler(authorized,response);
   assert.equal(status,200,'Invalid dates alone still trigger a verification message');
   assert.equal(body.job.overdueCount,0);
@@ -3827,11 +3867,54 @@ async function checkCronQuerySecretRejected() {
   assert.equal(status,500,'An undelivered verification message is an error');
   assert.equal(body.job.invalidDateCount,1);
   context.sendSendGridMail=async mail=>{digest=mail;return {ok:true,providerStatus:202};};
-  context.readSheetRows=async()=>[['2020-02-29','SIM01','','',100,'PENDING']];
+  context.readSheetRows=async()=>[['2020-02-29','SIM01','','',100,'PENDING','','','2019-01-01']];
   await context.cronHandler(authorized,response);
   assert.equal(status,200);
   assert.equal(body.job.overdueCount,1,'Valid ISO leap days remain supported');
   assert.equal(body.job.invalidDateCount,0);
+  context.readSheetRows=async()=>[
+    ['01/01/2020','SIM01','','',100,'PENDING'],
+    ['31/02/2020','SIM<02>','','',100,'PENDING','','','<cycle invalide>'],
+    ['01/01/2020','SIM03','','',100,'PENDING','','','2019-01-01'],
+    ['01/01/2020','SIM-DONE','','',100,'DONE']
+  ];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.invalidCycleDateCount,2,'Only pending tasks with an absent or invalid cycle date are flagged');
+  assert.equal(body.job.invalidDateCount,1,'Sale and cycle date warnings can coexist');
+  assert.equal(body.job.overdueCount,2,'A missing cycle date does not suppress a valid overdue reminder');
+  assert.deepEqual(JSON.parse(JSON.stringify(body.job.warnings)),['invalid_pending_dates','invalid_cycle_dates']);
+  assert.match(digest.text,/Dates de début de cycle à vérifier : 2/);
+  assert.match(digest.text,/Ligne 4 \| SIM01 \| \(date absente\)/);
+  assert.match(digest.html,/&lt;cycle invalide&gt;/);
+  assert.match(digest.html,/minuit UTC/);
+  assert.doesNotMatch(digest.text,/SIM-DONE/);
+  const todayUtc=new Date().toISOString().slice(0,10);
+  context.readSheetRows=async()=>[[todayUtc,'SIM-CYCLE-ONLY','','',100,'PENDING']];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.sent,true,'An invalid cycle date alone triggers a verification message');
+  assert.equal(body.job.overdueCount,0);
+  assert.equal(body.job.warning,'invalid_cycle_dates');
+  assert.deepEqual(JSON.parse(JSON.stringify(body.job.warnings)),['invalid_cycle_dates']);
+  context.resolveNotificationRecipients=()=>[];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'Missing cycle dates must be visible when no recipient is configured');
+  assert.equal(body.job.invalidCycleDateCount,1);
+  context.resolveNotificationRecipients=()=>['simulation@example.invalid'];
+  context.isSendGridConfigured=()=>false;
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'Missing cycle dates must be visible when SendGrid is unavailable');
+  context.isSendGridConfigured=()=>true;
+  context.sendSendGridMail=async()=>({ok:false,error:'Simulated mail failure'});
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500);
+  assert.equal(body.job.invalidCycleDateCount,1);
+  context.sendSendGridMail=async mail=>{digest=mail;return {ok:true,providerStatus:202};};
+  context.readSheetRows=async()=>Array.from({length:26},(_,index)=>['01/01/2020','CYCLE-'+index,'','',100,'PENDING']);
+  await context.cronHandler(authorized,response);
+  assert.equal(body.job.invalidCycleDateCount,26);
+  assert.match(digest.html,/\+1 autres éléments/,'The cycle-date warning indicates omitted rows');
   const futureDay=new Date(Date.now()+48*3600000);
   const futureDate=String(futureDay.getUTCDate()).padStart(2,'0')+'/'+String(futureDay.getUTCMonth()+1).padStart(2,'0')+'/'+futureDay.getUTCFullYear();
   context.readSheetRows=async()=>[
@@ -3855,7 +3938,7 @@ async function checkCronQuerySecretRejected() {
   assert.match(digest.text,/Dates futures ou hors cycle à vérifier : 1/);
   assert.match(digest.text,/future, hors cycle/);
   context.readSheetRows=async()=>Array.from({length:26},(_,index)=>
-    ['01/01/2020','SIM-'+String(index).padStart(2,'0'),'','',100,'PENDING']);
+    ['01/01/2020','SIM-'+String(index).padStart(2,'0'),'','',100,'PENDING','','','2019-01-01']);
   await context.cronHandler(authorized,response);
   assert.equal(body.job.overdueCount,26);
   assert.match(digest.text,/\+1 vente\(s\) en retard à consulter dans Ventes_CNAAS/);
@@ -3863,7 +3946,8 @@ async function checkCronQuerySecretRejected() {
   assert.doesNotMatch(digest.html,/SIM-25/,'The digest keeps its existing 25-row limit');
   context.readSheetRows=async()=>[
     [], ['01/01/2020','','','','','PENDING'], ['01/01/2020','   ','','','','DONE'],
-    ['01/01/2020','SIM01','','',100,'PENDING'], ['31/02/2020','SIM02','','',100,'PENDING'],
+    ['01/01/2020','SIM01','','',100,'PENDING','','','2019-01-01'],
+    ['31/02/2020','SIM02','','',100,'PENDING','','','2019-01-01'],
     ['','',null]
   ];
   await context.cronHandler(authorized,response);
@@ -3907,7 +3991,7 @@ async function checkCronQuerySecretRejected() {
   await context.cronHandler(authorized,response);
   assert.equal(status,200);
   assert.equal(body.job.overdueCount,0,'Completed tasks do not trigger a reminder');
-  context.readSheetRows=async()=>[['01/01/2020','SIM01','','',100,'PENDING']];
+  context.readSheetRows=async()=>[['01/01/2020','SIM01','','',100,'PENDING','','','2019-01-01']];
   context.resolveNotificationRecipients=()=>[];
   await context.cronHandler(authorized,response);
   assert.equal(status,200);
@@ -3919,6 +4003,62 @@ async function checkCronQuerySecretRejected() {
   assert.equal(status,200);
   assert.equal(body.job.reason,'sendgrid_not_configured');
   assert.equal(body.job.simulated,true,'An unconfigured provider does not claim delivery');
+  context.isSendGridConfigured=()=>true;
+  context.readCnaasRowCount=actualCnaasRowCount;
+  context.readSheetRows=actualCnaasRead;
+  const beyond500=Array.from({length:498},()=>[]);
+  beyond500[496]=['01/01/2020','ROW-500','','',100,'PENDING','','','2019-01-01'];
+  beyond500[497]=['01/01/2020','ROW-501','','',100,'PENDING','','','2019-01-01'];
+  const requested=[];
+  context.fetch=async url=>{
+    requested.push(String(url));
+    if (String(url).includes('/values/')) {
+      return {ok:true,json:async()=>({range:"'Ventes_CNAAS'!A4:I502",values:beyond500})};
+    }
+    return {ok:true,json:async()=>({sheets:[{properties:{title:'Ventes_CNAAS',gridProperties:{rowCount:502,columnCount:9}}}]})};
+  };
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.overdueCount,2,'Both rows 500 and 501 are included');
+  assert.match(digest.text,/ROW-500/);
+  assert.match(digest.text,/ROW-501/);
+  assert.ok(requested.some(url=>url.includes('Ventes_CNAAS!A4:I502')),'The read uses the verified grid size');
+  let metadataCalls=0,deliveryAttempted=false;
+  context.sendSendGridMail=async()=>{deliveryAttempted=true;return {ok:true,providerStatus:202};};
+  context.fetch=async url=>{
+    if (String(url).includes('/values/')) return {ok:true,json:async()=>({range:'Ventes_CNAAS!A4:I502',values:beyond500})};
+    metadataCalls++;
+    return {ok:true,json:async()=>({sheets:[{properties:{title:'Ventes_CNAAS',
+      gridProperties:{rowCount:metadataCalls===1?502:503,columnCount:9}}}]})};
+  };
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'A grid size change during reading must not produce an incomplete digest');
+  assert.equal(deliveryAttempted,false);
+  context.fetch=async url=>String(url).includes('/values/')
+    ?{ok:true,json:async()=>({range:'Ventes_CNAAS!A4:I500',values:[]})}
+    :{ok:true,json:async()=>({sheets:[{properties:{title:'Ventes_CNAAS',gridProperties:{rowCount:502,columnCount:9}}}]})};
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'A truncated Sheets range is never treated as a complete read');
+  for (const metadata of [
+    {},{sheets:[]},{sheets:[{properties:{title:'Ventes_CNAAS',gridProperties:{rowCount:502,columnCount:8}}}]},
+    {sheets:[{properties:{title:'Ventes_CNAAS',gridProperties:{rowCount:'502',columnCount:9}}}]}
+  ]) {
+    context.fetch=async()=>({ok:true,json:async()=>metadata});
+    await context.cronHandler(authorized,response);
+    assert.equal(status,500,'Unreadable or invalid grid metadata fails the job');
+  }
+  context.fetch=async()=>({ok:false,json:async()=>({})});
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'An unavailable metadata endpoint fails the job');
+  let valueReads=0;
+  context.fetch=async url=>{
+    if (String(url).includes('/values/')) valueReads++;
+    return {ok:true,json:async()=>({sheets:[{properties:{title:'Ventes_CNAAS',gridProperties:{rowCount:3,columnCount:9}}}]})};
+  };
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.pendingCount,0);
+  assert.equal(valueReads,0,'A confirmed grid without data rows needs no values request');
   context.process.env.SID_FONDATEUR='';
   await context.cronHandler(authorized,response);
   assert.equal(status,200);
@@ -4771,17 +4911,25 @@ async function checkSheetsHandlerProjection() {
 }
 
 async function checkOfflineCycleReplay() {
-  let raw='{invalid',dropWrites=false;
+  let raw='{invalid',dropWrites=false,storageUnavailable=false,replayCount=0;
+  const statuses=[],badge={style:{},textContent:'',title:''};
   const guarded=vm.createContext({
-    S:{},localStorage:{
-      getItem:()=>raw,
+    S:{user:'fondateur',sessionToken:'SIM'},ONLINE:true,_offlineWriteFlushRunning:false,_offlineWritesReadFailed:false,
+    OFFLINE_WRITES_ERROR:'File locale inaccessible ou invalide',
+    LIVE:{source:'live',_readWarnings:[]},_LIVE_LOADING:false,
+    localStorage:{
+      getItem:()=>{if (storageUnavailable) throw new Error('storage unavailable');return raw;},
       setItem:(key,value)=>{if (!dropWrites) raw=value;}
     },
     _offlineCycleScoped:()=>false,console:{error:()=>{}},
-    sheetsProxy:async()=>({ok:true,row:5}),_clearSheetReadCache:()=>{}
+    sheetsProxy:async()=>({ok:true,row:5}),_clearSheetReadCache:()=>{},
+    _cycleSetupPending:()=>false,setStatusMsg:message=>statuses.push(message),r:()=>{},
+    document:{querySelector:()=>badge},
+    _replayOfflineWrite:async()=>{replayCount++;raw='[]';return {ok:true};}
   });
-  for (const name of ['_offlineWritesForMutation','_persistOfflineWrites','_enqueueOfflineWrite',
-    '_removeOfflineWrite','_sendOfflineTableWrite']) {
+  for (const name of ['_offlineWrites','_offlineWritesForMutation','_persistOfflineWrites','_enqueueOfflineWrite',
+    '_removeOfflineWrite','_sendOfflineTableWrite','_flushOfflineWrites','_updateSyncStatusUI',
+    '_parcoursHasPendingSourceWrites','_parcoursMethodPending','loadLiveData','saveCycle']) {
     let source='';
     for (const line of html.slice(html.indexOf('function '+name+'(')).split('\n')) {
       source+=line+'\n';
@@ -4794,6 +4942,133 @@ async function checkOfflineCycleReplay() {
   assert.equal(raw,'{invalid','A corrupt queue must not be overwritten');
   assert.equal(guarded._removeOfflineWrite('one'),false);
   assert.equal(raw,'{invalid');
+  for (const invalid of ['{invalid','{}','[{}]','[{"id":"one","sid":"F","range":"Incidents!A:G"}]']) {
+    raw=invalid;
+    assert.equal(guarded._offlineWrites(),null,'Malformed queue is unknown, not empty');
+    assert.equal(guarded._parcoursHasPendingSourceWrites(),true,'Unverifiable source writes prevent confirmation');
+    assert.equal(guarded._parcoursMethodPending(),true,'Unverifiable configuration is not confirmed');
+    assert.equal((await guarded._flushOfflineWrites()).ok,false);
+    assert.equal((await guarded.loadLiveData()).ok,false);
+    guarded._updateSyncStatusUI();
+    assert.match(badge.title,/File locale inaccessible ou invalide/);
+    assert.equal(raw,invalid,'Reading and failed synchronization preserve the original bytes');
+  }
+  assert.equal(replayCount,0,'An unreadable queue is never replayed');
+  guarded.saveCycle();
+  assert.match(guarded.S.msg,/File locale inaccessible ou invalide/,'A cycle transition is blocked when the queue cannot be checked');
+  let independentFlushes=0;
+  guarded.S.user='gerant';
+  guarded._parcoursQuarantineSync=()=>{};
+  guarded._parcoursDeathReportFlush=()=>{independentFlushes++;};
+  assert.equal((await guarded._flushOfflineWrites()).ok,false);
+  assert.equal(independentFlushes,1,'The independent death-report queue remains eligible for synchronization');
+  guarded.S.user='fondateur';
+  storageUnavailable=true;
+  assert.equal(guarded._offlineWrites(),null,'Storage access errors are not an empty queue');
+  assert.equal((await guarded._flushOfflineWrites()).ok,false);
+  storageUnavailable=false;
+  raw=null;
+  assert.equal(guarded._offlineWrites().length,0,'An absent queue is empty');
+  raw=JSON.stringify([{id:'one',sid:'F',range:'Incidents!A:G',vals:['x']}]);
+  assert.equal(guarded._offlineWrites().length,1,'A valid queue remains readable after recovery');
+  assert.equal((await guarded._flushOfflineWrites()).sent,1,'The recovered queue can be replayed');
+  assert.equal(replayCount,1);
+  guarded.LIVE.source='live';
+  guarded._updateSyncStatusUI();
+  assert.match(badge.title,/synced/);
+  const remainingEntry={id:'two',sid:'F',range:'Incidents!A:G',vals:['y']};
+  raw=JSON.stringify([{id:'one',sid:'F',range:'Incidents!A:G',vals:['x']},remainingEntry]);
+  guarded._replayOfflineWrite=async item=>{
+    if (item.id==='one') {raw=JSON.stringify([remainingEntry]);return {ok:true};}
+    return {ok:false,err:'Panne simulée'};
+  };
+  assert.equal((await guarded._flushOfflineWrites()).sent,1);
+  assert.match(statuses[statuses.length-1],/^err:1 saisie\(s\) toujours en attente/,
+    'A partial replay does not mask the remaining unsynchronized entry');
+  replayCount=0;
+  raw=JSON.stringify([{id:'one',sid:'F',range:'Incidents!A:G',vals:['x']},remainingEntry]);
+  guarded._replayOfflineWrite=async()=>{replayCount++;raw='{interrupted';return {ok:true};};
+  const interrupted=await guarded._flushOfflineWrites();
+  assert.equal(interrupted.ok,false,'A queue becoming unreadable stops the remaining replay');
+  assert.equal(interrupted.sent,1);
+  assert.equal(replayCount,1);
+  assert.equal(raw,'{interrupted');
+  assert.ok(statuses.some(message=>message.includes('File locale inaccessible ou invalide')));
+  const app={innerHTML:''};
+  const render=vm.createContext({
+    S:{page:'app'},SB:{open:false},MODAL:{open:false},CONFIRM:{open:false},
+    _renderInProgress:false,_renderQueued:false,_setBodyScrollLock:()=>{},
+    _offlineWrites:()=>guarded._offlineWrites(),OFFLINE_WRITES_ERROR:guarded.OFFLINE_WRITES_ERROR,
+    document:{activeElement:null,getElementById:()=>app},pageApp:()=>'<main>Application</main>'
+  });
+  let renderSource='';
+  for (const line of html.slice(html.indexOf('function _renderNow(')).split('\n')) {
+    renderSource+=line+'\n';
+    try {new vm.Script(renderSource).runInContext(render);break;} catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+  render._renderNow();
+  assert.match(app.innerHTML,/role="alert"/,'An unreadable queue is visible in the application');
+  assert.match(app.innerHTML,/<main>Application<\/main>/,'The warning does not hide the rest of the application');
+  raw='[]';
+  render.S.msg='err:'+guarded.OFFLINE_WRITES_ERROR;
+  render._renderNow();
+  assert.doesNotMatch(app.innerHTML,/role="alert"/,'The warning disappears after the queue is readable');
+  assert.equal(render.S.msg,'','The resolved storage error does not remain as a stale status');
+
+  for (const kind of ['weighing','care']) for (const outcome of ['resolved','rejected','draft-failure']) {
+    let readable=true,finish,reject,draft;
+    const form=kind==='weighing'
+      ?{stage:2,pending:false,method:'balance',id:'B01',date:'2026-10-03',time:'10:00',weight:'300'}
+      :{pending:false,id:'B01',eventId:'care1',date:'2026-10-03',description:'Soin'};
+    const screen={context:'fixture',day:'2026-10-03',weighingMethod:'balance',step:0,answers:{},animals:['B01'],
+      weighingInput:kind==='weighing'?form:null,careInput:kind==='care'?form:null};
+    const inFlight=vm.createContext({
+      GERANT_PARCOURS_SCREEN:screen,CYCLE:{dateDebut:'2026-10-01'},SID:{fondateur:'F',gerant:'G'},
+      S:{},lsSet:(key,value)=>{if(outcome==='draft-failure') return false;draft=value;return true;},
+      lsGet:()=>draft,
+      OFFLINE_WRITES_ERROR:guarded.OFFLINE_WRITES_ERROR,
+      BoanGerantParcours:{questionsForDay:()=>[kind==='weighing'
+        ?{key:'weighing',animalId:'B01'}:{key:'protocol',animalId:'B01',eventId:'care1',eventLabel:'Soin'}]},
+      _parcoursScreenCurrent:()=>true,_offlineWrites:()=>readable?[]:null,
+      _balanceWeighingValidationError:()=>'',_typedWeighingDateError:()=>'',
+      normalizeCycleDate:value=>value,isoToFr:value=>value,r:()=>{},
+      _appendTypedWeighingRow:()=>new Promise((resolve,fail)=>{finish=resolve;reject=fail;}),
+      _parcoursAppendCareRow:()=>new Promise((resolve,fail)=>{finish=resolve;reject=fail;})
+    });
+    const method=kind==='weighing'?'_parcoursScreenSaveWeighing':'_parcoursScreenSaveCare';
+    for (const name of ['_parcoursInputDraftKey','_parcoursPersistInput','_parcoursRestoreInput','_parcoursMarkInputUncertain',method]) {
+      new vm.Script(context[name].toString()).runInContext(inFlight);
+    }
+    const saving=inFlight[method]();
+    assert.equal(screen.busy,true);
+    readable=false;
+    if (outcome==='rejected') reject(new Error('simulated lost response')); else finish({ok:true});
+    assert.equal((await saving).ok,false);
+    assert.equal(screen.busy,false,'An unreadable queue does not leave the form permanently busy');
+    assert.equal(form.pending,true,'An uncertain in-flight write cannot be resubmitted as new');
+    assert.match(form.error,/Envoi à vérifier/);
+    if (outcome==='draft-failure') {
+      assert.match(form.error,/Garde cette page ouverte/,'An unsaved uncertainty marker requires keeping the page open');
+    } else {
+      assert.equal(draft.needsReview,true,'The uncertainty marker is persisted separately from the unreadable queue');
+      const restored={context:'fixture',day:screen.day,weighingMethod:'balance',step:0,answers:{},animals:['B01']};
+      inFlight._parcoursRestoreInput(restored);
+      const restoredForm=kind==='weighing'?restored.weighingInput:restored.careInput;
+      assert.equal(restoredForm.pending,true,'Reopening preserves the block against a duplicate submission');
+      assert.match(restoredForm.error,/direction/);
+      const savedDraft=draft;
+      const other={context:'fixture',day:screen.day,weighingMethod:'balance',step:0,answers:{},animals:['B01'],
+        weighingInput:kind==='weighing'?{...form,pending:false,needsReview:false}:null,
+        careInput:kind==='care'?{...form,pending:false,needsReview:false}:null};
+      assert.equal(inFlight._parcoursPersistInput(other,kind),false,'Another draft cannot overwrite an unresolved marker');
+      assert.equal(draft,savedDraft);
+      inFlight.GERANT_PARCOURS_SCREEN=other;readable=true;
+      assert.equal((await inFlight[method]()).ok,false,'An unresolved marker blocks another submission');
+      assert.match((kind==='weighing'?other.weighingInput:other.careInput).error,/direction/);
+    }
+  }
   raw=JSON.stringify([{id:'one',sid:'F',range:'Incidents!A:G',vals:['x']}]);
   dropWrites=true;
   const removal=await guarded._sendOfflineTableWrite({id:'one',sid:'F',range:'Incidents!A:G',vals:['x']});
@@ -6518,6 +6793,11 @@ async function checkGerantIncompleteDisplay() {
     const screen={requestedDay:'2026-10-03',day:'2026-10-03',cycle:'2026-10-01#1',animals:['SIM01'],journal:{days:{}},answers:answers,step:10,weighings:null,protocols:null,loading:false,error:'',conflict:false,finished:false,busy:false};
     context.GERANT_PARCOURS_SCREEN=screen;
     assert.ok(context._parcoursScreenPage().includes('parcours-answer-text'));
+    const savedLsGet=context.lsGet;
+    context.lsGet=key=>key.startsWith('parcours_input_')?{needsReview:true}:savedLsGet(key);
+    assert.match(context._parcoursScreenPage(),/Une pesée ou un soin précédent reste à vérifier/,
+      'An unresolved submission remains visible even when the current question changed');
+    context.lsGet=savedLsGet;
     assert.ok(context._parcoursScreenPage().includes('_parcoursTextChanged('),'Text entry saves its intermediate draft');
     assert.ok(context._parcoursScreenPage().includes('Continuer'));
     assert.ok(!context._parcoursScreenPage().includes('Tes réponses sont enregistrées.'));

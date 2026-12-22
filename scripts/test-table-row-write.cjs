@@ -71,6 +71,44 @@ async function main() {
   assert.equal(sheets.F[0][0],'2026-12-20','A stale target never overwrites an occupied row');
   assert.equal(tableRows.parseRange('Fiche_Quotidienne!A:G').table.start,5);
   assert.equal(tableRows.parseRange('Fiche_Quotidienne!A1:G9999'),null);
+
+  const cnaasRows=Array.from({length:497},(_,index)=>['existing-'+index]);
+  let capacity=500,growths=0,failGrowth=false,loseGrowth=false;
+  const cnaasOptions={
+    store:new FixtureStore(),fingerprintKey:options.fingerprintKey,
+    readCapacity:async()=>({rowCount:capacity}),
+    growCapacity:async()=>{
+      if (failGrowth) {failGrowth=false;throw new Error('simulated growth failure');}
+      capacity+=100;growths++;
+      if (loseGrowth) {loseGrowth=false;throw new Error('simulated lost growth response');}
+      return {rowCount:capacity};
+    },
+    readRows:async(sid,sheet,start,end)=>Array.from({length:end-start+1},(_,index)=>cnaasRows[index]||[]),
+    readRow:async(sid,sheet,line)=>cnaasRows[line-4]||[],
+    writeRow:async(sid,sheet,line,column,values)=>{cnaasRows[line-4]=values.slice();},
+    authorize:async()=>({ok:true})
+  };
+  const cnaas=(operationId)=>({sid:'F',range:'Ventes_CNAAS!A:I',operationId:operationId,values:[operationId]});
+  failGrowth=true;
+  assert.equal((await tableRows.append(cnaasOptions,cnaas('grow-failed'))).ok,false);
+  assert.equal(capacity,500,'A failed extension does not write or allocate a row');
+  loseGrowth=true;
+  assert.equal((await tableRows.append(cnaasOptions,cnaas('grow-lost'))).ok,false);
+  assert.equal(capacity,600);
+  const recoveredGrowth=await tableRows.append(cnaasOptions,cnaas('grow-lost'));
+  assert.equal(recoveredGrowth.row,501,'An extension with a lost response is reused on retry');
+  assert.equal(growths,1);
+  assert.equal((await tableRows.append(cnaasOptions,cnaas('grow-lost'))).duplicate,true);
+  const competing=await Promise.all([
+    tableRows.append(cnaasOptions,cnaas('grow-concurrent-a')),
+    tableRows.append(cnaasOptions,cnaas('grow-concurrent-b'))
+  ]);
+  assert.equal(competing.filter(result=>result.ok).length,1);
+  assert.equal(competing.filter(result=>result.retryable).length,1);
+  assert.equal(cnaasRows[496][0],'existing-496','The former last row is preserved');
+  capacity=2;cnaasRows.length=0;
+  const shortGrid=await tableRows.append(cnaasOptions,cnaas('grow-short-grid'));
+  assert.equal(shortGrid.row,4,'A grid shorter than the first data row grows before allocation');
 }
 
 main().then(()=>console.log('PASS: locked table-row allocation, retry and uncertain-write recovery'))

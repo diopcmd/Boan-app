@@ -35,7 +35,8 @@ async function main() {
   let writes=0,configWrites=0,sopWrites=0,clears=0,lastSopUpdates=null,failNextSopWrite=false,loseNextResponse=false,loseNextConfigResponse=false,tamperNextConfigWrite=false,lastConfigRanges=[],
     holdNextClear=false,clearStartedResolve=null,clearGatePromise=null,holdNextConfigWrite=false,
     configWriteStartedResolve=null,configWriteGatePromise=null,waitForConfigQueueWait=false,configQueueWaitResolve=null,
-    redisUnavailable=false;
+    redisUnavailable=false,cnaasRowCount=500,cnaasGrowths=0,failCnaasGrowth=false,loseCnaasGrowth=false,
+    changeCnaasGridOnRead=false,truncateCnaasRead=false;
   const source=fs.readFileSync(path.join(__dirname,'..','api','sheets.js'),'utf8')
     .replace(/^import .*;\r?\n/gm,'').replace('export default async function handler','async function handler');
   const context=vm.createContext({
@@ -104,6 +105,18 @@ async function main() {
         }
         return {ok:true,json:async()=>({result:result})};
       }
+      if (String(url).includes('?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))')) {
+        return {ok:true,json:async()=>({sheets:[{properties:{sheetId:42,title:'Ventes_CNAAS',
+          gridProperties:{rowCount:cnaasRowCount,columnCount:9}}}]})};
+      }
+      if (String(url).endsWith(':batchUpdate')) {
+        const requestBody=JSON.parse(request.body);
+        assert.deepEqual(requestBody.requests,[{appendDimension:{sheetId:42,dimension:'ROWS',length:100}}]);
+        if (failCnaasGrowth) {failCnaasGrowth=false;return {ok:false,json:async()=>({error:{message:'failure'}})};}
+        cnaasRowCount+=100;cnaasGrowths++;
+        if (loseCnaasGrowth) {loseCnaasGrowth=false;throw new Error('simulated lost extension response');}
+        return {ok:true,json:async()=>({replies:[{}]})};
+      }
       const match=String(url).match(/spreadsheets\/([^/]+)\/values\/([^?]+)/);
       if (String(url).includes('/values:batchUpdate')) {
         const updates=JSON.parse(request.body).data||[];
@@ -171,7 +184,7 @@ async function main() {
       if (sheet==='Config_Cycle') return {ok:true,json:async()=>({range:range,values:[cycles[sid]]})};
       const table=sheets[sid][sheet]||(sheets[sid][sheet]=[]);
       if (range==='Config_App!A:B') return {ok:true,json:async()=>({range:range,values:table})};
-      const matchRange=range.match(/!A(\d+):[A-Z]+(\d+)?$/);
+      const matchRange=range.match(/!A(\d+)(?::[A-Z]+(\d+)?)?$/);
       assert.ok(matchRange,'Unexpected simulated range: '+range);
       const start=Number(matchRange[1]),end=Number(matchRange[2]||start);
       if (request.method==='PUT') {
@@ -181,6 +194,10 @@ async function main() {
         return {ok:true,json:async()=>({updatedRows:1})};
       }
       const values=table.slice(start-1,end).map(row=>row||[]);
+      if (sheet==='Ventes_CNAAS'&&start===4&&end>500) {
+        if (changeCnaasGridOnRead) {changeCnaasGridOnRead=false;cnaasRowCount++;}
+        if (truncateCnaasRead) {truncateCnaasRead=false;return {ok:true,json:async()=>({range:'Ventes_CNAAS!A4:I500',values:[]})};}
+      }
       return {ok:true,json:async()=>({range:range,majorDimension:'ROWS',values:values})};
     }
   });
@@ -241,6 +258,51 @@ async function main() {
       body:Object.assign({sid:'F'},body)},response);
     return {status:status,body:bodyResult};
   }
+  sheets.F.Ventes_CNAAS=Array.from({length:500},(_,index)=>index<3?[]:['existing-'+index]);
+  const cnaasSale=['14/12/2026','SIM-501','','',0,'PENDING','','','2026-12-01'];
+  failCnaasGrowth=true;
+  assert.equal((await call('fondateur','Ventes_CNAAS!A:I',cnaasSale,'fixture-cnaas-501')).status,502);
+  assert.equal(cnaasRowCount,500);
+  const extended=await call('fondateur','Ventes_CNAAS!A:I',cnaasSale,'fixture-cnaas-501');
+  assert.equal(extended.status,200,JSON.stringify(extended.body));
+  assert.equal(extended.body.row,501);
+  assert.equal(sheets.F.Ventes_CNAAS[499][0],'existing-499');
+  assert.equal(cnaasRowCount,600);
+  const fullRead=await callAction('rga',{action:'read',range:'Ventes_CNAAS!A4:I'});
+  assert.equal(fullRead.status,200,JSON.stringify(fullRead.body));
+  assert.equal(fullRead.body.values[497][1],'SIM-501');
+  assert.equal((await callAction('fallou',{action:'read',range:'Ventes_CNAAS!A4:I'})).status,403,
+    'Commerciale cannot read the additional CNAAS columns');
+  assert.equal((await callAction('fallou',{action:'read',range:'Ventes_CNAAS!A4:A500'})).status,200);
+  assert.equal((await callAction('fondateur',{action:'write',range:'Ventes_CNAAS!A502',values:cnaasSale})).status,409,
+    'Generic writes cannot bypass allocation after row 500');
+  const completed=cnaasSale.slice();completed[5]='DONE';
+  assert.equal((await callAction('rga',{action:'write',range:'Ventes_CNAAS!A501',values:completed})).status,200);
+  assert.equal(sheets.F.Ventes_CNAAS[500][5],'DONE');
+  const secondSale=['14/12/2026','SIM-502','','',0,'PENDING','','','2026-12-01'];
+  loseNextResponse=true;
+  assert.equal((await call('fondateur','Ventes_CNAAS!A:I',secondSale,'fixture-cnaas-502')).status,502);
+  const writesAfterCnaasLoss=writes;
+  const confirmedCnaas=await call('fondateur','Ventes_CNAAS!A:I',secondSale,'fixture-cnaas-502');
+  assert.equal(confirmedCnaas.body.duplicate,true);
+  assert.equal(confirmedCnaas.body.row,502);
+  assert.equal(writes,writesAfterCnaasLoss);
+  for (let index=502;index<600;index++) sheets.F.Ventes_CNAAS[index]=['existing-'+index];
+  const nextSale=['15/12/2026','SIM-601','','',0,'PENDING','','','2026-12-01'];
+  loseCnaasGrowth=true;
+  assert.equal((await call('fondateur','Ventes_CNAAS!A:I',nextSale,'fixture-cnaas-601')).status,502);
+  assert.equal(cnaasRowCount,700);
+  const recoveredCnaas=await call('fondateur','Ventes_CNAAS!A:I',nextSale,'fixture-cnaas-601');
+  assert.equal(recoveredCnaas.status,200,JSON.stringify(recoveredCnaas.body));
+  assert.equal(recoveredCnaas.body.row,601);
+  assert.equal(cnaasGrowths,2,'Retry after a lost extension response does not extend a second time');
+  truncateCnaasRead=true;
+  assert.equal((await callAction('rga',{action:'read',range:'Ventes_CNAAS!A4:I'})).status,502,
+    'A truncated full-table response is not a successful partial read');
+  changeCnaasGridOnRead=true;
+  assert.equal((await callAction('rga',{action:'read',range:'Ventes_CNAAS!A4:I'})).status,502,
+    'A changed grid during the read requires a retry');
+
   const configBefore=[['known','"old"'],['custom','"preserved"']];
   sheets.F.Config_App=configBefore.map(row=>row.slice());
   const syncBody={action:'syncConfigApp',range:'Config_App!A:B',values:[['known','"new"']],
