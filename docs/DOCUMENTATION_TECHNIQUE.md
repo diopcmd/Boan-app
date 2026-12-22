@@ -25,7 +25,7 @@
 - Chaque réponse est d'abord enregistrée localement et affichée sans attendre une lecture réseau ; l'envoi et la vérification du journal continuent en arrière-plan. Une réponse en attente ne doit pas être présentée comme confirmée.
 - Les descriptions d'incident quotidiennes et hebdomadaires sont aussi conservées à la frappe sur le téléphone, avant « Continuer ». Le brouillon dépend du classeur, du cycle, du jour et du contexte de l'incident ; il ne valide ni ne transmet le signalement. Une erreur de stockage est affichée pendant la saisie. Après validation locale, le brouillon intermédiaire est supprimé ; une suppression impossible est signalée. Effacer les données du navigateur fait perdre les brouillons locaux.
 - Dans le formulaire classique, le brouillon est local au rôle, au classeur Fondateur et à l'identité complète du cycle. Il est supprimé lorsque la saisie est confirmée ou conservée dans la file locale ; cela ne prouve pas l'envoi aux deux classeurs. Les anciens brouillons restent conservés mais ne sont pas restaurés automatiquement, faute de pouvoir vérifier leur classeur et leur numéro de cycle. Les erreurs de stockage sont affichées.
-- Une file d'écritures locales illisible ou invalide bloque désormais son ajout et sa suppression au lieu d'être écrasée. Si une écriture est confirmée par Sheets mais que sa suppression locale échoue, elle reste à vérifier. Les lectures générales de la file ne distinguent pas encore toutes une erreur d'une file vide.
+- Une file d'écritures locales illisible ou invalide bloque son ajout et sa suppression au lieu d'être écrasée. Si une écriture est confirmée par Sheets mais que sa suppression locale échoue, elle reste à vérifier. La correction locale distingue aussi une file absente d'une lecture générale impossible.
 - Le zoom du navigateur n'est pas désactivé. Les gestes à plusieurs doigts et les déplacements lorsque la page est agrandie ne déclenchent pas le changement d'onglet par balayage. La lisibilité à 200 %, le focus et les annonces restent à vérifier sur téléphone et avec les technologies d'assistance.
 - La fin du parcours exige des sources de pesées et de soins confirmées, même si le téléphone indique être en ligne. Si elles sont indisponibles, le message distingue cet état d'une absence de réseau et propose de relancer leur lecture ; il ne demande pas à tort de vérifier les réponses. Les pesées restent dues selon la fréquence du cycle choisie par le Fondateur.
 - Une panne d'une feuille sans rapport, comme le stock, ne bloque plus ces échéances lorsque la configuration, le troupeau, les pesées et les soins nécessaires ont été lus depuis le classeur Fondateur. Les écritures pertinentes en attente ou les lectures requises non confirmées restent bloquantes. La feuille `Pesees_Suivi` encore inexistante est considérée vide uniquement lorsque Google confirme son absence ; les autres erreurs restent des échecs.
@@ -286,6 +286,8 @@ Le Guide est affiché uniquement pour le Gérant. Dans Livrables, Trésorerie et
 - `api/cron.js` : digest des ventes CNAAS en retard (>=24h), endpoint protégé (`CRON_SECRET`).
 - Un échec du traitement CNAAS, une réponse Sheets HTTP en échec ou une lecture malformée renvoie un statut HTTP 500 ; une réponse vide portant la plage attendue reste valide. Les dates de tâches en attente sont validées ; les dates absentes, illisibles ou impossibles figurent dans une section séparée « dates à vérifier », même sans vente connue en retard. Le digest conserve les rappels valides et indique les lignes à vérifier (25 affichées au maximum). Le résultat d'un envoi accepté contient `invalidDateCount` et `warning: invalid_pending_dates` lorsque nécessaire ; sans destinataire ou service d'envoi, ces dates provoquent HTTP 500. Les cas sans anomalie explicitement ignorés ou simulés ne prouvent pas qu'une alerte a été envoyée. La supervision doit interpréter l'avertissement même en HTTP 200 ; elle reste à vérifier côté hébergeur. Les envois quotidiens peuvent se répéter.
 - Le digest affiche au plus 25 ventes en retard et indique en texte et en HTML combien d'autres ventes restent à consulter dans `Ventes_CNAAS`. Les mêmes premières lignes peuvent être affichées chaque jour. Les lignes non vides sans identifiant sont signalées séparément par numéro, y compris si elles sont marquées terminées ; les lignes vides ne déclenchent pas d'alerte. Le détail est limité à 25 lignes, avec décompte du surplus. Le résultat inclut `missingIdCount` et une liste `warnings` qui peut contenir `invalid_pending_dates` et `missing_task_ids` simultanément ; sans destinataire ou service d'envoi, ces anomalies provoquent HTTP 500. Un envoi accepté peut renvoyer HTTP 200 avec des avertissements à surveiller.
+- Le cron lit jusqu'à la dernière ligne de la grille `Ventes_CNAAS`, dont il vérifie les dimensions avant et après lecture. Des métadonnées illisibles, une plage tronquée ou des dimensions modifiées échouent explicitement ; une lecture concurrente n'est toutefois pas un instantané atomique. Les dates de début de cycle absentes ou invalides des tâches en attente sont indiquées séparément dans le digest, `invalidCycleDateCount` et `warnings: ['invalid_cycle_dates', ...]`, sans exclure les autres rappels. L'âge continue d'être calculé depuis minuit UTC à la date de vente, et non depuis l'heure effective.
+- L'application lit également toute la grille CNAAS et vérifie ses dimensions avant et après lecture. Sous le verrou d'allocation Redis, le serveur recherche une ligne libre et ajoute 100 lignes par `appendDimension` lorsque la grille est pleine, puis confirme sa taille et relit les lignes. Une réponse d'extension perdue reste un échec ; une nouvelle tentative relit la capacité avant d'allouer. Les écritures génériques au-delà de 500 ne peuvent pas occuper une ligne vide. La Commerciale reste limitée à la colonne A en lecture. Les modifications directes dans Sheets contournent les verrous, dont l'expiration reste une limite ; les lectures et écritures ne constituent pas une transaction atomique. Services et déploiement réels non vérifiés.
 - `api/_notify.js` : résolution destinataires + envoi SendGrid.
 - `vercel.json` : cron planifié quotidiennement sur `/api/cron`.
 
@@ -508,6 +510,22 @@ idempotente. Elles sont fusionnées aux lectures de `loadLiveData()` et signalé
 badge de sync. Une écriture d'un cycle différent reste en attente/revue et n'est pas injectée
 dans le cycle courant. La configuration du cycle garde son flux de reprise dédié. Ne pas
 contourner `appendRow()` pour les journaux.
+
+Une file absente est vide ; une lecture impossible, un JSON invalide ou une entrée sans
+identifiant, classeur, plage ou valeurs valides rend la file illisible. Dans ce cas,
+l'application affiche un avertissement, conserve les données brutes et suspend le rejeu,
+l'actualisation générale et les décisions qui exigent ces écritures. Le badge ne prétend
+pas que la synchronisation est terminée. Une écriture déjà en cours reste à vérifier si la
+file devient illisible pendant son envoi. Pour une pesée ou un soin guidé, un marqueur
+dans le brouillon empêche la ressaisie après réouverture et ne peut pas être remplacé par
+un autre brouillon. Sa levée n'est pas automatique : la direction doit vérifier l'envoi ;
+aucune procédure de levée dans l'interface n'est actuellement fournie. Si le marqueur ne
+peut être enregistré, l'application demande de garder la page ouverte ; une fermeture peut
+alors perdre ce signalement. Les files indépendantes du parcours et des
+signalements de décès gardent leur propre mécanisme de synchronisation. Ne pas effacer le
+stockage du téléphone pour supprimer l'alerte : il peut contenir des saisies non transmises.
+La reprise après rétablissement du stockage et les cas d'erreur sont simulés localement ;
+ils ne constituent pas une validation sur appareil réel.
 
 ### Erreurs silencieuses — cas à connaître
 

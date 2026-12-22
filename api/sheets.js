@@ -106,7 +106,7 @@ function genericTableRowUpdates(action,range,values,data) {
     const row=Number(match[3]),end=Number(match[5]||row);
     if (lastColumn<firstColumn) return {invalid:true};
     if (firstColumn>tableRowWriteModule.columnNumber(parsed.lastColumn)
-      ||row>parsed.end||end<parsed.start) return null;
+      ||(!parsed.dynamicCapacity&&row>parsed.end)||end<parsed.start) return null;
     const valueRows=Array.isArray(update.values)&&Array.isArray(update.values[0])?update.values:[update.values];
     if (row!==end||!Array.isArray(update.values)||valueRows.length!==1
       ||!Array.isArray(valueRows[0])||valueRows[0].some(Array.isArray)) return {invalid:true};
@@ -133,6 +133,41 @@ async function readTableRowsStrict(sid, sheet, start, end, lastColumn, headers) 
     throw new Error('Lecture du tableau impossible');
   }
   return result.values||[];
+}
+
+async function readCnaasGrid(sid,headers) {
+  const url='https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sid)
+    +'?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))';
+  const response=await fetch(url,{headers:headers});
+  const data=await response.json();
+  if (!response.ok||!data||data.error||!Array.isArray(data.sheets)) throw new Error('Métadonnées CNAAS illisibles');
+  const sheets=data.sheets.filter(function(sheet){return sheet&&sheet.properties&&sheet.properties.title==='Ventes_CNAAS';});
+  if (!sheets.length) {
+    const error=new Error('Feuille CNAAS introuvable');
+    error.missingSheet=true;
+    throw error;
+  }
+  const properties=sheets.length===1&&sheets[0].properties,grid=properties&&properties.gridProperties;
+  if (!grid||!Number.isSafeInteger(properties.sheetId)||properties.sheetId<0
+    ||!Number.isSafeInteger(grid.rowCount)||grid.rowCount<1
+    ||!Number.isSafeInteger(grid.columnCount)||grid.columnCount<9) throw new Error('Dimensions CNAAS invalides');
+  return {sheetId:properties.sheetId,rowCount:grid.rowCount,columnCount:grid.columnCount};
+}
+
+async function growCnaasGrid(sid,previous,headers) {
+  const current=await readCnaasGrid(sid,headers);
+  if (current.sheetId!==previous.sheetId||current.rowCount<previous.rowCount) throw new Error('Dimensions CNAAS modifiées');
+  if (current.rowCount>previous.rowCount) return current;
+  const length=Math.max(100,4-current.rowCount);
+  const response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sid)+':batchUpdate',{
+    method:'POST',headers:headers,
+    body:JSON.stringify({requests:[{appendDimension:{sheetId:current.sheetId,dimension:'ROWS',length:length}}]})
+  });
+  const data=await response.json();
+  if (!response.ok||!data||data.error) throw new Error('Agrandissement CNAAS impossible');
+  const grown=await readCnaasGrid(sid,headers);
+  if (grown.sheetId!==current.sheetId||grown.rowCount<current.rowCount+length) throw new Error('Agrandissement CNAAS non confirmé');
+  return grown;
 }
 
 async function ensureParcoursJournalSheet(sid, headers) {
@@ -1159,6 +1194,8 @@ export default async function handler(req, res) {
         readRows:function(target,sheet,start,end,lastColumn){
           return readTableRowsStrict(target,sheet,start,end,lastColumn,headers);
         },
+        readCapacity:function(target){return readCnaasGrid(target,headers);},
+        growCapacity:function(target,capacity){return growCnaasGrid(target,capacity,headers);},
         readRow:async function(target,sheet,line,lastColumn){
           const rows=await readTableRowsStrict(target,sheet,line,line,lastColumn,headers);
           return rows[0]||[];
@@ -1657,6 +1694,25 @@ export default async function handler(req, res) {
       } finally {await releaseParcoursCycleLease(cycleLease);}
 
     } else if (action === 'read') {
+      if (range==='Ventes_CNAAS!A4:I') {
+        try {
+          const before=await readCnaasGrid(sid,headers);
+          const rows=before.rowCount>=4?await readTableRowsStrict(sid,'Ventes_CNAAS',4,before.rowCount,'I',headers):[];
+          if (rows.length>Math.max(0,before.rowCount-3)||rows.some(function(row){
+            return !Array.isArray(row)||row.length>9||row.some(function(value){
+              return value!==null&&['string','number','boolean'].indexOf(typeof value)<0;
+            });
+          })) throw new Error('Lignes CNAAS invalides');
+          const after=await readCnaasGrid(sid,headers);
+          if (before.sheetId!==after.sheetId||before.rowCount!==after.rowCount||before.columnCount!==after.columnCount) {
+            throw new Error('Dimensions CNAAS modifiées pendant la lecture');
+          }
+          return res.status(200).json({ok:true,values:projectReadValues(normalizeRole(sessionPayload.role),'Ventes_CNAAS',rows)});
+        } catch (error) {
+          console.error('[sheets] lecture CNAAS impossible',error);
+          return res.status(502).json({ok:false,error:'Lecture CNAAS impossible; réessaie'});
+        }
+      }
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers });
       responseData = await response.json();
       if (!response.ok || !responseData || responseData.error) {

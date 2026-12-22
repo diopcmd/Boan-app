@@ -120,7 +120,7 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 ### Livré
 - Notification immédiate serveur à la vente (`/api/notify-immediate`) avec fallback simulation si SendGrid non configuré.
 - Pipeline CNAAS en UI: tâche post-vente, bannière RGA, actions `Appeler` + `Fait`.
-- Cron sécurisé (`/api/cron`) planifié par Vercel (`vercel.json`) pour relances CNAAS >= 24h.
+- Cron sécurisé (`/api/cron`) planifié par Vercel (`vercel.json`) pour relances CNAAS : âge calculé depuis minuit UTC à la date de vente, et non depuis l'heure réelle.
 - Helpers mutualisés SendGrid (`/api/_notify.js`) avec destinataires consolidés (`SENDGRID_TO_*`, `NOTIFY_TO`).
 
 ### Restant (roadmap)

@@ -13,7 +13,7 @@ const TABLES={
   Hebdomadaire:{start:4,end:200,lastColumn:'H',cycleScoped:true},
   KPI_Mensuels:{start:4,end:50,lastColumn:'K',cycleScoped:true},
   KPI_Hebdo:{start:4,end:50,lastColumn:'J',cycleScoped:true},
-  Ventes_CNAAS:{start:4,end:500,lastColumn:'I'},
+  Ventes_CNAAS:{start:4,end:500,lastColumn:'I',dynamicCapacity:true},
   Contacts_Refs:{start:4,end:500,lastColumn:'N'},
   Suivi_Marche:{start:4,end:200,lastColumn:'E'},
   Historique_Cycles:{start:2,end:200,lastColumn:'AC'}
@@ -46,8 +46,8 @@ function sameRow(row,values,width) {
   return true;
 }
 
-function validRows(rows,table) {
-  return Array.isArray(rows)&&rows.length<=table.end-table.start+1
+function validRows(rows,table,end) {
+  return Array.isArray(rows)&&rows.length<=end-table.start+1
     &&rows.every(function(row){
       return Array.isArray(row)&&row.length<=columnNumber(table.lastColumn)
         &&row.every(function(value){return value===null||['string','number','boolean'].indexOf(typeof value)>=0;});
@@ -61,6 +61,7 @@ async function append(options,input) {
     ||typeof options.store.release!=='function'||typeof options.readRows!=='function'
     ||typeof options.readRow!=='function'||typeof options.writeRow!=='function'
     ||typeof options.authorize!=='function'
+    ||(table&&table.dynamicCapacity&&(typeof options.readCapacity!=='function'||typeof options.growCapacity!=='function'))
     ||typeof options.fingerprintKey!=='string'||options.fingerprintKey.length<32
     ||!parsed||!input||typeof input.sid!=='string'||!input.sid
     ||typeof input.operationId!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(input.operationId)
@@ -69,9 +70,10 @@ async function append(options,input) {
       ||(value!==null&&['string','number','boolean'].indexOf(typeof value)<0);})) {
     return {ok:false,status:400,error:'Ajout de ligne invalide'};
   }
-  const start=table.start,end=table.end;
+  const start=table.start;
   if (input.targetLine!==undefined&&input.targetLine!==null
-    &&(!Number.isInteger(input.targetLine)||input.targetLine<start||input.targetLine>end)) {
+    &&(!Number.isSafeInteger(input.targetLine)||input.targetLine<start
+      ||(!table.dynamicCapacity&&input.targetLine>table.end))) {
     return {ok:false,status:400,error:'Ligne réservée invalide'};
   }
   const rowFingerprint=createHmac('sha256',options.fingerprintKey)
@@ -107,11 +109,28 @@ async function append(options,input) {
     }
 
     if (!targetLine) {
-      const rows=await options.readRows(input.sid,parsed.sheet,start,end,table.lastColumn);
-      if (!validRows(rows,table)) throw new Error('Lecture du tableau invalide');
+      let end=table.end,capacity;
+      if (table.dynamicCapacity) {
+        capacity=await options.readCapacity(input.sid);
+        end=capacity&&capacity.rowCount;
+        if (!Number.isSafeInteger(end)||end<1) throw new Error('Capacité du tableau invalide');
+      }
+      let rows=end>=start?await options.readRows(input.sid,parsed.sheet,start,end,table.lastColumn):[];
+      if (!validRows(rows,table,Math.max(end,start-1))) throw new Error('Lecture du tableau invalide');
       let freeIndex=-1;
       for (let index=0;index<end-start+1;index++) {
         if (emptyRow(rows[index])) {freeIndex=index;break;}
+      }
+      if (freeIndex<0&&table.dynamicCapacity) {
+        const grown=await options.growCapacity(input.sid,capacity);
+        const newEnd=grown&&grown.rowCount;
+        if (!Number.isSafeInteger(newEnd)||newEnd<=end||newEnd<start) throw new Error('Agrandissement du tableau non confirmé');
+        rows=await options.readRows(input.sid,parsed.sheet,start,newEnd,table.lastColumn);
+        if (!validRows(rows,table,newEnd)) throw new Error('Lecture du tableau invalide');
+        end=newEnd;
+        for (let index=0;index<end-start+1;index++) {
+          if (emptyRow(rows[index])) {freeIndex=index;break;}
+        }
       }
       if (freeIndex<0) return {ok:false,status:409,error:'Tableau complet; aucune ligne ajoutée'};
       targetLine=start+freeIndex;

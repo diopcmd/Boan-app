@@ -2440,7 +2440,7 @@ function _persistVenteCnaasTask(task) {
 }
 function _resolveVenteCnaasTaskRowIndex(task) {
   if (!SID.fondateur || !task || !task.id) return Promise.resolve({ok:false,err:'Classeur ou vente indisponible'});
-  return readSheet(SID.fondateur, 'Ventes_CNAAS!A4:I500', {force:true, ttlMs:0}).then(function(rows){
+  return readSheet(SID.fondateur, 'Ventes_CNAAS!A4:I', {force:true, ttlMs:0}).then(function(rows){
     if (!Array.isArray(rows)) return {ok:false,err:'Lecture du suivi CNAAS impossible'};
     var matches=[];
     for (var i = 0; i < rows.length; i++) {
@@ -2519,7 +2519,9 @@ function _markVenteCnaasDone(id, dateVente, cycleDebut) {
   S._cnaasSaving=true; S._cnaasError=''; r();
   return _updateVenteCnaasTaskInSheet(task).then(function(res){
     if (res && res.missing) {
-      var alreadyQueued=_offlineWrites().some(function(item){
+      var writes=_offlineWrites();
+      if (!writes) return {ok:false,err:OFFLINE_WRITES_ERROR};
+      var alreadyQueued=writes.some(function(item){
         return item && item.sid===SID.fondateur && item.range==='Ventes_CNAAS!A:I' && Array.isArray(item.vals)
           && item.vals[0]===task.dateVente && item.vals[1]===task.id && item.vals[8]===task.cycleDebut;
       });
@@ -3170,6 +3172,7 @@ function _renderNow() {
       html = '<div style="padding:20px;color:#ff7070;text-align:center;margin-top:60px">Erreur: '+(e&&e.message||e)+'</div>';
     }
   } else {
+    if (S.msg==='err:'+OFFLINE_WRITES_ERROR && _offlineWrites()!==null) S.msg='';
     try {
       html = pageApp();
       if (MODAL.open) html += pageModal();
@@ -3186,6 +3189,10 @@ function _renderNow() {
         +'<div style="font-size:12px;word-break:break-all">'+(e&&e.message||String(e))+'</div>'
         +'<button onclick="S.page=\'login\';S.user=null;r()" style="margin-top:14px;background:#8a0000">Retour connexion</button>'
         +'</div>';
+    }
+    if (_offlineWrites()===null) {
+      html = '<div role="alert" class="al al-r" style="margin:12px">'+OFFLINE_WRITES_ERROR
+        +' <button type="button" class="btn-sec" onclick="r()">Revérifier</button></div>'+html;
     }
   }
   el.innerHTML = html;
@@ -3478,7 +3485,9 @@ function _parcoursInventoryChanged(index,value) {
 }
 function _parcoursInventoryStatus() {
   var types=_parcoursInventoryTypes(),day=todayISO();
-  var pending=_offlineWrites().some(function(item){return (item.sid===SID.fondateur||item.sid===SID.gerant) && item.range==='Stock_Nourriture!A:G'
+  var writes=_offlineWrites();
+  if (!writes) return 'Relevé impossible à vérifier';
+  var pending=writes.some(function(item){return (item.sid===SID.fondateur||item.sid===SID.gerant) && item.range==='Stock_Nourriture!A:G'
     && Array.isArray(item.vals) && normalizeCycleDate(item.vals[0])===day && item.vals[6]==='INVENTAIRE_SOIR';});
   if (pending) return 'Envoi en attente';
   var complete=types.length && types.every(function(type){return (STOCK_MVTS||[]).some(function(item){
@@ -3489,6 +3498,7 @@ function _parcoursInventoryStatus() {
 function _parcoursSaveInventory() {
   var state=GERANT_PARCOURS_INVENTORY,types=_parcoursInventoryTypes(),sids=[SID.fondateur,SID.gerant];
   if (!state.open || state.busy || state.saved) return Promise.resolve({ok:false});
+  if (!_offlineWrites()) {state.error=OFFLINE_WRITES_ERROR;r();return Promise.resolve({ok:false,err:state.error});}
   var error=state.key!==_parcoursInventoryKey()?'Le jour ou le cycle a changé. Rouvre le stock.':
     !CYCLE.initialized || !types.length?'Aucun aliment configuré. Contacte la direction.':
       sids.some(function(sid){return !sid;})?'Classeurs non configurés. Contacte la direction.':'';
@@ -3860,9 +3870,7 @@ function _parcoursQuarantineSync() {
         records.push({kind:'deces',id:report.id,cycle:report.cycle,payload:report});
       }
     });
-    var raw=localStorage.getItem('boanr_offline_writes');
-    var writes=raw===null?[]:JSON.parse(raw);
-    if (!Array.isArray(writes)) throw new Error('File locale illisible');
+    var writes=_offlineWritesForMutation();
     writes.forEach(function(item){
       if (item && _offlineCycleScoped(item.range) && (!item.cycle || item.cycle!==cycle)
         && (item.sid===sid || item.sid===SID.gerant)) {
@@ -3958,7 +3966,12 @@ function _parcoursMonitorOpen() {
   var cycle;
   try { cycle=BoanGerantParcours.cycleKey(start,CYCLE.numCycle); } catch (error) { return null; }
   var role=S.user, sid=SID.fondateur, token=S.sessionToken, key=role+'|'+sid+'|'+cycle+'|'+day;
-  if (_cycleSetupPending() || _offlineWrites().some(function(item){
+  var pendingWrites=_offlineWrites();
+  if (!pendingWrites) {
+    GERANT_PARCOURS_MONITOR=null;
+    return {loading:false,error:OFFLINE_WRITES_ERROR,journal:null};
+  }
+  if (_cycleSetupPending() || pendingWrites.some(function(item){
     return item && /^(Config_Cycle|Config_App)!/.test(item.range||'');
   })) {
     GERANT_PARCOURS_MONITOR=null;
@@ -3971,9 +3984,10 @@ function _parcoursMonitorOpen() {
   if (!monitor.started) {
     monitor.started=true; monitor.loading=true;
     function current() {
+      var writes=_offlineWrites();
       return GERANT_PARCOURS_MONITOR===monitor && S.user===role && S.sessionToken===token && SID.fondateur===sid
         && normalizeCycleDate(CYCLE.dateDebut)===start && Number(CYCLE.numCycle||1)===Number(cycle.split('#')[1])
-        && !_cycleSetupPending() && !_offlineWrites().some(function(item){
+        && !!writes && !_cycleSetupPending() && !writes.some(function(item){
           return item && /^(Config_Cycle|Config_App)!/.test(item.range||'');
         });
     }
@@ -4092,7 +4106,8 @@ function _parcoursMethodKey() {
   return String(SID.fondateur||'')+'|'+String(normalizeCycleDate(CYCLE.dateDebut)||'')+'#'+String(CYCLE.numCycle||1);
 }
 function _parcoursMethodPending() {
-  return _cycleSetupPending() || _offlineWrites().some(function(item){
+  var writes=_offlineWrites();
+  return !writes || _cycleSetupPending() || writes.some(function(item){
     return item && /^(Config_Cycle|Config_App|Pesees|Pesees_Suivi)!/.test(item.range||'');
   });
 }
@@ -4331,7 +4346,8 @@ function _parcoursEmergencyOpen() {
   });
 }
 function _parcoursHasPendingSourceWrites() {
-  return _offlineWrites().some(function(item){
+  var writes=_offlineWrites();
+  return !writes || writes.some(function(item){
     var name=item&&typeof item.range==='string'?item.range.split('!')[0]:'';
     return ['Config_Cycle','Config_App','Pesees','Pesees_Suivi','Sante_Mortalite','Ventes_Betes','Incidents'].indexOf(name)>=0;
   });
@@ -4346,6 +4362,7 @@ function _parcoursWeighingRows(legacyRows, typedRows) {
 }
 function _parcoursScreenContext(day) {
   if (!_parcoursController() || !CYCLE.initialized || !Array.isArray(LIVE.beteIds)) return null;
+  if (!_offlineWrites()) return null;
   var start = normalizeCycleDate(CYCLE.dateDebut);
   if (!start || normalizeCycleDate(day) !== day || day < start || day > todayISO()) return null;
   try {
@@ -4371,7 +4388,8 @@ function _parcoursScreenContext(day) {
       catch (weighingError) { weighings=null; console.error('[parcours] Vérification des pesées impossible',weighingError); }
       try { protocols=BoanGerantParcours.protocolTasks(day,start,animals,_getSopProtocol(),partialData?partialData.health:HISTORY,CYCLE._sopResetAt); }
       catch (protocolError) { console.error('[parcours] Vérification des soins impossible',protocolError); }
-      if ((!partialData || Array.isArray(partialData.sops)) && !_offlineWrites().some(function(item){return item && /^SOP_Check!/.test(item.range||'');})) {
+      var pendingSops=_offlineWrites();
+      if (pendingSops && (!partialData || Array.isArray(partialData.sops)) && !pendingSops.some(function(item){return item && /^SOP_Check!/.test(item.range||'');})) {
         try { sopDue=BoanGerantParcours.sopDue(day,start,partialData?partialData.sops:(HISTORY||[]).filter(function(item){return item.type==='sop';}).map(function(item){return item.date;})); }
         catch (sopError) { console.error('[parcours] Vérification SOP impossible',sopError); }
       }
@@ -4476,10 +4494,16 @@ function _parcoursInputDraftKey(screen) { return 'parcours_input_'+screen.contex
 function _parcoursPersistInput(screen,kind) {
   if (!screen) return;
   var form=kind==='care'?screen.careInput:screen.weighingInput;
-  if (!form) {return lsSet(_parcoursInputDraftKey(screen),null);}
+  var key=_parcoursInputDraftKey(screen),previous=lsGet(key);
+  if (previous && previous.needsReview===true && (!form || !form.needsReview)) {
+    if (form) form.error='Une saisie précédente doit être vérifiée par la direction avant de continuer.';
+    return false;
+  }
+  if (!form) {return lsSet(key,null);}
   var draft={kind:kind,id:form.id,eventId:form.eventId||'',method:form.method||'',date:form.date,
     stage:form.stage||1,time:form.time||'',weight:form.weight||'',tp:form.tp||'',length:form.length||'',description:form.description||''};
-  var key=_parcoursInputDraftKey(screen),saved=lsSet(key,draft);
+  if (form.needsReview) draft.needsReview=true;
+  var saved=lsSet(key,draft);
   if (saved&&JSON.stringify(lsGet(key))!==JSON.stringify(draft)) saved=false;
   if (!saved) {form.error='Enregistrement local impossible. Libère de l’espace ou appelle la direction.';S._lsQuotaError=true;}
   return saved;
@@ -4500,7 +4524,20 @@ function _parcoursRestoreInput(screen) {
       time:draft.time,weight:draft.weight,tp:draft.tp,length:draft.length,error:''};
   } else if (draft.kind==='care'&&question&&question.key==='protocol'&&question.animalId===draft.id&&question.eventId===draft.eventId) {
     screen.careInput={id:draft.id,eventId:draft.eventId,label:question.eventLabel,date:draft.date,description:draft.description,error:''};
-  } else lsSet(_parcoursInputDraftKey(screen),null);
+  } else {if (!draft.needsReview) lsSet(_parcoursInputDraftKey(screen),null);return;}
+  var form=draft.kind==='care'?screen.careInput:screen.weighingInput;
+  if (form && draft.needsReview===true) {
+    form.pending=true;form.needsReview=true;
+    form.error='Envoi à vérifier auprès de la direction avant toute nouvelle saisie.';
+  }
+}
+function _parcoursMarkInputUncertain(screen,kind) {
+  var form=kind==='care'?screen.careInput:screen.weighingInput;
+  screen.busy=false;form.pending=true;form.needsReview=true;
+  var saved=_parcoursPersistInput(screen,kind);
+  form.error='Envoi à vérifier. '+OFFLINE_WRITES_ERROR
+    +(saved?'':' Garde cette page ouverte et appelle la direction.');
+  r();
 }
 function _parcoursScreenOpen(day) {
   var info = _parcoursScreenContext(day);
@@ -4688,6 +4725,11 @@ function _parcoursScreenSaveWeighing() {
   var screen=GERANT_PARCOURS_SCREEN, form=screen&&screen.weighingInput;
   if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict
     || !form || form.pending || form.stage!==2 || ['balance','ruban'].indexOf(form.method)<0 || form.method!==screen.weighingMethod) return Promise.resolve({ok:false,err:'Pesée indisponible'});
+  var priorDraft=lsGet(_parcoursInputDraftKey(screen));
+  if (priorDraft && priorDraft.needsReview===true) {
+    form.error='Une saisie précédente doit être vérifiée par la direction avant de continuer.';r();
+    return Promise.resolve({ok:false,err:form.error});
+  }
   var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question || question.key!=='weighing' || question.animalId!==form.id || form.date!==screen.day) return Promise.resolve({ok:false,err:'Pesée indisponible'});
   var error=form.method==='balance'?_balanceWeighingValidationError(form):_tapeEstimateValidationError(form);
@@ -4697,13 +4739,21 @@ function _parcoursScreenSaveWeighing() {
     ?[isoToFr(form.date),form.time,form.id,'RÉELLE',Number(String(form.weight).replace(',','.')),'','','',cycleStart]
     :[isoToFr(form.date),'',form.id,'ESTIMÉE',Math.round(BoanWeightEstimation.estimateWeightFromTape(form.tp,form.length)),
       Number(String(form.tp).replace(',','.')),Number(String(form.length).replace(',','.')),'',cycleStart];
-  if (_offlineWrites().some(function(item){
+  var pendingWrites=_offlineWrites();
+  if (!pendingWrites) {form.error=OFFLINE_WRITES_ERROR;r();return Promise.resolve({ok:false,err:form.error});}
+  if (pendingWrites.some(function(item){
     return item && (item.sid===SID.fondateur || item.sid===SID.gerant) && item.range==='Pesees_Suivi!A:I' && Array.isArray(item.vals)
       && item.vals[0]===row[0] && item.vals[2]===row[2] && item.vals[8]===row[8];
   })) {form.pending=true;form.error='Pesée gardée sur ce téléphone. Envoi en attente.';r();return Promise.resolve({ok:true,pending:true});}
   screen.busy=true;form.error='';r();
   return _appendTypedWeighingRow(row).then(function(result){
-    if (!_parcoursScreenCurrent(screen) || screen.weighingInput!==form) return {ok:false,stale:true};
+    if (GERANT_PARCOURS_SCREEN===screen && screen.weighingInput===form && !_offlineWrites()) {
+      _parcoursMarkInputUncertain(screen,'weighing');
+      return {ok:false,err:form.error};
+    }
+    if (!_parcoursScreenCurrent(screen) || screen.weighingInput!==form) {
+      return {ok:false,stale:true};
+    }
     screen.busy=false;
     if (!result || !result.ok) {form.error=result&&result.err||'Pesée non enregistrée';r();return result||{ok:false};}
     if (result.pending) {form.pending=true;form.error='Pesée gardée sur ce téléphone. Envoi en attente.';_parcoursPersistInput(screen,'weighing');r();return result;}
@@ -4716,7 +4766,10 @@ function _parcoursScreenSaveWeighing() {
       return Promise.resolve(loadPesees()).then(function(){r();return saved&&saved.ok?result:saved;});
     });
   }).catch(function(error){
-    if (_parcoursScreenCurrent(screen) && screen.weighingInput===form) {screen.busy=false;form.error=error&&error.message||'Pesée à vérifier';r();}
+    if (GERANT_PARCOURS_SCREEN===screen && screen.weighingInput===form) {
+      if (!_offlineWrites()) _parcoursMarkInputUncertain(screen,'weighing');
+      else if (_parcoursScreenCurrent(screen)) {screen.busy=false;form.error=error&&error.message||'Pesée à vérifier';r();}
+    }
     return {ok:false,err:error&&error.message||'Pesée à vérifier'};
   });
 }
@@ -4733,6 +4786,11 @@ function _parcoursScreenSaveCare() {
   if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict || !form || form.pending) {
     return Promise.resolve({ok:false,err:'Soin indisponible'});
   }
+  var priorDraft=lsGet(_parcoursInputDraftKey(screen));
+  if (priorDraft && priorDraft.needsReview===true) {
+    form.error='Une saisie précédente doit être vérifiée par la direction avant de continuer.';r();
+    return Promise.resolve({ok:false,err:form.error});
+  }
   var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question || question.key!=='protocol' || question.animalId!==form.id || question.eventId!==form.eventId || form.date!==screen.day) {
     return Promise.resolve({ok:false,err:'Soin indisponible'});
@@ -4741,13 +4799,21 @@ function _parcoursScreenSaveCare() {
   if (!error && (typeof form.description!=='string' || !form.description.trim() || form.description.length>500)) error='Écris le soin effectué';
   if (error) {form.error=error;r();return Promise.resolve({ok:false,err:error});}
   var row=[isoToFr(form.date),form.id,question.eventLabel,form.description.trim(),'','','','','',question.eventLabel,question.eventId];
-  if (_offlineWrites().some(function(item){
+  var pendingWrites=_offlineWrites();
+  if (!pendingWrites) {form.error=OFFLINE_WRITES_ERROR;r();return Promise.resolve({ok:false,err:form.error});}
+  if (pendingWrites.some(function(item){
     return item && (item.sid===SID.fondateur || item.sid===SID.gerant) && item.range==='Sante_Mortalite!A:K' && Array.isArray(item.vals)
       && item.vals[0]===row[0] && item.vals[1]===row[1] && item.vals[10]===row[10];
   })) {form.pending=true;form.error='Soin gardé sur ce téléphone. Envoi en attente.';r();return Promise.resolve({ok:true,pending:true});}
   screen.busy=true;form.error='';r();
   return _parcoursAppendCareRow(row).then(function(result){
-    if (!_parcoursScreenCurrent(screen) || screen.careInput!==form) return {ok:false,stale:true};
+    if (GERANT_PARCOURS_SCREEN===screen && screen.careInput===form && !_offlineWrites()) {
+      _parcoursMarkInputUncertain(screen,'care');
+      return {ok:false,err:form.error};
+    }
+    if (!_parcoursScreenCurrent(screen) || screen.careInput!==form) {
+      return {ok:false,stale:true};
+    }
     screen.busy=false;
     if (!result || !result.ok) {form.error=result&&result.err||'Soin non enregistré';r();return result||{ok:false};}
     if (result.pending) {form.pending=true;form.error='Soin gardé sur ce téléphone. Envoi en attente.';_parcoursPersistInput(screen,'care');r();return result;}
@@ -4760,7 +4826,10 @@ function _parcoursScreenSaveCare() {
       return Promise.resolve(loadLiveData()).then(function(){r();return saved&&saved.ok?result:saved;});
     });
   }).catch(function(error){
-    if (_parcoursScreenCurrent(screen) && screen.careInput===form) {screen.busy=false;form.error=error&&error.message||'Soin à vérifier';r();}
+    if (GERANT_PARCOURS_SCREEN===screen && screen.careInput===form) {
+      if (!_offlineWrites()) _parcoursMarkInputUncertain(screen,'care');
+      else if (_parcoursScreenCurrent(screen)) {screen.busy=false;form.error=error&&error.message||'Soin à vérifier';r();}
+    }
     return {ok:false,err:error&&error.message||'Soin à vérifier'};
   });
 }
@@ -4977,6 +5046,7 @@ function _parcoursOpenExtra(tab) {
     }
     screen.extraTapeDrafts=screen.extraTapeDrafts||{};
     var completed=_parcoursExtraCompletedAnimals(screen);
+    if (!completed) {WEIGHING_UI.error=OFFLINE_WRITES_ERROR;r();return;}
     if (form.id&&completed.indexOf(form.id)>=0) {
       form.id=''; form.weight=''; form.tp=''; form.length=''; form.observation=''; form.result=null;
     }
@@ -5013,12 +5083,15 @@ function _parcoursSaveExtraWeighing() {
     return Promise.resolve({ok:false,err:WEIGHING_UI.error});
   }
   var completed=_parcoursExtraCompletedAnimals(screen);
+  if (!completed) {WEIGHING_UI.error=OFFLINE_WRITES_ERROR;r();return Promise.resolve({ok:false,err:WEIGHING_UI.error});}
   if (completed.indexOf(form.id)>=0) {
     WEIGHING_UI.error='Cette bête a déjà été pesée aujourd’hui.';
     r();
     return Promise.resolve({ok:false,err:WEIGHING_UI.error});
   }
-  if (_offlineWrites().some(function(item){
+  var pendingWrites=_offlineWrites();
+  if (!pendingWrites) {WEIGHING_UI.error=OFFLINE_WRITES_ERROR;r();return Promise.resolve({ok:false,err:WEIGHING_UI.error});}
+  if (pendingWrites.some(function(item){
     return item && (item.sid===SID.fondateur||item.sid===SID.gerant) && item.range==='Pesees_Suivi!A:I'
       && Array.isArray(item.vals) && item.vals[0]===isoToFr(form.date) && item.vals[2]===form.id;
   })) {
@@ -5043,6 +5116,13 @@ function _parcoursSaveExtraWeighing() {
     }
     if (result&&result.ok&&GERANT_PARCOURS_SCREEN===screen) {
       completed=_parcoursExtraCompletedAnimals(screen);
+      if (!completed) {
+        screen.extraVerifyPending=true;
+        screen.extraVerifyPendingId=weighingId;
+        WEIGHING_UI.message=OFFLINE_WRITES_ERROR;
+        r();
+        return {ok:false,uncertain:true,err:OFFLINE_WRITES_ERROR};
+      }
       if (completed.indexOf(weighingId)<0) completed.push(weighingId);
       screen.extraWeighed=completed;
       delete screen.extraTapeDrafts[weighingId];
@@ -5073,7 +5153,9 @@ function _parcoursSaveExtraCare() {
     r();
     return;
   }
-  if (_offlineWrites().some(function(item){
+  var pendingWrites=_offlineWrites();
+  if (!pendingWrites) {S.msg='err:'+OFFLINE_WRITES_ERROR;r();return;}
+  if (pendingWrites.some(function(item){
     return item && (item.sid===SID.fondateur||item.sid===SID.gerant) && item.range==='Sante_Mortalite!A:K'
       && Array.isArray(item.vals) && item.vals[0]===isoToFr(form.date) && item.vals[1]===form.id
       && item.vals[2]===form.sym;
@@ -5109,7 +5191,9 @@ function _parcoursExtraCompletedAnimals(screen) {
     if (reading.cycleStart&&start&&readingStart!==start) return;
     if (completed.indexOf(id)<0) completed.push(id);
   });
-  _parcoursExtraPendingAnimals(screen).forEach(function(id){
+  var pending=_parcoursExtraPendingAnimals(screen);
+  if (!pending) return null;
+  pending.forEach(function(id){
     if (completed.indexOf(id)<0) completed.push(id);
   });
   screen.extraWeighed=completed;
@@ -5117,7 +5201,9 @@ function _parcoursExtraCompletedAnimals(screen) {
 }
 function _parcoursExtraPendingAnimals(screen) {
   var date=normalizeCycleDate(screen.extraWeighingDate||todayISO())||todayISO(), pending=[];
-  _offlineWrites().forEach(function(item){
+  var writes=_offlineWrites();
+  if (!writes) return null;
+  writes.forEach(function(item){
     if (!item||[SID.fondateur,SID.gerant].indexOf(item.sid)<0||item.range!=='Pesees_Suivi!A:I'
       ||!Array.isArray(item.vals)||normalizeCycleDate(item.vals[0])!==date) return;
     if (item.vals[8]&&normalizeCycleDate(item.vals[8])!==normalizeCycleDate(CYCLE.dateDebut)) return;
@@ -5153,7 +5239,9 @@ function _parcoursExtraWeighingSelect(id) {
   if (form.id===id) return;
   screen.extraTapeDrafts=screen.extraTapeDrafts||{};
   if (tape&&form.id) screen.extraTapeDrafts[form.id]={tp:form.tp||'',length:form.length||''};
-  if (id&&_parcoursExtraCompletedAnimals(screen).indexOf(id)>=0) {
+  var completed=_parcoursExtraCompletedAnimals(screen);
+  if (!completed) {WEIGHING_UI.error=OFFLINE_WRITES_ERROR;r();return;}
+  if (id&&completed.indexOf(id)>=0) {
     WEIGHING_UI.error='Cette bête a déjà été pesée aujourd’hui.';
     r();
     return;
@@ -5175,6 +5263,7 @@ function _parcoursExtraAnimalSelect(screen,id,onchange,excludeCompleted) {
   var animals=screen.animals;
   if (excludeCompleted) {
     var completed=_parcoursExtraCompletedAnimals(screen);
+    if (!completed) return '<div class="al al-r">'+OFFLINE_WRITES_ERROR+'</div>';
     animals=animals.filter(function(animal){return completed.indexOf(animal)<0;});
   }
   return '<label>Bête<select style="width:100%;min-height:48px;margin:6px 0 12px" onchange="'+onchange+'">'
@@ -5204,6 +5293,8 @@ function _parcoursExtraHtml(screen) {
     var tape=screen.weighingMethod==='ruban',name=tape?'tape':'balance',form=WEIGHING_UI[name];
     var completed=_parcoursExtraCompletedAnimals(screen);
     var pending=_parcoursExtraPendingAnimals(screen);
+    if (!completed || !pending) return html+'<div class="al al-r">'+OFFLINE_WRITES_ERROR+'</div>'
+      +'<button type="button" class="btn-sec" onclick="_parcoursCloseExtra()">Retour au questionnaire</button>';
     var message=WEIGHING_UI.message||'';
     if (!pending.length&&/synchronisation en attente/i.test(message)) message='';
     var remaining=screen.animals.filter(function(animal){return completed.indexOf(animal)<0;});
@@ -5407,6 +5498,10 @@ function _parcoursScreenPage() {
     _parcoursScreenOpen(day);
     screen = GERANT_PARCOURS_SCREEN;
   }
+  var inputReview=screen&&lsGet(_parcoursInputDraftKey(screen));
+  if (inputReview && inputReview.needsReview===true) {
+    header+='<div class="cnt"><div class="al al-r" role="alert">Une pesée ou un soin précédent reste à vérifier. Contacte la direction avant une nouvelle saisie guidée.</div></div>';
+  }
   var body = '';
   if (!screen || screen.loading) body='<div>Chargement…</div>';
   else if (screen.error) body='<div class="al al-r">Impossible de continuer. Réessaie ou appelle la RGA.</div><button type="button" class="btn-sec" onclick="_parcoursScreenRetry()">Réessayer</button>';
@@ -5595,7 +5690,7 @@ var TABLE_RANGES = {
   'Historique_Cycles':  { start: 2, end: 200 },  // ligne 1 = en-têtes, données à partir de 2
   'SOP_Protocol':       { start: 5, end: 50  },  // vitrine SOP : structure + statut auto
   'Ventes_Betes':       { start: 4, end: 500 },  // log ventes — auto-créé si absent
-  'Ventes_CNAAS':       { start: 4, end: 500 },  // suivi assurance post-vente — auto-créé si absent
+  'Ventes_CNAAS':       { start: 4, end: 500 },  // borne historique ; capacité déterminée par le serveur
   'Contacts_Refs':      { start: 4, end: 500 }   // référentiel des contacts opérationnels
 };
 
@@ -5614,19 +5709,30 @@ function _cycleSetupPending() {
   return !!lsGet('_cycleConfigPending');
 }
 
+var _offlineWritesReadFailed = false;
 function _offlineWrites() {
-  var writes = lsGet('offline_writes');
-  return Array.isArray(writes) ? writes : [];
+  try {
+    var writes=_offlineWritesForMutation();
+    _offlineWritesReadFailed=false;
+    return writes;
+  }
+  catch (error) {
+    if (!_offlineWritesReadFailed) console.error('[offline-write] lecture locale impossible',error);
+    _offlineWritesReadFailed=true;
+    return null;
+  }
 }
 function _offlineWritesForMutation() {
   var raw=localStorage.getItem('boanr_offline_writes');
   if (raw===null) return [];
   var writes=JSON.parse(raw);
   if (!Array.isArray(writes) || writes.some(function(item){
-    return !item || typeof item!=='object' || Array.isArray(item) || typeof item.id!=='string' || !item.id;
+    return !item || typeof item!=='object' || Array.isArray(item) || typeof item.id!=='string' || !item.id
+      || typeof item.sid!=='string' || !item.sid || typeof item.range!=='string' || !item.range || !Array.isArray(item.vals);
   })) throw new Error('File locale invalide');
   return writes;
 }
+var OFFLINE_WRITES_ERROR = 'File locale inaccessible ou invalide. Les données et statuts affichés peuvent être incomplets. Ne supprimez pas les données de ce téléphone ; contactez la direction.';
 function _persistOfflineWrites(writes) {
   try {
     var raw=JSON.stringify(writes);
@@ -5698,7 +5804,9 @@ function _rowIsEmpty(row) {
   return !row || !row.some(function(value){return value!==''&&value!==null&&value!==undefined;});
 }
 function _firstUnreservedTableRow(rows, tableRange, sid, sheetName, currentId) {
-  var reserved = _offlineWrites().filter(function(item){
+  var writes=_offlineWrites();
+  if (!writes) throw new Error(OFFLINE_WRITES_ERROR);
+  var reserved = writes.filter(function(item){
     return item.id!==currentId && item.sid===sid && item.range.split('!')[0]===sheetName && item.targetLine;
   }).map(function(item){return item.targetLine;});
   var capacity = tableRange.end-tableRange.start+1;
@@ -5807,7 +5915,8 @@ function appendRow(sid, range, vals) {
   }
   function allocateAndWrite(sheetCreated) {
     var readRange = sheetName+'!A'+tr.start+':A'+tr.end;
-    return sheetsProxy('read', sid, readRange).then(function(readResult){
+    var preflight=sheetName==='Ventes_CNAAS'?Promise.resolve({ok:true}):sheetsProxy('read',sid,readRange);
+    return preflight.then(function(readResult){
       if (!readResult.ok) {
         return createMissingSheet(readResult.error).then(function(created){
           if (created && created.created && !sheetCreated) return allocateAndWrite(true);
@@ -5943,12 +6052,17 @@ function _flushOfflineWrites() {
     _parcoursDeathReportFlush();
   }
   var queue = _offlineWrites();
+  if (!queue) {
+    setStatusMsg('err:'+OFFLINE_WRITES_ERROR);
+    return Promise.resolve({ok:false,sent:0,error:OFFLINE_WRITES_ERROR});
+  }
   if (!queue.length) return Promise.resolve({sent:0});
   _offlineWriteFlushRunning = true;
   setStatusMsg('🔄 Reconnexion — synchronisation des saisies en attente...',3000);
   var sent = 0, quarantined = 0, needsReview = 0;
   return queue.reduce(function(chain,item){
     return chain.then(function(){
+      if (!_offlineWrites()) throw new Error(OFFLINE_WRITES_ERROR);
       return _replayOfflineWrite(item).then(function(result){
         if (result.ok) sent++;
         if (result.quarantined) quarantined++;
@@ -5959,24 +6073,31 @@ function _flushOfflineWrites() {
     });
   },Promise.resolve()).then(function(){
     _offlineWriteFlushRunning = false;
-    if (quarantined || needsReview) {
+    var remaining=_offlineWrites();
+    if (!remaining) {
+      setStatusMsg('err:'+OFFLINE_WRITES_ERROR);
+      return {ok:false,sent:sent,error:OFFLINE_WRITES_ERROR};
+    } else if (quarantined || needsReview) {
       _clearSheetReadCache();
       setStatusMsg('err:'+(quarantined+needsReview)+' saisie(s) conservée(s) sur ce téléphone pour vérification par la direction'
+        +(sent?' ; '+sent+' synchronisée(s)':''),6000);
+      r();
+    } else if (remaining.length) {
+      if (sent) _clearSheetReadCache();
+      setStatusMsg('err:'+remaining.length+' saisie(s) toujours en attente — vérifiez la connexion et les accès Sheets'
         +(sent?' ; '+sent+' synchronisée(s)':''),6000);
       r();
     } else if (sent) {
       _clearSheetReadCache();
       setStatusMsg('ok:'+sent+' saisie(s) synchronisée(s)',4000);
       r();
-    } else if (_offlineWrites().length) {
-      setStatusMsg('err:'+_offlineWrites().length+' saisie(s) toujours en attente — vérifiez la connexion et les accès Sheets',6000);
-      r();
     }
     return {sent:sent};
   }).catch(function(error){
     _offlineWriteFlushRunning = false;
     console.error('[offline-write] reprise échouée',error);
-    return {sent:sent};
+    setStatusMsg('err:'+(error&&error.message||'Synchronisation des saisies impossible'));
+    return {ok:false,sent:sent,error:error&&error.message||'Synchronisation impossible'};
   });
 }
 
@@ -6075,6 +6196,12 @@ function _readSharedRows(range, mirrors) {
 function loadLiveData() {
   if (!S.user) return;
   if (_LIVE_LOADING) return; // évite 2 chargements Sheets simultanés (auto-refresh + submit)
+  var pendingWrites=_offlineWrites();
+  if (!pendingWrites) {
+    LIVE.source='cache';
+    setStatusMsg('err:'+OFFLINE_WRITES_ERROR);
+    return Promise.resolve({ok:false,error:OFFLINE_WRITES_ERROR});
+  }
   if (!_cycleSetupPending() && !lsGet('_cycleTransitionPending') && _configAppHasLocalChanges()) {
     LIVE.source='cache';
     setStatusMsg('err:Actualisation suspendue : des réglages locaux ne sont pas synchronisés. Enregistre-les ou rétablis leurs valeurs avant de recharger.');
@@ -6086,7 +6213,7 @@ function loadLiveData() {
   LIVE._parcoursData = null;
   LIVE._parcoursChecked = false;
   LIVE._readWarnings = [];
-  if (_offlineWrites().length) LIVE._readWarnings.push('écritures locales en attente');
+  if (pendingWrites.length) LIVE._readWarnings.push('écritures locales en attente');
 
   // ── Retry archivage si un cycle précédent n'a pas pu être écrit (perte réseau) ──
   // On vide _cycleToArchive AVANT l'appel pour éviter double-écriture si loadLiveData
@@ -6395,7 +6522,9 @@ function loadLiveData() {
     function _includePendingWrites(rows, range) {
       var sheetName = range.split('!')[0];
       var bySid = {};
-      _offlineWrites().forEach(function(item){
+      var writes=_offlineWrites();
+      if (!writes) throw new Error(OFFLINE_WRITES_ERROR);
+      writes.forEach(function(item){
         if (!item || !item.range || item.range.split('!')[0]!==sheetName || !Array.isArray(item.vals)) return;
         (bySid[item.sid] = bySid[item.sid] || []).push(item.vals);
       });
@@ -6444,7 +6573,7 @@ function loadLiveData() {
         if (!result.confirmed) LIVE._readWarnings.push('Ventes_Betes!A4:K200');
         return result.rows;
       }),
-      _canReadPrivateOps ? _readDirect(sidFondateur, 'Ventes_CNAAS!A4:I500') : Promise.resolve(null),
+      _canReadPrivateOps ? _readDirect(sidFondateur, 'Ventes_CNAAS!A4:I') : Promise.resolve(null),
       _canReadPrivateOps ? _readDirect(sidFondateur, 'Contacts_Refs!A4:N500') : Promise.resolve(null),
       // ── Wave 2 : historique pour la sidebar (lancé en parallèle) ──
       _isCommerciale ? Promise.resolve([]) : _readFromAny('Fiche_Quotidienne!A5:G9999', _sidFiches, false),
@@ -6696,7 +6825,7 @@ function loadLiveData() {
       } else if (!_isCommerciale && _parcoursCycleConfirmed
         && LIVE._readWarnings.indexOf('Config_Cycle!A1:S1')<0
         && LIVE._readWarnings.indexOf('Incidents!A5:G200')<0
-        && !_offlineWrites().some(function(item){return item&&typeof item.range==='string'&&item.range.split('!')[0]==='Incidents';})) {
+        && (pendingWrites=_offlineWrites()) && !pendingWrites.some(function(item){return item&&typeof item.range==='string'&&item.range.split('!')[0]==='Incidents';})) {
         LIVE.incidents = _liveIncidentsFromRows(incidents);
       }
       if (LIVE.source === 'live') _lastSyncTS = Date.now();
@@ -8406,7 +8535,9 @@ function _mergeGmqPesees(legacyRows, typedRows) {
       .map(function(p){return [p.date,p.time||'',p.id,p.method,p.poids,p.tp||'',p.length||'',p.observation||'',p.cycleStart||cycleStart||''];});
   }
   if (typeof _offlineWrites==='function') {
-    _offlineWrites().forEach(function(item){
+    var pendingWrites=_offlineWrites();
+    if (!pendingWrites) throw new Error(OFFLINE_WRITES_ERROR);
+    pendingWrites.forEach(function(item){
       if (item&&item.range&&item.range.split('!')[0]==='Pesees_Suivi'&&Array.isArray(item.vals)) typedRows.push(item.vals);
     });
   }
@@ -8522,7 +8653,9 @@ function loadPesees() {
     _readSharedRows('Pesees_Suivi!A4:I500',sids)
   ]).then(function(results) {
     var legacyResult=results[0],typedResult=results[1];
-    var pendingTyped=typeof _offlineWrites==='function'&&_offlineWrites().some(function(item){return item&&item.range&&item.range.split('!')[0]==='Pesees_Suivi'&&Array.isArray(item.vals);});
+    var writes=typeof _offlineWrites==='function'?_offlineWrites():[];
+    if (!writes) throw new Error(OFFLINE_WRITES_ERROR);
+    var pendingTyped=writes.some(function(item){return item&&item.range&&item.range.split('!')[0]==='Pesees_Suivi'&&Array.isArray(item.vals);});
     if (LIVE._parcoursData && (!legacyResult.confirmed || !typedResult.confirmed || pendingTyped)) LIVE._parcoursData=null;
     if (!legacyResult.rows&&!typedResult.rows&&!pendingTyped) return;
     if (!legacyResult.confirmed || !typedResult.confirmed) LIVE.source='partial';
@@ -8549,6 +8682,11 @@ function loadPesees() {
     });
     LIVE.loaded = true;
     r();
+  }).catch(function(error) {
+    console.error('[pesees] chargement impossible',error);
+    LIVE.source='cache';
+    setStatusMsg('err:'+(error&&error.message||'Chargement des pesées impossible'));
+    return {ok:false,error:error&&error.message||'Chargement des pesées impossible'};
   });
 }
 
@@ -11123,6 +11261,11 @@ function saveCycle(archiveConfirmed){
     r();
     return;
   }
+  if (!_offlineWrites()) {
+    S.msg='err:'+OFFLINE_WRITES_ERROR;
+    r();
+    return;
+  }
   if (S._cycleSaveInProgress && archiveConfirmed !== true) {
     S.msg='sync:Enregistrement du cycle en cours…';
     r();
@@ -11565,7 +11708,9 @@ function _parcoursDeathActionHtml(incident,index) {
     +'<button type="button" class="btn-sec" style="width:100%;min-height:44px;margin-top:8px" '+(S.sending?'disabled ':'')+'onclick="S._parcoursDeathDecision=null;r()">Annuler</button>';
 }
 function _parcoursEnsureConfirmedDeathRow(sid,row) {
-  var pending=_offlineWrites().some(function(item){
+  var writes=_offlineWrites();
+  if (!writes) return Promise.resolve({ok:false,error:OFFLINE_WRITES_ERROR});
+  var pending=writes.some(function(item){
     return item&&item.sid===sid&&item.range==='Sante_Mortalite!A:K'&&Array.isArray(item.vals)
       &&_frDateLoose(item.vals[0])===_frDateLoose(row[0])&&_normCell(item.vals[1])===_normCell(row[1])
       &&_normCell(item.vals[6])==='oui';
@@ -11632,7 +11777,9 @@ function submitParcoursDeathDecision(confirmed) {
   return _sessionReady().then(function(ready){
     if (!ready) throw new Error('Session invalide');
     var sids=[SID.fondateur,SID.gerant].filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
-    if (_offlineWrites().some(function(item){
+    var writes=_offlineWrites();
+    if (!writes) throw new Error(OFFLINE_WRITES_ERROR);
+    if (writes.some(function(item){
       return item&&sids.indexOf(item.sid)>=0&&item.range==='Sante_Mortalite!A:K'&&Array.isArray(item.vals)
         &&_normCell(item.vals[1])===_normCell(incident.id)&&_normCell(item.vals[6])==='oui';
     })) throw new Error('Une confirmation de décès attend sa synchronisation');
@@ -17684,9 +17831,13 @@ function _updateSyncStatusUI() {
   var color = '#88aa88';
   var icon = '❓';
   
-  var pendingWrites = _offlineWrites().length;
-  if (pendingWrites) {
-    status = pendingWrites+' saisie(s) en attente';
+  var writes = _offlineWrites();
+  if (!writes) {
+    status = OFFLINE_WRITES_ERROR;
+    color = '#f44336';
+    icon = '⚠️';
+  } else if (writes.length) {
+    status = writes.length+' saisie(s) en attente';
     color = '#ff9800';
     icon = '⏳';
   } else if (LIVE.source === 'loading') {
@@ -17743,10 +17894,17 @@ function _auditSubmitType(type) {
 
 // ── Notify sync status changes ──
 var _lastLiveSource = null;
+var _lastOfflineWritesReadable = null;
+var _lastOfflineWritesCount = null;
 setInterval(function(){
-  if (LIVE.source !== _lastLiveSource) {
+  var writes=_offlineWrites(),readable=writes!==null,count=readable?writes.length:null;
+  var changed=_lastOfflineWritesReadable!==null && readable!==_lastOfflineWritesReadable;
+  _lastOfflineWritesReadable=readable;
+  if (LIVE.source !== _lastLiveSource || changed || count!==_lastOfflineWritesCount) {
     _lastLiveSource = LIVE.source;
+    _lastOfflineWritesCount=count;
     _updateSyncStatusUI();
+    if (changed && S.page==='app') r();
   }
 }, 1000);
 

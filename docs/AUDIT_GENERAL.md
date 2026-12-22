@@ -4,10 +4,103 @@
 
 Ce document conserve le rapport initial du 21 décembre et ajoute ci-dessous l'état des travaux. **La section de suivi fait foi pour l'état actuel ; les constats et numéros de ligne du rapport initial décrivent le code audité à `77c0a94`, pas nécessairement le code actuel.** L'audit de production et les validations métier, vétérinaire et terrain restent à faire.
 
+## Plan de travail — propositions restant à faire
+
+**Comment l'utiliser :** chaque case ci-dessous représente un résultat encore à obtenir. On traite une action à la fois, on teste, puis on met à jour son état et sa preuve dans ce document. Une correction poussée n'est pas une validation du déploiement ou du terrain. Les numéros T01–T20 sont des propositions de travail ; A01–A15 sont les constats d'origine.
+
+**États :** `À faire` = action possible ; `Décision préalable` = comportement à valider avant de modifier ; `Validation externe` = nécessite les personnes, appareils ou services concernés ; `Reporté` = ne pas implémenter sans reprise explicite. L'ordre est proposé, pas une échéance.
+
+### 1. Actions techniques à préparer
+
+- [x] **T01 — File hors ligne lisible (A02) — Corrigé localement, non publié.** La lecture distingue une file absente d'une file illisible ; les décisions dépendantes, le rejeu et l'actualisation générale sont bloqués avec avertissement, sans supprimer la file.
+  - **Preuve :** simulations de file absente, valide, corrompue, stockage inaccessible, panne pendant le rejeu ou une saisie et reprise. Pour une pesée ou un soin guidé incertain, un marqueur local bloque la ressaisie après réouverture ; sa levée n'est pas automatique et demande vérification par la direction. Si le marqueur ne peut pas être enregistré, garder la page ouverte. Le déploiement et les appareils réels restent à vérifier dans T07.
+  - **Point de départ :** [index.html](../index.html), fonctions `_offlineWrites` et `_offlineWritesForMutation`.
+
+- [x] **T02 — Périmètre et dates des rappels CNAAS (A12) — Corrigé localement, non publié.** Le cron lit la grille complète et signale les dates de début de cycle absentes ou invalides. Le calcul actuel depuis minuit UTC est conservé et explicité ; il ne mesure pas 24 heures après l'heure réelle de vente.
+  - **Preuve :** simulations des lignes 500 et 501, dimensions invalides ou modifiées, réponse tronquée, dates de cycle et seuil UTC. Le déploiement et les services restent à vérifier dans T06.
+  - **Point de départ :** [api/cron.js](../api/cron.js).
+
+- [ ] **T03 — Limitation effective des connexions (A13) — Décision préalable.** Définir les seuils et fenêtres, les alias, l'adresse source fiable, le comportement si Redis manque ou tombe en panne, et le risque de blocage sur connexion partagée. Le compteur actuel ne bloque pas une connexion correcte.
+  - **Terminé quand :** la politique retenue est documentée puis appliquée avant la vérification des identifiants, testée en concurrence, avec erreurs et reprise clairement signalées ; les protections d'hébergement sont vérifiées séparément.
+  - **Point de départ :** [api/auth.js](../api/auth.js).
+
+- [ ] **T04 — Notifications de vente incertaines (A15) — Validation externe.** Une procédure provisoire figure ci-dessous ; la valider avec les responsables et les services autorisés, notamment pour les anciennes réservations expirables et les ventes dont l'appartenance au cycle ne peut être prouvée.
+  - **Terminé quand :** la procédure de diagnostic et de reprise est documentée et testée ; les cas d'arrêt avant envoi, réponse perdue, refus explicite et identité de cycle ambiguë restent distingués. Valider ensuite avec les services autorisés.
+  - **Point de départ :** [api/notify-immediate.js](../api/notify-immediate.js).
+
+- [ ] **T05 — Révocation des sessions (A08) — Décision préalable.** Décider si et quand un changement de mot de passe doit invalider les sessions déjà ouvertes, et comment l'utilisateur est invité à se reconnecter.
+  - **Terminé quand :** la politique choisie et sa gestion des pannes sont documentées, appliquées si nécessaire, puis couvertes par des tests de changement de mot de passe et de session existante. La correction actuelle confirme l'écriture du mot de passe mais ne révoque pas ces sessions.
+
+- [x] **T19 — Capacité CNAAS dans l'application (A12) — Corrigé localement, non publié.** La lecture et la recherche couvrent la grille complète ; le serveur alloue une ligne libre et ajoute 100 lignes lorsque la grille est pleine, sous son verrou d'allocation. La Commerciale reste limitée à la colonne A en lecture.
+  - **Preuve :** simulations de consultation et validation ligne 501, protections d'écriture après 500, échec et réponse perdue lors de l'extension ou de l'écriture, et concurrence. La lecture n'est pas un instantané atomique ; les modifications directes Sheets contournent les verrous et leur expiration reste une limite. Le déploiement et les services réels restent à vérifier dans T06–T07.
+
+- [ ] **T20 — Reprise d'une saisie guidée incertaine (A02) — Décision préalable.** Un marqueur protège désormais une pesée ou un soin si la file devient illisible pendant son envoi, mais aucune action dans l'interface ne permet de lever ce blocage après vérification.
+  - **Terminé quand :** les personnes autorisées et les preuves nécessaires sont définies pour une écriture confirmée, absente ou contradictoire ; une procédure de reprise préserve les données et évite une ressaisie en double. La présence d'une ligne identique ne prouve pas à elle seule qu'il s'agit de la même opération : son identifiant n'est pas inscrit dans la ligne. Tester les deux classeurs, la file, les réponses perdues et l'arrêt du téléphone. La récupération si le marqueur lui-même n'a pas pu être enregistré reste une limite.
+
+### 2. Validations réelles des protections déjà publiées
+
+Ces actions nécessitent un environnement et des données autorisés. **Ne pas écrire dans les classeurs de production sans autorisation explicite.**
+
+- [ ] **T06 — Déploiement et supervision des rappels (A12) — Validation externe.** Vérifier qu'une version contenant `b24425b` est déployée, que le cron s'exécute et que la supervision distingue échec, envoi, simulation, tâche ignorée et avertissement.
+  - **Terminé quand :** un scénario autorisé de rappel valide, un scénario d'anomalie et les échecs Google et d'envoi sont vérifiés ; les destinataires et l'alerte de supervision sont confirmés. Un HTTP 200 seul ne suffit pas.
+
+- [ ] **T07 — Écritures et transitions multi-appareils (A01/A02/A09) — Validation externe.** Vérifier collisions, réponse perdue, changement de cycle, file illisible, arrêt brutal et expiration des verrous avec deux clients et des données de test ; inventorier les chemins historiques et les modifications directes Sheets non protégés.
+  - **Terminé quand :** les résultats sont rapprochés dans les deux classeurs, les reprises et blocages sont visibles, et les limites des copies non atomiques et des leases sont documentées. Les simulations existantes ne remplacent pas ces essais.
+
+- [ ] **T08 — Configuration et projection SOP (A09) — Validation externe.** Vérifier les modifications concurrentes `Config_App`, les deux copies SOP, l'échec d'une copie et la reprise depuis un ancien client.
+  - **Terminé quand :** les valeurs canoniques et les erreurs sont vérifiées sur les services et appareils autorisés ; les statuts SOP issus de l'historique local restent présentés comme non certifiés.
+
+- [ ] **T09 — Reprise financière (A04) — Validation externe.** Tester la conservation de l'identifiant après réponse incertaine, la relecture et la reprise sur le même téléphone.
+  - **Terminé quand :** aucune ressaisie contradictoire n'est présentée comme confirmée pendant l'incertitude et qu'une procédure de vérification existe pour un changement d'appareil ou un stockage effacé. Deux saisies distinctes d'un même paiement restent un risque à traiter séparément.
+
+- [ ] **T10 — Archives de cycle (A07) — Validation externe.** Vérifier une reprise identique, une collision d'identité avec contenu différent et la consultation des anciens historiques.
+  - **Terminé quand :** la reprise identique est confirmée, la collision est refusée explicitement et les limites des anciennes archives sont consignées.
+
+- [ ] **T11 — Brouillons et incidents (A03/A10) — Validation externe.** Tester sur téléphone fermeture et réouverture, stockage plein, changement de rôle ou de cycle, envoi en attente et échec KPI ; vérifier aussi le signalement de décès et la décision RGA sur les parcours autorisés.
+  - **Terminé quand :** le brouillon et les erreurs sont visibles sans confusion avec un envoi confirmé, et que le circuit de décision est observé sans promettre de notification automatique. Préserver les anciens brouillons pour vérification.
+
+- [ ] **T12 — Accessibilité et continuité (A11) — Validation externe.** Tester le zoom à 200 %, le clavier, le focus, les annonces au lecteur d'écran et la réouverture après fermeture complète sans réseau ou sans session valide.
+  - **Terminé quand :** les parcours essentiels ont été essayés sur les appareils concernés et que les défauts constatés sont corrigés et retestés ; le zoom activé ne suffit pas à valider l'accessibilité.
+
+### 3. Décisions métier et validations externes
+
+- [ ] **T13 — Protocole sanitaire (A05) — Validation externe.** Faire relire et valider les contenus, échéances et alertes par le vétérinaire référent et vérifier les exigences locales.
+  - **Terminé quand :** responsable, version, date et périmètre de validation sont documentés. Ne pas présenter le contenu actuel comme médicalement ou réglementairement validé.
+
+- [ ] **T14 — Chronologie du budget (A06) — Reporté.** La décision de principe est de contrôler le budget disponible à la date réelle ; le traitement des historiques reste à définir.
+  - **Terminé quand :** le Fondateur autorise la reprise, valide la règle pour les anciennes écritures et les cas limites ; seulement ensuite, implémenter et tester le rejeu chronologique.
+
+- [ ] **T15 — Droits de la RGA (A14) — Décision préalable.** Faire valider avec le Fondateur et la RGA la matrice de lectures, écritures, actions financières et classeurs de secours proposée plus bas.
+  - **Terminé quand :** les accès nécessaires sont approuvés, les droits adaptés si la décision le prévoit et les parcours autorisés ainsi que les refus sont testés. Ne pas réduire les droits sur la seule base du brouillon.
+
+- [ ] **T16 — Ration et indicateurs financiers — Décision préalable.** Déterminer si les quantités réellement distribuées et refusées doivent être saisies, et préciser les définitions de solde, bénéfice et gain de poids pour les historiques incomplets.
+  - **Terminé quand :** les définitions sont validées, les écrans distinguent mesures et estimations, et les calculs concernés sont testés. Vérifier également l'utilité du panneau de trésorerie mentionné dans le rapport initial.
+
+- [ ] **T17 — Sauvegardes et reprise opérationnelle (transversal) — Validation externe.** Définir les responsables, le journal d'incidents, la fréquence des sauvegardes, les objectifs de reprise et les procédures en cas de perte d'appareil ou de service.
+  - **Terminé quand :** une restauration et les alertes associées ont été exercées dans un environnement autorisé, avec résultat et limites documentés.
+
+- [ ] **T18 — Paiements saisis plusieurs fois (A04) — Décision préalable.** Définir comment repérer et traiter deux saisies distinctes correspondant au même paiement, y compris après changement de téléphone ou perte du stockage local, sans bloquer des paiements légitimes similaires.
+  - **Terminé quand :** la règle de rapprochement et son circuit de correction sont validés, puis testés sur doublons possibles et paiements distincts. La conservation de l'identifiant d'une tentative ne résout pas ce cas.
+
+**Prochaines décisions :** T03, T05, T14, T15, T16, T18 et T20 nécessitent une décision avant de changer le comportement ; T04, T06–T13 et T17 nécessitent des validations externes selon leur description.
+
+### T04 — Procédure provisoire de vérification d'une notification
+
+À valider par les responsables avant usage opérationnel ; aucun accès ou essai sur les services réels n'a été effectué.
+
+1. Relever l'heure, la réponse reçue, l'identifiant et la date de vente, ainsi que la date et le numéro de cycle. Consulter les journaux et la vente en lecture seule avec les autorisations appropriées ; ne pas recopier de jetons ni d'informations personnelles inutiles.
+2. Vérifier la concordance avec le cycle courant et la ligne de vente. La ligne ne porte pas une identité de cycle vérifiable : une date commune à plusieurs cycles exige une vérification métier, même si le serveur accepte la vente.
+3. Interpréter le résultat : `simulated: true` signifie qu'aucun envoi n'a été tenté ; `duplicate: true` signifie qu'une réservation terminée existe, pas que le destinataire a reçu le message. Une réponse d'acceptation du fournisseur ne prouve pas non plus la livraison finale.
+4. Pour une réservation en cours, une réponse perdue, un timeout, une erreur fournisseur 5xx/408 ou une confirmation anti-doublon échouée, considérer l'envoi comme **incertain**. Vérifier l'historique du fournisseur et, si nécessaire, auprès du destinataire ; ne pas relancer automatiquement ni supprimer la réservation.
+5. Un rejet fournisseur explicite 4xx hors 408 ou un envoi ignoré avant appel ne permet une reprise que si la libération de la réservation a été confirmée. Un HTTP 502 seul ne distingue pas tous les cas : rapprocher les éléments avant décision.
+6. Documenter les preuves et la décision du responsable. Il n'existe pas ici de mécanisme de reprise automatique des réservations incertaines : si aucun envoi n'est établi, définir et autoriser une intervention au cas par cas avant toute modification. Les anciennes réservations à expiration de dix minutes nécessitent une vigilance particulière.
+
+**Preuves actuelles :** les simulations de `test-gmq-sop.cjs` couvrent doublon, rejet explicite, résultat perdu, 5xx, 408 et absence d'expiration après dix minutes. La procédure, les journaux et la livraison réelle restent à valider ; T04 reste ouvert.
+
 ### État du dépôt
 
 - Branche `main` ; avant l'ajout de ce rapport, le dernier commit publié était `b9e68cd`. A08 et la première version d'A09 sont dans `4830e77` ; les protections de cycle précédentes sont notamment dans `171ccb2`, `17efb5a` et `3afecad`.
-- Les corrections A09 et A15 ont été poussées respectivement dans `2cc10dd` et `7c3f2a0` ; les renforcements SOP/CNAAS/authentification ont ensuite été publiés dans `5650203`, `07ece93`, `c305fda`, `9c145de` et `1e89c16`. Leur déploiement n'est pas vérifié. Vérifier `git status` et préserver tout changement local avant de poursuivre.
+- Les corrections A09 et A15 ont été poussées respectivement dans `2cc10dd` et `7c3f2a0` ; les renforcements SOP/CNAAS/authentification ont suivi dans `5650203`, `07ece93`, `c305fda`, `9c145de` et `1e89c16`. Le commit `b24425b` corrige la régression CNAAS et renforce la reprise locale et les brouillons d'incident. Leur déploiement n'est pas vérifié. Vérifier `git status` et préserver tout changement local avant de poursuivre.
 - Les simulations de reprise utilisent des données fictives. Ne pas accéder en écriture aux classeurs de production sans autorisation explicite.
 
 ### Suivi des constats
@@ -15,7 +108,7 @@ Ce document conserve le rapport initial du 21 décembre et ajoute ci-dessous l'�
 | ID | État au 22 décembre 2026 |
 |---|---|
 | A01 | Protections d'allocation et de reprise publiées, avec simulations de collision. Limites : chemins historiques, modifications directes Sheets et expiration des verrous ; pas de garantie universelle. |
-| A02 | Transitions de cycle et mutations associées protégées par un verrou partagé, avec reprises et simulations. Correction locale non publiée : une file hors ligne corrompue ne peut plus être écrasée lors d'un ajout ou d'une suppression ; une suppression non confirmée après écriture Sheets demande vérification. La lecture générale traite encore une file illisible comme vide : ne pas considérer tous les affichages comme fiables dans ce cas. Vérifier les appareils réels. |
+| A02 | Transitions de cycle et mutations associées protégées par un verrou partagé, avec reprises et simulations. `b24425b` refuse les ajouts et suppressions si la file locale est illisible ou ne respecte pas les contrôles de structure ; une suppression non confirmée après écriture Sheets demande vérification. Correction locale non publiée : la lecture distingue désormais file absente et illisible, avec avertissement et suspension des décisions dépendantes. Vérifier le déploiement et les appareils réels (T07). |
 | A03 | Circuit de signalement et décision RGA publié, avec simulations. Un animal signalé est suspendu provisoirement ; le contact RGA utilise l'interface d'urgence existante. Ne pas promettre de notification automatique ni de visibilité avant synchronisation. |
 | A04 | Reprise financière avec identifiant conservé localement publiée. Protection partielle : changement de téléphone ou effacement du stockage nécessite une vérification ; deux saisies distinctes d'un même paiement ne sont pas automatiquement reconnues. |
 | A05 | Validation vétérinaire et réglementaire non démontrée ; ne pas présenter le contenu comme validé. |
@@ -23,22 +116,24 @@ Ce document conserve le rapport initial du 21 décembre et ajoute ci-dessous l'�
 | A07 | Contrôle d'identité et de contenu d'archive renforcé, ainsi que protections de transition. Ne pas considérer les historiques anciens ou toutes les écritures concurrentes comme certifiés sans vérification. |
 | A08 | Correction publiée : succès uniquement après écriture et relecture confirmées. Les sessions existantes ne sont pas révoquées ; les autres limites d'authentification restent à examiner. |
 | A09 | Correction initiale commitée et poussée (`2cc10dd`). Une correction supplémentaire exclut les lectures `Config_App` de la file Redis : une panne Redis bloque toujours les mutations, mais pas la lecture. Déploiement, Redis/Sheets et appareils réels restent à valider ; les écritures génériques historiques ne font pas toutes la fusion par clé. |
-| A10 | Le brouillon du formulaire classique publié dans `0691ee9` ne sauvegardait pas tous les champs et ne distinguait pas les cycles de même date. Correction locale non publiée : sauvegarde de tous les champs, séparation par classeur, rôle et identité complète du cycle, avertissement en cas d'échec ; les anciens brouillons restent conservés sans restauration automatique. L'échec du KPI ne fait plus passer un incident enregistré pour un échec de saisie ; une écriture en attente reste signalée. Validation sur téléphone réel à faire. |
+| A10 | Le brouillon du formulaire classique publié dans `0691ee9` ne sauvegardait pas tous les champs et ne distinguait pas les cycles de même date. Correction poussée dans `b24425b` : champs du formulaire sauvegardés, séparation par classeur, rôle et identité complète du cycle, avertissement en cas d'échec ; les anciens brouillons restent conservés sans restauration automatique. L'échec du KPI ne fait plus passer un incident enregistré pour un échec de saisie ; une écriture en attente reste signalée. Validation sur téléphone réel à faire. |
 | A11 | Zoom rétabli et gestes multipoints protégés ; tests clavier, lecteur d'écran et accessibilité terrain encore nécessaires. |
-| A12 | Les versions publiées peuvent renvoyer HTTP 500 pour un rappel valide sans date invalide, avant l'envoi. Correction locale non publiée : construction du digest indépendante des anomalies de date. Supervision et services réels restent à valider. |
+| A12 | La régression renvoyant HTTP 500 pour un rappel valide sans date invalide est corrigée dans `b24425b`. Corrections locales non publiées : le cron et l'application lisent la grille CNAAS complète, les dates de cycle invalides sont signalées et la grille pleine est agrandie pour les nouvelles tâches (T19). Le déploiement, la supervision et les services réels restent à valider. |
 | A13 | Le compteur publié intervient **après** vérification du mot de passe : il renvoie 429 à partir du sixième échec mais ne bloque pas une connexion correcte, y compris si Redis est en panne. Une configuration Redis incomplète désactive le compteur ; les alias et en-têtes d'adresse ajoutent des limites. Ne pas considérer A13 comme résolu ; politique et protections Vercel restent à définir et valider. |
 | A14 | `ROLE_READABLE_SHEETS.rga` autorise toutes les feuilles connues ; des exceptions protègent certains journaux et des projections masquent quelques colonnes. Un brouillon de matrice fondé sur les lectures de l'application est proposé ci-dessous, sans changement de droits, à valider avec le Fondateur et la RGA. |
 | A15 | La vente et le cycle sont relus dans Sheets et une clé cycle/date/ID déduplique les envois. Une correction supplémentaire empêche l'expiration des réservations incertaines après dix minutes ; les erreurs SendGrid 5xx/408 sont traitées comme incertaines, et une vente antérieure au cycle est refusée. Services réels non validés. |
 
 ### A12 — lecture et dates du rappel CNAAS
 
-Les modifications publiées dans `5650203`, `07ece93` et `c305fda` valident les réponses Sheets, mais une régression dans la construction du message fait échouer le cron lorsqu'aucune date invalide n'est présente. Une correction locale rétablit les rappels valides et les avertissements de calendrier. Une réponse Google HTTP 200 malformée, visant une autre plage ou contenant des lignes invalides, ne peut plus être prise pour une liste vide. Tests avec réponses fictives uniquement.
+Les modifications publiées dans `5650203`, `07ece93` et `c305fda` valident les réponses Sheets, mais ont introduit une régression dans la construction du message lorsqu'aucune date invalide n'est présente. `b24425b` corrige cette régression dans le code poussé. Une réponse Google HTTP 200 malformée, visant une autre plage ou contenant des lignes invalides, ne peut plus être prise pour une liste vide. Tests avec réponses fictives uniquement ; déploiement non vérifié.
 
 Une tâche en attente avec une date absente, illisible ou impossible était auparavant exclue silencieusement des rappels. La correction publiée, choisie avec le Fondateur, conserve les rappels valides et ajoute au message une section distincte « dates à vérifier », sans les qualifier de retard. Le résultat indique `warning: invalid_pending_dates` et `invalidDateCount` ; en l'absence de destinataire ou de service d'envoi, le cron renvoie HTTP 500. Un message accepté renvoie HTTP 200 avec cet avertissement : la supervision doit lire le résultat si elle doit détecter les dates invalides. Les envois quotidiens peuvent se répéter ; la supervision, les données et services de production restent à vérifier.
 
 Le détail du digest reste limité à 25 ventes en retard ; la correction publiée indique maintenant aussi dans sa version HTML combien de ventes supplémentaires consulter dans `Ventes_CNAAS`. Les mêmes premières lignes peuvent revenir chaque jour. Les lignes non vides sans identifiant, auparavant ignorées, sont désormais signalées séparément par numéro de ligne, sans les qualifier de ventes en retard ; les lignes vides sont ignorées. `missingIdCount` et `warnings` décrivent ces anomalies, et l'absence de destinataire ou de service d'envoi entraîne HTTP 500. Aucun service réel n'a été testé.
 
-Les dates futures et les dates antérieures au `cycleDebut` de leur ligne sont désormais signalées séparément (`futureDateCount`, `outOfCycleDateCount`) sans être qualifiées de retard supplémentaire. Les rappels valides continuent d'être envoyés ; une anomalie de calendrier exige une vérification manuelle.
+Les dates futures et les dates antérieures au `cycleDebut` de leur ligne sont signalées séparément (`futureDateCount`, `outOfCycleDateCount`). Une date antérieure au cycle mais vieille d'au moins 24 heures reste aussi comptée en retard ; une ligne relevant des deux anomalies de calendrier n'apparaît qu'une fois dans leur détail. Une anomalie exige une vérification manuelle.
+
+**État local et limites à surveiller :** le cron vérifie deux fois les dimensions de `Ventes_CNAAS` et lit jusqu'à la dernière ligne de sa grille ; une lecture ou une dimension incohérente échoue plutôt que de présenter un résultat tronqué. Ce n'est pas un instantané atomique si des lignes changent pendant le traitement. Les dates de début de cycle absentes ou invalides des tâches en attente sont signalées par `invalidCycleDateCount` et `invalid_cycle_dates` ; elles ne sont pas assimilées à des dates hors cycle. L'âge reste calculé à partir de minuit UTC à la date de vente, non de l'heure réelle. L'application lit aussi toute la grille et peut l'agrandir automatiquement (T19). Sans `SID_FONDATEUR`, ou pour des retards sans destinataire ou sans SendGrid, HTTP 200 peut correspondre à un traitement ignoré ou simulé : surveiller également `job.sent`, `job.reason` et `job.warnings`, pas seulement le code HTTP.
 
 ### A09 — état de la correction publiée
 
@@ -56,9 +151,11 @@ L'ouverture de l'onglet SOP signalait auparavant silencieusement une projection 
 
 ### Dernière validation locale
 
+Après T01 et T02, `test-gmq-sop.cjs` réussit avec des données et services simulés. Pour T01, `test-table-row-handler.cjs`, `test-table-row-write.cjs`, `test-parcours-death-report.cjs` et `test-parcours-quarantine.cjs` réussissent également. Dans un navigateur local avec données fictives et API bloquées, l'alerte, la conservation de la file corrompue, le blocage du changement de cycle, la disparition de l'alerte après rétablissement et l'accès au contact d'urgence ont aussi été vérifiés. Ces changements ne sont pas publiés et ne remplacent pas T06 ni T07.
+
 Attention : plusieurs lancements récents de `test-gmq-sop.cjs` via `Code.exe` n'attendaient pas réellement la fin du processus ; les succès annoncés pour ces lancements ne sont pas établis. Une exécution avec attente et capture des sorties a révélé la régression CNAAS ci-dessus. L'échec précédent de `test-treasury-assignments.cjs` venait de son mock Redis, qui partageait un verrou unique entre des clés différentes ; le mock indexe maintenant les verrous par clé.
 
-Après les corrections locales du 22 décembre, `test-gmq-sop.cjs`, `test-table-row-handler.cjs` et `git diff --check` réussissent avec attente explicite. Les tests utilisent uniquement des simulations et ne valident pas la production.
+Avant la publication de `b24425b`, `test-gmq-sop.cjs`, `test-table-row-handler.cjs` et `git diff --check` ont réussi avec attente explicite. Les tests utilisent uniquement des simulations et ne valident ni le déploiement ni les services de production.
 
 Après la correction A15, `test-gmq-sop.cjs` réussit avec des simulations Google Sheets, Redis et SendGrid couvrant une vente absente, un cycle/date incorrect, un doublon, un rejet SendGrid et un résultat incertain. Ces simulations ne valident pas les services réels.
 
@@ -68,17 +165,11 @@ La suite `test-gmq-sop.cjs` appelle désormais les contrôles `checkWeighingMeth
 
 Sous Windows, si `node` n'est pas dans le PATH, le moteur Node intégré à VS Code est utilisable avec `ELECTRON_RUN_AS_NODE=1` et `%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`, lancé avec `Start-Process -Wait -PassThru` et sorties capturées. Aucun accès Google de production n'est nécessaire.
 
-### Suite générale
-
-1. Vérifier le déploiement et valider A09 avec Redis/Sheets et les appareils réels, notamment l'arrêt brutal, l'expiration du lease et la projection SOP.
-2. Pour A13, vérifier en production la configuration Redis/Upstash, les réponses HTTP 429/503, la journalisation et les protections complémentaires de l'hébergeur.
-3. Pour A14, valider avec le Fondateur et la RGA les plages nécessaires avant de réduire les autorisations de lecture.
-4. Pour A15, valider la lecture et la déduplication sur Redis/Sheets et SendGrid réels, notamment un délai de cycle et un résultat SendGrid incertain.
-5. A06 reste reporté ; faire valider séparément les décisions métier, le protocole vétérinaire, les parcours sur téléphone et l'exploitation réelle. Toute nouvelle publication doit faire l'objet d'une demande explicite.
-
 ---
 
 # Rapport initial — 21 décembre 2026
+
+Les constats et recommandations ci-dessous conservent le contexte de l'audit initial ; certains passages ont été enrichis depuis. **Pour les travaux encore ouverts, utiliser le plan T01–T19 et le suivi A01–A15 en tête de document**, et non le plan ou les questions historiques pris isolément.
 
 ## 1. Synthèse de direction
 
@@ -168,7 +259,7 @@ Le panneau de solde KPI réel/estimé est situé derrière une seconde branche `
 
 - **A08 :** contrôler explicitement les réponses Google Sheets et confirmer par relecture avant de déclarer un mot de passe changé. Les sessions existantes peuvent rester valides jusqu'à expiration ; définir une politique de révocation.
 - **A12 :** propager un échec de cron au résultat de premier niveau et à la supervision ; tester la perte du service Google et l'échec d'envoi.
-- **A13 :** le limiteur applicatif publié compte les échecs par compte et par adresse après le chemin de lecture des overrides Google Sheets. Vérifier Redis/Upstash, les réponses HTTP 429/503 et la journalisation en production ; l'ordre de lecture Google reste un point de coût à surveiller.
+- **A13 :** le compteur applicatif publié intervient après la vérification du mot de passe et ne constitue pas un blocage effectif ; une configuration Redis incomplète le désactive. Définir la politique et vérifier séparément Redis/Upstash, les protections de l'hébergeur et la journalisation ; voir T03.
 - **A14 :** `rga: ['*']` dans `ROLE_READABLE_SHEETS` et les deux SID accessibles permettent à la RGA de demander toutes les plages des feuilles connues sur les deux classeurs. `Config_Passwords` et les journaux financiers ont des protections dédiées ; des projections masquent certaines colonnes santé/commerciales. Établir la matrice minimale avec les personnes métier avant de réduire ces droits.
 - **A15 :** l'endpoint relit la vente et le cycle côté serveur ; le contenu du courriel vient de `Ventes_Betes` et Redis déduplique par cycle/date/ID avant l'envoi. La date de vente ne peut précéder le cycle courant, mais la ligne de vente ne contient pas elle-même une identité de cycle vérifiable : cela ne prouve pas l'appartenance en cas de cycles qui se recouvrent ou réutilisent une date. La réservation en cours ou incertaine est conservée sans expiration : un arrêt avant l'envoi peut donc bloquer une notification qui n'a jamais été envoyée et impose une vérification manuelle. Seul un rejet explicite HTTP 4xx sauf 408 ou un envoi ignoré avant appel libère la réservation ; HTTP 5xx/408 et erreurs réseau restent incertains. Les anciennes réservations à délai de dix minutes peuvent encore expirer ; les services réels ne sont pas validés.
 
@@ -179,15 +270,16 @@ Le panneau de solde KPI réel/estimé est situé derrière une seconde branche `
 | Fondateur | `Config_Cycle!A1:S1`, `Config_App!A:B`, `KPI_Mensuels!A4:K50` | Cycle, réglages et tableau de bord |
 | Fondateur | `Pesees!A4:I200`, `Pesees_Suivi!A4:I500`, `Stock_Nourriture!A5:G500`, `Sante_Mortalite!A5:K200` | Troupeau, stock et suivi terrain |
 | Fondateur | `Fiche_Quotidienne!A5:G9999`, `Incidents!A5:G200`, `Hebdomadaire!A4:H200`, `SOP_Check!A4:D200` | Historique des opérations et SOP |
-| Fondateur | `Ventes_Betes!A4:K`, `Ventes_CNAAS!A4:I500`, `Contacts_Refs!A4:N500`, `Suivi_Aliments!A4:C` | Ventes, suivi CNAAS, contacts et prix |
+| Fondateur | `Ventes_Betes!A4:K`, `Ventes_CNAAS!A4:I`, `Contacts_Refs!A4:N500`, `Suivi_Aliments!A4:C` | Ventes, suivi CNAAS, contacts et prix |
 | Fondateur | `Parcours_Gerant!A1:E50000` | Relecture des parcours du Gérant |
+| Fondateur | Actions dédiées `readTreasury` sur `Tresorerie!A1:K10000` et `readTreasuryAssignments` sur `Tresorerie_Cycles!A1:F10000` | Trésorerie et attributions utilisées par le panneau financier ; ces actions ne sont pas des lectures génériques |
 | Gérant (secours seulement) | Les plages opérationnelles miroir ci-dessus, si la lecture canonique Fondateur échoue | Repli actuellement utilisé par `loadLiveData` |
 
 Cette proposition suit les lectures trouvées dans `loadLiveData` et les parcours explicites ; elle n'est pas une validation métier exhaustive. En particulier, `Config_App!A:B` expose l'ensemble des clés de configuration et `Sante_Mortalite` contient des données de santé. Confirmer chaque plage et le besoin de secours Gérant avec la RGA et le Fondateur avant de transformer cette proposition en allowlist.
 
 **Protections observées :** contrôle de rôle/SID/actions du proxy, journaux financiers dédiés avec verrou et refus en cas d'indisponibilité, annulations liées, séparation des épargnes, jetons Google côté serveur, API hors cache du service worker. Leur existence ne démontre pas l'absence de vulnérabilités.
 
-## 4. Plan d'action proposé
+## 4. Plan d'action initial — historique
 
 | Horizon proposé | Actions | Critère d'acceptation |
 |---|---|---|
@@ -199,7 +291,7 @@ Cette proposition suit les lectures trouvées dans `loadLiveData` et les parcour
 
 Les horizons sont des ordres de priorité, pas des délais contractuels. Chaque correction doit faire l'objet d'un test de non-régression et d'une validation métier avant production.
 
-## 5. Questions à trancher avec le Fondateur
+## 5. Questions initiales au Fondateur — historique
 
 1. Le Gérant peut-il enregistrer directement un décès, ou doit-il toujours demander confirmation ? Qui est notifié et par quel canal ?
 2. Quel vétérinaire valide le protocole, ses doses éventuelles, délais, alertes et obligations locales, et à quelle fréquence ?
