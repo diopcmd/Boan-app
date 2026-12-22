@@ -1,0 +1,395 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const core = require('../api/calendrier-core.cjs');
+const calendarHandler = require('../api/calendrier-handler.cjs');
+
+const secret = 'calendar-test-session-secret-with-more-than-thirty-two-characters';
+const fixtureKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey
+  .export({ type: 'pkcs8', format: 'pem' });
+const rows = [core.HEADERS.slice()];
+const redis = new Map();
+let redisUnavailable = false;
+let delayNextWrite = null;
+let partialNextWrite = false;
+
+function response(data, ok) {
+  return { ok: ok !== false, status: ok === false ? 503 : 200, json: async function() { return data; } };
+}
+
+function createStore() {
+  function ready() {
+    if (redisUnavailable) throw new Error('test Redis unavailable');
+  }
+  return {
+    get: async function(key) { ready(); return redis.get(key) || null; },
+    reserve: async function(key, record, ttl) {
+      ready();
+      if (redis.has(key)) {
+        const existing = redis.get(key);
+        let parsed;
+        try { parsed = JSON.parse(existing); } catch (error) { parsed = {}; }
+        return { state: parsed.eventId === record.eventId ? 'pending' : 'conflict', value: existing };
+      }
+      const value = JSON.stringify(record);
+      redis.set(key, value);
+      return { state: 'reserved', value: value, ttl: ttl };
+    },
+    replace: async function(key, oldValue, record) {
+      ready();
+      if (redis.get(key) !== oldValue) return false;
+      redis.set(key, JSON.stringify(record));
+      return true;
+    },
+    release: async function(key, value) {
+      ready();
+      if (redis.get(key) !== value) return false;
+      return redis.delete(key);
+    }
+  };
+}
+
+async function fakeFetch(url, options) {
+  if (String(url).indexOf('oauth2.googleapis.com/token') >= 0) {
+    return response({ access_token: 'calendar-test-google-token', expires_in: 3600 });
+  }
+  if (String(url).indexOf('sheets.googleapis.com') < 0) throw new Error('Unexpected test URL');
+  if (String(url).indexOf('/values:batchUpdate') >= 0) {
+    if (delayNextWrite) {
+      const gate = delayNextWrite;
+      delayNextWrite = null;
+      gate.started();
+      await gate.promise;
+    }
+    const updates = JSON.parse(options.body).data;
+    const apply = partialNextWrite ? updates.slice(0, 1) : updates;
+    partialNextWrite = false;
+    apply.forEach(function(update) {
+      const match = update.range.match(/Calendrier!A(\d+):O(\d+)/);
+      assert.ok(match, 'Calendar writes target only the dedicated sheet');
+      const rowNumber = Number(match[1]);
+      rows[rowNumber - 1] = update.values[0].slice();
+    });
+    return response({ totalUpdatedRows: apply.length });
+  }
+  if (String(url).indexOf('/values/') >= 0) {
+    const values = rows.map(function(row) { return row.slice(); });
+    while (values.length > 1 && values[values.length - 1].every(function(cell) { return !cell; })) values.pop();
+    return response({ range: 'Calendrier!A1:O' + values.length, values: values });
+  }
+  throw new Error('Unexpected test Sheets endpoint: ' + url);
+}
+
+const env = {
+  SESSION_SECRET: secret,
+  SA_PRIVATE_KEY: fixtureKey,
+  SA_CLIENT_EMAIL: 'calendar-fixture@example.invalid',
+  SID_FONDATEUR: 'CALENDAR_TEST_SPREADSHEET',
+  SID_GERANT: 'PRODUCTION_GERANT_SENTINEL',
+  CALENDAR_TEST_MODE: '1',
+  CALENDAR_TEST_SPREADSHEET_ID: 'CALENDAR_TEST_SPREADSHEET',
+  CALENDAR_PRODUCTION_SPREADSHEET_ID: 'PRODUCTION_FONDATEUR_SENTINEL',
+  CALENDAR_TEST_REDIS_URL: 'https://calendar-test-redis.example.invalid',
+  CALENDAR_TEST_REDIS_TOKEN: 'calendar-test-redis-token',
+  UPSTASH_REDIS_REST_URL: 'https://production-redis.example.invalid',
+  UPSTASH_REDIS_REST_TOKEN: 'production-redis-token'
+};
+
+const handler = calendarHandler.createHandler({
+  env: env,
+  fetch: fakeFetch,
+  createStore: createStore,
+  now: function() { return new Date('2026-03-20T12:00:00.000Z'); },
+  randomUUID: crypto.randomUUID
+});
+
+function session(role) {
+  const payload = JSON.stringify({ role: role, exp: Date.now() + 60000 });
+  const encoded = Buffer.from(payload).toString('base64');
+  const signature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+  return encoded + '.' + signature;
+}
+
+async function call(role, body) {
+  let status = 200;
+  let data;
+  await handler({
+    method: 'POST',
+    headers: { 'x-session-token': session(role) },
+    body: body
+  }, {
+    status: function(value) { status = value; return this; },
+    json: function(value) { data = value; return this; }
+  });
+  return { status: status, data: data };
+}
+
+function event(title, date, recurrence) {
+  return {
+    title: title,
+    date: date,
+    start: '09:00',
+    end: '10:00',
+    category: 'Réunion',
+    recurrence: recurrence || ''
+  };
+}
+
+async function create(role, title, date, recurrence) {
+  const result = await call(role, {
+    action: 'create',
+    role: 'fondateur',
+    event: event(title, date, recurrence)
+  });
+  assert.equal(result.status, 200, result.data && result.data.error);
+  return result.data.event.id;
+}
+
+function stored(id) {
+  return rows.slice(1).map(core.rowToRecord).find(function(item) { return item && item.id === id; });
+}
+
+async function run() {
+  assert.equal(core.validateEvent(event('OK', '2026-03-29')).ok, true);
+  assert.equal(core.validateEvent(Object.assign(event('Trop tôt', '2026-03-29'), { start: '05:59' })).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('Trop tard', '2026-03-29'), { end: '21:01' })).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('Fin avant début', '2026-03-29'), { end: '08:59' })).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('Mauvais jour', '2026-02-30'), {})).ok, false);
+
+  const allRoles = ['fondateur', 'gerant', 'rga', 'fallou'];
+  const creatorRoles = ['fondateur', 'rga', 'fallou'];
+  creatorRoles.forEach(function(owner) {
+    allRoles.forEach(function(actor) {
+      assert.equal(core.canAct(actor, owner, 'update'),
+        actor === 'fondateur' || actor === owner,
+        'update rights ' + actor + ' -> ' + owner);
+      assert.equal(core.canAct(actor, owner, 'cancel'),
+        actor === 'fondateur' || actor === owner,
+        'cancel rights ' + actor + ' -> ' + owner);
+      assert.equal(core.canAct(actor, owner, 'delete'),
+        actor === 'fondateur' || actor === owner,
+        'delete rights ' + actor + ' -> ' + owner);
+    });
+  });
+  assert.equal(core.canAct('commerciale', 'fallou', 'delete'), true);
+
+  const ownerIds = {};
+  for (const role of creatorRoles) {
+    ownerIds[role] = await create(role, 'Événement ' + role, '2026-03-23');
+    assert.equal(stored(ownerIds[role]).creatorRole, role, 'role comes from the signed session');
+  }
+  for (const viewer of creatorRoles) {
+    const listing = await call(viewer, { action: 'list', from: '2026-03-23', to: '2026-03-23' });
+    assert.equal(listing.status, 200);
+    assert.equal(listing.data.events.length, 3, 'each authorized role sees every event');
+    assert.equal(listing.data.role, viewer);
+  }
+  const managerList = await call('gerant', { action: 'list', from: '2026-03-23', to: '2026-03-23' });
+  assert.equal(managerList.status, 403, 'Gérant cannot read the calendar');
+  const rowsBeforeManagerCreate = rows.length;
+  const managerCreate = await call('gerant', {
+    action: 'create', event: event('Interdit', '2026-03-23')
+  });
+  assert.equal(managerCreate.status, 403, 'Gérant cannot create calendar events');
+  assert.equal(rows.length, rowsBeforeManagerCreate, 'denied manager create does not write to Sheets');
+
+  const rgaId = ownerIds.rga;
+  const spoofedUpdate = await call('fallou', {
+    action: 'update', role: 'rga', scope: 'occurrence', id: rgaId, expectedVersion: 1,
+    event: event('Intrusion refusée', '2026-03-23')
+  });
+  assert.equal(spoofedUpdate.status, 403, 'body role cannot grant permissions');
+  const managerUpdate = await call('gerant', {
+    action: 'update', scope: 'occurrence', id: rgaId, expectedVersion: 1,
+    event: event('Modification interdite', '2026-03-23')
+  });
+  assert.equal(managerUpdate.status, 403, 'Gérant cannot update calendar events');
+  assert.equal(stored(rgaId).version, 1, 'denied manager update leaves the event unchanged');
+  const managerDelete = await call('gerant', {
+    action: 'delete', scope: 'occurrence', id: rgaId, expectedVersion: 1
+  });
+  assert.equal(managerDelete.status, 403, 'Gérant cannot delete calendar events');
+  const managerCancel = await call('gerant', {
+    action: 'cancel', scope: 'occurrence', id: rgaId, expectedVersion: 1
+  });
+  assert.equal(managerCancel.status, 403, 'Gérant cannot cancel calendar events');
+  const directionDelete = await call('fondateur', {
+    action: 'delete', scope: 'occurrence', id: rgaId, expectedVersion: 1
+  });
+  assert.equal(directionDelete.status, 200, 'Direction may delete any role’s event');
+
+  const seriesId = await create('rga', 'Série déplacée', '2026-03-23', 'weekly');
+  const moved = await call('rga', {
+    action: 'update', scope: 'occurrence', id: seriesId, occurrenceDate: '2026-03-23', expectedVersion: 1,
+    event: Object.assign(event('Occurrence déplacée', '2026-03-25'), { start: '13:00', end: '14:00' })
+  });
+  assert.equal(moved.status, 200, moved.data && moved.data.error);
+  let listed = await call('rga', { action: 'list', from: '2026-03-23', to: '2026-03-30' });
+  assert.equal(listed.data.events.some(function(item) { return item.title === 'Occurrence déplacée' && item.date === '2026-03-25'; }), true);
+  assert.equal(listed.data.events.some(function(item) { return item.title === 'Série déplacée' && item.date === '2026-03-23'; }), false,
+    JSON.stringify(listed.data.events.filter(function(item) { return item.id === seriesId || item.seriesId === seriesId; })));
+  const seriesDeleteCheck = await call('rga', {
+    action: 'delete', scope: 'series', id: seriesId, expectedVersion: 1
+  });
+  assert.equal(seriesDeleteCheck.status, 409);
+  assert.equal(seriesDeleteCheck.data.exceptionsCount, 1);
+  const seriesDelete = await call('rga', {
+    action: 'delete', scope: 'series', id: seriesId, expectedVersion: 1, confirmDelete: true
+  });
+  assert.equal(seriesDelete.status, 200);
+  assert.equal(stored(seriesId), undefined, 'series parent is removed');
+  assert.equal(rows.slice(1).map(core.rowToRecord).some(function(item) {
+    return item && item.kind === 'exception' && item.seriesId === seriesId;
+  }), false, 'moved exception is deleted together with its series');
+
+  const cancelledSeries = await create('rga', 'Série récurrente', '2026-03-22', 'weekly');
+  const deleteOccurrence = await call('rga', {
+    action: 'delete', scope: 'occurrence', id: cancelledSeries,
+    occurrenceDate: '2026-03-29', expectedVersion: 1
+  });
+  assert.equal(deleteOccurrence.status, 200);
+  listed = await call('commerciale', { action: 'list', from: '2026-03-22', to: '2026-04-05' });
+  assert.equal(listed.data.events.filter(function(item) { return item.seriesId === cancelledSeries || item.id === cancelledSeries; })
+    .some(function(item) { return item.occurrenceDate === '2026-03-29'; }), false, 'deleted occurrence stays hidden');
+
+  const dstSeries = core.rowToRecord(core.recordToRow({
+    id: 'dst-series', kind: 'series', seriesId: '', occurrenceDate: '', title: 'DST',
+    date: '2026-03-22', start: '09:00', end: '10:00', category: 'Réunion',
+    recurrence: 'weekly', cancelled: false, creatorRole: 'fondateur', modifiedAt: '', version: 1, deleted: false
+  }));
+  const acrossDst = core.expandEvents([dstSeries], '2026-03-22', '2026-04-05');
+  assert.deepEqual(acrossDst.map(function(item) { return item.date; }), ['2026-03-22', '2026-03-29', '2026-04-05']);
+  assert.ok(acrossDst.every(function(item) { return item.start === '09:00'; }), 'weekly wall-clock time is stable across DST');
+
+  const staleId = await create('fallou', 'Conflit de version', '2026-03-23');
+  const updatedForStale = await call('fallou', {
+    action: 'update', scope: 'occurrence', id: staleId, expectedVersion: 1,
+    event: event('Première version', '2026-03-23')
+  });
+  assert.equal(updatedForStale.status, 200);
+  const stale = await call('fondateur', {
+    action: 'update', scope: 'occurrence', id: staleId, expectedVersion: 1,
+    event: event('Version périmée', '2026-03-23')
+  });
+  assert.equal(stale.status, 409, 'stale writes require a reload');
+
+  const beforeWrites = rows.length;
+  redisUnavailable = true;
+  const redisFail = await call('fondateur', {
+    action: 'create', event: event('Redis en panne', '2026-03-26')
+  });
+  redisUnavailable = false;
+  assert.equal(redisFail.status, 503);
+  assert.equal(rows.length, beforeWrites, 'Redis outage prevents Sheet writes');
+
+  const concurrentId = await create('rga', 'Écriture concurrente', '2026-03-24');
+  let startWrite;
+  let finishWrite;
+  const started = new Promise(function(resolve) { startWrite = resolve; });
+  const gate = new Promise(function(resolve) { finishWrite = resolve; });
+  delayNextWrite = { started: startWrite, promise: gate };
+  const firstWrite = call('rga', {
+    action: 'update', scope: 'occurrence', id: concurrentId, expectedVersion: 1,
+    event: event('Premier écrivain', '2026-03-23')
+  });
+  await started;
+  const overlappingWrite = await call('rga', {
+    action: 'update', scope: 'occurrence', id: concurrentId, expectedVersion: 1,
+    event: event('Deuxième écrivain', '2026-03-23')
+  });
+  assert.equal(overlappingWrite.status, 409, 'Redis serializes simultaneous mutations');
+  finishWrite();
+  assert.equal((await firstWrite).status, 200);
+
+  const failingSeries = await create('rga', 'Suppression partielle', '2026-03-23', 'weekly');
+  await call('rga', {
+    action: 'update', scope: 'occurrence', id: failingSeries, occurrenceDate: '2026-03-23', expectedVersion: 1,
+    event: Object.assign(event('Exception orpheline', '2026-03-24'), { start: '11:00', end: '12:00' })
+  });
+  partialNextWrite = true;
+  const partialDelete = await call('fondateur', {
+    action: 'delete', scope: 'series', id: failingSeries, expectedVersion: 1, confirmDelete: true
+  });
+  assert.equal(partialDelete.status, 503, 'unverified partial delete is quarantined');
+  const orphanList = await call('fallou', { action: 'list', from: '2026-03-23', to: '2026-03-30' });
+  assert.equal(orphanList.data.events.some(function(item) { return item.title === 'Exception orpheline'; }), false,
+    'exceptions without a series parent are never rendered');
+  assert.equal(orphanList.data.writeBlocked, true);
+  const cannotUnlock = await call('rga', {
+    action: 'resolveUncertain', confirmationId: orphanList.data.uncertain.confirmationId, confirmedSheetReview: true
+  });
+  assert.equal(cannotUnlock.status, 403);
+  const unlocked = await call('fondateur', {
+    action: 'resolveUncertain', confirmationId: orphanList.data.uncertain.confirmationId, confirmedSheetReview: true
+  });
+  assert.equal(unlocked.status, 200);
+
+  const priorTz = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  const fixedInstant = '2027-01-01T00:30:00.000Z';
+  class FixedDate extends Date {
+    constructor() {
+      if (arguments.length) super(...arguments);
+      else super(fixedInstant);
+    }
+    static now() { return new Date(fixedInstant).getTime(); }
+  }
+  const requests = [];
+  const mount = { innerHTML: '' };
+  const fakeWindow = { S: { sessionToken: 'signed-session', authRole: 'fondateur', user: 'rga' } };
+  const serviceSource = fs.readFileSync(path.join(__dirname, '..', 'services', 'calendrier.js'), 'utf8');
+  const browser = vm.createContext({
+    window: fakeWindow,
+    document: { getElementById: function(id) { return id === 'calendar-content' ? mount : null; } },
+    Intl: Intl,
+    Date: FixedDate,
+    Promise: Promise,
+    FormData: FormData,
+    fetch: async function(url, options) {
+      const payload = JSON.parse(options.body);
+      requests.push(payload);
+      return { ok: true, json: async function() {
+        return {
+          ok: true, role: 'fondateur', events: [{
+            id: 'ui-event', title: 'UI', date: payload.from, occurrenceDate: payload.from,
+            start: '09:00', end: '10:00', category: 'Réunion', creatorRole: 'fondateur',
+            version: 1, recurring: false, cancelled: false
+          }]
+        };
+      } };
+    },
+    console: console,
+    setTimeout: setTimeout,
+    windowConfirm: function() { return true; }
+  });
+  browser.window.confirm = function() { return true; };
+  vm.runInContext(serviceSource, browser);
+  browser.window.BoanCalendar.enter();
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.equal(requests[0].role, undefined, 'UI never submits its displayed role to authorize actions');
+  const expectedParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Dakar', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date(fixedInstant)).reduce(function(values, part) {
+    values[part.type] = part.value;
+    return values;
+  }, {});
+  const expectedDakarToday = expectedParts.year + '-' + expectedParts.month + '-' + expectedParts.day;
+  assert.ok(requests[0].from <= expectedDakarToday && requests[0].to >= expectedDakarToday,
+    'calendar date is determined in Dakar while host device uses another time zone');
+  assert.match(mount.innerHTML, /janvier 2027/, 'today uses Dakar’s month across a device-local year boundary');
+  browser.window.BoanCalendar.open(0);
+  assert.match(mount.innerHTML, /Vous agissez avec les droits Direction/);
+  assert.match(mount.innerHTML, /Créé par : Direction/);
+  if (priorTz === undefined) delete process.env.TZ;
+  else process.env.TZ = priorTz;
+  console.log('Calendrier: validations, droits, récurrences, exceptions, concurrence, Redis et fuseau testés.');
+}
+
+run().catch(function(error) {
+  console.error(error);
+  process.exitCode = 1;
+});

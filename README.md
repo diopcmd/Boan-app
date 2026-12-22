@@ -108,10 +108,40 @@ Ce commit aligne l’application sur la philosophie produit en corrigeant deux p
 
 | Rôle | Identifiant | Onglets | Description |
 |---|---|---|---|
-| Fondateur / Direction | `fondateur` | Dashboard · Saisie · Livrables · Marché · Rapports | Lecture/écriture total, configuration, clôture cycle |
+| Fondateur / Direction | `fondateur` | Dashboard · Saisie · Livrables · Marché · Rapports · Calendrier | Lecture/écriture total, configuration, clôture cycle |
 | Gérant terrain | `gerant` | Dashboard · Saisie · Guide | Saisies quotidiennes terrain |
-| RGA | `rga` | Dashboard · Livrables | Analyse, contrôle, recommandations |
-| Commerciale | `commerciale` | Dashboard · Marché | Veille prix foirail et aliments, **saisie des ventes de bêtes** |
+| RGA | `rga` | Dashboard · Livrables · Calendrier | Analyse, contrôle, recommandations |
+| Commerciale | `commerciale` | Dashboard · Marché · Calendrier | Veille prix foirail et aliments, **saisie des ventes de bêtes** |
+
+## Calendrier
+
+L’onglet Calendrier est disponible à la Direction, à la RGA et à la Commerciale, mais pas au Gérant. L’API `/api/calendrier` refuse aussi toute requête du rôle Gérant, d’après la session signée; le rôle affiché dans l’interface ne donne jamais de droits. Les rôles autorisés peuvent lire et créer; la Direction gère tous les événements; RGA et Commerciale peuvent modifier, annuler et supprimer uniquement ceux de leur rôle (`fallou` côté serveur).
+
+Les événements et exceptions sont stockés dans l’unique feuille dédiée `Calendrier` du classeur Fondateur. La feuille doit être préparée avant la première utilisation; le script de préparation crée uniquement cet onglet et son en-tête, et refuse d’écraser un en-tête différent. Les dates et heures sont des chaînes en heure de Dakar (`Africa/Dakar`), écrites avec `RAW`; les répétitions hebdomadaires gardent le même jour et la même heure toute l’année. Les séries et exceptions utilisent des identifiants stables, une version optimiste et un verrou Redis partagé. Les écritures refusent une version périmée; si l’état d’une écriture Sheets est indéterminé, Redis conserve un verrou sans expiration. La Direction vérifie alors les identifiants concernés dans la feuille avant d’utiliser l’action de déblocage; aucun rejeu aveugle n’est effectué. Les modifications manuelles directes dans Sheets ne prennent pas le verrou.
+
+Les suppressions d’une série sont envoyées en une seule mise à jour Sheets, parent et exceptions compris. Une exception orpheline n’est jamais affichée. Les modifications d’occurrences, annulations, suppressions et déplacements sont conservés comme exceptions rattachées à l’identifiant de série et à la date d’origine.
+
+**Préparation d’essai, sans production :** fournir un classeur de test distinct, les identifiants de service autorisés sur ce classeur, et une instance Upstash distincte. La commande exige un identifiant explicite de classeur de test et une confirmation explicite, et refuse les classeurs indiqués par `SID_FONDATEUR`/`SID_GERANT` :
+
+```powershell
+$env:CALENDAR_TEST_SPREADSHEET_ID = "ID_DU_CLASSEUR_DE_TEST"
+$env:CALENDAR_PRODUCTION_SPREADSHEET_ID = "ID_DU_CLASSEUR_FONDATEUR_PROD"
+$env:CALENDAR_TEST_CONFIRM = "CREATE_OR_CHECK_TEST_SHEET"
+node scripts/prepare-calendar-test.cjs
+```
+
+**Préparation du classeur Fondateur :** exécuter une seule fois dans un environnement sécurisé où les variables `SID_FONDATEUR`, `SA_PRIVATE_KEY` et `SA_CLIENT_EMAIL` sont déjà configurées. La confirmation explicite protège cette écriture; aucun secret ne doit être ajouté au dépôt :
+
+```powershell
+$env:CALENDAR_FOUNDER_CONFIRM = "CREATE_OR_CHECK_FOUNDER_CALENDAR_SHEET"
+node scripts/prepare-calendar-founder.cjs
+```
+
+Le déploiement d’essai doit activer `CALENDAR_TEST_MODE=1`, pointer `SID_FONDATEUR` vers ce classeur, renseigner `CALENDAR_PRODUCTION_SPREADSHEET_ID` avec l’identifiant de production, et fournir `CALENDAR_TEST_REDIS_URL`/`CALENDAR_TEST_REDIS_TOKEN` différents des identifiants Redis de production. En mode test, l’API refuse de fonctionner si ces destinations ne sont pas explicitement isolées. Les tests automatisés utilisent des faux Redis/Sheets en mémoire, sans accès externe :
+
+```powershell
+node scripts/test-calendar.cjs
+```
 
 ---
 

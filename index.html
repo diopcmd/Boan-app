@@ -727,6 +727,69 @@ body.light .simu-wrap .sim-row span{color:#1a2e1a !important}
 body.light .simu-wrap [style*="color:#88aa88"]{color:#557755 !important}
 body.light .simu-wrap [style*="color:#7a9a7a"]{color:#4a7a4a !important}
 body.light .simu-wrap [style*="color:#eee"]{color:#1a2e1a !important}
+.calendar-full{width:100%;padding:18px 22px 30px}
+.calendar-app{max-width:1280px;margin:0 auto;padding:6px 0 24px;color:var(--txt,#fff)}
+.calendar-toolbar{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:16px;margin-bottom:16px}
+.calendar-navigation,.calendar-filters,.calendar-views,.calendar-editor-actions,.calendar-scope{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.calendar-navigation{justify-self:center;gap:6px}
+.calendar-navigation h1{font-size:20px;font-weight:650;margin:0 8px;text-transform:capitalize;white-space:nowrap}
+.calendar-toolbar button,.calendar-editor-actions button,.calendar-scope button{width:auto;min-height:36px;padding:7px 12px;border-radius:8px;font-size:13px;font-weight:600;box-shadow:none}
+.calendar-toolbar button::before,.calendar-editor-actions button::before,.calendar-scope button::before{display:none}
+.calendar-toolbar>.btn-pri{justify-self:start;white-space:nowrap}
+.calendar-view-on{background:#2d6a2d!important;color:#fff!important;border-color:#3d7a3d!important}
+.calendar-filters{min-width:0;justify-content:flex-end;gap:10px}
+.calendar-category-filter{display:flex;align-items:center;gap:7px;font-size:12px;color:#a8cba8;white-space:nowrap}
+.calendar-category-filter select,.calendar-editor input,.calendar-editor select{min-height:38px}
+.calendar-category-filter select{max-width:180px;padding:7px 30px 7px 10px;background:#142414;color:#eff7ef;border:1px solid #385938;border-radius:8px}
+.calendar-views{gap:2px;padding:3px;border:1px solid #2a4a2a;border-radius:10px;background:#101d11;flex-wrap:nowrap}
+.calendar-views button{min-height:30px;padding:6px 9px;border:1px solid transparent;border-radius:7px;background:transparent;color:#a8cba8;font-size:12px;white-space:nowrap}
+.calendar-views button:hover{background:#1a2e1a;color:#eff7ef;transform:none}
+.calendar-views .calendar-view-on{background:#2d6a2d;color:#fff}
+.calendar-scroll{overflow:auto;border:1px solid #2a4a2a;border-radius:12px;background:#142414;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.calendar-grid{display:grid}
+.calendar-month-grid{grid-template-columns:repeat(7,minmax(110px,1fr));min-width:770px}
+.calendar-heading{position:sticky;top:0;z-index:1;min-height:38px;padding:9px 6px;text-align:center;background:#182a19;border-right:1px solid #2a4a2a;border-bottom:1px solid #2a4a2a;color:#a8cba8;font-size:11px;font-weight:650;letter-spacing:.04em;text-transform:capitalize}
+.calendar-day-cell{min-height:112px;padding:7px;border-right:1px solid #2a4a2a;border-bottom:1px solid #2a4a2a;cursor:pointer;transition:background .15s ease}
+.calendar-day-cell:hover{background:rgba(120,170,120,.055)}
+.calendar-day-cell.is-outside{background:rgba(0,0,0,.14);opacity:.5}
+.calendar-day-number{display:inline-flex;min-width:27px;height:27px;align-items:center;justify-content:center;margin-bottom:4px;border-radius:50%;font-size:12px}
+.calendar-day-cell.is-today .calendar-day-number{background:#2d6a2d;color:#fff;font-weight:700}
+.calendar-event{display:block;position:relative;width:100%;margin:3px 0;padding:5px 7px;border:0;border-left:3px solid var(--event-color);border-radius:5px;background:color-mix(in srgb,var(--event-color) 20%,#142414);color:#eff7ef;text-align:left;font-size:11px;font-weight:500;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.calendar-event:hover{filter:brightness(1.13)}
+.calendar-event.is-cancelled{text-decoration:line-through;opacity:.62}
+.calendar-time-grid{grid-template-columns:52px repeat(var(--day-count),minmax(96px,1fr));min-width:620px}
+.calendar-hours{padding-top:0}
+.calendar-hour-label{height:48px;padding:2px 5px 0 0;color:#88aa88;font-size:11px;text-align:right}
+.calendar-time-column{position:relative;height:720px;border-right:1px solid #2a4a2a;background:repeating-linear-gradient(transparent 0 47px,#2a4a2a 47px 48px)}
+.calendar-event-positioned{position:absolute;z-index:1;left:0;width:100%;margin:0;white-space:normal;overflow:hidden}
+.calendar-loading{padding:18px;text-align:center;color:#a8cba8}
+.calendar-editor{max-width:720px;margin:16px auto;padding:18px}
+.calendar-editor h2{margin-bottom:5px}
+.calendar-editor-note,.calendar-timezone{font-size:12px;color:#88aa88}
+.calendar-editor form{display:grid;gap:10px;margin-top:12px}
+.calendar-editor label{display:grid;gap:5px;font-size:13px}
+.calendar-editor input,.calendar-editor select{width:100%;padding:8px;background:#142414;color:#fff;border:1px solid #385938;border-radius:8px}
+.calendar-form-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.calendar-editor .calendar-checkbox{display:flex;align-items:center;gap:8px}
+.calendar-editor .calendar-checkbox input{width:20px;min-height:20px}
+.calendar-danger{border-color:#9c4a4a;color:#ffb0b0}
+.calendar-scope{padding-top:12px;margin-top:14px;border-top:1px solid #2a4a2a}
+.calendar-timezone{margin-top:10px}
+body.light .calendar-category-filter{color:#557755}
+body.light .calendar-category-filter select{background:#fff;color:#1a2e1a;border-color:#bdcebd}
+body.light .calendar-views{background:#f1f6f1;border-color:#d4e0d4}
+body.light .calendar-views button{color:#557755}
+body.light .calendar-views button:hover{background:#e5eee5;color:#1a2e1a}
+body.light .calendar-views .calendar-view-on{background:#2d6a2d;color:#fff}
+body.light .calendar-scroll{background:#fff;border-color:#d4e0d4}
+body.light .calendar-heading{background:#eef5ee;border-color:#d4e0d4;color:#446044}
+body.light .calendar-day-cell,body.light .calendar-time-column{border-color:#d4e0d4}
+body.light .calendar-event{color:#1a2e1a;background:color-mix(in srgb,var(--event-color) 16%,#fff)}
+body.light .calendar-time-column{background:repeating-linear-gradient(transparent 0 47px,#d4e0d4 47px 48px)}
+body.light .calendar-hour-label,body.light .calendar-editor-note,body.light .calendar-timezone{color:#557755}
+body.light .calendar-editor input,body.light .calendar-editor select{background:#fff;color:#1a2e1a;border-color:#bdcebd}
+@media(max-width:1100px){.calendar-toolbar{grid-template-columns:minmax(140px,1fr) auto;gap:12px}.calendar-filters{grid-column:1/-1;justify-content:space-between}.calendar-navigation{justify-self:end}}
+@media(max-width:760px){.calendar-full{padding:12px 12px 24px}.calendar-toolbar{grid-template-columns:1fr;gap:10px}.calendar-toolbar>.btn-pri{justify-self:start}.calendar-navigation{justify-self:center;flex-wrap:nowrap;max-width:100%}.calendar-navigation h1{font-size:17px;margin:0 3px;white-space:normal;text-align:center}.calendar-filters{display:grid;grid-template-columns:1fr;gap:9px}.calendar-category-filter{justify-content:space-between}.calendar-category-filter select{flex:1;max-width:none}.calendar-views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;flex-wrap:initial}.calendar-views button{min-height:36px}.calendar-month-grid{grid-template-columns:repeat(7,minmax(98px,1fr));min-width:686px}.calendar-day-cell{min-height:94px;padding:5px}.calendar-form-row{grid-template-columns:1fr}.calendar-scope{align-items:stretch}.calendar-scope button{min-height:40px}}
 </style>
 </head>
 <body>
@@ -754,6 +817,7 @@ window.addEventListener('error', function(event) {
 <script src="services/gerant-parcours.js"></script>
 <script src="services/treasury-ledger.js"></script>
 <script src="services/sop-protocol.js"></script>
+<script src="services/calendrier.js"></script>
 <script>
 // SA credentials — supprimés du code, gérés par Vercel Environment Variables
 // Les jetons Google restent côté serveur; le client utilise uniquement le proxy /api/sheets.
@@ -761,10 +825,10 @@ window.addEventListener('error', function(event) {
 // USERS — credentials gérés par /api/auth (Vercel Environment Variables)
 // Structure conservée côté client pour la navigation (sans les mots de passe)
 var USERS = {
-  fondateur: {name:'Direction',              tabs:['dashboard','saisie','livrables','marche']},
+  fondateur: {name:'Direction',              tabs:['dashboard','saisie','livrables','marche','calendrier']},
   gerant:    {name:'Gerant terrain',         tabs:['dashboard','saisie','guide']},
-  rga:       {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables']},
-  commerciale:    {name:'Commerciale',            tabs:['dashboard','marche']},
+  rga:       {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables','calendrier']},
+  commerciale:    {name:'Commerciale',            tabs:['dashboard','marche','calendrier']},
 };
 function _newTreasuryLedgerState() {
   return {loaded:false,loading:false,busy:false,error:'',warning:'',events:[],assignments:[],savings:[],month:'',cancelId:'',cancelKind:'',savingCategory:'next_cycle',openSection:'',envelopesOpen:false,journalOpen:false};
@@ -3005,7 +3069,7 @@ function meteoIcon(code) {
 }
 
 var S = {
-  page:'login', user:null, tab:'dashboard', sub:'fiche', dd:false,
+  page:'login', user:null, authRole:null, tab:'dashboard', sub:'fiche', dd:false,
   lid:'', lpw:'', lerr:'',
   sending:false, msg:'', sessionToken:null,
   fi:{date:'',nb:'',nourris:'',eau:'',enclos:'',incident:'',desc:''},
@@ -3356,6 +3420,7 @@ function doLogin() {
     if (!USERS[role]) { S.lerr = 'Rôle inconnu : ' + role; r(); return; }
     S.sessionToken = data.sessionToken;
     S.user = role;
+    S.authRole = role === 'commerciale' ? 'fallou' : role;
     TREASURY_LEDGER_STATE = _newTreasuryLedgerState();
     S.lerr = '';
     // Peupler SID depuis la réponse serveur — data.sid est un objet {fondateur, gerant, ...}
@@ -3383,6 +3448,7 @@ function doLogin() {
     });
     setTimeout(rebuildAlimList, 50);
     r();
+    if (S.tab === 'calendrier' && window.BoanCalendar) setTimeout(function() { BoanCalendar.enter(); }, 0);
   })
   .catch(function(e){
     S.sending = false;
@@ -8780,6 +8846,7 @@ function chTab(t){
   if(t==='marche' && !S.falim.date) S.falim.date = todayISO();
   if(t==='marche' && !S.fm.date)    S.fm.date    = todayISO();
   r();
+  if (t === 'calendrier' && window.BoanCalendar) BoanCalendar.enter();
   _animateTabContent('tab');
   if(t==='dashboard' && (S.user==='fondateur'||S.user==='rga')) _loadTreasuryLedger(true);
   if(t==='livrables' && S.sub==='treso') _loadTreasuryLedger(true);
@@ -8817,6 +8884,7 @@ function swUser(k){
   _saveNavState();
   if(_tab==='marche'){ setTimeout(loadPrix, 50); setTimeout(loadAlimPrix, 100); }
   r();
+  if(_tab==='calendrier' && window.BoanCalendar) BoanCalendar.enter();
   _animateTabContent('tab');
 }
 
@@ -12209,7 +12277,7 @@ function _renderTabSafely(name, renderer) {
 
 function pageApp(){
   if (GERANT_PARCOURS_ENABLED && S.user === 'gerant') return _parcoursScreenPage();
-  var tnames={dashboard:'Dashboard',saisie:'Saisie',livrables:'Livrables',marche:'Marché',rapports:'Rapports',guide:'❓ Guide'};
+  var tnames={dashboard:'Dashboard',saisie:'Saisie',livrables:'Livrables',marche:'Marché',rapports:'Rapports',guide:'❓ Guide',calendrier:'Calendrier'};
   var utabs=USERS[S.user].tabs;
   if (utabs.indexOf(S.tab) === -1) {
     S.tab = utabs[0];
@@ -12239,6 +12307,7 @@ function pageApp(){
   else if(S.tab==='livrables')content=_renderTabSafely('livrables',viewLiv);
   else if(S.tab==='rapports')content=_renderTabSafely('rapports',renderRapports);
   else if(S.tab==='guide')content=_renderTabSafely('guide',viewGuide);
+  else if(S.tab==='calendrier')content='<div class="calendar-full"><div id="calendar-content"></div></div>';
   else content=_renderTabSafely('marche',viewMarche);
 
   // Sidebar

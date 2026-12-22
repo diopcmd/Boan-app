@@ -1,0 +1,535 @@
+(function(root) {
+  'use strict';
+
+  var categories = {
+    'Réunion': '#2b7cd3',
+    'Formation': '#8a5cc2',
+    'Client': '#d9822b',
+    'Interne': '#2f9e6e'
+  };
+  var views = ['Jour', 'Semaine de travail', 'Semaine', 'Mois'];
+  var state = {
+    view: 'Mois',
+    cursor: dakarToday(),
+    events: [],
+    loading: false,
+    error: '',
+    warning: '',
+    writeBlocked: false,
+    uncertain: null,
+    role: '',
+    filter: '',
+    editor: null,
+    scopeAction: '',
+    busy: false
+  };
+
+  function dakarToday() {
+    var parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Dakar', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date());
+    var values = {};
+    parts.forEach(function(part) { values[part.type] = part.value; });
+    return values.year + '-' + values.month + '-' + values.day;
+  }
+
+  function dateAtNoon(iso) {
+    var parts = iso.split('-').map(Number);
+    return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12));
+  }
+
+  function iso(date) {
+    return date.getUTCFullYear() + '-' + String(date.getUTCMonth() + 1).padStart(2, '0')
+      + '-' + String(date.getUTCDate()).padStart(2, '0');
+  }
+
+  function addDays(value, count) {
+    var date = dateAtNoon(value);
+    date.setUTCDate(date.getUTCDate() + count);
+    return iso(date);
+  }
+
+  function monday(value) {
+    var weekday = dateAtNoon(value).getUTCDay();
+    return addDays(value, -((weekday + 6) % 7));
+  }
+
+  function formatDate(value, options) {
+    return dateAtNoon(value).toLocaleDateString('fr-FR', Object.assign({ timeZone: 'UTC' }, options || {}));
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function(char) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char];
+    });
+  }
+
+  function roleName(role) {
+    return {
+      fondateur: 'Direction',
+      gerant: 'Gérant',
+      rga: 'RGA',
+      fallou: 'Commerciale',
+      commerciale: 'Commerciale'
+    }[role] || 'Utilisateur';
+  }
+
+  function period() {
+    var cursor = state.cursor;
+    if (state.view === 'Jour') return { from: cursor, to: cursor };
+    if (state.view === 'Mois') {
+      var first = cursor.slice(0, 7) + '-01';
+      var start = monday(first);
+      return { from: start, to: addDays(start, 41) };
+    }
+    var weekStart = monday(cursor);
+    var count = state.view === 'Semaine de travail' ? 5 : 7;
+    return { from: weekStart, to: addDays(weekStart, count - 1) };
+  }
+
+  function post(payload) {
+    var session = root.S || {};
+    if (!session.sessionToken) return Promise.reject(new Error('Session expirée. Reconnectez-vous.'));
+    return fetch('/api/calendrier', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Session-Token': session.sessionToken
+      },
+      body: JSON.stringify(payload)
+    }).then(function(response) {
+      return response.json().then(function(data) {
+        if (!response.ok || !data || !data.ok) {
+          var error = new Error(data && data.error || 'Opération calendrier impossible.');
+          error.status = response.status;
+          error.data = data || {};
+          throw error;
+        }
+        return data;
+      });
+    });
+  }
+
+  function load() {
+    var dates = period();
+    state.loading = true;
+    state.error = '';
+    render();
+    return post({ action: 'list', from: dates.from, to: dates.to })
+      .then(function(data) {
+        state.events = data.events || [];
+        state.role = data.role || '';
+        state.writeBlocked = !!data.writeBlocked;
+        state.warning = data.warning || '';
+        state.uncertain = data.uncertain || null;
+      })
+      .catch(function(error) {
+        state.error = error.message || 'Impossible de charger le calendrier.';
+      })
+      .then(function() {
+        state.loading = false;
+        render();
+      });
+  }
+
+  function visibleEvents(date) {
+    return state.events.filter(function(event) {
+      return event.date === date && (!state.filter || event.category === state.filter);
+    }).sort(function(a, b) { return a.start.localeCompare(b.start) || a.title.localeCompare(b.title); });
+  }
+
+  function eventIsCancelled(event) {
+    return !!(event.cancelled || event.seriesCancelled);
+  }
+
+  function eventChip(event, index, mode) {
+    var cancelled = eventIsCancelled(event);
+    var repeated = event.recurring ? '<span aria-label="Répété chaque semaine"> ↻</span>' : '';
+    var status = cancelled ? ' · Annulé' : '';
+    var label = event.start + ' ' + event.title + repeated + status;
+    var classes = 'calendar-event' + (cancelled ? ' is-cancelled' : '');
+    if (mode === 'month') {
+      return '<button type="button" class="' + classes + '" style="--event-color:' + categories[event.category] + '"'
+        + ' title="' + escapeHtml(label) + '" onclick="BoanCalendar.open(' + index + ');return false">'
+        + '<span>' + escapeHtml(event.start) + '</span> ' + escapeHtml(event.title)
+        + (event.recurring ? ' ↻' : '') + (cancelled ? ' <span>Annulé</span>' : '') + '</button>';
+    }
+    var startMinutes = Number(event.start.slice(0, 2)) * 60 + Number(event.start.slice(3));
+    var endMinutes = Number(event.end.slice(0, 2)) * 60 + Number(event.end.slice(3));
+    var top = (startMinutes - 360) * 0.8;
+    var height = Math.max(22, (endMinutes - startMinutes) * 0.8);
+    return '<button type="button" class="' + classes + ' calendar-event-positioned"'
+      + ' style="--event-color:' + categories[event.category] + ';top:' + top + 'px;height:' + height + 'px"'
+      + ' title="' + escapeHtml(label) + '" onclick="BoanCalendar.open(' + index + ');return false">'
+      + escapeHtml(event.start + '–' + event.end) + '<br>' + escapeHtml(event.title)
+      + (event.recurring ? ' ↻' : '') + (cancelled ? '<br>Annulé' : '') + '</button>';
+  }
+
+  function eventIndex(event) {
+    return state.events.indexOf(event);
+  }
+
+  function renderMonth() {
+    var dates = period();
+    var html = '<div class="calendar-grid calendar-month-grid">';
+    for (var i = 0; i < 7; i++) {
+      html += '<div class="calendar-heading">' + escapeHtml(formatDate(addDays(dates.from, i), { weekday: 'long' })) + '</div>';
+    }
+    for (var d = 0; d < 42; d++) {
+      var day = addDays(dates.from, d);
+      var outside = day.slice(0, 7) !== state.cursor.slice(0, 7);
+      var today = day === dakarToday();
+      html += '<div class="calendar-day-cell' + (outside ? ' is-outside' : '') + (today ? ' is-today' : '')
+        + '" onclick="BoanCalendar.newAt(\'' + day + '\',9)"><span class="calendar-day-number">'
+        + escapeHtml(formatDate(day, { day: 'numeric' })) + '</span>';
+      visibleEvents(day).forEach(function(event) { html += eventChip(event, eventIndex(event), 'month'); });
+      html += '</div>';
+    }
+    return html + '</div>';
+  }
+
+  function renderTimeGrid() {
+    var dates = period();
+    var count = state.view === 'Jour' ? 1 : state.view === 'Semaine de travail' ? 5 : 7;
+    var days = [];
+    for (var i = 0; i < count; i++) days.push(addDays(dates.from, i));
+    var html = '<div class="calendar-grid calendar-time-grid" style="--day-count:' + count + '"><div class="calendar-heading"></div>';
+    days.forEach(function(day) {
+      html += '<div class="calendar-heading">' + escapeHtml(formatDate(day, { weekday: 'short', day: 'numeric', month: 'short' }))
+        + (day === dakarToday() ? ' · Aujourd’hui' : '') + '</div>';
+    });
+    html += '<div class="calendar-hours">';
+    for (var hour = 6; hour < 21; hour++) html += '<div class="calendar-hour-label">' + String(hour).padStart(2, '0') + ':00</div>';
+    html += '</div>';
+    days.forEach(function(day) {
+      html += '<div class="calendar-time-column" onclick="BoanCalendar.slot(event,\'' + day + '\')">';
+      var items = visibleEvents(day);
+      var lanes = [];
+      var placed = [];
+      items.forEach(function(event) {
+        var start = Number(event.start.slice(0, 2)) * 60 + Number(event.start.slice(3));
+        var end = Number(event.end.slice(0, 2)) * 60 + Number(event.end.slice(3));
+        var lane = lanes.findIndex(function(laneEnd) { return laneEnd <= start; });
+        if (lane < 0) lane = lanes.length;
+        lanes[lane] = end;
+        placed.push({ event: event, lane: lane });
+      });
+      placed.forEach(function(item) {
+        var event = item.event;
+        var total = lanes.length || 1;
+        html += eventChip(event, eventIndex(event), 'time').replace(
+          'top:', 'left:' + (item.lane * 100 / total) + '%;width:' + (100 / total) + '%;top:'
+        );
+      });
+      html += '</div>';
+    });
+    return html + '</div>';
+  }
+
+  function renderScopeChoices() {
+    if (!state.scopeAction) return '';
+    return '<div class="calendar-scope" role="group" aria-label="Portée de l’action">'
+      + '<strong>Appliquer à :</strong>'
+      + '<button type="button" class="btn-sec" onclick="BoanCalendar.applyScope(\'occurrence\')">Cette occurrence</button>'
+      + '<button type="button" class="btn-sec" onclick="BoanCalendar.applyScope(\'series\')">Toute la série</button>'
+      + '<button type="button" class="btn-sec" onclick="BoanCalendar.cancelScope()">Retour</button></div>';
+  }
+
+  function renderEditor() {
+    if (!state.editor) return '';
+    var event = state.editor;
+    var create = event._new;
+    var isRecurring = !create && !!event.recurring;
+    var role = state.role || (root.S && root.S.authRole) || '';
+    return '<section class="card calendar-editor" aria-labelledby="calendar-editor-title">'
+      + '<h2 id="calendar-editor-title">' + (create ? 'Nouvel événement' : 'Modifier l’événement') + '</h2>'
+      + '<p class="calendar-editor-note">Créé par : ' + escapeHtml(roleName(create ? role : event.creatorRole)) + '</p>'
+      + '<form onsubmit="BoanCalendar.save(event)">'
+      + '<label>Titre<input name="title" maxlength="120" required value="' + escapeHtml(event.title || '') + '"></label>'
+      + '<div class="calendar-form-row"><label>Date<input name="date" type="date" required value="' + escapeHtml(event.date || dakarToday()) + '"></label>'
+      + '<label>Début · heure de Dakar<input name="start" type="time" min="06:00" max="20:59" required value="'
+      + escapeHtml(event.start || '09:00') + '"></label></div>'
+      + '<div class="calendar-form-row"><label>Fin · heure de Dakar<input name="end" type="time" min="06:01" max="21:00" required value="'
+      + escapeHtml(event.end || '10:00') + '"></label>'
+      + '<label>Catégorie<select name="category">' + Object.keys(categories).map(function(category) {
+        return '<option value="' + escapeHtml(category) + '"' + (event.category === category ? ' selected' : '') + '>'
+          + escapeHtml(category) + '</option>';
+      }).join('') + '</select></label></div>'
+      + '<label class="calendar-checkbox"><input type="checkbox" name="recurrence"'
+      + (event.recurrence === 'weekly' || (create && event.recurrence === 'weekly') ? ' checked' : '')
+      + '> Répéter chaque semaine, sans date de fin</label>'
+      + '<div class="calendar-editor-actions"><button type="submit" class="btn-pri"'
+      + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Enregistrer</button>'
+      + (!create ? '<button type="button" class="btn-sec" onclick="BoanCalendar.chooseAction(\'cancel\')"'
+        + (state.busy || state.writeBlocked || eventIsCancelled(event) ? ' disabled' : '') + '>'
+        + (eventIsCancelled(event) ? 'Annulé' : 'Annuler')
+        + '</button><button type="button" class="btn-sec calendar-danger" onclick="BoanCalendar.chooseAction(\'delete\')"'
+        + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Supprimer</button>' : '')
+      + '<button type="button" class="btn-sec" onclick="BoanCalendar.close()">Fermer</button></div></form>'
+      + renderScopeChoices() + '</section>';
+  }
+
+  function titleText() {
+    if (state.view === 'Jour') return formatDate(state.cursor, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    var dates = period();
+    if (state.view === 'Mois') return formatDate(state.cursor, { month: 'long', year: 'numeric' });
+    return formatDate(dates.from, { day: 'numeric', month: 'short' }) + ' – '
+      + formatDate(dates.to, { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  function render() {
+    var mount = document.getElementById('calendar-content');
+    if (!mount) return;
+    var session = root.S || {};
+    var actingAs = session.authRole || state.role;
+    var displayedRole = session.user;
+    var actingNotice = actingAs === 'fondateur' && displayedRole && displayedRole !== 'fondateur'
+      ? '<div class="al al-o" role="status">Vous agissez avec les droits Direction.</div>' : '';
+    var categoryOptions = '<option value="">Toutes les catégories</option>'
+      + Object.keys(categories).map(function(category) {
+        return '<option value="' + escapeHtml(category) + '"' + (state.filter === category ? ' selected' : '') + '>'
+          + escapeHtml(category) + '</option>';
+      }).join('');
+    var viewButtons = views.map(function(view) {
+      return '<button type="button" class="btn-sec' + (state.view === view ? ' calendar-view-on' : '')
+        + '" onclick="BoanCalendar.setView(\'' + view + '\')">' + escapeHtml(view) + '</button>';
+    }).join('');
+    var dates = period();
+    var grid = state.view === 'Mois' ? renderMonth() : renderTimeGrid();
+    mount.innerHTML = '<div class="calendar-app">' + actingNotice
+      + '<div class="calendar-toolbar"><button type="button" class="btn-pri" onclick="BoanCalendar.newAt(\''
+      + state.cursor + '\',9)"' + (state.writeBlocked ? ' disabled' : '') + '>Nouvel événement</button>'
+      + '<div class="calendar-navigation"><button type="button" class="btn-sec" aria-label="Période précédente"'
+      + ' onclick="BoanCalendar.move(-1)">‹</button><button type="button" class="btn-sec" onclick="BoanCalendar.today()">Aujourd’hui</button>'
+      + '<button type="button" class="btn-sec" aria-label="Période suivante" onclick="BoanCalendar.move(1)">›</button>'
+      + '<h1>' + escapeHtml(titleText()) + '</h1></div><div class="calendar-filters">'
+      + '<label class="calendar-category-filter">Catégorie<select onchange="BoanCalendar.filter(this.value)">'
+      + categoryOptions + '</select></label><div class="calendar-views">' + viewButtons + '</div></div></div>'
+      + (state.warning ? '<div class="al al-o" role="status">' + escapeHtml(state.warning) + '</div>' : '')
+      + (state.error ? '<div class="al al-r" role="alert">' + escapeHtml(state.error)
+        + '<button type="button" class="btn-sec" onclick="BoanCalendar.load()">Réessayer</button></div>' : '')
+      + (state.writeBlocked ? '<div class="al al-r" role="alert">Les modifications sont temporairement bloquées. La Direction doit vérifier l’écriture incertaine dans la feuille « Calendrier » avant de débloquer.</div>'
+        + (state.uncertain && state.role === 'fondateur' ? '<div class="card"><strong>Vérification requise</strong><p>Vérifiez dans Google Sheets les identifiants concernés (' + escapeHtml(state.uncertain.reference || 'Calendrier') + ') avant tout déblocage. La demande est conservée jusqu’à cette vérification.</p>'
+          + '<button type="button" class="btn-sec" onclick="BoanCalendar.resolve()">J’ai vérifié la feuille et débloquer</button></div>' : '')
+        : state.uncertain && state.role === 'fondateur' ? '<div class="card"><strong>Vérification requise</strong><p>Vérifiez dans Google Sheets les identifiants concernés (' + escapeHtml(state.uncertain.reference || 'Calendrier') + ') avant tout déblocage. La demande est conservée jusqu’à cette vérification.</p>'
+          + '<button type="button" class="btn-sec" onclick="BoanCalendar.resolve()">J’ai vérifié la feuille et débloquer</button></div>' : '')
+      + (state.loading ? '<div class="calendar-loading" role="status">Chargement du calendrier…</div>' : '')
+      + '<div class="calendar-scroll" aria-label="Calendrier ' + escapeHtml(titleText()) + '">' + grid + '</div>'
+      + renderEditor() + '<p class="calendar-timezone">Horaires affichés en heure de Dakar (Africa/Dakar).</p></div>';
+  }
+
+  function freshEvent() {
+    return {
+      _new: true,
+      title: '',
+      date: state.cursor,
+      start: '09:00',
+      end: '10:00',
+      category: 'Réunion',
+      recurrence: ''
+    };
+  }
+
+  function newAt(date, hour) {
+    var h = Math.max(6, Math.min(20, Number(hour) || 9));
+    state.editor = Object.assign(freshEvent(), {
+      date: date || state.cursor,
+      start: String(h).padStart(2, '0') + ':00',
+      end: String(h + 1).padStart(2, '0') + ':00'
+    });
+    state.scopeAction = '';
+    render();
+  }
+
+  function open(index) {
+    var event = state.events[index];
+    if (!event) return;
+    state.editor = Object.assign({}, event);
+    state.scopeAction = '';
+    render();
+  }
+
+  function close() {
+    state.editor = null;
+    state.scopeAction = '';
+    render();
+  }
+
+  function save(formEvent) {
+    formEvent.preventDefault();
+    if (state.busy) return;
+    var form = formEvent.currentTarget;
+    var values = new FormData(form);
+    var current = state.editor || freshEvent();
+    current.title = values.get('title');
+    current.date = values.get('date');
+    current.start = values.get('start');
+    current.end = values.get('end');
+    current.category = values.get('category');
+    current.recurrence = values.get('recurrence') ? 'weekly' : '';
+    state.editor = current;
+    if (current._new) {
+      requestAction('create', 'occurrence', false, false);
+      return;
+    }
+    if (!current._new && current.recurring) {
+      state.scopeAction = 'update';
+      render();
+      return;
+    }
+    requestAction('update', 'occurrence', false, false);
+  }
+
+  function chooseAction(action) {
+    if (!state.editor || state.busy) return;
+    if (action === 'delete' && !window.confirm('Supprimer cet événement ? Cette action est définitive.')) return;
+    if (state.editor.recurring) {
+      state.scopeAction = action;
+      render();
+    } else {
+      applyScope('occurrence', action);
+    }
+  }
+
+  function applyScope(scope, overrideAction) {
+    var event = state.editor;
+    if (!event) return;
+    var action = overrideAction || state.scopeAction;
+    if (!action) return;
+    if (action === 'delete' && scope === 'series') {
+      requestAction(action, scope, false, false);
+      return;
+    }
+    requestAction(action, scope, false, false);
+  }
+
+  function requestAction(action, scope, confirmDelete, confirmExceptionsStay) {
+    var event = state.editor;
+    if (!event) return;
+    var payload = { action: action, scope: scope };
+    if (event._new && action === 'create') {
+      payload.event = {
+        title: event.title, date: event.date, start: event.start, end: event.end,
+        category: event.category, recurrence: event.recurrence
+      };
+    } else {
+      payload.id = event.recurring && scope === 'occurrence' ? event.seriesId || event.id : event.seriesId || event.id;
+      payload.expectedVersion = scope === 'series' && event.seriesId
+        ? event.parentVersion : event.version;
+      if (event.recurring && scope === 'occurrence') payload.occurrenceDate = event.occurrenceDate;
+      if (action === 'update') payload.event = {
+        title: event.title, date: event.date, start: event.start, end: event.end,
+        category: event.category, recurrence: event.recurrence
+      };
+      if (confirmDelete) payload.confirmDelete = true;
+      if (confirmExceptionsStay) payload.confirmExceptionsStay = true;
+    }
+    state.busy = true;
+    state.error = '';
+    render();
+    post(payload).then(function(data) {
+      state.busy = false;
+      state.editor = null;
+      state.scopeAction = '';
+      return load();
+    }).catch(function(error) {
+      state.busy = false;
+      if (error.data && error.data.confirmationRequired === 'deleteSeries' && action === 'delete') {
+        var count = Number(error.data.exceptionsCount) || 0;
+        var message = 'Supprimer toute la série et ses ' + count
+          + ' exception(s), y compris les occurrences modifiées, annulées, supprimées ou déplacées ?';
+        if (window.confirm(message)) requestAction(action, scope, true, false);
+        else render();
+        return;
+      }
+      if (error.data && error.data.confirmationRequired === 'exceptionsStay' && action === 'update') {
+        var affected = Number(error.data.exceptionsCount) || 0;
+        var explain = 'Le jour de répétition change. ' + affected + ' occurrence(s) modifiée(s) ou annulée(s) resteront à leurs dates propres et ne seront pas déplacées automatiquement. Continuer ?';
+        if (window.confirm(explain)) requestAction(action, scope, false, true);
+        else render();
+        return;
+      }
+      state.error = error.message || 'Opération calendrier impossible.';
+      if (error.status === 503 && /écriture à vérifier|verrou/i.test(state.error)) state.writeBlocked = true;
+      render();
+    });
+  }
+
+  function setView(view) {
+    if (views.indexOf(view) < 0) return;
+    state.view = view;
+    load();
+  }
+
+  function move(direction) {
+    if (state.view === 'Mois') {
+      var parts = state.cursor.split('-').map(Number);
+      var month = new Date(Date.UTC(parts[0], parts[1] - 1 + direction, 1, 12));
+      state.cursor = iso(month);
+    } else {
+      state.cursor = addDays(state.cursor, direction * (state.view === 'Jour' ? 1 : 7));
+    }
+    load();
+  }
+
+  function today() {
+    state.cursor = dakarToday();
+    load();
+  }
+
+  function filter(value) {
+    state.filter = value;
+    render();
+  }
+
+  function slot(event, date) {
+    var rect = event.currentTarget.getBoundingClientRect();
+    newAt(date, Math.min(20, 6 + Math.floor((event.clientY - rect.top) / 48)));
+  }
+
+  function resolve() {
+    if (!state.uncertain || state.role !== 'fondateur') return;
+    if (!window.confirm('Assurez-vous d’avoir vérifié dans la feuille Calendrier les lignes et identifiants indiqués avant de débloquer les écritures.')) return;
+    state.busy = true;
+    render();
+    post({
+      action: 'resolveUncertain',
+      confirmationId: state.uncertain.confirmationId,
+      confirmedSheetReview: true
+    }).then(function() {
+      state.busy = false;
+      state.uncertain = null;
+      state.writeBlocked = false;
+      return load();
+    }).catch(function(error) {
+      state.busy = false;
+      state.error = error.message || 'Déblocage impossible.';
+      render();
+    });
+  }
+
+  function enter() {
+    state.cursor = dakarToday();
+    state.editor = null;
+    state.error = '';
+    load();
+  }
+
+  root.BoanCalendar = {
+    applyScope: applyScope,
+    cancelScope: function() { state.scopeAction = ''; render(); },
+    chooseAction: chooseAction,
+    close: close,
+    enter: enter,
+    filter: filter,
+    load: load,
+    move: move,
+    newAt: newAt,
+    open: open,
+    resolve: resolve,
+    save: save,
+    setView: setView,
+    slot: slot,
+    today: today
+  };
+})(window);
