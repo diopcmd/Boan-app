@@ -81,8 +81,17 @@ async function runCnaasReminderJob() {
   var invalidDates = pending.filter(function(t) {
     return t.ageHours === null;
   });
+  var futureDates = pending.filter(function(t) {
+    return t.ageHours !== null && t.ageHours < 0;
+  });
+  var outOfCycleDates = pending.filter(function(t) {
+    var cycleStart = parseBoanDate(t.cycleDebut);
+    var saleDate = parseBoanDate(t.dateVente);
+    return cycleStart && saleDate && saleDate.getTime() < cycleStart.getTime();
+  });
 
-  if (!overdue.length && !invalidDates.length && !missingIds.length) {
+  if (!overdue.length && !invalidDates.length && !futureDates.length
+    && !outOfCycleDates.length && !missingIds.length) {
     return {
       ok: true,
       sent: false,
@@ -93,10 +102,15 @@ async function runCnaasReminderJob() {
 
   var recipients = resolveNotificationRecipients();
   if (!recipients.length) {
-    if (invalidDates.length || missingIds.length) return {
-      ok: false, sent: false, reason: invalidDates.length ? 'invalid_dates_no_recipients' : 'missing_ids_no_recipients',
+    if (invalidDates.length || futureDates.length || outOfCycleDates.length || missingIds.length) return {
+      ok: false, sent: false,
+      reason: invalidDates.length && !futureDates.length && !outOfCycleDates.length
+        ? 'invalid_dates_no_recipients'
+        : futureDates.length || outOfCycleDates.length
+          ? 'date_anomalies_no_recipients' : 'missing_ids_no_recipients',
       pendingCount: pending.length, overdueCount: overdue.length,
-      invalidDateCount: invalidDates.length, missingIdCount: missingIds.length
+      invalidDateCount: invalidDates.length, futureDateCount: futureDates.length,
+      outOfCycleDateCount: outOfCycleDates.length, missingIdCount: missingIds.length
     };
     return {
       ok: true,
@@ -109,11 +123,15 @@ async function runCnaasReminderJob() {
   }
 
   if (!isSendGridConfigured()) {
-    if (invalidDates.length || missingIds.length) return {
+    if (invalidDates.length || futureDates.length || outOfCycleDates.length || missingIds.length) return {
       ok: false, sent: false,
-      reason: invalidDates.length ? 'invalid_dates_sendgrid_not_configured' : 'missing_ids_sendgrid_not_configured',
+      reason: invalidDates.length && !futureDates.length && !outOfCycleDates.length
+        ? 'invalid_dates_sendgrid_not_configured'
+        : futureDates.length || outOfCycleDates.length
+          ? 'date_anomalies_sendgrid_not_configured' : 'missing_ids_sendgrid_not_configured',
       pendingCount: pending.length, overdueCount: overdue.length,
-      invalidDateCount: invalidDates.length, missingIdCount: missingIds.length
+      invalidDateCount: invalidDates.length, futureDateCount: futureDates.length,
+      outOfCycleDateCount: outOfCycleDates.length, missingIdCount: missingIds.length
     };
     return {
       ok: true,
@@ -126,7 +144,7 @@ async function runCnaasReminderJob() {
     };
   }
 
-  var built = buildOverdueDigest(overdue, pending.length, invalidDates, missingIds);
+  var built = buildOverdueDigest(overdue, pending.length, invalidDates, missingIds, futureDates, outOfCycleDates);
   var sent = await sendSendGridMail({
     to: recipients,
     subject: built.subject,
@@ -142,6 +160,8 @@ async function runCnaasReminderJob() {
       pendingCount: pending.length,
       overdueCount: overdue.length,
       invalidDateCount: invalidDates.length,
+      futureDateCount: futureDates.length,
+      outOfCycleDateCount: outOfCycleDates.length,
       missingIdCount: missingIds.length
     };
   }
@@ -153,8 +173,16 @@ async function runCnaasReminderJob() {
     overdueCount: overdue.length,
     invalidDateCount: invalidDates.length,
     missingIdCount: missingIds.length,
-    warning: invalidDates.length ? 'invalid_pending_dates' : missingIds.length ? 'missing_task_ids' : undefined,
-    warnings: (invalidDates.length ? ['invalid_pending_dates'] : []).concat(missingIds.length ? ['missing_task_ids'] : []),
+    futureDateCount: futureDates.length,
+    outOfCycleDateCount: outOfCycleDates.length,
+    warning: invalidDates.length ? 'invalid_pending_dates'
+      : futureDates.length ? 'future_pending_dates'
+      : outOfCycleDates.length ? 'out_of_cycle_pending_dates'
+      : missingIds.length ? 'missing_task_ids' : undefined,
+    warnings: (invalidDates.length ? ['invalid_pending_dates'] : [])
+      .concat(futureDates.length ? ['future_pending_dates'] : [])
+      .concat(outOfCycleDates.length ? ['out_of_cycle_pending_dates'] : [])
+      .concat(missingIds.length ? ['missing_task_ids'] : []),
     recipients: recipients.length,
     providerStatus: sent.providerStatus || 202
   };
@@ -185,7 +213,7 @@ function parseBoanDate(value) {
   return day ? new Date(day + 'T00:00:00Z') : null;
 }
 
-function buildOverdueDigest(overdue, pendingCount, invalidDates, missingIds) {
+function buildOverdueDigest(overdue, pendingCount, invalidDates, missingIds, futureDates, outOfCycleDates) {
   var list = overdue.slice(0, 25);
   var invalidList = invalidDates.slice(0, 25);
   var missingIdList = missingIds.slice(0, 25);
@@ -226,6 +254,21 @@ function buildOverdueDigest(overdue, pendingCount, invalidDates, missingIds) {
       textLines.push('... +' + (invalidDates.length - invalidList.length) + ' autres éléments');
       invalidRows.push('<li>... +' + esc(String(invalidDates.length - invalidList.length)) + ' autres éléments</li>');
     }
+    var dateAnomalyRows = [];
+    var dateAnomalies = futureDates.concat(outOfCycleDates);
+    if (dateAnomalies.length) {
+      textLines.push('', 'Dates futures ou hors cycle à vérifier : ' + dateAnomalies.length);
+      dateAnomalies.slice(0, 25).forEach(function(t) {
+        var reason = futureDates.indexOf(t) >= 0 ? 'future' : 'hors cycle';
+        textLines.push('- Ligne ' + t.rowIndex + ' | ' + t.id + ' | ' + t.dateVente + ' | ' + reason);
+        dateAnomalyRows.push('<li>Ligne ' + esc(String(t.rowIndex)) + ' — ' + esc(t.id)
+          + ' — ' + esc(t.dateVente) + ' — ' + esc(reason) + '</li>');
+      });
+      if (dateAnomalies.length > 25) {
+        textLines.push('... +' + (dateAnomalies.length - 25) + ' autres éléments');
+        dateAnomalyRows.push('<li>... +' + esc(String(dateAnomalies.length - 25)) + ' autres éléments</li>');
+      }
+    }
   }
   var missingIdRows = [];
   if (missingIds.length) {
@@ -242,6 +285,8 @@ function buildOverdueDigest(overdue, pendingCount, invalidDates, missingIds) {
 
   var subject = '[BOAN] CNAAS - ' + overdue.length + ' vente(s) en retard'
     + (invalidDates.length ? ' - ' + invalidDates.length + ' date(s) à vérifier' : '')
+    + (futureDates.length || outOfCycleDates.length
+      ? ' - ' + (futureDates.length + outOfCycleDates.length) + ' date(s) hors calendrier' : '')
     + (missingIds.length ? ' - ' + missingIds.length + ' ligne(s) sans identifiant' : '');
   var text = textLines.join('\n');
   var html = [
@@ -268,6 +313,10 @@ function buildOverdueDigest(overdue, pendingCount, invalidDates, missingIds) {
     missingIds.length
       ? '<p><strong>Lignes CNAAS à vérifier (identifiant absent) : ' + esc(String(missingIds.length)) + '</strong></p><ul>'
         + missingIdRows.join('') + '</ul>'
+      : '',
+    dateAnomalies.length
+      ? '<p><strong>Dates futures ou hors cycle à vérifier : ' + esc(String(dateAnomalies.length)) + '</strong></p><ul>'
+        + dateAnomalyRows.join('') + '</ul>'
       : ''
   ].join('');
 

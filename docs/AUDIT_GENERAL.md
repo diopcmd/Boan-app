@@ -38,6 +38,8 @@ Une tâche en attente avec une date absente, illisible ou impossible était aupa
 
 Le détail du digest reste limité à 25 ventes en retard ; la correction locale indique maintenant aussi dans sa version HTML combien de ventes supplémentaires consulter dans `Ventes_CNAAS`. Les mêmes premières lignes peuvent revenir chaque jour. Les lignes non vides sans identifiant, auparavant ignorées, sont désormais signalées séparément par numéro de ligne, sans les qualifier de ventes en retard ; les lignes vides sont ignorées. `missingIdCount` et `warnings` décrivent ces anomalies, et l'absence de destinataire ou de service d'envoi entraîne HTTP 500. Aucun service réel n'a été testé.
 
+Les dates futures et les dates antérieures au `cycleDebut` de leur ligne sont désormais signalées séparément (`futureDateCount`, `outOfCycleDateCount`) sans être qualifiées de retard supplémentaire. Les rappels valides continuent d'être envoyés ; une anomalie de calendrier exige une vérification manuelle.
+
 ### A09 — état de la correction publiée
 
 Le commit `2cc10dd` ajoute une file Redis partagée pour les mutations `Config_App`. Les changements de clés distinctes sont fusionnés ; les mutations sur une même clé sont traitées dans l'ordre d'inscription Redis, même si leur saisie est plus ancienne. Cet ordre n'est pas nécessairement celui de réception HTTP, notamment si les appels Redis subissent des délais différents. Après une réponse perdue, une reprise est confirmée sans réécriture si la valeur est déjà présente. Les validations de transition et la relecture restent exigées. Les copies `Config_Cycle` ciblées utilisent les valeurs canoniques confirmées. La RGA ne modifie que le classeur Fondateur ; les copies Fondateur/Gérant ne sont pas atomiques.

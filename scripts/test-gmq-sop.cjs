@@ -3740,6 +3740,19 @@ async function checkCronQuerySecretRejected() {
   assert.equal(status,200);
   assert.equal(body.job.overdueCount,1,'Valid ISO leap days remain supported');
   assert.equal(body.job.invalidDateCount,0);
+  const futureDay=new Date(Date.now()+48*3600000);
+  const futureDate=String(futureDay.getUTCDate()).padStart(2,'0')+'/'+String(futureDay.getUTCMonth()+1).padStart(2,'0')+'/'+futureDay.getUTCFullYear();
+  context.readSheetRows=async()=>[
+    [futureDate,'SIM-FUTURE','','',100,'PENDING','','',futureDate],
+    ['2020-02-29','SIM-OLD','','',100,'PENDING','','','2021-01-01']
+  ];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.futureDateCount,1,'Future pending dates require verification');
+  assert.equal(body.job.outOfCycleDateCount,1,'Dates before their declared cycle require verification');
+  assert.deepEqual(JSON.parse(JSON.stringify(body.job.warnings)),
+    ['future_pending_dates','out_of_cycle_pending_dates']);
+  assert.match(digest.text,/Dates futures ou hors cycle à vérifier : 2/);
   context.readSheetRows=async()=>Array.from({length:26},(_,index)=>
     ['01/01/2020','SIM-'+String(index).padStart(2,'0'),'','',100,'PENDING']);
   await context.cronHandler(authorized,response);
