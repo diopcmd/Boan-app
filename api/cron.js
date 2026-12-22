@@ -255,7 +255,7 @@ function buildOverdueDigest(overdue, pendingCount, invalidDates, missingIds, fut
       invalidRows.push('<li>... +' + esc(String(invalidDates.length - invalidList.length)) + ' autres éléments</li>');
     }
     var dateAnomalyRows = [];
-    var dateAnomalies = futureDates.concat(outOfCycleDates);
+    var dateAnomalies = mergeTasksByRow(futureDates, outOfCycleDates);
     if (dateAnomalies.length) {
       textLines.push('', 'Dates futures ou hors cycle à vérifier : ' + dateAnomalies.length);
       dateAnomalies.slice(0, 25).forEach(function(t) {
@@ -321,6 +321,16 @@ function buildOverdueDigest(overdue, pendingCount, invalidDates, missingIds, fut
   ].join('');
 
   return { subject: subject, text: text, html: html };
+}
+
+function mergeTasksByRow() {
+  var byRow = new Map();
+  Array.prototype.slice.call(arguments).forEach(function(list) {
+    (list || []).forEach(function(task) {
+      if (!byRow.has(task.rowIndex)) byRow.set(task.rowIndex, task);
+    });
+  });
+  return Array.from(byRow.values());
 }
 
 async function readSheetRows(sid, range, token) {
