@@ -33,7 +33,8 @@ async function main() {
   cycles.F[0]=cycles.G[0]='2026-10-01';cycles.F[18]=cycles.G[18]='1';
   let writes=0,configWrites=0,loseNextResponse=false,loseNextConfigResponse=false,tamperNextConfigWrite=false,lastConfigRanges=[],
     holdNextClear=false,clearStartedResolve=null,clearGatePromise=null,holdNextConfigWrite=false,
-    configWriteStartedResolve=null,configWriteGatePromise=null,waitForConfigQueueWait=false,configQueueWaitResolve=null;
+    configWriteStartedResolve=null,configWriteGatePromise=null,waitForConfigQueueWait=false,configQueueWaitResolve=null,
+    redisUnavailable=false;
   const source=fs.readFileSync(path.join(__dirname,'..','api','sheets.js'),'utf8')
     .replace(/^import .*;\r?\n/gm,'').replace('export default async function handler','async function handler');
   const context=vm.createContext({
@@ -47,6 +48,7 @@ async function main() {
     fetch:async(url,request={})=>{
       if (String(url).includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'fixture-token',expires_in:3600})};
       if (String(url).includes('redis.example.invalid')) {
+        if (redisUnavailable) throw new Error('simulated Redis outage');
         const command=JSON.parse(request.body),name=command[0],key=command[1];
         let result=null;
         if (name==='SET') {
@@ -233,6 +235,12 @@ async function main() {
   sheets.F.Config_App=configBefore.map(row=>row.slice());
   const syncBody={action:'syncConfigApp',range:'Config_App!A:B',values:[['known','"new"']],
     expectedConfigApp:configBefore,baselineConfigApp:configBefore,baselineLocalConfigApp:[['known','"old"']]};
+  redisUnavailable=true;
+  assert.equal((await callAction('fondateur',{action:'read',range:'Config_App!A:B'})).status,200,
+    'Reading Config_App must remain available when Redis is down');
+  assert.equal((await callAction('fondateur',syncBody)).status,503,
+    'Configuration mutations still fail closed when Redis is down');
+  redisUnavailable=false;
   assert.equal((await callAction('gerant',syncBody)).status,403);
   const firstConfigResult=await callAction('fondateur',syncBody);
   assert.equal(firstConfigResult.status,200,JSON.stringify(firstConfigResult.body));

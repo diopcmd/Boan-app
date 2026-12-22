@@ -3367,9 +3367,13 @@ async function checkNotificationRoleGuard() {
   const sales=[
     ['16/12/2026','SIM-B01','Bovin','300','1000','300000','Acheteur vérifié','','CASH','DIRECT',''],
     ['17/12/2026','SIM-B02','Bovin','280','900','252000','Second acheteur','','CASH','DIRECT',''],
-    ['18/12/2026','SIM-B03','Bovin','260','800','208000','Troisième acheteur','','CASH','DIRECT','']
+    ['18/12/2026','SIM-B03','Bovin','260','800','208000','Troisième acheteur','','CASH','DIRECT',''],
+    ['19/12/2026','SIM-B04','Bovin','260','800','208000','Quatrième acheteur','','CASH','DIRECT',''],
+    ['20/12/2026','SIM-B05','Bovin','260','800','208000','Cinquième acheteur','','CASH','DIRECT',''],
+    ['30/09/2026','OLD-B01','Bovin','260','800','208000','Ancien acheteur','','CASH','DIRECT','']
   ];
-  const redis=new Map(),sent=[];
+  const redis=new Map(),expires=new Map(),sent=[];
+  let now=0;
   let sendBehavior='success';
   const source=notifyApi.replace(/^import .*;\r?\n/gm,'')
     .replace(/import \{[\s\S]*?\} from '\.\/\_notify\.js';\r?\n/,'')
@@ -3396,16 +3400,27 @@ async function checkNotificationRoleGuard() {
       }
       if (url.indexOf('redis.example.invalid')>=0) {
         const command=JSON.parse(options.body),key=command[1];
+        const expireKey=target=>{
+          if (expires.has(target)&&expires.get(target)<=now) {redis.delete(target);expires.delete(target);}
+        };
         if (command[0]==='SET') {
+          expireKey(key);
           if (command.indexOf('NX')>=0&&redis.has(key)) return {ok:true,json:async()=>({result:null})};
-          redis.set(key,command[2]);return {ok:true,json:async()=>({result:'OK'})};
+          redis.set(key,command[2]);
+          const index=command.indexOf('EX');
+          if (index>=0) expires.set(key,now+Number(command[index+1])*1000);
+          else expires.delete(key);
+          return {ok:true,json:async()=>({result:'OK'})};
         }
-        if (command[0]==='GET') return {ok:true,json:async()=>({result:redis.get(key)||null})};
+        if (command[0]==='GET') {expireKey(key);return {ok:true,json:async()=>({result:redis.get(key)||null})};}
         if (command[0]==='EVAL') {
-          const target=command[3],matches=redis.get(target)===command[4];
+          const target=command[3];
+          expireKey(target);
+          const matches=redis.get(target)===command[4];
           if (matches) {
             if (command[1].indexOf("'DEL'")>=0) redis.delete(target);
             else redis.set(target,command[5]);
+            expires.delete(target);
           }
           return {ok:true,json:async()=>({result:matches?1:0})};
         }
@@ -3417,7 +3432,9 @@ async function checkNotificationRoleGuard() {
     sendSendGridMail:async(message)=>{
       sent.push(message);
       const behavior=sendBehavior;sendBehavior='success';
-      if (behavior==='failure') return {ok:false};
+      if (behavior==='failure') return {ok:false,providerStatus:400};
+      if (behavior==='server-error') return {ok:false,providerStatus:500};
+      if (behavior==='timeout') return {ok:false,providerStatus:408};
       if (behavior==='uncertain') throw new Error('Simulated timeout');
       return {ok:true,providerStatus:202};
     }
@@ -3453,6 +3470,8 @@ async function checkNotificationRoleGuard() {
     'A sale date must match the verified Sheets row');
   assert.equal((await call('fondateur','vente_bete',{cycleNumber:2})).status,409,
     'A notification cannot claim a different cycle');
+  assert.equal((await call('fondateur','vente_bete',{id:'OLD-B01',dateVente:'30/09/2026'})).status,409,
+    'A historical sale cannot be attributed to the current cycle');
   sendBehavior='failure';
   assert.equal((await call('fondateur','vente_bete',{id:'SIM-B02',dateVente:'17/12/2026'})).status,502,
     'A confirmed provider rejection remains an error');
@@ -3463,6 +3482,18 @@ async function checkNotificationRoleGuard() {
     'An uncertain provider result is not reported as success');
   assert.equal((await call('fondateur','vente_bete',{id:'SIM-B03',dateVente:'18/12/2026'})).status,409,
     'An uncertain provider result stays reserved to prevent a duplicate send');
+  now+=601000;
+  assert.equal((await call('fondateur','vente_bete',{id:'SIM-B03',dateVente:'18/12/2026'})).status,409,
+    'Uncertain delivery remains blocked after the former ten-minute reservation TTL');
+  sendBehavior='server-error';
+  assert.equal((await call('fondateur','vente_bete',{id:'SIM-B04',dateVente:'19/12/2026'})).status,502,
+    'A provider server error is reported as an uncertain delivery');
+  assert.equal((await call('fondateur','vente_bete',{id:'SIM-B04',dateVente:'19/12/2026'})).status,409,
+    'A provider server error cannot trigger an automatic duplicate send');
+  sendBehavior='timeout';
+  assert.equal((await call('fondateur','vente_bete',{id:'SIM-B05',dateVente:'20/12/2026'})).status,502);
+  assert.equal((await call('fondateur','vente_bete',{id:'SIM-B05',dateVente:'20/12/2026'})).status,409,
+    'An HTTP 408 remains reserved because delivery is uncertain');
   assert.equal((await call('fondateur','arbitrary_event')).status,403,'Unknown events are denied');
 }
 

@@ -21,9 +21,9 @@ Ce runbook permet de:
   - sur une vente, envoie `eventType=vente_bete` a `/api/notify-immediate`.
 - API immediate: `api/notify-immediate.js`
   - exige `X-Session-Token` valide;
-  - construit le message CNAAS;
+  - vérifie la vente et le cycle courant dans le classeur Fondateur et construit le message depuis la vente enregistrée;
   - limite `vente_bete` aux sessions Fondateur/Commerciale;
-  - envoie via SendGrid (ou simulation si non configure).
+  - réserve une clé Redis par cycle, date et identifiant avant envoi SendGrid (ou simulation si non configuré).
 - API cron: `api/cron.js`
   - exige `CRON_SECRET` dans `Authorization: Bearer` ou `X-Cron-Secret`; aucune query string n’est acceptée.
   - lit `Ventes_CNAAS` et relance si age >= 24h et statut != DONE.
@@ -51,13 +51,14 @@ Obligatoires pour cron securise:
 Optionnel pour les previews Vercel:
 - `ALLOWED_ORIGINS` : origines exactes séparées par des virgules; ne pas autoriser `*.vercel.app`.
 
-Obligatoires pour lecture Google Sheets (job cron):
+Obligatoires pour lecture Google Sheets (cron et notification immédiate):
 - `SA_PRIVATE_KEY`
 - `SA_CLIENT_EMAIL`
 - `SID_FONDATEUR`
 
 Obligatoires pour endpoint immediate (auth session):
 - `SESSION_SECRET` (32+ caracteres)
+- `UPSTASH_REDIS_REST_URL` et `UPSTASH_REDIS_REST_TOKEN`, ou les deux variables `KV_REST_API_URL` et `KV_REST_API_TOKEN` pour la déduplication.
 
 ---
 
@@ -101,7 +102,10 @@ Attendu: apres une vraie vente en session authentifiee, `notify-immediate` repon
 3. Verifier la reponse reseau de `/api/notify-immediate`:
 - `ok:true`
 - `simulated:true` possible si SendGrid non configure
+- `duplicate:true` si un envoi précédent a déjà été confirmé
 - sinon `providerStatus` present (202 attendu)
+
+Une réservation en cours ou un résultat d'envoi incertain reste enregistré sans expiration afin d'éviter un renvoi automatique. Un arrêt du processus peut aussi laisser une réservation alors qu'aucun message n'a été envoyé. Vérifier la vente et les journaux SendGrid avant toute intervention manuelle ; ne pas effacer l'état Redis ni relancer à l'aveugle. Un rejet explicite HTTP 4xx de SendGrid, sauf 408, libère la réservation ; une erreur réseau, un HTTP 408 ou 5xx exige une vérification. Les réservations créées par l'ancienne version avec un délai de dix minutes peuvent encore expirer.
 
 ### Etape C - flux metier RGA
 

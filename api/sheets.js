@@ -370,6 +370,7 @@ function cycleConfigUpdates(action,range,values,data) {
 
 function isConfigAppMutation(action,range,data) {
   if (action==='syncConfigApp'||action==='updateObjectives') return true;
+  if (['append','write','clear','batchUpdateValues'].indexOf(action)<0) return false;
   const updates=action==='batchUpdateValues'?(data||[]):[{range:range}];
   return updates.some(function(update){
     return update&&typeof update.range==='string'&&update.range.split('!')[0]==='Config_App';

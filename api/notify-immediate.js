@@ -92,12 +92,13 @@ export default async function handler(req, res) {
     };
     var notificationStore,reservation;
     try {
+      var directConfig=process.env.UPSTASH_REDIS_REST_URL||process.env.UPSTASH_REDIS_REST_TOKEN;
       notificationStore=createIdempotencyStore({
-        url:process.env.UPSTASH_REDIS_REST_URL||process.env.KV_REST_API_URL,
-        token:process.env.UPSTASH_REDIS_REST_TOKEN||process.env.KV_REST_API_TOKEN,
+        url:directConfig?process.env.UPSTASH_REDIS_REST_URL:process.env.KV_REST_API_URL,
+        token:directConfig?process.env.UPSTASH_REDIS_REST_TOKEN:process.env.KV_REST_API_TOKEN,
         fetch:fetch
       });
-      reservation=await notificationStore.reserve(notificationKey,notificationRecord,600);
+      reservation=await notificationStore.reserve(notificationKey,notificationRecord,0);
     } catch (error) {
       console.error('[notify] réservation anti-doublon indisponible',error);
       return res.status(503).json({ok:false,error:'Protection anti-doublon indisponible; notification non envoyée'});
@@ -123,6 +124,11 @@ export default async function handler(req, res) {
     }
 
     if (!sendRes.ok) {
+      var rejected=sendRes.skipped||(Number.isInteger(sendRes.providerStatus)
+        &&sendRes.providerStatus>=400&&sendRes.providerStatus<500&&sendRes.providerStatus!==408);
+      if (!rejected) {
+        return res.status(502).json({ok:false,error:'Résultat SendGrid incertain; notification à vérifier avant reprise'});
+      }
       try {
         if (!await notificationStore.release(notificationKey,reservation.value)) {
           return res.status(503).json({ok:false,error:'Échec SendGrid; état anti-doublon à vérifier'});
@@ -172,7 +178,7 @@ async function readVerifiedSale(payload) {
   var cycle=cycleRows[0]||[];
   var currentCycleStart=projectionModule.normalizeSheetDay(cycle[0]);
   var currentCycleNumber=Number(cycle[18]||1);
-  if (cycleDebut!==currentCycleStart||cycleNumber!==currentCycleNumber) return null;
+  if (cycleDebut!==currentCycleStart||cycleNumber!==currentCycleNumber||dateKey<cycleDebut) return null;
 
   var row=sales.find(function(candidate){
     return String(candidate[1]||'').trim()===id
