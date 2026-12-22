@@ -4,6 +4,10 @@
 
 Ce document conserve le rapport initial du 21 décembre et ajoute ci-dessous l'état des travaux. **La section de suivi fait foi pour l'état actuel ; les constats et numéros de ligne du rapport initial décrivent le code audité à `77c0a94`, pas nécessairement le code actuel.** L'audit de production et les validations métier, vétérinaire et terrain restent à faire.
 
+### Point de pause — 22 décembre 2026
+
+L'audit est mis en pause après les corrections locales T01, T02 et T19, publiées dans `49de6b4`. La dernière action ouverte à reprendre côté code est **T20** : définir avec la direction une procédure de vérification et de reprise des pesées/soins incertains avant d'autoriser une nouvelle saisie. Les décisions T03, T05, T14–T16 et T18, ainsi que les validations externes T04, T06–T13 et T17, restent listées ci-dessous ; aucune validation de production ou de terrain n'est présumée.
+
 ## Plan de travail — propositions restant à faire
 
 **Comment l'utiliser :** chaque case ci-dessous représente un résultat encore à obtenir. On traite une action à la fois, on teste, puis on met à jour son état et sa preuve dans ce document. Une correction poussée n'est pas une validation du déploiement ou du terrain. Les numéros T01–T20 sont des propositions de travail ; A01–A15 sont les constats d'origine.
