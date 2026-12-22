@@ -25,7 +25,7 @@
 - Chaque réponse est d'abord enregistrée localement et affichée sans attendre une lecture réseau ; l'envoi et la vérification du journal continuent en arrière-plan. Une réponse en attente ne doit pas être présentée comme confirmée.
 - Les descriptions d'incident quotidiennes et hebdomadaires sont aussi conservées à la frappe sur le téléphone, avant « Continuer ». Le brouillon dépend du classeur, du cycle, du jour et du contexte de l'incident ; il ne valide ni ne transmet le signalement. Une erreur de stockage est affichée pendant la saisie. Après validation locale, le brouillon intermédiaire est supprimé ; une suppression impossible est signalée. Effacer les données du navigateur fait perdre les brouillons locaux.
 - Dans le formulaire classique, le brouillon est local au rôle, au classeur Fondateur et à l'identité complète du cycle. Il est supprimé lorsque la saisie est confirmée ou conservée dans la file locale ; cela ne prouve pas l'envoi aux deux classeurs. Les anciens brouillons restent conservés mais ne sont pas restaurés automatiquement, faute de pouvoir vérifier leur classeur et leur numéro de cycle. Les erreurs de stockage sont affichées.
-- Une file d'écritures locales illisible ou invalide bloque son ajout et sa suppression au lieu d'être écrasée. Si une écriture est confirmée par Sheets mais que sa suppression locale échoue, elle reste à vérifier. La correction locale distingue aussi une file absente d'une lecture générale impossible.
+- Une file d'écritures locales illisible ou invalide bloque son ajout et sa suppression au lieu d'être écrasée. Si une écriture est confirmée par Sheets mais que sa suppression locale échoue, elle reste à vérifier. Une file absente est distincte d'une lecture impossible. Pour une pesée ou un soin guidé incertain, un marqueur dans le brouillon empêche la ressaisie après réouverture ; il reste bloqué jusqu'à vérification par la direction. Si ce marqueur ne peut pas être enregistré, garder la page ouverte.
 - Le zoom du navigateur n'est pas désactivé. Les gestes à plusieurs doigts et les déplacements lorsque la page est agrandie ne déclenchent pas le changement d'onglet par balayage. La lisibilité à 200 %, le focus et les annonces restent à vérifier sur téléphone et avec les technologies d'assistance.
 - La fin du parcours exige des sources de pesées et de soins confirmées, même si le téléphone indique être en ligne. Si elles sont indisponibles, le message distingue cet état d'une absence de réseau et propose de relancer leur lecture ; il ne demande pas à tort de vérifier les réponses. Les pesées restent dues selon la fréquence du cycle choisie par le Fondateur.
 - Une panne d'une feuille sans rapport, comme le stock, ne bloque plus ces échéances lorsque la configuration, le troupeau, les pesées et les soins nécessaires ont été lus depuis le classeur Fondateur. Les écritures pertinentes en attente ou les lectures requises non confirmées restent bloquantes. La feuille `Pesees_Suivi` encore inexistante est considérée vide uniquement lorsque Google confirme son absence ; les autres erreurs restent des échecs.
@@ -198,12 +198,6 @@
 - SOP Véto et Contact vétérinaire modifiés avec les fonctions UI, mais leurs transports Sheets ont été neutralisés. Le pont Contact vers `CYCLE.veterinaire` est vérifié.
 - Action CNAAS : marquer une tâche fictive `DONE`, agent et heure renseignés, bannière d'action immédiate retirée après résolution de la promesse. Mise à jour Sheet interceptée ; aucun appel/téléphone réel.
 - Pas de certification des autorisations Google ni d'ergonomie mobile réelle.
-
-## Google Sheets Fondateur — lecture réelle, sans écriture
-
-- Depuis la session de production du Fondateur, `Config_Cycle`, `Config_App`, `Historique_Cycles` et toutes les plages opérationnelles visées par l'initialisation ont répondu en lecture. Aucun contenu opérationnel n'est recopié dans cette documentation.
-- `Contacts_Refs` et `Ventes_CNAAS` renvoyaient `Feuille non autorisée` : les deux onglets manquaient de `KNOWN_SHEETS` dans `api/sheets.js`. Correctif local : ajout à l'allowlist, écriture RGA de contacts/CNAAS et création de tâches CNAAS par Commerciale. Ce correctif n'est pas encore déployé.
-- Aucune écriture, aucun effacement et aucune initialisation n'ont été faits en production. La validation réelle de la séquence complète reste à effectuer sur une copie des classeurs et un déploiement de test isolé.
 
 ## Source commune multi-appareils — 27 Octobre 2026
 
@@ -524,8 +518,11 @@ peut être enregistré, l'application demande de garder la page ouverte ; une fe
 alors perdre ce signalement. Les files indépendantes du parcours et des
 signalements de décès gardent leur propre mécanisme de synchronisation. Ne pas effacer le
 stockage du téléphone pour supprimer l'alerte : il peut contenir des saisies non transmises.
-La reprise après rétablissement du stockage et les cas d'erreur sont simulés localement ;
-ils ne constituent pas une validation sur appareil réel.
+Le marqueur incertain bloque aussi l'enregistrement guidé suivant tant qu'il n'est pas
+résolu ; l'interface n'offre pas encore de procédure de résolution. Une ligne qui semble
+identique ne prouve pas qu'il s'agit de la même opération, car l'identifiant d'envoi n'est
+pas stocké dans cette ligne. La reprise après rétablissement du stockage et les cas d'erreur
+sont simulés localement ; ils ne constituent pas une validation sur appareil réel.
 
 ### Erreurs silencieuses — cas à connaître
 
