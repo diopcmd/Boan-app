@@ -127,6 +127,29 @@ async function checkCommercialRouting() {
     if (role==='gerant') assert.deepEqual(JSON.parse(JSON.stringify(result.body.values)),[['14/12/2026','SIM-A'],['15/12/2026','SIM-B']]);
   }
   const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+  const notice=vm.createContext({
+    S:{user:'fondateur',sub:'test',fm:{}},LIVE:{},_initMarketFormDates(){},
+    _nowDakar:()=>({year:2026,month:4,day:1}),msgHtml:()=> ''
+  });
+  for (const name of ['_escHtml','_commercialHistoryNotice','viewLiv','viewMarche'])
+    installFunction(notice,html,name);
+  const sharedError='Classeur Fondateur non configuré';
+  notice.LIVE._salesError=sharedError;
+  notice.LIVE._alimError=sharedError;
+  for (const [tab,render] of [['test',notice.viewLiv],['prix',notice.viewMarche]]) {
+    notice.S.sub=tab;
+    const output=render();
+    assert.equal((output.match(/commercial-history-notice/g)||[]).length,1,'One notice per view');
+    assert.match(output,/Ventes et prix des aliments non confirmés/);
+    assert.equal(output.split(sharedError).length-1,1,'A shared cause is shown only once');
+    assert.match(output,/<details class="commercial-history-notice"><summary>/,'Details start collapsed');
+  }
+  const different=notice._commercialHistoryNotice('Panne <ventes>','Panne aliments');
+  assert.match(different,/Ventes : Panne &lt;ventes&gt;/);
+  assert.match(different,/Prix des aliments : Panne aliments/);
+  assert.match(notice._commercialHistoryNotice('Panne ventes',''),/Ventes non confirmées/);
+  assert.match(notice._commercialHistoryNotice('','Panne aliments'),/Prix des aliments non confirmés/);
+  assert.equal(notice._commercialHistoryNotice('',''),'','The notice clears after recovery');
   const loadingErrors=[];
   const loading=vm.createContext({
     SID:{fondateur:'F',commerciale:'C',gerant:'G',rga:'R'},S:{user:'fondateur'},

@@ -56,6 +56,9 @@ input,textarea,select,button,a{touch-action:manipulation}
 .al-g{background:#1a2e1a;border:1px solid #2d6a2d;border-left:3px solid #4caf50;color:#88cc88}
 .al-o{background:#2e2010;border:1px solid #8a5a00;border-left:3px solid #ff9800;color:#ff9800}
 .al-r{background:#2e1010;border:1px solid #8a0000;border-left:3px solid #f44336;color:#ff7070}
+.commercial-history-notice{margin:0 0 12px;padding:8px 10px;border:1px solid #554b2c;border-radius:8px;background:#262518;color:#e3d19e;font-size:12px}
+.commercial-history-notice summary{cursor:pointer;line-height:1.4}
+.commercial-history-notice p{margin:7px 0 0;color:#cbbd96;font-size:11px;overflow-wrap:anywhere}
 .manager-report{background:#142714;border:1px solid #2a4a2a;border-radius:10px;margin-bottom:8px;color:#dce9dc}
 .manager-report>summary{cursor:pointer;padding:12px 14px;font-weight:700;min-height:44px}
 .manager-report-body{padding:0 14px 12px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
@@ -379,6 +382,8 @@ body.light .lcard{background:#fff;border-color:#c8dcc8}
 body.light .al-g{background:#e8f5e8;border-color:#2d6a2d;color:#1a4a1a}
 body.light .al-o{background:#fff8ee;border-color:#c87800;color:#7a4800}
 body.light .al-r{background:#fff0f0;border-color:#c84040;color:#8b0000}
+body.light .commercial-history-notice{background:#faf7ec;border-color:#d8c99e;color:#665321}
+body.light .commercial-history-notice p{color:#665b40}
 body.light .sb{background:#f8faf8;border-color:#c8dcc8;color:#1a2e1a}
 body.light .sb-head,body.light .sb-tabs,body.light .sb-foot{border-color:#c8dcc8}
 body.light .sb-head *{color:#1a2e1a}
@@ -6422,6 +6427,17 @@ function _readCommercialHistory(range) {
       ? {rows:result.values||[],confirmed:true,error:''}
       : {rows:null,confirmed:false,error:result&&result.error||'Historique commercial indisponible'};
   }).catch(function(error){return {rows:null,confirmed:false,error:error.message||'Historique commercial indisponible'};});
+}
+function _commercialHistoryNotice(salesError, feedError) {
+  if (!salesError && !feedError) return '';
+  var affected = salesError && feedError ? 'Ventes et prix des aliments non confirmés'
+    : salesError ? 'Ventes non confirmées' : 'Prix des aliments non confirmés';
+  var details = salesError && feedError && salesError === feedError
+    ? '<p>' + _escHtml(salesError) + '</p>'
+    : (salesError ? '<p>Ventes : ' + _escHtml(salesError) + '</p>' : '')
+      + (feedError ? '<p>Prix des aliments : ' + _escHtml(feedError) + '</p>' : '');
+  return '<details class="commercial-history-notice"><summary>' + affected
+    + ' · Détails</summary>' + details + '</details>';
 }
 function _readSharedRows(range, mirrors) {
   var source = SID.fondateur;
@@ -16509,8 +16525,7 @@ function viewLiv(){
     }
   }
   return '<div class="cnt"><div class="subtabs">'+stabs+'</div>'
-    +(LIVE._salesError?'<div class="al al-o">'+_escHtml(LIVE._salesError)+' — ventes non confirmées</div>':'')
-    +(LIVE._alimError?'<div class="al al-o">'+_escHtml(LIVE._alimError)+' — prix enregistrés localement à vérifier</div>':'')
+    +_commercialHistoryNotice(LIVE._salesError,LIVE._alimError)
     +view+'</div>';
 }
 
@@ -17581,8 +17596,7 @@ function viewMarche(){
       + '</div>';
   }
   return '<div class="cnt"><div class="subtabs">'+stabs+'</div>'
-    +(LIVE._salesError?'<div class="al al-o">'+_escHtml(LIVE._salesError)+' — ventes non confirmées</div>':'')
-    +(LIVE._alimError?'<div class="al al-o">'+_escHtml(LIVE._alimError)+' — prix enregistrés localement à vérifier</div>':'')
+    +_commercialHistoryNotice(LIVE._salesError,LIVE._alimError)
     +view+'</div>';
 }
 
