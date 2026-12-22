@@ -899,6 +899,33 @@ function parseISO(iso) { if(!iso) return null; var p=iso.split('-'); return new 
 // LocalStorage helpers
 function lsGet(k) { try { return JSON.parse(localStorage.getItem('boanr_'+k)); } catch(e) { return null; } }
 function lsSet(k,v) { try { localStorage.setItem('boanr_'+k, JSON.stringify(v)); return true; } catch(e) { if(e && e.name==='QuotaExceededError'){ console.warn('[BOAN] localStorage plein — données non sauvées localement'); S._lsQuotaError = true; } return false; } }
+function _incidentDraftKey() {
+  return 'incident_draft_'+String(S&&S.user||'unknown')+'_'+String(CYCLE&&CYCLE.dateDebut||'unknown');
+}
+function _saveIncidentDraft() {
+  if (!S || !S.fin) return;
+  lsSet(_incidentDraftKey(), {
+    date:String(S.fin.date||''), id:String(S.fin.id||''), type:String(S.fin.type||''),
+    grav:String(S.fin.grav||''), desc:String(S.fin.desc||''), act:String(S.fin.act||''),
+    clos:String(S.fin.clos||'')
+  });
+}
+function _clearIncidentDraft() {
+  try { localStorage.removeItem('boanr_'+_incidentDraftKey()); } catch(e) {}
+}
+function _restoreIncidentDraft() {
+  if (!S || !S.fin || S.fin.desc || S.fin.act) return;
+  var draft=lsGet(_incidentDraftKey());
+  if (!draft || typeof draft!=='object') return;
+  Object.keys(draft).forEach(function(key) {
+    if (Object.prototype.hasOwnProperty.call(S.fin,key)) S.fin[key]=draft[key];
+  });
+}
+function _incidentDraftInput(field,value) {
+  if (!S || !S.fin || ['date','type','grav','desc','act','clos'].indexOf(field)<0) return;
+  S.fin[field]=String(value||'');
+  _saveIncidentDraft();
+}
 
 // Cycle config (from localStorage)
 var CYCLE = lsGet('cycle') || {
@@ -7798,7 +7825,7 @@ function _submitActual(type) {
       if(type==='fiche') S.fi={date:td,nb:'',nourris:'',eau:'',enclos:'',incident:''};
       if(type==='sop')   S.fs={date:td,des:'',stk:'',san:'',sopStep:-1};
       if(type==='stock') S.fst={date:td,mvts:[],stockInput:'',stockKg:'',rat:''};
-      if(type==='inc')   S.fin={date:td,id:'',type:'',grav:'1',desc:'',act:'',clos:''};
+      if(type==='inc')   { _clearIncidentDraft(); S.fin={date:td,id:'',type:'',grav:'1',desc:'',act:'',clos:''}; }
       if(type==='pesee') S.fp={date:td,id:'',race:'',raceCustom:'',poids:'',prev:'',datePrev:'',_autoFilled:false,_autoFilledId:''};
       if(type==='pesee') { S._sopCtx = null; }
       if(type==='sante') S.fsa={date:td,id:'',sym:'',tra:'',cout:'',res:'',dec:'',bcs:'',muq:'',sopLabel:'',sopId:''};
@@ -14133,17 +14160,18 @@ function viewSaisie(){
             +(S.user==='fondateur'?_feedPlanEditorHtml():'')
           +(FEED_PLAN_EDITOR.open?'':'<button '+(S.sending?'disabled':'')+' onclick="doSubmit(\'stock\')">Enregistrer</button>'+msgHtml())+'</div>'
   } else if(S.sub==='inc'){
+    _restoreIncidentDraft();
     var f=S.fin; if(!f.date)f.date=td;
     var prog=formProgress(countFilled([f.date,f.type]),2);
     var _incCount=(function(){ var t=today(); return HISTORY.filter(function(h){return h.type==='inc'&&h.date===t;}).length; })();
     form='<div class="card">'+prog
       +(_incCount>0?'<div class="al al-o" style="margin-bottom:8px">'+_incCount+' incident(s) saisi(s) aujourd\'hui — vous pouvez en ajouter un autre</div>':'')
       +'<div class="frow">'
-      +fl('Date','<input type="date" value="'+f.date+'" oninput="S.fin.date=this.value">',f.date)
+      +fl('Date','<input type="date" value="'+f.date+'" oninput="_incidentDraftInput(\'date\',this.value)">',f.date)
       +beteDropdown(f.id, 'S.fin.id', '', [])
       +'<div style="font-size:10px;color:#88aa88;margin-top:-10px;margin-bottom:4px">Optionnel — laisser vide si non lié à une bête</div>'
       +'</div>'
-      +fl('Type incident *','<input placeholder=" " value="'+f.type+'" oninput="S.fin.type=this.value">',f.type)
+      +fl('Type incident *','<input placeholder=" " value="'+f.type+'" oninput="_incidentDraftInput(\'type\',this.value)">',f.type)
       +'<div class="fg"><label>Gravité</label><div class="rg">'
       +'<div class="rb '+(f.grav==='1'?'on':'')+'" onclick="S.fin.grav=\'1\';r()">1 Mineur</div>'
       +'<div class="rb '+(f.grav==='2'?'on':'')+'" onclick="S.fin.grav=\'2\';r()">2 Important</div>'
@@ -14151,8 +14179,8 @@ function viewSaisie(){
       +'</div></div>'
       +(f.grav==='3'?'<div class="al al-r">URGENCE — Appeler la direction immediatement</div>':'')
       +(f.grav==='2'?'<div class="al al-o">Important — Prévenir la direction aujourd\'hui</div>':'')
-      +fl('Description *','<textarea rows="2" placeholder=" " oninput="S.fin.desc=this.value">'+f.desc+'</textarea>',f.desc)
-      +fl('Action effectuée','<textarea rows="2" placeholder=" " oninput="S.fin.act=this.value">'+f.act+'</textarea>',f.act)
+      +fl('Description *','<textarea rows="2" placeholder=" " oninput="_incidentDraftInput(\'desc\',this.value)">'+f.desc+'</textarea>',f.desc)
+      +fl('Action effectuée','<textarea rows="2" placeholder=" " oninput="_incidentDraftInput(\'act\',this.value)">'+f.act+'</textarea>',f.act)
       +'<div class="fg"><label>Clôturée ?</label>'+yn(f.clos,'clos','fin')+'</div>'
       +'<button '+(S.sending?'disabled':'')+' onclick="doSubmit(\'inc\')">Enregistrer</button>'+msgHtml()+'</div>'
       +(LIVE.loaded ? (function(){
