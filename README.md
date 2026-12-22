@@ -32,7 +32,7 @@ Quand la Direction sélectionne la vue RGA ou Commerciale, les actions du calend
 
 Les formulaires de création et de détail s’ouvrent au premier plan dans une fenêtre modale, fermable avec Échap ou en cliquant à l’extérieur. Les heures sont saisies au format 24 h, en heure de Dakar. Un rafraîchissement interne de l’application conserve le calendrier et la saisie en cours ; un rechargement complet de la page ne conserve pas le brouillon. Une réponse tardive d’une période précédente ne remplace pas la période sélectionnée.
 
-Sur téléphone, la vue mensuelle tient sur la largeur de l’écran ; les points indiquent les jours occupés et la liste sous la grille permet d’ouvrir les événements affichés. Les vues hebdomadaires restent défilables horizontalement.
+Sur téléphone, les vues mensuelle et hebdomadaires tiennent sur la largeur de l’écran. Les points et les blocs colorés signalent les événements ; la liste sous la grille en affiche les détails et permet de les ouvrir.
 
 Les événements peuvent inviter la Direction, la RGA ou la Commerciale (le Gérant n’a pas accès au calendrier). Les invités répondent « Présent » ou « Indisponible » depuis le détail de l’événement ; pour une série, la réponse est propre à chaque occurrence. Le lien Meet est facultatif et saisi par le créateur : aucune réunion Google n’est générée automatiquement.
 

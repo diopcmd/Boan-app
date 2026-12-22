@@ -863,6 +863,15 @@ body.light .calendar-rsvp-button{background:#fff!important;color:#446044!importa
   .calendar-day-indicator{width:5px;height:5px;flex:0 0 5px;border-radius:50%;background:var(--event-color)}
   .calendar-day-more{font-size:9px;color:#a8cba8;line-height:1}
   .calendar-time-grid.is-day{min-width:0}
+  .calendar-time-grid.is-day .calendar-heading-long{display:inline}
+  .calendar-time-grid.is-day .calendar-heading-short{display:none}
+  .calendar-time-grid:not(.is-day){grid-template-columns:38px repeat(var(--day-count),minmax(0,1fr));min-width:0}
+  .calendar-time-grid:not(.is-day) .calendar-heading{min-width:0;padding:5px 0;font-size:10px;letter-spacing:0}
+  .calendar-time-grid:not(.is-day) .calendar-heading-short strong{display:block;font-size:12px}
+  .calendar-time-grid:not(.is-day) .calendar-heading.is-today strong{color:#8edc9a}
+  .calendar-time-grid:not(.is-day) .calendar-hour-label{padding-right:3px;font-size:9px}
+  .calendar-time-grid:not(.is-day) .calendar-event-positioned{padding:0;border-radius:3px;background:color-mix(in srgb,var(--event-color) 45%,#142414);font-size:0;line-height:0}
+  .calendar-time-grid:not(.is-day) .calendar-event-positioned .calendar-rsvp-dot{display:none}
   .calendar-mobile-agenda{display:block;margin-top:18px}
   .calendar-mobile-agenda-header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:12px}
   .calendar-mobile-agenda-header h2{margin:0;color:#e3f1e3;font-size:16px}
@@ -880,6 +889,8 @@ body.light .calendar-rsvp-button{background:#fff!important;color:#446044!importa
   .calendar-agenda-details strong{display:block;overflow-wrap:anywhere;font-size:13px;font-weight:650}
   .calendar-agenda-arrow{color:#83ad83;font-size:22px;font-weight:400}
   body.light .calendar-day-more,body.light .calendar-agenda-empty{color:#557755}
+  body.light .calendar-time-grid:not(.is-day) .calendar-heading.is-today strong{color:#21692e}
+  body.light .calendar-time-grid:not(.is-day) .calendar-event-positioned{background:color-mix(in srgb,var(--event-color) 38%,#fff)}
   body.light .calendar-mobile-agenda-header h2{color:#1a2e1a}
   body.light .calendar-mobile-agenda-header span,body.light .calendar-agenda-day h3{color:#557755}
   body.light .calendar-agenda-event{background:#f6faf6;border-color:#d4e0d4;border-left-color:var(--event-color);color:#1a2e1a}

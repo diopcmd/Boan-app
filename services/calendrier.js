@@ -237,7 +237,7 @@
 
   function eventChip(event, index, mode) {
     var cancelled = eventIsCancelled(event);
-    var repeated = event.recurring ? '<span aria-label="Répété chaque semaine"> ↻</span>' : '';
+    var repeated = event.recurring ? ' · Répété chaque semaine' : '';
     var rsvpMarker = needsRsvp(event)
       ? '<span class="calendar-rsvp-dot" title="À confirmer" aria-label="Présence à confirmer"></span>' : '';
     var status = cancelled ? ' · Annulé' : '';
@@ -256,7 +256,8 @@
     var height = Math.max(22, (endMinutes - startMinutes) * 0.8);
     return '<button type="button" class="' + classes + ' calendar-event-positioned"'
       + ' style="--event-color:' + categories[event.category] + ';top:' + top + 'px;height:' + height + 'px"'
-      + ' title="' + escapeHtml(label) + '" onclick="event.stopPropagation();BoanCalendar.open(' + index + ');return false">'
+      + ' title="' + escapeHtml(label) + '" aria-label="' + escapeHtml(label) + '"'
+      + ' onclick="event.stopPropagation();BoanCalendar.open(' + index + ');return false">'
       + escapeHtml(event.start + '–' + event.end) + '<br>' + escapeHtml(event.title)
       + (event.recurring ? ' ↻' : '') + rsvpMarker + (cancelled ? '<br>Annulé' : '') + '</button>';
   }
@@ -299,8 +300,7 @@
   function renderMobileAgenda() {
     var dates = period();
     var groups = '';
-    for (var i = 0; i < 42; i++) {
-      var day = addDays(dates.from, i);
+    for (var day = dates.from; day <= dates.to; day = addDays(day, 1)) {
       var items = visibleEvents(day);
       if (!items.length) continue;
       groups += '<div class="calendar-agenda-day"><h3>'
@@ -334,8 +334,14 @@
     var html = '<div class="calendar-grid calendar-time-grid' + (count === 1 ? ' is-day' : '')
       + '" style="--day-count:' + count + '"><div class="calendar-heading"></div>';
     days.forEach(function(day) {
-      html += '<div class="calendar-heading">' + escapeHtml(formatDate(day, { weekday: 'short', day: 'numeric', month: 'short' }))
-        + (day === dakarToday() ? ' · Aujourd’hui' : '') + '</div>';
+      var isToday = day === dakarToday();
+      var label = formatDate(day, { weekday: 'short', day: 'numeric', month: 'short' })
+        + (isToday ? ' · Aujourd’hui' : '');
+      html += '<div class="calendar-heading' + (isToday ? ' is-today' : '') + '">'
+        + '<span class="calendar-heading-long">' + escapeHtml(label) + '</span>'
+        + '<span class="calendar-heading-short" aria-label="' + escapeHtml(label) + '">'
+        + escapeHtml(formatDate(day, { weekday: 'short' }).replace(/\.$/, ''))
+        + '<strong>' + escapeHtml(formatDate(day, { day: 'numeric' })) + '</strong></span></div>';
     });
     html += '<div class="calendar-hours">';
     for (var hour = 6; hour < 21; hour++) html += '<div class="calendar-hour-label">' + String(hour).padStart(2, '0') + ':00</div>';
@@ -531,7 +537,7 @@
           + '<button type="button" class="btn-sec" onclick="BoanCalendar.resolve()">J’ai vérifié la feuille et débloquer</button></div>' : '')
       + (state.loading ? '<div class="calendar-loading" role="status">Chargement du calendrier…</div>' : '')
       + '<div class="calendar-scroll" aria-label="Calendrier ' + escapeHtml(titleText()) + '">' + grid + '</div>'
-      + (state.view === 'Mois' ? renderMobileAgenda() : '')
+      + (state.view !== 'Jour' ? renderMobileAgenda() : '')
       + renderEditor() + '<p class="calendar-timezone">Horaires affichés en heure de Dakar (Africa/Dakar).</p></div>';
     if (focusedName) {
       var restored = mount.querySelector('.calendar-editor [name="' + focusedName + '"]');

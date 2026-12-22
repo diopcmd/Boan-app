@@ -634,6 +634,7 @@ async function run() {
   const requests = [];
   const mount = { innerHTML: '' };
   let fixtureResponses = {};
+  let fixtureExtraEvents = [];
   class FixtureFormData {
     constructor(form) { this.values = form; }
     get(name) { return this.values[name] || null; }
@@ -660,7 +661,7 @@ async function run() {
             version: 1, recurring: false, cancelled: false,
             attendees: fixtureOwner === 'fondateur' ? ['rga'] : [],
             responses: fixtureResponses, meetUrl: fixtureOwner === 'fondateur' ? 'https://meet.google.com/abc-defg-hij' : ''
-          }]
+          }].concat(fixtureExtraEvents)
         };
       } };
     },
@@ -695,6 +696,22 @@ async function run() {
   assert.doesNotMatch(mount.innerHTML, /class="calendar-agenda-event"/, 'the mobile agenda respects the category filter');
   assert.match(mount.innerHTML, /Aucun événement pour cette période/);
   browser.window.BoanCalendar.filter('');
+  fixtureExtraEvents = [{
+    id: 'weekend', title: 'Rendez-vous dimanche', date: '2027-01-03', start: '14:00', end: '15:00',
+    category: 'Client', creatorRole: 'fondateur', version: 1
+  }];
+  browser.window.BoanCalendar.setView('Semaine de travail');
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.match(mount.innerHTML, /class="calendar-mobile-agenda"[\s\S]*class="calendar-agenda-event"[\s\S]*UI/,
+    'the workweek includes its events in the mobile agenda');
+  assert.doesNotMatch(mount.innerHTML, /Rendez-vous dimanche/, 'the workweek excludes weekend events');
+  browser.window.BoanCalendar.setView('Semaine');
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.match(mount.innerHTML, /class="calendar-mobile-agenda"[\s\S]*Rendez-vous dimanche/,
+    'the full-week mobile agenda includes Sunday');
+  fixtureExtraEvents = [];
+  browser.window.BoanCalendar.setView('Mois');
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
   browser.window.BoanCalendar.open(0);
   assert.equal(browser.window.BoanCalendar.isEditorOpen(), true);
   assert.match(mount.innerHTML, /Créé par : Direction/);
