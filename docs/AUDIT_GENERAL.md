@@ -1,0 +1,195 @@
+# Audit général BOANR — suivi au 22 décembre 2026
+
+## Reprise rapide pour une nouvelle conversation
+
+Ce document conserve le rapport initial du 21 décembre et ajoute ci-dessous l'état des travaux. **La section de suivi fait foi pour l'état actuel ; les constats et numéros de ligne du rapport initial décrivent le code audité à `77c0a94`, pas nécessairement le code actuel.** L'audit de production et les validations métier, vétérinaire et terrain restent à faire.
+
+### État du dépôt
+
+- Branche `main` ; avant l'ajout de ce rapport, le dernier commit publié était `b9e68cd`. A08 et la première version d'A09 sont dans `4830e77` ; les protections de cycle précédentes sont notamment dans `171ccb2`, `17efb5a` et `3afecad`.
+- **Attention : des modifications de code et de tests existent uniquement dans la copie de travail locale. Elles ne sont pas incluses dans le commit de ce rapport et ne sont pas publiées.** Ne pas les écraser, les réinitialiser ou les considérer comme déployées. Vérifier `git status` et lire le diff avant de poursuivre.
+- Ces modifications non commitées touchent `api/sheets.js`, `index.html`, `docs/DOCUMENTATION_TECHNIQUE.md`, `docs/NOTIFICATIONS_RUNBOOK.md`, `scripts/test-commercial-routing.cjs`, `scripts/test-gmq-sop.cjs` et `scripts/test-table-row-handler.cjs`.
+- Les simulations de reprise utilisent des données fictives. Ne pas accéder en écriture aux classeurs de production sans autorisation explicite.
+
+### Suivi des constats
+
+| ID | État au 22 décembre 2026 |
+|---|---|
+| A01 | Protections d'allocation et de reprise publiées, avec simulations de collision. Limites : chemins historiques, modifications directes Sheets et expiration des verrous ; pas de garantie universelle. |
+| A02 | Transitions de cycle et mutations associées protégées par un verrou partagé, avec reprises et simulations. Les écritures anciennes sont conservées en quarantaine pour vérification, pas injectées automatiquement ; vérifier les limites opérationnelles et les cas réels. |
+| A03 | Circuit de signalement et décision RGA publié, avec simulations. Un animal signalé est suspendu provisoirement ; le contact RGA utilise l'interface d'urgence existante. Ne pas promettre de notification automatique ni de visibilité avant synchronisation. |
+| A04 | Reprise financière avec identifiant conservé localement publiée. Protection partielle : changement de téléphone ou effacement du stockage nécessite une vérification ; deux saisies distinctes d'un même paiement ne sont pas automatiquement reconnues. |
+| A05 | Validation vétérinaire et réglementaire non démontrée ; ne pas présenter le contenu comme validé. |
+| A06 | **Reporté à la demande du Fondateur.** La décision métier retenue est de contrôler le budget disponible à la date réelle ; le traitement des historiques reste à définir avant implémentation. |
+| A07 | Contrôle d'identité et de contenu d'archive renforcé, ainsi que protections de transition. Ne pas considérer les historiques anciens ou toutes les écritures concurrentes comme certifiés sans vérification. |
+| A08 | Correction publiée : succès uniquement après écriture et relecture confirmées. Les sessions existantes ne sont pas révoquées ; les autres limites d'authentification restent à examiner. |
+| A09 | **En cours, non terminé.** Fusion des clés indépendantes publiée, mais les conflits sur une même clé sont encore refusés. La règle demandée est que **la dernière sauvegarde reçue par le serveur gagne**, même si la saisie est plus ancienne. |
+| A10 | Sauvegarde locale des brouillons d'incident pendant la frappe publiée ; fermeture, stockage et synchronisation restent à valider sur téléphone réel. |
+| A11 | Zoom rétabli et gestes multipoints protégés ; tests clavier, lecteur d'écran et accessibilité terrain encore nécessaires. |
+| A12 | Propagation des échecs du cron en HTTP 500 publiée. Simulations et précisions de supervision supplémentaires sont locales ; un HTTP 200 ne garantit pas un envoi effectif. |
+| A13–A15 | Constats de l'audit initial non réévalués entièrement dans cette reprise. Vérifier protections d'hébergement, besoins réels de la RGA et notification de vente avant de conclure. |
+
+### Priorité de reprise : A09
+
+Les changements locaux ajoutent une protection partielle des réglages non synchronisés lors de l'actualisation, la confirmation sans réécriture après une réponse perdue lorsque la valeur est déjà présente, et des copies `Config_Cycle` ciblées avec vérification de la valeur canonique. Les copies Fondateur/Gérant ne sont pas atomiques ; la RGA ne modifie que le classeur Fondateur. Une ancienne version de l'application ou une modification directe dans Sheets peut contourner ces protections.
+
+**La règle dernier serveur gagnant n'est pas implémentée.** Il reste notamment à traiter l'ordre de réception et la concurrence, les échecs de verrou, les reprises incertaines, les anciens chemins d'écriture et la cohérence de la projection SOP. La garde locale ne protège pas les changements sans référence de session et peut suspendre l'actualisation entière. Préserver les contrôles de transition de cycle et de méthode de pesée ; ne pas supprimer simplement le contrôle de conflit.
+
+Relire [la documentation technique](DOCUMENTATION_TECHNIQUE.md), `syncConfigApp` dans [api/sheets.js](../api/sheets.js), ainsi que `loadLiveData`, `_syncConfigApp`, `_syncCycle`, `_syncSopProtocol` et `saveObjectifs` dans [index.html](../index.html). Simuler au minimum deux rôles et appareils, clés indépendantes et identiques, ordre inversé, contention, réponse perdue, transition et rechargement. Signaler explicitement les écritures non confirmées.
+
+### Dernière validation locale
+
+Les six suites fictives suivantes et `git diff --check` ont réussi après les changements locaux : `test-table-row-handler.cjs`, `test-table-row-write.cjs`, `test-parcours-death-report.cjs`, `test-parcours-quarantine.cjs`, `test-gmq-sop.cjs` et `test-change-password.cjs`. La suite commerciale est aussi exercée par `test-gmq-sop.cjs`.
+
+Lors d'une vérification précédente, `test-treasury-assignments.cjs` a **échoué** à la ligne 150 : HTTP 503 obtenu au lieu de 400 attendu. Ne pas annoncer toutes les suites vertes ; diagnostiquer cet échec séparément avant toute conclusion. Les simulations ne prouvent pas le comportement en production.
+
+Sous Windows, si `node` n'est pas dans le PATH, le moteur Node intégré à VS Code est utilisable avec `ELECTRON_RUN_AS_NODE=1` et `%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`, lancé avec `Start-Process -Wait -PassThru` et sorties capturées. Aucun accès Google de production n'est nécessaire.
+
+### Suite générale
+
+1. Préserver et examiner le diff local, puis terminer A09 et sa validation sans annoncer de garantie non démontrée.
+2. Revenir aux autres constats A01–A15 et aux points transversaux encore ouverts ; A06 reste reporté.
+3. Faire valider séparément les décisions métier, le protocole vétérinaire, les parcours sur téléphone et l'exploitation réelle.
+4. Ne pas inclure les modifications locales dans un commit ou les pousser sans demande de l'utilisateur.
+
+---
+
+# Rapport initial — 21 décembre 2026
+
+## 1. Synthèse de direction
+
+**Projet examiné :** embouche bovine, Sénégal. **Version :** commit `77c0a94f7c58c4916670380c5b9740ba7550415a`, branche `main`. Audit en lecture seule du dépôt, complété par des simulations fictives ; aucune donnée de production modifiée.
+
+BOANR couvre des besoins opérationnels importants : suivi individualisé du troupeau, parcours Gérant, rations, soins, ventes, budgets et clôtures. Il possède des protections ciblées, mais certains chemins historiques et nouveaux ne partagent pas les mêmes garanties. **Le principal risque n'est pas un défaut visuel : c'est une décision de terrain ou financière prise à partir d'une information absente, écrasée, non confirmée ou présentée à tort comme confirmée.**
+
+**Avis :** ne pas considérer l'application comme prête pour un fonctionnement multi-appareils critique sans traiter d'abord les risques d'intégrité et de clôture ci-dessous. Le choix opérationnel actuel d'un seul téléphone réduit certaines expositions, sans constituer une garantie technique. Une validation vétérinaire formelle reste nécessaire pour le contenu sanitaire ; le présent audit n'est ni une consultation vétérinaire, ni une certification réglementaire.
+
+### Échelle et niveau de preuve
+
+- **P1 — prioritaire :** perte ou altération de données, décision terrain sensible ou risque financier significatif plausible.
+- **P2 — important :** contrôle, continuité ou indicateur pouvant induire en erreur.
+- **P3 — amélioration :** lisibilité, dette ou exposition limitée.
+- **Statique :** constat tiré du code, sans démonstration en production. **Simulation :** résultat observé avec données fictives. **À confirmer :** comportement ou règle métier non établi.
+
+Les priorités représentent une appréciation d'audit, non une mesure statistique de probabilité ou une quantification de perte. Les références pointent vers le dépôt local examiné ; les numéros de ligne correspondent à la version auditée.
+
+## 2. Tableau des constats prioritaires
+
+| ID | Priorité | Domaine | Constat | Preuve | Statut |
+|---|---|---|---|---|---|
+| A01 | P1 | Données | Deux appareils peuvent sélectionner et écraser la même ligne Sheets. | [index.html:5236](../index.html#L5236), [index.html:5326](../index.html#L5326), [api/sheets.js:1453](../api/sheets.js#L1453) | Statique ; risque multi-appareils |
+| A02 | P1 | Cycles / hors ligne | Une écriture locale en attente peut être rejouée après le nettoyage d'un cycle ; une écriture concurrente peut rencontrer le reset. | [index.html:5184](../index.html#L5184), [index.html:5477](../index.html#L5477), [index.html:8415](../index.html#L8415) | Statique ; scénario à tester sur appareils |
+| A03 | P1 | Santé / troupeau | Deux parcours de décès n'imposent pas le même contrôle Fondateur. | [index.html:6857](../index.html#L6857), [index.html:7240](../index.html#L7240), [index.html:10762](../index.html#L10762) | Statique, accessibilité du formulaire classique recoupée |
+| A04 | P1 | Finances | Après réponse réseau incertaine, une ressaisie de dotation ou dépense peut produire un doublon avec un nouvel identifiant. | [index.html:12442](../index.html#L12442), [index.html:12475](../index.html#L12475), [api/sheets.js:142](../api/sheets.js#L142) | Statique ; échec réseau non simulé |
+| A05 | P1 | Sanitaire | Le protocole par défaut contient des consignes médicales et une mention d'obligation ; leur validation vétérinaire et réglementaire n'est pas établie dans les éléments examinés. | [index.html:1461](../index.html#L1461), [index.html:16638](../index.html#L16638), [guides/gerant.html:87](../guides/gerant.html#L87) | Contenu constaté ; validité clinique non évaluée |
+| A06 | P2 | Finances | Une dotation postérieure dans le mois peut financer une dépense antérieure. | [services/treasury-ledger.js:122](../services/treasury-ledger.js#L122) | Simulation fictive réussie |
+| A07 | P2 | Clôture | Une identité de cycle réutilisée peut être reconnue comme archive déjà écrite sans comparer le contenu. | [index.html:10325](../index.html#L10325), [index.html:8654](../index.html#L8654) | Statique |
+| A08 | P2 | Accès | Un échec Sheets au changement de mot de passe peut être suivi d'un message de succès. | [api/change-password.js:74](../api/change-password.js#L74) | Statique ; pas de test d'échec réel |
+| A09 | P2 | Configuration | `Config_App` est effacé puis réécrit : une interruption ou une autre mise à jour peut laisser une configuration incomplète ou perdue. | [index.html:7427](../index.html#L7427), [index.html:7490](../index.html#L7490) | Statique |
+| A10 | P2 | Gérant | Une description d'incident en cours de frappe n'est pas enregistrée avant « Continuer ». | [index.html:5081](../index.html#L5081) | Statique ; parcours réel non testé |
+| A11 | P2 | Gérant / accès | Le zoom est désactivé ; les annonces dynamiques et la restauration du focus peuvent être insuffisantes. | [index.html:6](../index.html#L6), [index.html:3057](../index.html#L3057) | Statique ; pas de test d'accessibilité complet |
+| A12 | P2 | Exploitation | Le cron peut renvoyer un succès HTTP alors que son traitement interne signale un échec. | [api/cron.js:26](../api/cron.js#L26), [api/cron.js:51](../api/cron.js#L51) | Statique ; supervision réelle non inspectée |
+| A13 | P2 | Authentification | Aucune limitation des tentatives de connexion n'apparaît dans le code examiné. | [api/auth.js:44](../api/auth.js#L44), [api/auth.js:105](../api/auth.js#L105) | Statique ; protections hébergeur non vérifiées |
+| A14 | P2 | Autorisations | La lecture RGA repose sur une autorisation large plutôt qu'une liste minimale par feuille et plage. | [api/sheets.js:1036](../api/sheets.js#L1036), [api/sheets.js:1076](../api/sheets.js#L1076) | Statique ; besoins légitimes à confirmer |
+| A15 | P2 | Notifications | Une notification de vente peut être demandée à partir d'un contenu client sans vérification de vente ni déduplication visibles dans l'endpoint. | [api/notify-immediate.js:35](../api/notify-immediate.js#L35), [api/notify-immediate.js:70](../api/notify-immediate.js#L70) | Statique ; flux de production non testé |
+
+## 3. Analyse par domaine
+
+### 3.1 Métier, santé et décision terrain
+
+**A03 — Décès.** Le Gérant a accès au formulaire Santé classique ([index.html:13146](../index.html#L13146), [index.html:13414](../index.html#L13414)). Ce chemin peut écrire un décès directement ; à la relecture, l'animal est retiré des bêtes actives ([index.html:5972](../index.html#L5972), [index.html:6103](../index.html#L6103)). Le parcours guidé distingue au contraire signalement et décision Fondateur. La confirmation visuelle annonce une alerte immédiate ([index.html:7005](../index.html#L7005)), mais la branche Santé examinée écrit une note « APPELER FONDATEUR » sans appel visible à la notification immédiate. **Impact :** état du troupeau et attente de notification différents selon l'écran. **Décision métier nécessaire :** une déclaration Santé doit-elle attendre la validation Fondateur ? Quel canal d'alerte est exigé ?
+
+**A05 — Protocole.** Des noms d'actes, produits, voies et une mention d'obligation apparaissent dans le protocole par défaut. Le guide contient également un seuil d'alerte de 48 heures. Ce constat ne démontre pas qu'ils sont incorrects ; il montre que leur validation, version, date et responsable ne sont pas établis par les éléments audités. **Action :** revue par le vétérinaire référent sénégalais, validation des libellés, échéances et alertes ; ne pas présenter une recommandation générique comme une prescription individuelle.
+
+**Ration :** le Gérant confirme les repas, mais le questionnaire Oui/Non ne mesure pas les quantités distribuées ou refusées ([services/gerant-parcours.js:105](../services/gerant-parcours.js#L105)). La consommation planifiée reste donc distincte d'une consommation constatée. À trancher avec l'exploitation : faut-il mesurer les quantités réelles, ou afficher explicitement une estimation suffit-il ?
+
+**Points favorables :** ration centrale consultée en lecture seule par le Gérant ; distinction entre checklist terrain et actes vétérinaires ; échéance SOP de 14 jours cohérente avec la règle documentée ; estimation au ruban distinguée d'une mesure à la balance.
+
+### 3.2 Intégrité, synchronisation et clôture
+
+**A01 — Collision de ligne.** La recherche de première ligne libre et la réservation locale ne constituent pas une allocation atomique partagée. Avec deux téléphones, le dernier `PUT` peut remplacer le premier. **Contrôle recommandé :** identifiant stable par opération, réservation ou écriture atomique côté serveur, test concurrent à deux clients, détection et rapprochement des écritures incertaines.
+
+**A02 — Changement de cycle.** La file hors ligne et les effacements sur plusieurs plages/appareils ne sont pas une transaction commune. Une écriture ancienne peut être rejouée après le reset ; une saisie d'un autre appareil peut arriver pendant celui-ci. **Contrôle recommandé :** associer chaque opération à une identité de cycle, empêcher le rejeu dans un autre cycle, bloquer et résoudre les écritures en attente avant effacement, sérialiser clôture et écritures.
+
+**A07 — Collision d'archive.** Une clôture compare l'identifiant d'archive ; une identité date/numéro réutilisée peut être prise pour une archive déjà confirmée alors que le contenu diffère. **Contrôle recommandé :** unicité durable de l'identité, comparaison du contenu lors d'une reprise et refus explicite en cas de collision.
+
+**A09 — Configuration.** `Config_App` utilise une séquence effacement puis écriture ; la file locale ne sérialise pas toutes les autres sessions. **Contrôle recommandé :** écriture non destructive et versionnée, traitement des conflits, relecture après écriture et test d'interruption.
+
+La lecture centrale du cycle dépend également du classeur Fondateur. Un miroir opérationnel ne garantit pas à lui seul une configuration canonique à jour ; l'indication de panne ne doit pas être interprétée comme une validation de cycle.
+
+### 3.3 Finances, budget et trésorerie
+
+**A04 — Résultat incertain.** Si une écriture est acceptée par Sheets mais que sa réponse est perdue, une nouvelle saisie de dotation ou dépense crée un nouvel identifiant et peut être acceptée à nouveau. L'épargne dispose déjà d'un mécanisme de conservation d'identifiant pour une tentative incertaine ; il ne faut pas supposer que cette garantie couvre tous les formulaires financiers. **Action :** même identifiant et mêmes données jusqu'à confirmation par relecture ; empêcher les tentatives contradictoires.
+
+**A06 — Chronologie du budget, simulation fictive :**
+
+1. Une dépense alimentaire de 100 000 FCFA au 05/12, sans budget, est refusée.
+2. Après ajout d'une dotation de 100 000 FCFA datée du 18/12, le rejeu accepte la même dépense du 05/12.
+3. Le résultat simulé est : doté 100 000, dépensé 100 000, disponible 0.
+
+Le moteur additionne d'abord les dotations du mois, puis traite les dépenses. **Décision métier :** budget mensuel fongible rétroactivement, ou contrôle des fonds disponibles à la date réelle ? Si la première option est voulue, l'expliquer ; sinon, rejouer les dotations dans l'ordre chronologique.
+
+**Cycles fermés :** le rapprochement utilise les journaux disponibles et les dates. Des écritures datées un jour commun à deux cycles ne sont pas distinguées par un identifiant de cycle ; un ancien historique commercial peut être incomplet. Les ouvertures explicitement rattachées restent associées à leur cycle ; elles ne doivent pas être inventées à partir de leur date technique. Les estimations historiques ne sont pas un bénéfice réel rapproché.
+
+Le panneau de solde KPI réel/estimé est situé derrière une seconde branche `S.sub==='treso'` déjà captée par la première ([index.html:14010](../index.html#L14010)). Vérifier avec le Fondateur si ce panneau doit être accessible : le flux ventes encaissées moins dépenses n'est pas, à lui seul, un solde bancaire ni un bénéfice.
+
+### 3.4 Expérience Gérant, mobile et continuité
+
+- **Brouillon incident :** enregistrer le texte à la frappe et le restaurer, avec une indication claire de synchronisation ; tester fermeture de page et coupure réseau avant validation.
+- **Zoom et accessibilité :** autoriser l'agrandissement et vérifier écran à 200 %, navigation clavier, ordre du focus et messages d'erreur annoncés. L'inspection du viewport ne remplace pas un test avec technologie d'assistance.
+- **Reprise hors ligne :** une file locale existe, mais la réouverture après fermeture complète sans réseau ni session valide n'a pas été démontrée. Tester sur téléphone réel sans promettre cette capacité tant qu'elle n'est pas vérifiée.
+- **Simulation réalisée :** `simulation-parcours.html` a été parcourue à 390 × 844 pixels CSS dans un navigateur local : reprise après rechargement, erreur de description vide et fin du scénario fictif observées. Ce n'est pas une validation du parcours connecté réel, ni un test complet de l'heure 18 h, du réseau, du clavier ou d'un lecteur d'écran.
+
+### 3.5 Sécurité de conception et exploitation
+
+- **A08 :** contrôler explicitement les réponses Google Sheets et confirmer par relecture avant de déclarer un mot de passe changé. Les sessions existantes peuvent rester valides jusqu'à expiration ; définir une politique de révocation.
+- **A12 :** propager un échec de cron au résultat de premier niveau et à la supervision ; tester la perte du service Google et l'échec d'envoi.
+- **A13 :** définir une limitation de débit et une surveillance des échecs d'authentification, après vérification des protections déjà fournies par l'hébergeur.
+- **A14 :** dresser une matrice rôle × classeur × feuille × colonnes avec le Fondateur et la RGA, puis limiter aux accès réellement nécessaires. Les accès larges ne sont pas tous nécessairement non autorisés.
+- **A15 :** associer les notifications à une vente vérifiée et appliquer une clé d'idempotence et une limitation de débit.
+
+**Protections observées :** contrôle de rôle/SID/actions du proxy, journaux financiers dédiés avec verrou et refus en cas d'indisponibilité, annulations liées, séparation des épargnes, jetons Google côté serveur, API hors cache du service worker. Leur existence ne démontre pas l'absence de vulnérabilités.
+
+## 4. Plan d'action proposé
+
+| Horizon proposé | Actions | Critère d'acceptation |
+|---|---|---|
+| Immédiat | Faire valider le protocole sanitaire ; clarifier le circuit de décès et d'alerte ; rappeler l'usage d'un seul téléphone pour les saisies sensibles. | Décision documentée et validée par les responsables ; aucune promesse d'alerte automatique non vérifiée. |
+| Priorité technique 1 | Protéger les écritures multi-appareils et le passage de cycle ; conserver les identifiants financiers après réponse incertaine. | Tests fictifs de collision, perte de réponse, rejeu hors ligne et clôture simultanée sans perte ni doublon silencieux. |
+| Priorité technique 2 | Résoudre la chronologie budgétaire selon décision métier ; empêcher les collisions d'archive ; supprimer le succès trompeur du changement de mot de passe et du cron. | Tests de limites et d'échec ; relecture confirmée ; surveillance alertée. |
+| Priorité produit | Brouillon d'incident, zoom, focus et messages d'état ; distinguer ration prévue et quantités réellement mesurées. | Essais terrain Gérant sur téléphone, réseau instable et scénarios d'accessibilité. |
+| Gouvernance continue | Matrice des droits, journal d'incidents, sauvegardes/restauration, supervision et revue vétérinaire versionnée. | Responsable et fréquence désignés ; restauration et alertes exercées régulièrement. |
+
+Les horizons sont des ordres de priorité, pas des délais contractuels. Chaque correction doit faire l'objet d'un test de non-régression et d'une validation métier avant production.
+
+## 5. Questions à trancher avec le Fondateur
+
+1. Le Gérant peut-il enregistrer directement un décès, ou doit-il toujours demander confirmation ? Qui est notifié et par quel canal ?
+2. Quel vétérinaire valide le protocole, ses doses éventuelles, délais, alertes et obligations locales, et à quelle fréquence ?
+3. Une dotation ajoutée dans un mois peut-elle légalement ou opérationnellement couvrir une dépense antidatée avant sa date d'ajout ?
+4. Une seule personne et un seul téléphone sont-ils toujours une contrainte acceptable, y compris en remplacement, urgence et reprise réseau ?
+5. Souhaite-t-on suivre les quantités réellement distribuées et les refus alimentaires, ou une consommation planifiée clairement identifiée ?
+6. Quelle définition du bénéfice, du solde de caisse et du gain de poids faut-il appliquer aux animaux vendus ou décédés et aux historiques incomplets ?
+7. Quels accès exacts la RGA doit-elle conserver, et quels objectifs de sauvegarde et de reprise sont attendus ?
+
+## 6. Méthode, résultats et limites
+
+**Panel :** cinq analyses indépendantes : référent métier et contexte, finances/cycles, intégrité Sheets, parcours Gérant/mobile, architecture/sécurité d'exploitation. La synthèse a recoupé notamment l'accessibilité du formulaire Santé, le scénario budgétaire et la portée de la simulation mobile. Les échanges internes ne sont pas un procès-verbal temps réel.
+
+**Tests exécutés sur le commit audité**, avec le moteur Node intégré à VS Code et données fictives :
+
+- `scripts/test-gmq-sop.cjs` : **41 scénarios PASS**.
+- `scripts/test-commercial-routing.cjs` : **PASS**.
+- `scripts/test-treasury-assignments.cjs` : **tous les tests passent**.
+- Simulation spécifique du rejeu budgétaire : résultat A06 confirmé.
+- Simulation locale du parcours simplifié : résultat décrit en §3.4.
+
+Ces tests ne prouvent pas la correction globale ni les scénarios A01, A02 ou A04 en conditions réelles. Des agents ne disposaient pas de `node` dans leur `PATH` ; les suites ci-dessus ont été exécutées séparément via VS Code.
+
+**Production :** la consultation en lecture seule était autorisée, mais la page précédemment partagée n'était plus accessible durant cet audit. Les données réelles, paramètres Vercel/Redis/Google/SendGrid, journalisation, sauvegardes, restauration, fonctionnement des alertes et protections éventuelles de la plateforme n'ont pas été vérifiés. Aucune écriture de production n'a été effectuée. Cet audit n'est pas un pentest, une certification de conformité ou une validation vétérinaire.
+
+## 7. Références externes
+
+- [WOAH, Code sanitaire terrestre, chapitre 7.9 — bien-être et production bovine](https://www.woah.org/fileadmin/Home/eng/Health_standards/tahc/2024/en_chapitre_aw_beef_cattle.htm) : cadre général pour santé, eau, alimentation, inspection et indicateurs ; à adapter au système et au contexte local.
+- [FAO, *Beef training materials*, 2026](https://doi.org/10.4060/ce1858en) : support de formation sur biosécurité, alimentation, prévention et usage responsable des antimicrobiens.
+- [W3C, WCAG 2.2](https://www.w3.org/TR/WCAG22/) : référence de critères d'accessibilité ; aucune déclaration de conformité n'est déduite de cet audit.
