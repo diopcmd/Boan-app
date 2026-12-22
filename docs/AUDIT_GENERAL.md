@@ -23,17 +23,19 @@ Ce document conserve le rapport initial du 21 décembre et ajoute ci-dessous l'�
 | A06 | **Reporté à la demande du Fondateur.** La décision métier retenue est de contrôler le budget disponible à la date réelle ; le traitement des historiques reste à définir avant implémentation. |
 | A07 | Contrôle d'identité et de contenu d'archive renforcé, ainsi que protections de transition. Ne pas considérer les historiques anciens ou toutes les écritures concurrentes comme certifiés sans vérification. |
 | A08 | Correction publiée : succès uniquement après écriture et relecture confirmées. Les sessions existantes ne sont pas révoquées ; les autres limites d'authentification restent à examiner. |
-| A09 | **Correction en cours dans la copie locale, non commitée ni déployée.** Une file Redis ordonne les écritures Config_App ; les mises à jour fusionnent les clés indépendantes et la dernière écriture sur une même clé l'emporte. Test fictif avec trois requêtes concurrentes. Les écritures génériques historiques ne font pas toutes la fusion par clé ; Redis/Sheets et les appareils réels restent à valider. |
+| A09 | Correction commitée et poussée (`2cc10dd`). Le déploiement et le comportement en production ne sont pas vérifiés. Une file Redis ordonne les écritures Config_App ; les mises à jour fusionnent les clés indépendantes et la dernière écriture sur une même clé l'emporte. Les écritures génériques historiques ne font pas toutes la fusion par clé ; Redis/Sheets et les appareils réels restent à valider. |
 | A10 | Sauvegarde locale des brouillons d'incident pendant la frappe publiée ; fermeture, stockage et synchronisation restent à valider sur téléphone réel. |
 | A11 | Zoom rétabli et gestes multipoints protégés ; tests clavier, lecteur d'écran et accessibilité terrain encore nécessaires. |
 | A12 | Propagation des échecs du cron en HTTP 500 publiée. Simulations et précisions de supervision supplémentaires sont locales ; un HTTP 200 ne garantit pas un envoi effectif. |
-| A13–A15 | Constats de l'audit initial non réévalués entièrement dans cette reprise. Vérifier protections d'hébergement, besoins réels de la RGA et notification de vente avant de conclure. |
+| A13 | Aucun limiteur de tentatives de connexion n'apparaît dans `api/auth.js`. Les protections de l'hébergeur et le paramétrage de production restent à vérifier avant de définir une défense complémentaire. |
+| A14 | `ROLE_READABLE_SHEETS.rga` autorise toutes les feuilles connues ; des exceptions protègent certains journaux et des projections masquent quelques colonnes. Une matrice minimale rôle/classeur/feuille/plage reste à valider avec le Fondateur et la RGA. |
+| A15 | L'endpoint vérifie la session, le rôle et le type d'événement, mais ne relit pas la vente dans Sheets et ne déduplique pas les envois. Il accepte donc des détails de vente fournis par le client. |
 
-### Reprise A09 — état de la correction locale
+### A09 — état de la correction publiée
 
-Les changements locaux ajoutent une file Redis partagée, ordonnée au début du traitement serveur, pour les mutations `Config_App`. Les changements de clés distinctes sont fusionnés ; une mutation plus récente sur une même clé remplace la précédente même si sa saisie est plus ancienne. Après une réponse perdue, une reprise est confirmée sans réécriture si la valeur est déjà présente. Les validations de transition et la relecture restent exigées. Les copies `Config_Cycle` ciblées utilisent les valeurs canoniques confirmées. La RGA ne modifie que le classeur Fondateur ; les copies Fondateur/Gérant ne sont pas atomiques.
+Le commit `2cc10dd` ajoute une file Redis partagée, ordonnée au début du traitement serveur, pour les mutations `Config_App`. Les changements de clés distinctes sont fusionnés ; une mutation plus récente sur une même clé remplace la précédente même si sa saisie est plus ancienne. Après une réponse perdue, une reprise est confirmée sans réécriture si la valeur est déjà présente. Les validations de transition et la relecture restent exigées. Les copies `Config_Cycle` ciblées utilisent les valeurs canoniques confirmées. La RGA ne modifie que le classeur Fondateur ; les copies Fondateur/Gérant ne sont pas atomiques.
 
-Les écritures génériques historiques sont sérialisées, mais ne bénéficient pas toutes de la fusion par clé. Les changements directs dans Sheets contournent la file. Après un arrêt brutal, une place peut rester bloquée jusqu'à expiration du lease ; Redis indisponible ou attente dépassant 10 secondes bloque l'écriture et exige une reprise. La garde locale ne protège pas les changements sans référence de session et peut suspendre l'actualisation entière. Cette correction est toujours locale ; la validation sur Redis/Sheets réels, la projection SOP, les anciens clients et les appareils terrain reste à faire. Préserver les contrôles de transition de cycle et de méthode de pesée ; ne pas supprimer simplement le contrôle de conflit.
+Les écritures génériques historiques sont sérialisées, mais ne bénéficient pas toutes de la fusion par clé. Les changements directs dans Sheets contournent la file. Après un arrêt brutal, une place peut rester bloquée jusqu'à expiration du lease ; Redis indisponible ou attente dépassant 10 secondes bloque l'écriture et exige une reprise. La garde locale ne protège pas les changements sans référence de session et peut suspendre l'actualisation entière. Le code est poussé, mais le déploiement n'est pas vérifié ; la validation sur Redis/Sheets réels, la projection SOP, les anciens clients et les appareils terrain reste à faire. Préserver les contrôles de transition de cycle et de méthode de pesée ; ne pas supprimer simplement le contrôle de conflit.
 
 Les simulations locales couvrent les clés indépendantes et identiques, trois sauvegardes concurrentes ordonnées, la réponse perdue, la reprise, les transitions et la relecture. Elles n'imitent pas complètement la sémantique du service Redis distant et ne certifient pas les appareils réels. Continuer avec les parcours de deux rôles, l'arrêt brutal, l'expiration du lease, la copie SOP et la cohérence de l'actualisation. Signaler explicitement les écritures non confirmées.
 
@@ -41,16 +43,17 @@ Les simulations locales couvrent les clés indépendantes et identiques, trois s
 
 Après la correction A09, `test-table-row-handler.cjs`, `test-parcours-quarantine.cjs`, `test-gmq-sop.cjs` et `git diff --check` ont réussi avec les changements locaux. Le handler simule Redis et Sheets en mémoire, notamment trois écritures concurrentes ; il ne teste pas le service hébergé.
 
-Lors d'une vérification précédente, `test-treasury-assignments.cjs` a **échoué** à la ligne 150 : HTTP 503 obtenu au lieu de 400 attendu. Ne pas annoncer toutes les suites vertes ; diagnostiquer cet échec séparément avant toute conclusion. Les simulations ne prouvent pas le comportement en production.
+L'échec précédent de `test-treasury-assignments.cjs` venait de son mock Redis : il partageait un verrou unique entre des clés différentes. Le mock indexe maintenant les verrous par clé et la suite passe. Les sept suites ciblées et `git diff --check` ont réussi avant le commit `2cc10dd`. Les simulations ne prouvent pas le comportement en production.
 
 Sous Windows, si `node` n'est pas dans le PATH, le moteur Node intégré à VS Code est utilisable avec `ELECTRON_RUN_AS_NODE=1` et `%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`, lancé avec `Start-Process -Wait -PassThru` et sorties capturées. Aucun accès Google de production n'est nécessaire.
 
 ### Suite générale
 
-1. Préserver le diff local, puis valider A09 avec Redis/Sheets et les appareils réels, notamment l'arrêt brutal, l'expiration du lease et la projection SOP.
-2. Revenir aux autres constats A01–A15 et aux points transversaux encore ouverts ; A06 reste reporté.
-3. Faire valider séparément les décisions métier, le protocole vétérinaire, les parcours sur téléphone et l'exploitation réelle.
-4. Ne pas inclure les modifications locales dans un commit ou les pousser sans demande de l'utilisateur.
+1. Vérifier le déploiement et valider A09 avec Redis/Sheets et les appareils réels, notamment l'arrêt brutal, l'expiration du lease et la projection SOP.
+2. Pour A13, vérifier les protections de l'hébergeur et définir une politique de limitation avant d'ajouter un verrouillage applicatif.
+3. Pour A14, valider avec le Fondateur et la RGA les plages nécessaires avant de réduire les autorisations de lecture.
+4. Pour A15, lier l'envoi à une vente vérifiée et dédupliquer les notifications ; valider les règles d'identité de vente et de reprise.
+5. A06 reste reporté ; faire valider séparément les décisions métier, le protocole vétérinaire, les parcours sur téléphone et l'exploitation réelle. Toute nouvelle publication doit faire l'objet d'une demande explicite.
 
 ---
 
@@ -144,9 +147,9 @@ Le panneau de solde KPI réel/estimé est situé derrière une seconde branche `
 
 - **A08 :** contrôler explicitement les réponses Google Sheets et confirmer par relecture avant de déclarer un mot de passe changé. Les sessions existantes peuvent rester valides jusqu'à expiration ; définir une politique de révocation.
 - **A12 :** propager un échec de cron au résultat de premier niveau et à la supervision ; tester la perte du service Google et l'échec d'envoi.
-- **A13 :** définir une limitation de débit et une surveillance des échecs d'authentification, après vérification des protections déjà fournies par l'hébergeur.
-- **A14 :** dresser une matrice rôle × classeur × feuille × colonnes avec le Fondateur et la RGA, puis limiter aux accès réellement nécessaires. Les accès larges ne sont pas tous nécessairement non autorisés.
-- **A15 :** associer les notifications à une vente vérifiée et appliquer une clé d'idempotence et une limitation de débit.
+- **A13 :** `api/auth.js` ne limite pas les tentatives avant de vérifier le mot de passe ; il peut aussi interroger Google Sheets à chaque tentative. Vérifier les protections Vercel et la journalisation de production avant de choisir une limite applicative et sa portée (adresse, compte, ou les deux).
+- **A14 :** `rga: ['*']` dans `ROLE_READABLE_SHEETS` et les deux SID accessibles permettent à la RGA de demander toutes les plages des feuilles connues sur les deux classeurs. `Config_Passwords` et les journaux financiers ont des protections dédiées ; des projections masquent certaines colonnes santé/commerciales. Établir la matrice minimale avec les personnes métier avant de réduire ces droits.
+- **A15 :** `notify-immediate.js` vérifie la session, le rôle et l'événement, mais accepte les détails client sans relire `Ventes_Betes`. La vente est écrite avant l'appel depuis le navigateur, et une reprise peut renvoyer le même courriel. Vérifier la vente côté serveur et dédupliquer avec une identité de vente stable avant envoi.
 
 **Protections observées :** contrôle de rôle/SID/actions du proxy, journaux financiers dédiés avec verrou et refus en cas d'indisponibilité, annulations liées, séparation des épargnes, jetons Google côté serveur, API hors cache du service worker. Leur existence ne démontre pas l'absence de vulnérabilités.
 
