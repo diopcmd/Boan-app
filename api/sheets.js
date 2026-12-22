@@ -12,6 +12,7 @@ import financialLockModule from './financial-lock.cjs';
 import quarantineModule from './parcours-quarantine.cjs';
 import deathReportModule from './parcours-death-report.cjs';
 import tableRowWriteModule from './table-row-write.cjs';
+import sopProtocolDefault from '../services/sop-protocol.js';
 
 const {parseEntry:parseParcoursEntry,parsePendingDeathEntry:parsePendingDeathEntry}=projectionModule;
 const {writeProjections:writeParcoursProjections}=sheetWriterModule;
@@ -61,6 +62,24 @@ function configAppValuesEqual(left,right) {
     try {return JSON.parse(value);} catch (error) {return value;}
   }
   return JSON.stringify(parse(left))===JSON.stringify(parse(right));
+}
+
+function normalizeSopReference(protocol) {
+  if (protocol===null) return null;
+  if (!Array.isArray(protocol)) throw new Error('Protocole SOP invalide');
+  const used=new Set();
+  return protocol.map(function(item,index){
+    const raw=String(item&&item.type||'sante')+'_'+String(item&&item.j||index+1)+'_'
+      +String(item&&item.label||'etape_'+index);
+    const slug=raw.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
+    let id=item&&item.id?String(item.id):'sop_'+(slug||'step_'+index);
+    while (used.has(id)) id+='_dup';
+    used.add(id);
+    return {id:id,j:parseInt(item&&item.j)||1,
+      ico:item&&item.ico||(item&&item.type==='pesee'?'\u2696\ufe0f':'\ud83d\udc89'),
+      label:String(item&&item.label||'Étape'),type:item&&item.type==='pesee'?'pesee':'sante',
+      note:String(item&&item.note||'')};
+  });
 }
 
 async function readConfigAppRows(sid,headers) {
@@ -345,7 +364,7 @@ function cycleTransitionMutationAllowed(action,sid,range,values,data,requests,bo
 }
 
 function isCycleTransitionScopedMutation(action,range,data,requests) {
-  if (action==='updateObjectives') return true;
+  if (action==='updateObjectives'||action==='syncSopProjection') return true;
   const sheets=['Config_Cycle','Config_App','Fiche_Quotidienne','SOP_Check','Stock_Nourriture','Incidents',
     'Pesees','Pesees_Suivi','Sante_Mortalite','Hebdomadaire','KPI_Mensuels','KPI_Hebdo','Historique_Cycles',
     'Ventes_Betes','Ventes_CNAAS','Suivi_Aliments','Suivi_Marche','Tresorerie','Tresorerie_Cycles','Epargne_Fondateur'];
@@ -774,7 +793,7 @@ export default async function handler(req, res) {
     }
   }
 
-  if (['read', 'readCommercialHistory', 'append', 'appendTableRow', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'beginCycleTransition', 'updateObjectives', 'ensureHistoryGrid', 'ensureCycleFicheGrid', 'appendParcoursJournal', 'readRgaContact',
+  if (['read', 'readCommercialHistory', 'append', 'appendTableRow', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'beginCycleTransition', 'updateObjectives', 'syncSopProjection', 'ensureHistoryGrid', 'ensureCycleFicheGrid', 'appendParcoursJournal', 'readRgaContact',
     'ensureTreasury', 'readTreasury', 'appendTreasuryEvents', 'readTreasuryAssignments', 'appendTreasuryAssignments', 'readFounderSavings', 'appendFounderSavings',
     'saveParcoursQuarantine', 'readParcoursQuarantine', 'saveStandaloneDeathReport', 'decideParcoursDeath'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
@@ -1171,7 +1190,7 @@ export default async function handler(req, res) {
     }
 
     if (['append','write','clear','batchUpdateValues','batchUpdateSpreadsheet','ensureCycleFicheGrid','ensureHistoryGrid',
-      'appendTreasuryEvents','appendTreasuryAssignments','appendFounderSavings','updateObjectives'].indexOf(action)>=0
+      'appendTreasuryEvents','appendTreasuryAssignments','appendFounderSavings','updateObjectives','syncSopProjection'].indexOf(action)>=0
       &&isCycleTransitionScopedMutation(action,range,data,requests)) {
       if (configAppQueueTicket) {
         configAppQueueAcquired=await configAppQueueStore.acquireOrdered(configAppQueueKey,configAppQueueTicket,10000,180);
@@ -1206,6 +1225,66 @@ export default async function handler(req, res) {
           return res.status(409).json({ok:false,error:'Un nouveau cycle est en cours de préparation; écriture différée'});
         }
       }
+    }
+
+    if (action==='syncSopProjection') {
+      const expected=req.body.expectedSopConfig;
+      const expectedCycle=req.body.expectedCycle;
+      if (typeof expectedCycle!=='string'||!/^\d{4}-\d{2}-\d{2}#[1-9]\d{0,5}$/.test(expectedCycle)
+        ||!expected||typeof expected!=='object'||Array.isArray(expected)
+        ||Object.keys(expected).length!==2||typeof expected.sopProtocol!=='string'
+        ||typeof expected.sopResetAt!=='string'||expected.sopProtocol.length>45000
+        ||!Array.isArray(data)||data.length>51||data.some(function(row){
+          return !Array.isArray(row)||row.length!==7||row.some(function(cell){
+            return cell!==null&&['string','number','boolean'].indexOf(typeof cell)<0;
+          });
+        })) return res.status(400).json({ok:false,error:'Projection SOP invalide'});
+      let protocol,resetAt;
+      try {protocol=JSON.parse(expected.sopProtocol);resetAt=JSON.parse(expected.sopResetAt);}
+      catch (error) {return res.status(400).json({ok:false,error:'Référence SOP invalide'});}
+      if ((protocol!==null&&!Array.isArray(protocol))||typeof resetAt!=='string') {
+        return res.status(400).json({ok:false,error:'Référence SOP invalide'});
+      }
+      const projectedProtocol=protocol===null?sopProtocolDefault:protocol;
+      if (projectedProtocol.length!==data.length||projectedProtocol.some(function(item,index){
+        const type=item&&item.type==='pesee'?'pesee':'sante';
+        const fields=[parseInt(item&&item.j)||1,String(item&&item.label||'Étape'),
+          type==='pesee'?'Pesée':'Santé',item&&item.ico||(type==='pesee'?'\u2696\ufe0f':'\ud83d\udc89'),
+          String(item&&item.note||'')];
+        return JSON.stringify(fields)!==JSON.stringify(data[index].slice(0,5));
+      })) return res.status(400).json({ok:false,error:'Projection incompatible avec le protocole fourni'});
+      let cycles,appRows;
+      try {
+        cycles=await Promise.all([process.env.SID_FONDATEUR,sid].filter(function(target,index,all){
+          return target&&all.indexOf(target)===index;
+        }).map(function(target){return readInternalSheetRows(target,'Config_Cycle!A1:S1',headers);}));
+        appRows=await readConfigAppRows(process.env.SID_FONDATEUR,headers);
+      } catch (error) {
+        return res.status(502).json({ok:false,error:'Cycle ou protocole impossible à vérifier; projection non écrite'});
+      }
+      if (cycles.some(function(rows){
+        const row=rows[0]||[];
+        return projectionModule.normalizeSheetDay(row[0])+'#'+Number(row[18]||1)!==expectedCycle;
+      })) return res.status(409).json({ok:false,error:'Cycle modifié; projection SOP non écrite'});
+      const app=new Map(appRows.map(function(row){return [row[0],row[1]];}));
+      let confirmedProtocol,confirmedReset;
+      try {
+        confirmedProtocol=normalizeSopReference(JSON.parse(app.has('sopProtocol')?app.get('sopProtocol'):'null'));
+        confirmedReset=JSON.parse(app.has('sopResetAt')?app.get('sopResetAt'):'""')||'';
+      } catch (error) {
+        return res.status(409).json({ok:false,error:'Configuration SOP enregistrée invalide; projection non écrite'});
+      }
+      if (JSON.stringify(confirmedProtocol)!==JSON.stringify(normalizeSopReference(protocol))
+        ||confirmedReset!==resetAt) {
+        return res.status(409).json({ok:false,error:'Protocole modifié ou non enregistré; projection SOP non écrite'});
+      }
+      const rows=data.map(function(row){return row.slice();});
+      while (rows.length<51) rows.push(['','','','','','','']);
+      data=[
+        {range:'SOP_Protocol!A1',values:[['PROTOCOLE SOP VÉTÉRINAIRE — BOAN','','','','','Cycle '+expectedCycle.split('#')[1],'Généré auto']]},
+        {range:'SOP_Protocol!A3',values:[['J+','Libellé','Type','Icône','Note protocole','Statut','Date réalisation']]},
+        {range:'SOP_Protocol!A5:G55',values:rows}
+      ];
     }
 
     if (configAppSync) {
@@ -1677,8 +1756,8 @@ export default async function handler(req, res) {
       responseData = await response.json();
       return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
 
-    } else if (action === 'batchUpdateValues') {
-      const batchUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate?valueInputOption=${configAppSync?'RAW':'USER_ENTERED'}`;
+    } else if (action === 'batchUpdateValues'||action==='syncSopProjection') {
+      const batchUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate?valueInputOption=${configAppSync||action==='syncSopProjection'?'RAW':'USER_ENTERED'}`;
       const batchBody = JSON.stringify({ data: data || [] });
       try {
         response = await fetch(batchUrl, {
@@ -2209,6 +2288,12 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
     return { ok: false, err: 'SID non autorisé pour ce rôle' };
   }
 
+  if (action==='syncSopProjection') {
+    return range==='SOP_Protocol!A5:G55'
+      &&(role==='fondateur'||(role==='rga'&&String(sid)===String(process.env.SID_FONDATEUR)))
+      ? {ok:true} : {ok:false,err:'Projection SOP non autorisée'};
+  }
+
   if (action==='beginCycleTransition') {
     return role==='fondateur'&&String(sid)===String(process.env.SID_FONDATEUR)
       &&range==='Config_Cycle!A1:S1'&&Array.isArray(extra.values)&&extra.values.length===19
@@ -2400,6 +2485,7 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
       var rg = arr[j] && arr[j].range;
       var sh = extractSheetName(rg);
       if (!sh || KNOWN_SHEETS.indexOf(sh) === -1) return { ok: false, err: 'Feuille non autorisée' };
+      if (sh==='SOP_Protocol') return {ok:false,err:'Actualise l’application pour synchroniser le protocole SOP'};
       if (sh==='Ventes_Betes'||sh==='Suivi_Aliments') return {ok:false,err:'Historique commercial protégé : ajout uniquement dans Fondateur'};
       if (sh === 'Parcours_Gerant') return { ok:false,err:'Journal du parcours en lecture seule' };
       var rgaProtocolRange = role === 'rga'
@@ -2415,6 +2501,9 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   var sheet = extractSheetName(range);
   if (!sheet || KNOWN_SHEETS.indexOf(sheet) === -1) {
     return { ok: false, err: 'Feuille non autorisée' };
+  }
+  if (sheet==='SOP_Protocol'&&action!=='read') {
+    return {ok:false,err:'Actualise l’application pour synchroniser le protocole SOP'};
   }
   if (role==='gerant' && sheet==='Stock_Nourriture' && action!=='read') {
     var inventory=extra.values;

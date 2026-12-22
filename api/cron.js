@@ -2,6 +2,7 @@
 
 import { createSign } from 'node:crypto';
 import { isAuthorizedCronCall } from './_security.js';
+import projectionModule from './parcours-projection.cjs';
 import {
   isSendGridConfigured,
   resolveNotificationRecipients,
@@ -59,8 +60,13 @@ async function runCnaasReminderJob() {
   }
 
   var rows = await readSheetRows(sid, 'Ventes_CNAAS!A4:I500', token);
+  var missingIds = [];
   var allTasks = rows.map(function(row, idx) {
-    return rowToTask(row, idx + 4);
+    var task = rowToTask(row, idx + 4);
+    if (!task.id && row.some(function(cell) {
+      return cell !== null && cell !== undefined && String(cell).trim() !== '';
+    })) missingIds.push(task);
+    return task;
   }).filter(function(t) {
     return !!t.id;
   });
@@ -70,10 +76,13 @@ async function runCnaasReminderJob() {
   });
 
   var overdue = pending.filter(function(t) {
-    return t.ageHours >= 24;
+    return t.ageHours !== null && t.ageHours >= 24;
+  });
+  var invalidDates = pending.filter(function(t) {
+    return t.ageHours === null;
   });
 
-  if (!overdue.length) {
+  if (!overdue.length && !invalidDates.length && !missingIds.length) {
     return {
       ok: true,
       sent: false,
@@ -84,6 +93,11 @@ async function runCnaasReminderJob() {
 
   var recipients = resolveNotificationRecipients();
   if (!recipients.length) {
+    if (invalidDates.length || missingIds.length) return {
+      ok: false, sent: false, reason: invalidDates.length ? 'invalid_dates_no_recipients' : 'missing_ids_no_recipients',
+      pendingCount: pending.length, overdueCount: overdue.length,
+      invalidDateCount: invalidDates.length, missingIdCount: missingIds.length
+    };
     return {
       ok: true,
       sent: false,
@@ -95,6 +109,12 @@ async function runCnaasReminderJob() {
   }
 
   if (!isSendGridConfigured()) {
+    if (invalidDates.length || missingIds.length) return {
+      ok: false, sent: false,
+      reason: invalidDates.length ? 'invalid_dates_sendgrid_not_configured' : 'missing_ids_sendgrid_not_configured',
+      pendingCount: pending.length, overdueCount: overdue.length,
+      invalidDateCount: invalidDates.length, missingIdCount: missingIds.length
+    };
     return {
       ok: true,
       sent: false,
@@ -106,7 +126,7 @@ async function runCnaasReminderJob() {
     };
   }
 
-  var built = buildOverdueDigest(overdue, pending.length);
+  var built = buildOverdueDigest(overdue, pending.length, invalidDates, missingIds);
   var sent = await sendSendGridMail({
     to: recipients,
     subject: built.subject,
@@ -120,7 +140,9 @@ async function runCnaasReminderJob() {
       sent: false,
       reason: sent.error || sent.reason || 'sendgrid_error',
       pendingCount: pending.length,
-      overdueCount: overdue.length
+      overdueCount: overdue.length,
+      invalidDateCount: invalidDates.length,
+      missingIdCount: missingIds.length
     };
   }
 
@@ -129,6 +151,10 @@ async function runCnaasReminderJob() {
     sent: true,
     pendingCount: pending.length,
     overdueCount: overdue.length,
+    invalidDateCount: invalidDates.length,
+    missingIdCount: missingIds.length,
+    warning: invalidDates.length ? 'invalid_pending_dates' : missingIds.length ? 'missing_task_ids' : undefined,
+    warnings: (invalidDates.length ? ['invalid_pending_dates'] : []).concat(missingIds.length ? ['missing_task_ids'] : []),
     recipients: recipients.length,
     providerStatus: sent.providerStatus || 202
   };
@@ -138,11 +164,11 @@ function rowToTask(row, rowIndex) {
   row = row || [];
   var dateVente = String(row[0] || '');
   var dt = parseBoanDate(dateVente);
-  var ageHours = dt ? Math.floor((Date.now() - dt.getTime()) / 3600000) : 0;
+  var ageHours = dt ? Math.floor((Date.now() - dt.getTime()) / 3600000) : null;
   return {
     rowIndex: rowIndex,
     dateVente: dateVente,
-    id: String(row[1] || ''),
+    id: String(row[1] === null || row[1] === undefined ? '' : row[1]).trim(),
     race: String(row[2] || ''),
     acheteur: String(row[3] || ''),
     total: Number(row[4] || 0) || 0,
@@ -155,24 +181,14 @@ function rowToTask(row, rowIndex) {
 }
 
 function parseBoanDate(value) {
-  var s = String(value || '').trim();
-  if (!s) return null;
-
-  var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (m) {
-    var day = Number(m[1]);
-    var month = Number(m[2]) - 1;
-    var year = Number(m[3]);
-    return new Date(year, month, day, 0, 0, 0, 0);
-  }
-
-  var dt = new Date(s);
-  if (!isNaN(dt.getTime())) return dt;
-  return null;
+  var day = projectionModule.normalizeSheetDay(value);
+  return day ? new Date(day + 'T00:00:00Z') : null;
 }
 
-function buildOverdueDigest(overdue, pendingCount) {
+function buildOverdueDigest(overdue, pendingCount, invalidDates, missingIds) {
   var list = overdue.slice(0, 25);
+  var invalidList = invalidDates.slice(0, 25);
+  var missingIdList = missingIds.slice(0, 25);
   var textLines = [
     '[BOAN] Rappel CNAAS',
     'Ventes CNAAS en retard (>=24h): ' + overdue.length,
@@ -196,10 +212,37 @@ function buildOverdueDigest(overdue, pendingCount) {
   });
 
   if (overdue.length > list.length) {
-    textLines.push('... +' + (overdue.length - list.length) + ' autres elements');
+    textLines.push('... +' + (overdue.length - list.length) + ' vente(s) en retard à consulter dans Ventes_CNAAS');
+  }
+  var invalidRows = [];
+  if (invalidDates.length) {
+    textLines.push('', 'Dates de vente à vérifier (retard inconnu) : ' + invalidDates.length);
+    invalidList.forEach(function(t) {
+      textLines.push('- Ligne ' + t.rowIndex + ' | ' + t.id + ' | ' + (t.dateVente || '(date absente)'));
+      invalidRows.push('<li>Ligne ' + esc(String(t.rowIndex)) + ' — ' + esc(t.id)
+        + ' — ' + esc(t.dateVente || '(date absente)') + '</li>');
+    });
+    if (invalidDates.length > invalidList.length) {
+      textLines.push('... +' + (invalidDates.length - invalidList.length) + ' autres éléments');
+      invalidRows.push('<li>... +' + esc(String(invalidDates.length - invalidList.length)) + ' autres éléments</li>');
+    }
+  }
+  var missingIdRows = [];
+  if (missingIds.length) {
+    textLines.push('', 'Lignes CNAAS à vérifier (identifiant absent) : ' + missingIds.length);
+    missingIdList.forEach(function(t) {
+      textLines.push('- Ligne ' + t.rowIndex);
+      missingIdRows.push('<li>Ligne ' + esc(String(t.rowIndex)) + '</li>');
+    });
+    if (missingIds.length > missingIdList.length) {
+      textLines.push('... +' + (missingIds.length - missingIdList.length) + ' autres lignes');
+      missingIdRows.push('<li>... +' + esc(String(missingIds.length - missingIdList.length)) + ' autres lignes</li>');
+    }
   }
 
-  var subject = '[BOAN] CNAAS - ' + overdue.length + ' vente(s) en retard';
+  var subject = '[BOAN] CNAAS - ' + overdue.length + ' vente(s) en retard'
+    + (invalidDates.length ? ' - ' + invalidDates.length + ' date(s) à vérifier' : '')
+    + (missingIds.length ? ' - ' + missingIds.length + ' ligne(s) sans identifiant' : '');
   var text = textLines.join('\n');
   var html = [
     '<h3>[BOAN] Rappel CNAAS</h3>',
@@ -214,7 +257,18 @@ function buildOverdueDigest(overdue, pendingCount) {
     '<th style="padding:6px;border:1px solid #dcdcdc;text-align:right">Retard</th>',
     '</tr></thead>',
     '<tbody>' + htmlRows.join('') + '</tbody>',
-    '</table>'
+    '</table>',
+    overdue.length > list.length
+      ? '<p>+' + esc(String(overdue.length - list.length)) + ' vente(s) en retard à consulter dans Ventes_CNAAS.</p>'
+      : '',
+    invalidDates.length
+      ? '<p><strong>Dates de vente à vérifier (retard inconnu) : ' + esc(String(invalidDates.length)) + '</strong></p><ul>'
+        + invalidRows.join('') + '</ul>'
+      : '',
+    missingIds.length
+      ? '<p><strong>Lignes CNAAS à vérifier (identifiant absent) : ' + esc(String(missingIds.length)) + '</strong></p><ul>'
+        + missingIdRows.join('') + '</ul>'
+      : ''
   ].join('');
 
   return { subject: subject, text: text, html: html };
@@ -230,7 +284,13 @@ async function readSheetRows(sid, range, token) {
     headers: { Authorization: 'Bearer ' + token }
   });
   var data = await response.json();
-  if (!response.ok || !data || data.error) {
+  if (!response.ok || !data || data.error || typeof data.range !== 'string'
+    || data.range.replace(/^'([^']+)'!/,'$1!') !== range
+    || (data.values !== undefined && (!Array.isArray(data.values) || data.values.some(function(row) {
+      return !Array.isArray(row) || row.some(function(cell) {
+        return cell !== null && ['string','number','boolean'].indexOf(typeof cell) < 0;
+      });
+    })))) {
     throw new Error(data && data.error && data.error.message || 'Sheets read error');
   }
   return data.values || [];

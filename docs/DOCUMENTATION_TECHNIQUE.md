@@ -282,7 +282,8 @@ Le Guide est affiché uniquement pour le Gérant. Dans Livrables, Trésorerie et
 - `index.html` : `_notifyImmediate('vente_bete', payload)` au submit vente.
 - `api/notify-immediate.js` : envoi immédiat (ou simulation si SendGrid non configuré).
 - `api/cron.js` : digest des ventes CNAAS en retard (>=24h), endpoint protégé (`CRON_SECRET`).
-- Un échec du traitement CNAAS ou une lecture Sheets HTTP en échec renvoie un statut HTTP 500 ; le résultat détaillé conserve la raison signalée par le traitement. Les cas explicitement ignorés ou simulés restent signalés comme tels et ne prouvent pas qu'une alerte a été envoyée. La supervision effective reste à vérifier côté hébergeur.
+- Un échec du traitement CNAAS, une réponse Sheets HTTP en échec ou une lecture malformée renvoie un statut HTTP 500 ; une réponse vide portant la plage attendue reste valide. Les dates de tâches en attente sont validées ; les dates absentes, illisibles ou impossibles figurent dans une section séparée « dates à vérifier », même sans vente connue en retard. Le digest conserve les rappels valides et indique les lignes à vérifier (25 affichées au maximum). Le résultat d'un envoi accepté contient `invalidDateCount` et `warning: invalid_pending_dates` lorsque nécessaire ; sans destinataire ou service d'envoi, ces dates provoquent HTTP 500. Les cas sans anomalie explicitement ignorés ou simulés ne prouvent pas qu'une alerte a été envoyée. La supervision doit interpréter l'avertissement même en HTTP 200 ; elle reste à vérifier côté hébergeur. Les envois quotidiens peuvent se répéter.
+- Le digest affiche au plus 25 ventes en retard et indique en texte et en HTML combien d'autres ventes restent à consulter dans `Ventes_CNAAS`. Les mêmes premières lignes peuvent être affichées chaque jour. Les lignes non vides sans identifiant sont signalées séparément par numéro, y compris si elles sont marquées terminées ; les lignes vides ne déclenchent pas d'alerte. Le détail est limité à 25 lignes, avec décompte du surplus. Le résultat inclut `missingIdCount` et une liste `warnings` qui peut contenir `invalid_pending_dates` et `missing_task_ids` simultanément ; sans destinataire ou service d'envoi, ces anomalies provoquent HTTP 500. Un envoi accepté peut renvoyer HTTP 200 avec des avertissements à surveiller.
 - `api/_notify.js` : résolution destinataires + envoi SendGrid.
 - `vercel.json` : cron planifié quotidiennement sur `/api/cron`.
 
@@ -553,7 +554,7 @@ items.forEach(x => { ... });
 
 ```
 Browser → POST /api/auth { login, password }
-  → auth.js: vérifie le compte, crée un session token HMAC et les SIDs permis
+  → auth.js: vérifie le compte, applique le limiteur Redis aux échecs, puis crée un session token HMAC et les SIDs permis
   → Retourne { sessionToken, user, sid }
 
 Browser → POST /api/sheets avec X-Session-Token { action, sid, range, values }
@@ -561,6 +562,8 @@ Browser → POST /api/sheets avec X-Session-Token { action, sid, range, values }
   → Crée/garde le Google OAuth access token côté serveur uniquement
   → Retourne les données autorisées, projetées selon le rôle
 ```
+
+Lorsque `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (ou les variables KV équivalentes) sont configurées, les échecs sont comptés par identifiant et adresse source pendant 15 minutes ; après cinq échecs, l'authentification reçoit HTTP 429. Une erreur Redis renvoie HTTP 503 au lieu de laisser passer une tentative sans protection. Sans ces variables, le limiteur est désactivé et la protection doit être fournie par l'hébergeur.
 
 ### 2.2 Google OAuth côté serveur
 
@@ -708,7 +711,9 @@ function readSheet(sid, range) {
 - **numCnaas** — N° contrat assurance CNAAS *(ajout commit 9766040)*
 - **sopResetAt** — date ISO du dernier reset SOP (`CYCLE._sopResetAt` côté application; ajout commit ff578e2)
 
-**Auto-sync SOP** *(commit 9766040)* : `saveObjectifs()` attend la synchronisation de `SOP_Protocol` en plus de `Config_App` et `Config_Cycle`; la source canonique reste le classeur Fondateur.
+**Projection SOP** : les éditions ne sont pas projetées immédiatement et peuvent être publiées lors d'une synchronisation ultérieure de `Config_App` ; le reset Fondateur ou RGA synchronise d'abord `Config_App`. `saveObjectifs()` attend la configuration, les copies `Config_Cycle`, puis la projection SOP. L'action serveur `syncSopProjection` prend le verrou du cycle, contrôle les cycles et les valeurs `sopProtocol`/`sopResetAt` canoniques, puis les champs projetés. Le standard est défini dans `services/sop-protocol.js`, partagé avec le navigateur ; son contenu n'a pas été validé sur le plan vétérinaire. La projection utilise un seul batch RAW par classeur, sans effacement préalable ; le Fondateur écrit les deux copies séquentiellement, la RGA celle du Fondateur. Les échecs sont signalés et les anciennes écritures SOP génériques refusées : actualiser les appareils après déploiement.
+
+Les statuts et dates projetés proviennent de l'historique local et ne sont pas certifiés ; les deux classeurs ne forment pas une transaction. Le lease Redis de 120 secondes peut expirer avant une opération lente et Sheets ne fournit pas de fencing. Les modifications directes dans Sheets contournent la protection. Les tests sont des simulations locales, sans validation des services ou appareils réels.
 
 **N° CNAAS dans modal init** *(commit 9766040)* : le champ `numCnaas` est maintenant éditable dès le step 2 du modal d'initialisation de cycle (plus besoin de passer par Go/No-Go pour le renseigner).
 

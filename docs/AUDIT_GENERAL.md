@@ -26,9 +26,17 @@ Ce document conserve le rapport initial du 21 décembre et ajoute ci-dessous l'�
 | A10 | Sauvegarde locale des brouillons d'incident pendant la frappe publiée ; fermeture, stockage et synchronisation restent à valider sur téléphone réel. |
 | A11 | Zoom rétabli et gestes multipoints protégés ; tests clavier, lecteur d'écran et accessibilité terrain encore nécessaires. |
 | A12 | Propagation des échecs du cron en HTTP 500 publiée. Simulations et précisions de supervision supplémentaires sont locales ; un HTTP 200 ne garantit pas un envoi effectif. |
-| A13 | Aucun limiteur de tentatives de connexion n'apparaît dans `api/auth.js`. Les protections de l'hébergeur et le paramétrage de production restent à vérifier avant de définir une défense complémentaire. |
+| A13 | Correction locale : lorsque Redis/Upstash est configuré, les échecs de connexion sont comptés par identifiant et adresse source sur une fenêtre de 15 minutes ; la sixième tentative reçoit HTTP 429. Une panne du limiteur configuré refuse l'authentification en HTTP 503. Sans Redis configuré, aucune protection applicative ne peut être activée : le paramétrage Vercel et la validation en production restent nécessaires. |
 | A14 | `ROLE_READABLE_SHEETS.rga` autorise toutes les feuilles connues ; des exceptions protègent certains journaux et des projections masquent quelques colonnes. Un brouillon de matrice fondé sur les lectures de l'application est proposé ci-dessous, sans changement de droits, à valider avec le Fondateur et la RGA. |
 | A15 | La vente et le cycle sont relus dans Sheets et une clé cycle/date/ID déduplique les envois. Une correction supplémentaire empêche l'expiration des réservations incertaines après dix minutes ; les erreurs SendGrid 5xx/408 sont traitées comme incertaines, et une vente antérieure au cycle est refusée. Services réels non validés. |
+
+### A12 — lecture et dates du rappel CNAAS
+
+Correction locale non publiée : une réponse Google HTTP 200 malformée, visant une autre plage ou contenant des lignes invalides, ne peut plus être prise pour une liste vide. Une réponse vide correctement identifiée reste acceptée. Tests avec réponses fictives uniquement.
+
+Une tâche en attente avec une date absente, illisible ou impossible était auparavant exclue silencieusement des rappels. La correction locale, choisie avec le Fondateur, conserve les rappels valides et ajoute au message une section distincte « dates à vérifier », sans les qualifier de retard. Le résultat indique `warning: invalid_pending_dates` et `invalidDateCount` ; en l'absence de destinataire ou de service d'envoi, le cron renvoie HTTP 500. Un message accepté renvoie HTTP 200 avec cet avertissement : la supervision doit lire le résultat si elle doit détecter les dates invalides. Les envois quotidiens peuvent se répéter ; la supervision, les données et services de production restent à vérifier.
+
+Le détail du digest reste limité à 25 ventes en retard ; la correction locale indique maintenant aussi dans sa version HTML combien de ventes supplémentaires consulter dans `Ventes_CNAAS`. Les mêmes premières lignes peuvent revenir chaque jour. Les lignes non vides sans identifiant, auparavant ignorées, sont désormais signalées séparément par numéro de ligne, sans les qualifier de ventes en retard ; les lignes vides sont ignorées. `missingIdCount` et `warnings` décrivent ces anomalies, et l'absence de destinataire ou de service d'envoi entraîne HTTP 500. Aucun service réel n'a été testé.
 
 ### A09 — état de la correction publiée
 
@@ -38,6 +46,12 @@ Les écritures génériques historiques ne bénéficient pas toutes de la fusion
 
 Les simulations locales couvrent les clés indépendantes et identiques, trois sauvegardes concurrentes ordonnées, la réponse perdue, la reprise, les transitions et la relecture. Elles n'imitent pas complètement la sémantique du service Redis distant et ne certifient pas les appareils réels. Continuer avec les parcours de deux rôles, l'arrêt brutal, l'expiration du lease, la copie SOP et la cohérence de l'actualisation. Signaler explicitement les écritures non confirmées.
 
+**Projection SOP — correction locale non publiée :** le proxy vérifie le cycle et la version normalisée de `sopProtocol` et `sopResetAt` dans `Config_App` avant chaque projection. Il vérifie les colonnes du protocole, y compris le standard partagé entre client et serveur, puis envoie un seul batch par classeur sans effacement préalable. Les modifications d'étapes ne sont pas projetées immédiatement ; elles peuvent être publiées lors d'une synchronisation ultérieure de `Config_App`. Le reset synchronise d'abord `Config_App`. Les anciennes écritures SOP génériques sont refusées : actualiser tous les appareils au déploiement.
+
+Les simulations couvrent une configuration périmée, une contention avec `Config_App`, les anciens formats, les rôles, le standard, un échec Sheets, la création d'onglet et les copies séquentielles. Les statuts et dates de réalisation restent calculés depuis l'historique local, donc non certifiés ; les copies des deux classeurs ne sont pas atomiques. Le lease Redis du cycle dure 120 secondes : une opération qui le dépasse peut chevaucher une autre, faute de fencing dans Sheets. Les modifications directes dans Sheets contournent ces contrôles. Aucun test de production ni validation vétérinaire n'a été effectué.
+
+L'ouverture de l'onglet SOP signalait auparavant silencieusement une projection échouée et empêchait sa reprise automatique. Elle affiche désormais l'erreur et réessaie à la prochaine ouverture ; une action différée n'est pas lancée sous un autre rôle. Ce comportement est simulé localement.
+
 ### Dernière validation locale
 
 Après le commit A09 `2cc10dd`, les sept suites ciblées et `git diff --check` ont réussi. L'échec précédent de `test-treasury-assignments.cjs` venait de son mock Redis, qui partageait un verrou unique entre des clés différentes ; le mock indexe maintenant les verrous par clé.
@@ -45,6 +59,8 @@ Après le commit A09 `2cc10dd`, les sept suites ciblées et `git diff --check` o
 Après la correction A15, `test-gmq-sop.cjs` réussit avec des simulations Google Sheets, Redis et SendGrid couvrant une vente absente, un cycle/date incorrect, un doublon, un rejet SendGrid et un résultat incertain. Ces simulations ne valident pas les services réels.
 
 La reprise locale teste également la lecture `Config_App` pendant une panne Redis, les écritures bloquées pendant cette panne, la conservation d'une réservation incertaine après dix minutes et les réponses SendGrid 5xx/408.
+
+La suite `test-gmq-sop.cjs` appelle désormais les contrôles `checkWeighingMethodConfiguration` et `checkRgaConfigMerge`, auparavant définis mais jamais lancés.
 
 Sous Windows, si `node` n'est pas dans le PATH, le moteur Node intégré à VS Code est utilisable avec `ELECTRON_RUN_AS_NODE=1` et `%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`, lancé avec `Start-Process -Wait -PassThru` et sorties capturées. Aucun accès Google de production n'est nécessaire.
 

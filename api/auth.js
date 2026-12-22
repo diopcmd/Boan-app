@@ -94,7 +94,7 @@ export default async function handler(req, res) {
     }
 
     if (!user) {
-      return res.status(401).json({ ok:false, error: 'Identifiant ou mot de passe incorrect' });
+      return authFailure(req,res,sessionSecret,loginKey);
     }
 
     if (!user.pwd && !expectedPwd) {
@@ -104,7 +104,7 @@ export default async function handler(req, res) {
 
     const pwdMatch = verifyPassword(password, expectedPwd || user.pwd, passwordIsOverride);
     if (!pwdMatch) {
-      return res.status(401).json({ ok:false, error: 'Identifiant ou mot de passe incorrect' });
+      return authFailure(req,res,sessionSecret,loginKey);
     }
 
     // Générer session token
@@ -149,6 +149,34 @@ export default async function handler(req, res) {
 
   } catch(e) {
     return res.status(500).json({ ok:false, error: 'Erreur serveur' });
+  }
+}
+
+async function authFailure(req,res,sessionSecret,loginKey) {
+  const limit=await registerAuthFailure(req,sessionSecret,loginKey);
+  if (!limit.ok) return res.status(503).json({ok:false,error:'Protection anti-tentatives indisponible'});
+  if (limit.blocked) return res.status(429).json({ok:false,error:'Trop de tentatives. Réessaie plus tard.'});
+  return res.status(401).json({ok:false,error:'Identifiant ou mot de passe incorrect'});
+}
+
+async function registerAuthFailure(req,sessionSecret,loginKey) {
+  const redisUrl=process.env.UPSTASH_REDIS_REST_URL||process.env.KV_REST_API_URL;
+  const redisToken=process.env.UPSTASH_REDIS_REST_TOKEN||process.env.KV_REST_API_TOKEN;
+  if (!redisUrl||!redisToken) return {ok:true,blocked:false,skipped:true};
+  const forwarded=String(req.headers['x-forwarded-for']||'').split(',')[0].trim();
+  const address=forwarded||String(req.headers['x-real-ip']||'').trim()||'unknown';
+  const digest=createHmac('sha256',sessionSecret).update(loginKey+'|'+address).digest('hex');
+  const key='boan:auth-fail:'+digest;
+  const script="local count=redis.call('INCR',KEYS[1]); if count==1 then redis.call('EXPIRE',KEYS[1],900) end; return count";
+  try {
+    const response=await fetch(redisUrl,{method:'POST',
+      headers:{Authorization:'Bearer '+redisToken,'Content-Type':'application/json'},
+      body:JSON.stringify(['EVAL',script,'1',key])});
+    const data=await response.json();
+    if (!response.ok||!data||data.error||!Number.isInteger(Number(data.result))) return {ok:false};
+    return {ok:true,blocked:Number(data.result)>5};
+  } catch (error) {
+    return {ok:false};
   }
 }
 

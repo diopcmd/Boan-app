@@ -753,6 +753,7 @@ window.addEventListener('error', function(event) {
 <script src="services/weight-estimation.js"></script>
 <script src="services/gerant-parcours.js"></script>
 <script src="services/treasury-ledger.js"></script>
+<script src="services/sop-protocol.js"></script>
 <script>
 // SA credentials — supprimés du code, gérés par Vercel Environment Variables
 // Les jetons Google restent côté serveur; le client utilise uniquement le proxy /api/sheets.
@@ -1483,19 +1484,7 @@ if (CYCLE.nbBetes  && CYCLE.nbBetes  > 0) MOCK.betes = CYCLE.nbBetes;
 if (CYCLE.capital  && MOCK.treso === 680000) MOCK.treso = CYCLE.capital;
 
 // Protocole SOP vétérinaire standard — utilisé si CYCLE.sopProtocol === null
-var SOP_PROTOCOL_DEFAULT = [
-  {id:'sop_std_ad3e_j1',        j:1,   ico:'\ud83d\udc89', label:'Vitamine AD3E — intégration',      type:'sante', note:'Injection IM le jour d\'arrivée — renforce immunité + réduit stress de transit'},
-  {id:'sop_std_depar_int_j7',   j:7,   ico:'\ud83d\udc8a', label:'Déparasitage interne',             type:'sante', note:'Ivermectine ou Albendazole PO'},
-  {id:'sop_std_stress_j14',     j:14,  ico:'\ud83e\ude7a', label:'Contrôle stress de transit',       type:'sante', note:'Observation générale — appétit, selles, comportement'},
-  {id:'sop_std_pesee1_j30',     j:30,  ico:'\u2696\ufe0f', label:'1ère pesée + bilan santé',         type:'pesee', note:'Peser chaque bête + noter état corporel + BCS'},
-  {id:'sop_std_ppcb1_j45',      j:45,  ico:'\ud83d\udc89', label:'Vaccination PPCB (1ère dose)',     type:'sante', note:'Péripneumonie Contagieuse Bovine — obligatoire Sénégal. Contacter vétérinaire agréé'},
-  {id:'sop_std_depar_ext_j60',  j:60,  ico:'\ud83e\udeb2', label:'Déparasitage externe',             type:'sante', note:'Bain ou pour-on contre tiques et mouches'},
-  {id:'sop_std_pesee2_j90',     j:90,  ico:'\u2696\ufe0f', label:'2ème pesée — point mi-cycle',      type:'pesee', note:'Calcul GMQ intermédiaire + ajustement ration si besoin'},
-  {id:'sop_std_ppcb2_j120',     j:120, ico:'\ud83d\udc89', label:'Rappel vaccin PPCB + vitamines',   type:'sante', note:'PPCB 2ème dose + vitamines AD3E rappel + FMD zones à risque'},
-  {id:'sop_std_pesee3_j150',    j:150, ico:'\u2696\ufe0f', label:'3ème pesée',                       type:'pesee', note:'Vérifier les bêtes à risque stagnation'},
-  {id:'sop_std_depar_int2_j180',j:180, ico:'\ud83d\udc8a', label:'Déparasitage interne (rappel)',    type:'sante', note:'2ème pass antiparasitaire interne'},
-  {id:'sop_std_pesee_fin_j210', j:210, ico:'\ud83d\udccb', label:'Bilan pré-vente + pesée finale',   type:'pesee', note:'Évaluation état d\'engraissement + décision commerciale'}
-];
+var SOP_PROTOCOL_DEFAULT = BoanSopProtocol;
 
 function _sopCreateId() {
   return 'sop_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
@@ -7786,9 +7775,7 @@ function _submitActual(type) {
                  : type==='marche' ? 'Marché '+(S.fm.foi==='Autre'&&S.fm.foiCustom ? S.fm.foiCustom : (S.fm.foi||''))
                  : type;
       addHistory(type, _label, _meta);
-      // Mettre à jour SOP_Protocol sheet si c'est une pesée SOP ou un acte santé SOP
-      if (type === 'pesee' && S._sopCtx) _syncSopProtocol();
-      if (type === 'sante' && S.fsa && S.fsa.sopLabel) _syncSopProtocol();
+      var _projectSop=(type === 'pesee' && S._sopCtx)||(type === 'sante' && S.fsa && S.fsa.sopLabel);
       // Persister date de chaque type dans Config_App → visible par tous dès step1 (avant Vague 2)
       var _tdSync = today();
       if (type==='fiche')  { marquerFicheAujourdhui(); CYCLE._lastFicheDate = _tdSync; }
@@ -7802,6 +7789,7 @@ function _submitActual(type) {
       // Attendre que Config_App soit mis à jour avant de recharger (évite race condition step1)
       _syncConfigApp().then(function(configResult){
         if (!configResult||configResult.ok!==true) return;
+        if (_projectSop) _syncSopProtocol().then(_notifySopProjection);
         loadLiveData();
         if(type==='marche'){ setTimeout(function(){ loadPrix(true); }, 400); setTimeout(function(){ loadAlimPrix(true); }, 500); }
       });
@@ -8690,8 +8678,18 @@ function chSub(s){
   if (S.tab==='livrables'&&S.sub==='treso') _loadTreasuryLedger(true);
   // Auto-sync SOP_Protocol sheet à la première ouverture de l'onglet SOP Véto
   if ((s==='sopvet'||s==='protocole') && !S._sopSyncDone) {
-    S._sopSyncDone = true;
-    setTimeout(_syncSopProtocol, 500); // décaler pour ne pas bloquer le rendu
+    var sopState=S, sopUser=S.user;
+    sopState._sopSyncDone = true;
+    setTimeout(function(){
+      if (S!==sopState||S.user!==sopUser) {
+        sopState._sopSyncDone=false;
+        return;
+      }
+      return _syncSopProtocol().then(function(result){
+        if (!result||!result.ok||S!==sopState||S.user!==sopUser) sopState._sopSyncDone=false;
+        if (S===sopState&&S.user===sopUser) _notifySopProjection(result);
+      });
+    }, 500); // décaler pour ne pas bloquer le rendu
   }
 }
 function swUser(k){
@@ -9158,7 +9156,7 @@ function _retryPendingCycleSave(onComplete) {
     S._cycleSaveInProgress = false;
     S._cycleSaveError = '';
     S.msg = 'ok:Nouveau cycle synchronisé dans Google Sheets';
-    _syncSopProtocol();
+    _syncSopProtocol().then(_notifySopProjection);
     loadLiveData();
     r();
     if (typeof onComplete === 'function') onComplete();
@@ -9210,7 +9208,7 @@ function _ouvrirModalInit() {
     S.msg='sync:Reprise de la synchronisation du cycle '+(CYCLE.numCycle||'')+'…';
     r();
     _resumePendingCycleSetup().then(function(){
-      _syncSopProtocol();
+      _syncSopProtocol().then(_notifySopProjection);
       S._cycleSaveInProgress=false;
       S.msg='ok:Nouveau cycle synchronisé dans Google Sheets';
       loadLiveData();
@@ -11301,7 +11299,7 @@ function saveCycle(archiveConfirmed){
       S.msg = 'ok:Nouveau cycle synchronisé dans Google Sheets';
       // 5. Rechargement complet depuis Sheets — Config_App est définitivement à jour
       _clearSheetReadCache(); // [fix] garantit relecture fraîche Config_Cycle + Stock_Nourriture
-      _syncSopProtocol(); // [fix] recalcule les dates SOP avec la nouvelle dateDebut
+      _syncSopProtocol().then(_notifySopProjection);
       loadLiveData();
     }).catch(function(err) {
       S._cycleSaveInProgress = false;
@@ -11310,7 +11308,6 @@ function saveCycle(archiveConfirmed){
       var pendingState=lsGet('_cycleConfigPending');
       if(!pendingState||!pendingState.stage) lsSet('_cycleConfigPending',{cycle:CYCLE,stage:'config'});
       _clearSheetReadCache();
-      _syncSopProtocol(); // [fix] recalcule même en cas d'erreur Sheets
       r();
     });
   }).catch(function(err){
@@ -14536,8 +14533,7 @@ function _sopDel(i){
   CYCLE.sopProtocol.splice(i,1);
   lsSet('cycle', CYCLE);
   S._sopEd = null;
-  _syncSopProtocol();
-  r();
+  setStatusMsg('ok:Modification locale — synchronisation de la configuration requise');
 }
 function _sopSave(isNew){
   if(!S._sopEd) return;
@@ -14551,19 +14547,32 @@ function _sopSave(isNew){
   CYCLE.sopProtocol = _normalizeSopProtocol(CYCLE.sopProtocol);
   lsSet('cycle', CYCLE);
   S._sopEd = null;
-  _syncSopProtocol();
-  r();
+  setStatusMsg('ok:Modification locale — synchronisation de la configuration requise');
 }
 function _sopReset(){
   if(!confirm('Réinitialiser le protocole SOP au standard ?')) return;
   CYCLE.sopProtocol = null;
   CYCLE._sopResetAt = todayISO(); // filtre tous les actes SOP antérieurs à ce jour
   lsSet('cycle', CYCLE);
-  // Persister le reset dans Config_App via la synchronisation partagée.
-  _syncConfigApp().catch(function(){});
   S._sopEd = null;
-  _syncSopProtocol();
   r();
+  var resetSync=S.user==='fondateur'
+    ? _syncConfigApp()
+    : _syncConfigObjectives({sopProtocol:null,sopResetAt:CYCLE._sopResetAt});
+  return resetSync.then(function(result){
+    if (!result||!result.ok) return result||{ok:false,error:'Réinitialisation non confirmée'};
+    return _syncSopProtocol();
+  }).then(function(result){
+    if (!result||!result.ok) {
+      setStatusMsg('err:Protocole non synchronisé — '+(result&&(result.error||result.err)||'erreur Sheets'));
+      return result;
+    }
+    setStatusMsg('ok:Protocole réinitialisé et synchronisé',3000);
+    return result;
+  }).catch(function(error){
+    setStatusMsg('err:Protocole non synchronisé — '+(error&&error.message||'erreur Sheets'));
+    return {ok:false,error:error&&error.message||'Synchronisation échouée'};
+  });
 }
 
 // ── HELPER : vérifie qu'une entrée HISTORY SOP n'est pas antérieure à un reset ──
@@ -14576,9 +14585,11 @@ function _sopEntryAfterReset(h) {
 }
 
 // ── SYNC SOP_Protocol SHEET ─────────────────────────────────────────────────
-// Réécrit intégralement l'onglet SOP_Protocol dans Sheets (clear + PUT).
-// Appelé après toute modification du protocole ou validation d'un acte SOP.
+// Projette le protocole confirmé et les statuts connus sur les classeurs autorisés.
 function _syncSopProtocol() {
+  if ((S.user==='fondateur'||S.user==='rga')&&!SID.fondateur) {
+    return Promise.resolve({ok:false,error:'Classeur Fondateur requis pour synchroniser le protocole'});
+  }
   var _validSids = S.user==='fondateur'
     ? [SID.fondateur, SID.gerant]
     : S.user==='rga'
@@ -14588,6 +14599,14 @@ function _syncSopProtocol() {
   if (!_validSids.length) return Promise.resolve({ok:true, skipped:true});
 
   var _proto = _getSopProtocol();
+  var _expectedCycle=normalizeCycleDate(CYCLE.dateDebut)+'#'+Number(CYCLE.numCycle||1);
+  var _expectedSopConfig={
+    sopProtocol:JSON.stringify(CYCLE.sopProtocol||null),
+    sopResetAt:JSON.stringify(CYCLE._sopResetAt||'')
+  };
+  if (!/^\d{4}-\d{2}-\d{2}#[1-9]\d{0,5}$/.test(_expectedCycle)||_proto.length>51) {
+    return Promise.resolve({ok:false,error:'Cycle ou nombre d’étapes SOP invalide'});
+  }
   var _pdDeb  = parseISO(CYCLE.dateDebut);
   var _ndPd   = _nowDakar();
   var _pdToday = new Date(_ndPd.year, _ndPd.month-1, _ndPd.day);
@@ -14648,26 +14667,17 @@ function _syncSopProtocol() {
   });
 
   return Promise.resolve().then(function() {
-    var _sheet  = 'SOP_Protocol';
-    var _hdr1   = [['PROTOCOLE SOP VÉT\u00c9RINAIRE \u2014 BOAN', '', '', '', '', 'Cycle '+(CYCLE.numCycle||1), 'G\u00e9n\u00e9r\u00e9 auto']];
-    var _hdr3   = [['J+', 'Libellé', 'Type', 'Icône', 'Note protocole', 'Statut', 'Date réalisation']];
-
     function _writeOnSid(sid) {
       function writeTable() {
-        var ranges=[
-          {range:_sheet+'!A1',values:_hdr1},
-          {range:_sheet+'!A3',values:_hdr3}
-        ];
-        if(_rows.length) ranges.push({range:_sheet+'!A5',values:_rows});
-        return sheetsProxyBatchUpdateValues(sid,ranges);
+        return sheetsProxy('syncSopProjection',sid,'SOP_Protocol!A5:G55',null,{
+          data:_rows,expectedCycle:_expectedCycle,expectedSopConfig:_expectedSopConfig
+        });
       }
-      return sheetsProxyClear(sid,_sheet+'!A5:G55').then(function(result){
-        if(result&&result.ok) return writeTable();
-        var message=(result&&(result.error||result.err))||'Effacement du protocole SOP échoué';
-        if(message.indexOf('Unable to parse range')===-1&&message.indexOf('not found')===-1) {
-          return {ok:false,error:message};
-        }
-        return sheetsProxyBatchUpdateSpreadsheet(sid,[{addSheet:{properties:{title:_sheet}}}]).then(function(createResult){
+      return writeTable().then(function(result){
+        if(result&&result.ok) return result;
+        var message=(result&&(result.error||result.err))||'Synchronisation de SOP_Protocol échouée';
+        if(!/Unable to parse range:\s*'?SOP_Protocol'?/i.test(message)) return {ok:false,error:message};
+        return sheetsProxyBatchUpdateSpreadsheet(sid,[{addSheet:{properties:{title:'SOP_Protocol'}}}]).then(function(createResult){
           if(!createResult||!createResult.ok) {
             return {ok:false,error:createResult&&(createResult.error||createResult.err)||'Création de SOP_Protocol échouée'};
           }
@@ -14678,19 +14688,23 @@ function _syncSopProtocol() {
       });
     }
 
-    return Promise.all(_validSids.map(function(sid){
-      return _writeOnSid(sid).then(function(result){
-        return result&&result.ok
-          ? {ok:true,sid:sid}
-          : {ok:false,sid:sid,error:result&&(result.error||result.err)||'Synchronisation de SOP_Protocol échouée'};
+    return _validSids.reduce(function(pending,sid){
+      return pending.then(function(previous){
+        if (!previous.ok) return previous;
+        return _writeOnSid(sid).then(function(result){
+          return result&&result.ok
+            ? {ok:true}
+            : {ok:false,error:result&&(result.error||result.err)||'Synchronisation de SOP_Protocol échouée'};
+        });
       });
-    })).then(function(results){
-      var failed=results.filter(function(result){return !result||!result.ok;});
-      return failed.length
-        ? {ok:false,error:failed[0].error||'Synchronisation de SOP_Protocol échouée'}
-        : {ok:true};
-    });
+    },Promise.resolve({ok:true}));
   }).catch(function(e){ return {ok:false,error:e&&e.message||'Synchronisation de SOP_Protocol échouée'}; });
+}
+function _notifySopProjection(result) {
+  if (!result||!result.ok) {
+    setStatusMsg('err:Projection SOP non synchronisée — '+(result&&(result.error||result.err)||'erreur Sheets'));
+  }
+  return result;
 }
 function _sopValider(idx){
   var _proto = _getSopProtocol();
@@ -14807,7 +14821,7 @@ function _sopInlineSave(idx, tous){
     S.msg = results.some(function(result){return !result||!result.ok||result.pending;})
       ? 'sync:Soin confirmé, copie miroir en attente'
       : 'ok:Soin enregistré dans Sheets';
-    return _syncSopProtocol();
+    return _syncSopProtocol().then(_notifySopProjection);
   }).catch(function(error){
     S.msg='err:'+(error&&error.message||'Enregistrement du soin échoué');
   }).then(function(){ S.sending=false; r(); });
@@ -14857,7 +14871,10 @@ function saveObjectifs(){
       }
       cycleUpdates[key]=value;
     }
-    return Promise.all([_syncCycle(cycleUpdates), _syncSopProtocol()]);
+    return _syncCycle(cycleUpdates).then(function(cycleResult){
+      if (!cycleResult||!cycleResult.ok) return [cycleResult||{ok:false,error:'Copie du cycle non confirmée'}];
+      return _syncSopProtocol().then(function(sopResult){return [cycleResult,sopResult];});
+    });
   }).then(function(results){
     var failed = (results||[]).filter(function(result){ return !result || result.ok === false; });
     if (failed.length) {

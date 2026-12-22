@@ -14,6 +14,7 @@ const deathReport=require('../api/parcours-death-report.cjs');
 const tableRowWrite=require('../api/table-row-write.cjs');
 const sheetWriter=require('../api/parcours-sheet-writer.cjs');
 const treasuryLedger=require('../services/treasury-ledger.js');
+const sopProtocolDefault=require('../services/sop-protocol.js');
 
 async function main() {
   function waitWithTimeout(promise,message) {
@@ -31,7 +32,7 @@ async function main() {
     sheets={F:{Incidents:[],Contacts_Refs:[]},G:{Incidents:[],Contacts_Refs:[]}};
   const cycles={F:Array(19).fill(''),G:Array(19).fill('')};
   cycles.F[0]=cycles.G[0]='2026-10-01';cycles.F[18]=cycles.G[18]='1';
-  let writes=0,configWrites=0,loseNextResponse=false,loseNextConfigResponse=false,tamperNextConfigWrite=false,lastConfigRanges=[],
+  let writes=0,configWrites=0,sopWrites=0,clears=0,lastSopUpdates=null,failNextSopWrite=false,loseNextResponse=false,loseNextConfigResponse=false,tamperNextConfigWrite=false,lastConfigRanges=[],
     holdNextClear=false,clearStartedResolve=null,clearGatePromise=null,holdNextConfigWrite=false,
     configWriteStartedResolve=null,configWriteGatePromise=null,waitForConfigQueueWait=false,configQueueWaitResolve=null,
     redisUnavailable=false;
@@ -44,7 +45,7 @@ async function main() {
     isAllowedOrigin:()=>true,process:{env},projectionModule:projection,commercialHistory:commercialHistory,
     idempotencyModule:idempotency,financialLockModule:financialLock,quarantineModule:quarantine,
     deathReportModule:deathReport,tableRowWriteModule:tableRowWrite,sheetWriterModule:sheetWriter,
-    treasuryLedger:treasuryLedger,
+    treasuryLedger:treasuryLedger,sopProtocolDefault:sopProtocolDefault,
     fetch:async(url,request={})=>{
       if (String(url).includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'fixture-token',expires_in:3600})};
       if (String(url).includes('redis.example.invalid')) {
@@ -106,6 +107,14 @@ async function main() {
       const match=String(url).match(/spreadsheets\/([^/]+)\/values\/([^?]+)/);
       if (String(url).includes('/values:batchUpdate')) {
         const updates=JSON.parse(request.body).data||[];
+        if (updates.some(update=>String(update.range).startsWith('SOP_Protocol!'))) {
+          sopWrites++;
+          lastSopUpdates=updates;
+          if (failNextSopWrite) {
+            failNextSopWrite=false;
+            return {ok:false,json:async()=>({error:{message:'simulated SOP failure'}})};
+          }
+        }
         if (updates.some(update=>String(update.range).startsWith('Config_App!'))) {
           configWrites++;
           lastConfigRanges=updates.map(update=>update.range);
@@ -145,6 +154,7 @@ async function main() {
         return {ok:true,json:async()=>({totalUpdatedRows:updates.length})};
       }
       if (String(url).endsWith(':clear')) {
+        clears++;
         if (holdNextClear) {
           holdNextClear=false;
           clearStartedResolve();
@@ -356,6 +366,62 @@ async function main() {
     expectedCycleConfig:{},data:[{range:'Config_Cycle!M1',values:[[14]]}]})).status,200);
   assert.equal(cycles.F[12],14);
   assert.equal(cycles.F[6],2400,'Updating weighing frequency does not republish a stale objective');
+  const protocol=[{id:'step1',j:1,ico:'fixture',label:'Contrôle',type:'sante',note:'Note'}];
+  sheets.F.Config_App=[['sopProtocol',JSON.stringify(protocol)],['sopResetAt','"2026-10-01"']];
+  const sopBody={action:'syncSopProjection',range:'SOP_Protocol!A5:G55',
+    expectedCycle:'2026-10-01#1',
+    expectedSopConfig:{sopProtocol:JSON.stringify(protocol),sopResetAt:'"2026-10-01"'},
+    data:[[1,'Contrôle','Santé','fixture','Note','À faire','']]};
+  assert.equal((await callAction('rga',sopBody)).status,200,'RGA projects the confirmed SOP to the Founder workbook');
+  assert.equal(sopWrites,1);
+  assert.equal(lastSopUpdates.length,3,'Headers and rows use one Sheets batch');
+  assert.equal(lastSopUpdates[2].range,'SOP_Protocol!A5:G55');
+  assert.equal(lastSopUpdates[2].values.length,51,'The batch clears old trailing rows without a separate clear');
+  assert.deepEqual(lastSopUpdates[2].values[50],['','','','','','','']);
+  assert.equal((await callAction('rga',{...sopBody,sid:'G'})).status,403);
+  assert.equal((await callAction('gerant',sopBody)).status,403);
+  assert.equal((await callAction('fondateur',{...sopBody,data:[[1,'Ancien','Santé','fixture','Note','À faire','']]})).status,400,
+    'A projection cannot claim an unrelated confirmed protocol');
+  assert.equal((await callAction('fondateur',{...sopBody,expectedCycle:'2026-09-01#1'})).status,409);
+  sheets.F.Config_App[0][1]=JSON.stringify([{...protocol[0],label:'Nouveau'}]);
+  assert.equal((await callAction('fondateur',sopBody)).status,409,'Stale SOP configuration cannot be projected');
+  assert.equal(sopWrites,1,'Rejected projections do not write to Sheets');
+  assert.equal((await callAction('fondateur',{action:'clear',range:'SOP_Protocol!A5:G55'})).status,403,
+    'Legacy clears cannot bypass SOP projection checks');
+  assert.equal((await callAction('rga',{action:'batchUpdateValues',
+    data:[{range:'SOP_Protocol!A5',values:[['Ancien']]}]})).status,403,
+    'Legacy SOP batches cannot bypass projection checks');
+  const legacy=[{j:'1',label:'Contrôle',type:'sante',note:'Note'}];
+  sheets.F.Config_App=[['sopProtocol',JSON.stringify(legacy)],['sopResetAt','null']];
+  const normalized=JSON.parse(JSON.stringify(context.normalizeSopReference(legacy)));
+  const legacyBody={...sopBody,expectedSopConfig:{sopProtocol:JSON.stringify(normalized),sopResetAt:'""'},
+    data:[[1,'Contrôle','Santé',normalized[0].ico,'Note','À faire','']]};
+  assert.equal((await callAction('fondateur',legacyBody)).status,200,'Legacy protocol entries normalize like the client');
+  sheets.F.Config_App=[['sopProtocol','null'],['sopResetAt','""']];
+  const standardRows=sopProtocolDefault.map(item=>[item.j,item.label,item.type==='pesee'?'Pesée':'Santé',item.ico,item.note,'À faire','']);
+  const standardBody={...sopBody,expectedSopConfig:{sopProtocol:'null',sopResetAt:'""'},data:standardRows};
+  assert.equal((await callAction('fondateur',standardBody)).status,200,'The canonical default protocol can be projected');
+  assert.equal((await callAction('fondateur',{...standardBody,data:standardRows.slice(1)})).status,400,
+    'A null protocol cannot be used to publish unrelated default steps');
+  failNextSopWrite=true;
+  const clearsBeforeFailure=clears;
+  const failedProjection=await callAction('fondateur',standardBody);
+  assert.equal(failedProjection.body.ok,false,'A Sheets batch failure is reported');
+  assert.equal(failedProjection.body.error,'simulated SOP failure');
+  assert.equal(clears,clearsBeforeFailure,'A failed batch never follows a separate clear');
+  const concurrentSopBase=sheets.F.Config_App.map(row=>row.slice());
+  let releaseSopConfig;
+  const sopConfigStarted=new Promise(resolve=>{configWriteStartedResolve=resolve;});
+  configWriteGatePromise=new Promise(resolve=>{releaseSopConfig=resolve;});
+  holdNextConfigWrite=true;
+  const sopConfigUpdate=callAction('fondateur',{action:'syncConfigApp',range:'Config_App!A:B',
+    values:[['sopProtocol',JSON.stringify(protocol)],['sopResetAt','""']],
+    expectedConfigApp:concurrentSopBase,baselineConfigApp:concurrentSopBase,baselineLocalConfigApp:concurrentSopBase});
+  await waitWithTimeout(sopConfigStarted,'The SOP configuration write did not start');
+  assert.equal((await callAction('fondateur',standardBody)).status,409,'A concurrent config writer holds the shared cycle lock');
+  releaseSopConfig();
+  assert.equal((await sopConfigUpdate).status,200);
+  assert.equal((await callAction('fondateur',standardBody)).status,409,'The old projection is rejected after the config update');
   sheets.F.Config_App=[['known','a'],['known','b']];
   assert.equal((await callAction('fondateur',{...syncBody,expectedConfigApp:sheets.F.Config_App})).status,400,
     'Duplicate configuration keys require explicit review');

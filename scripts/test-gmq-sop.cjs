@@ -12,6 +12,7 @@ const {parseEntry:projectParcoursEntry,parsePendingDeathEntry:projectPendingDeat
 const {writeProjections:writeParcoursProjections}=require('../api/parcours-sheet-writer.cjs');
 const deathReportModule=require('../api/parcours-death-report.cjs');
 const treasuryLedger=require('../services/treasury-ledger.js');
+const sopProtocolDefault=require('../services/sop-protocol.js');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const previewHtml = fs.readFileSync(path.join(__dirname, '..', 'simulation-parcours.html'), 'utf8');
@@ -364,7 +365,7 @@ const context = vm.createContext({
     removeItem:key=>values.delete(key)
   };})(),
   _nowDakar: () => ({year:2026,month:12,day:13,hour:12,minute:0,weekday:0}),
-  BoanWeightEstimation: weightEstimation,
+  BoanWeightEstimation: weightEstimation, BoanSopProtocol:sopProtocolDefault,
   GERANT_LOCAL_DEATH_CACHE:{controller:null,raw:null,cycle:'',reports:[]},
   GERANT_LOCAL_DEATH_ERROR:'',
   GERANT_DEATH_REPORT_UI:{open:false,form:null,error:'',saved:false},
@@ -375,7 +376,9 @@ const context = vm.createContext({
 });
 for (const name of [
   'lsGet', 'lsSet', 'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
-  '_sopEntryMatchesEvent', '_gmqLabel', '_mergeGmqPesees', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
+  '_sopEntryMatchesEvent', '_sopFallbackId', '_normalizeSopProtocol', '_sopSave', '_sopDel', '_sopReset', '_syncSopProtocol',
+  '_notifySopProjection', 'chSub',
+  '_gmqLabel', '_mergeGmqPesees', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
   'addHistory', '_historyEntryKey', '_liveIncidentsFromRows', '_sopActiveBeteIds', '_sopDoneBeteIds',
   '_sopInlineSave', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
   'loadLiveData', 'loadPesees', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
@@ -442,6 +445,7 @@ const actualReplayOfflineWrite=context._replayOfflineWrite;
 const actualSendOfflineTableWrite=context._sendOfflineTableWrite;
 const actualSaveMvts=context.saveMvts;
 const actualSheetsProxy=context.sheetsProxy;
+const actualSyncSopProtocol=context._syncSopProtocol;
 for (const name of ['_readCommercialHistory','loadAlimPrix']) {
   const start=html.indexOf('function '+name+'(');
   let source='';
@@ -841,6 +845,121 @@ async function checkCnaasCompletionReliability() {
     context._updateVenteCnaasTaskInSheet=previous.update;context._persistVenteCnaasTask=previous.persist;
     context._offlineWrites=previous.offline;context.r=previous.render;context.setStatusMsg=previous.status;
     context.addHistory=previous.history;context._nowDakar=previous.now;context.today=previous.today;
+  }
+}
+
+async function checkProtectedSopProjection() {
+  const keys=['S','SID','CYCLE','LIVE','MOCK','HISTORY','sheetsProxy','sheetsProxyBatchUpdateSpreadsheet',
+    '_getSopProtocol','_syncSopProtocol','_syncConfigApp','_syncConfigObjectives','lsSet','r','setStatusMsg',
+    'confirm','todayISO','_nowDakar','SOP_PROTOCOL_DEFAULT'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  try {
+    let messages=[],events=[],releaseFirst,firstStarted;
+    Object.assign(context,{
+      S:{user:'fondateur'},SID:{fondateur:'F',gerant:'G'},
+      CYCLE:{dateDebut:'2026-10-01',numCycle:1,sopProtocol:null,_sopResetAt:'',betes:[{id:'SIM01'}]},
+      LIVE:{deceased:[],sold:[]},MOCK:{betes:1},HISTORY:[],
+      lsSet:()=>{},r:()=>{},setStatusMsg:msg=>messages.push(msg),
+      _syncSopProtocol:actualSyncSopProtocol,SOP_PROTOCOL_DEFAULT:sopProtocolDefault,
+      confirm:()=>true,todayISO:()=> '2026-10-02',_nowDakar:()=>({year:2026,month:10,day:2})
+    });
+    context._getSopProtocol=()=>context._normalizeSopProtocol(context.CYCLE.sopProtocol||context.SOP_PROTOCOL_DEFAULT);
+    const firstGate=new Promise(resolve=>{releaseFirst=resolve;});
+    const firstCall=new Promise(resolve=>{firstStarted=resolve;});
+    context.sheetsProxy=async (action,sid,range,values,extra)=>{
+      events.push(action+':'+sid);
+      assert.equal(extra.expectedCycle,'2026-10-01#1');
+      if (sid==='F') {firstStarted();await firstGate;}
+      return {ok:true};
+    };
+    const projecting=context._syncSopProtocol();
+    await Promise.race([firstCall,projecting]);
+    assert.deepEqual(events,['syncSopProjection:F'],'The mirror cannot start before the Founder copy completes');
+    releaseFirst();
+    assert.equal((await projecting).ok,true);
+    assert.deepEqual(events,['syncSopProjection:F','syncSopProjection:G']);
+    events=[];
+    let missing=true;
+    context.sheetsProxy=async (action,sid)=>{
+      events.push(action+':'+sid);
+      if (sid==='F'&&missing) {missing=false;return {ok:false,error:'Unable to parse range: SOP_Protocol!A1'};}
+      return {ok:true};
+    };
+    context.sheetsProxyBatchUpdateSpreadsheet=async sid=>{events.push('create:'+sid);return {ok:true};};
+    assert.equal((await context._syncSopProtocol()).ok,true);
+    assert.deepEqual(events,['syncSopProjection:F','create:F','syncSopProjection:F','syncSopProjection:G']);
+    context.sheetsProxy=async ()=>({ok:false,error:'échec fictif'});
+    events=[];
+    assert.equal((await context._syncSopProtocol()).ok,false);
+    assert.deepEqual(events,[],'An unrelated Sheets error never creates a tab');
+
+    let projections=0,configResult={ok:true};
+    context._syncSopProtocol=async ()=>{projections++;return {ok:true};};
+    context._syncConfigApp=async ()=>{events.push('founder-config');return configResult;};
+    context._syncConfigObjectives=async updates=>{events.push('rga-config');assert.equal(updates.sopProtocol,null);return configResult;};
+    context.S._sopEd={id:'fixture',j:1,label:'Essai',type:'sante',note:''};
+    context._sopSave(true);
+    assert.equal(projections,0,'Editing a step does not immediately project an unconfirmed protocol');
+    context._sopDel(0);
+    assert.equal(projections,0,'Deleting a step does not immediately project an unconfirmed protocol');
+    events=[];
+    await context._sopReset();
+    assert.deepEqual(events,['founder-config']);
+    assert.equal(projections,1);
+    context.S.user='rga';events=[];
+    await context._sopReset();
+    assert.deepEqual(events,['rga-config']);
+    assert.equal(projections,2,'RGA reset confirms Config_App before projection');
+    configResult={ok:false,error:'conflit fictif'};
+    await context._sopReset();
+    assert.equal(projections,2,'A failed reset is not projected');
+    assert.match(messages[messages.length-1],/conflit fictif/);
+  } finally {
+    Object.assign(context,saved);
+  }
+  await checkSopTabRetry();
+}
+
+async function checkSopTabRetry() {
+  const keys=['S','r','_normalizeSubForTab','_animateTabContent','_saveNavState','setTimeout',
+    '_syncSopProtocol','setStatusMsg'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  try {
+    let timer,calls=0,message='',result={ok:false,error:'conflit fictif'};
+    Object.assign(context,{
+      S:{user:'fondateur',tab:'livrables'},r:()=>{},_normalizeSubForTab:(tab,sub)=>sub,
+      _animateTabContent:()=>{},_saveNavState:()=>{},setTimeout:callback=>{timer=callback;},
+      _syncSopProtocol:async()=>{calls++;return result;},setStatusMsg:value=>{message=value;}
+    });
+    context.chSub('sopvet');
+    assert.equal(context.S._sopSyncDone,true);
+    await timer();
+    assert.equal(context.S._sopSyncDone,false,'A failed automatic projection can be retried');
+    assert.match(message,/conflit fictif/);
+    result={ok:true};message='';
+    context.chSub('sopvet');
+    await timer();
+    assert.equal(context.S._sopSyncDone,true);
+    assert.equal(calls,2,'Reopening the tab retries the failed projection');
+    context.S._sopSyncDone=false;
+    context.chSub('sopvet');
+    context.S.user='rga';
+    await timer();
+    assert.equal(calls,2,'A delayed projection does not run under a different role');
+    assert.equal(context.S._sopSyncDone,false);
+    assert.equal(message,'');
+    let finish;
+    context.S.user='fondateur';
+    context._syncSopProtocol=()=>new Promise(resolve=>{finish=resolve;});
+    context.chSub('sopvet');
+    const pending=timer();
+    context.S.user='rga';
+    finish({ok:false,error:'ancien rôle'});
+    await pending;
+    assert.equal(context.S._sopSyncDone,false);
+    assert.equal(message,'','A late result does not report an error to a different role');
+  } finally {
+    Object.assign(context,saved);
   }
 }
 
@@ -1287,6 +1406,15 @@ async function checkRgaConfigMerge() {
     await new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(projected,{objectifPrix:2400,prixAlim:200},
       'Cycle copies use confirmed server values rather than another device’s stale local cache');
+    let releaseCycle,finishedProjection=false;
+    context._syncCycle=()=>new Promise(resolve=>{releaseCycle=resolve;});
+    context._syncSopProtocol=()=>{finishedProjection=true;return Promise.resolve({ok:true});};
+    context.saveObjectifs();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(finishedProjection,false,'SOP waits for the cycle copy and its shared lock');
+    releaseCycle({ok:true});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(finishedProjection,true);
   } finally {keys.forEach(key=>{context[key]=previous[key];});}
 }
 
@@ -3271,7 +3399,9 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('gerant','G','Hebdomadaire!A4:H4','append',{values:[['Semaine 5','3','OUI','','NON','270','SEMAINE OK','']]}).ok,true,'Gérant may submit a weekly report with read-only stock blank');
   assert.equal(authorize('gerant','G','Hebdomadaire!A4:H4','append',{values:[['Semaine 5','3','OUI','2.1','NON','270','SEMAINE OK','']]}).ok,false,'Gérant cannot submit a changed stock quantity');
   assert.equal(authorize('fondateur','F','Stock_Nourriture!A5:G500','clear').ok,true);
-  assert.equal(authorize('rga','F','SOP_Protocol!A5:G55','clear').ok,true);
+  assert.equal(authorize('rga','F','SOP_Protocol!A5:G55','clear').ok,false);
+  assert.equal(authorize('rga','F','SOP_Protocol!A5:G55','syncSopProjection').ok,true);
+  assert.equal(authorize('rga','G','SOP_Protocol!A5:G55','syncSopProjection').ok,false);
   assert.equal(authorize('rga','F','Contacts_Refs!A4:N500','clear').ok,false);
   assert.equal(authorize('fondateur','F','', 'batchUpdateSpreadsheet',{requests:[{addSheet:{properties:{title:'Config_App'}}}]}).ok,true);
   assert.equal(authorize('fondateur','F','', 'batchUpdateSpreadsheet',{requests:[
@@ -3503,7 +3633,8 @@ async function checkCronQuerySecretRejected() {
     .replace('export default async function handler','async function cronHandler')
     +'\nglobalThis.cronHandler=cronHandler;';
   const context=vm.createContext({Buffer:Buffer,timingSafeEqual:require('node:crypto').timingSafeEqual,
-    process:{env:{CRON_SECRET:'test-cron-secret-with-at-least-32-characters'}}});
+    process:{env:{CRON_SECRET:'test-cron-secret-with-at-least-32-characters'}},
+    projectionModule:{normalizeSheetDay}});
   installSecurityHelpers(context);
   new vm.Script(source).runInContext(context);
   const reminderJob=context.runCnaasReminderJob;
@@ -3529,6 +3660,21 @@ async function checkCronQuerySecretRejected() {
   context.fetch=async()=>({ok:false,json:async()=>({})});
   await assert.rejects(context.readSheetRows('SIM','Ventes_CNAAS!A4:I500','token'),/Sheets read error/,
     'An HTTP error with an empty body is not an empty task list');
+  context.fetch=async()=>({ok:true,json:async()=>({})});
+  await assert.rejects(context.readSheetRows('SIM','Ventes_CNAAS!A4:I500','token'),/Sheets read error/,
+    'A malformed successful response is not an empty task list');
+  context.fetch=async()=>({ok:true,json:async()=>({range:'Other!A4:I500',values:[]})});
+  await assert.rejects(context.readSheetRows('SIM','Ventes_CNAAS!A4:I500','token'),/Sheets read error/,
+    'A response for another sheet is not a valid CNAAS read');
+  context.fetch=async()=>({ok:true,json:async()=>({range:'Ventes_CNAAS!A4:I10',values:[]})});
+  await assert.rejects(context.readSheetRows('SIM','Ventes_CNAAS!A4:I500','token'),/Sheets read error/,
+    'A response for a truncated range is not a complete CNAAS read');
+  context.fetch=async()=>({ok:true,json:async()=>({range:'Ventes_CNAAS!A4:I500',values:['invalid']})});
+  await assert.rejects(context.readSheetRows('SIM','Ventes_CNAAS!A4:I500','token'),/Sheets read error/,
+    'Malformed rows are rejected');
+  context.fetch=async()=>({ok:true,json:async()=>({range:"'Ventes_CNAAS'!A4:I500"})});
+  assert.equal((await context.readSheetRows('SIM','Ventes_CNAAS!A4:I500','token')).length,0,
+    'A valid empty Sheets response remains empty');
 
   context.runCnaasReminderJob=reminderJob;
   context.process.env.SID_FONDATEUR='SIM_F';
@@ -3551,6 +3697,98 @@ async function checkCronQuerySecretRejected() {
   await context.cronHandler(authorized,response);
   assert.equal(status,200);
   assert.equal(body.job.sent,true,'A successfully delivered reminder remains successful');
+  let digest;
+  context.sendSendGridMail=async mail=>{digest=mail;return {ok:true,providerStatus:202};};
+  context.readSheetRows=async()=>[
+    ['01/01/2020','SIM01','','',100,'PENDING'],
+    ['31/02/2020','SIM02','','',100,'PENDING'],
+    ['','SIM03','','',100,'PENDING'],
+    ['date inconnue','SIM04','','',100,'DONE']
+  ];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.overdueCount,1,'Unknown dates are not counted as overdue');
+  assert.equal(body.job.invalidDateCount,2,'Only pending tasks with invalid dates require verification');
+  assert.equal(body.job.warning,'invalid_pending_dates');
+  assert.match(digest.text,/Dates de vente à vérifier \(retard inconnu\) : 2/);
+  assert.match(digest.text,/Ligne 5 \| SIM02/);
+  assert.match(digest.text,/Ligne 6 \| SIM03/);
+  assert.doesNotMatch(digest.text,/SIM04/);
+  assert.match(digest.subject,/2 date\(s\) à vérifier/);
+  context.resolveNotificationRecipients=()=>[];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'Invalid dates must not be silently ignored when there is no alert recipient');
+  assert.equal(body.job.reason,'invalid_dates_no_recipients');
+  context.resolveNotificationRecipients=()=>['simulation@example.invalid'];
+  context.isSendGridConfigured=()=>false;
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'Invalid dates must not be silently ignored when sending is unavailable');
+  assert.equal(body.job.reason,'invalid_dates_sendgrid_not_configured');
+  context.isSendGridConfigured=()=>true;
+  context.readSheetRows=async()=>[['31/02/2020','SIM<02>','','',100,'PENDING']];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200,'Invalid dates alone still trigger a verification message');
+  assert.equal(body.job.overdueCount,0);
+  assert.match(digest.html,/SIM&lt;02&gt;/,'Verification details are escaped in HTML');
+  context.sendSendGridMail=async()=>({ok:false,error:'Simulated mail failure'});
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'An undelivered verification message is an error');
+  assert.equal(body.job.invalidDateCount,1);
+  context.sendSendGridMail=async mail=>{digest=mail;return {ok:true,providerStatus:202};};
+  context.readSheetRows=async()=>[['2020-02-29','SIM01','','',100,'PENDING']];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.overdueCount,1,'Valid ISO leap days remain supported');
+  assert.equal(body.job.invalidDateCount,0);
+  context.readSheetRows=async()=>Array.from({length:26},(_,index)=>
+    ['01/01/2020','SIM-'+String(index).padStart(2,'0'),'','',100,'PENDING']);
+  await context.cronHandler(authorized,response);
+  assert.equal(body.job.overdueCount,26);
+  assert.match(digest.text,/\+1 vente\(s\) en retard à consulter dans Ventes_CNAAS/);
+  assert.match(digest.html,/\+1 vente\(s\) en retard à consulter dans Ventes_CNAAS/);
+  assert.doesNotMatch(digest.html,/SIM-25/,'The digest keeps its existing 25-row limit');
+  context.readSheetRows=async()=>[
+    [], ['01/01/2020','','','','','PENDING'], ['01/01/2020','   ','','','','DONE'],
+    ['01/01/2020','SIM01','','',100,'PENDING'], ['31/02/2020','SIM02','','',100,'PENDING'],
+    ['','',null]
+  ];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200);
+  assert.equal(body.job.overdueCount,1,'Incomplete rows are not presented as overdue sales');
+  assert.equal(body.job.invalidDateCount,1);
+  assert.equal(body.job.missingIdCount,2,'Only non-empty rows without an ID require verification');
+  assert.deepEqual(JSON.parse(JSON.stringify(body.job.warnings)),['invalid_pending_dates','missing_task_ids']);
+  assert.match(digest.text,/Lignes CNAAS à vérifier \(identifiant absent\) : 2/);
+  assert.match(digest.text,/Ligne 5/);
+  assert.match(digest.html,/Ligne 6/);
+  assert.match(digest.subject,/2 ligne\(s\) sans identifiant/);
+  context.readSheetRows=async()=>[['01/01/2020','','','','','PENDING']];
+  context.resolveNotificationRecipients=()=>[];
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500);
+  assert.equal(body.job.reason,'missing_ids_no_recipients');
+  context.resolveNotificationRecipients=()=>['simulation@example.invalid'];
+  context.isSendGridConfigured=()=>false;
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500);
+  assert.equal(body.job.reason,'missing_ids_sendgrid_not_configured');
+  context.isSendGridConfigured=()=>true;
+  await context.cronHandler(authorized,response);
+  assert.equal(status,200,'A missing ID alone triggers a verification message');
+  assert.equal(body.job.warning,'missing_task_ids');
+  assert.equal(body.job.missingIdCount,1);
+  context.sendSendGridMail=async()=>({ok:false,error:'Simulated mail failure'});
+  await context.cronHandler(authorized,response);
+  assert.equal(status,500,'A failed missing-ID warning is reported');
+  assert.equal(body.job.missingIdCount,1);
+  context.sendSendGridMail=async mail=>{digest=mail;return {ok:true,providerStatus:202};};
+  context.readSheetRows=async()=>Array.from({length:26},()=>['01/01/2020','','','','','PENDING']);
+  await context.cronHandler(authorized,response);
+  assert.equal(body.job.missingIdCount,26);
+  assert.match(digest.html,/\+1 autres lignes/,'The email signals missing-ID rows beyond the 25-row detail limit');
+  context.readSheetRows=async()=>[[],['','',null]];
+  await context.cronHandler(authorized,response);
+  assert.equal(body.job.sent,false,'Blank rows do not trigger a verification message');
   context.readSheetRows=async()=>[['01/01/2020','SIM01','','',100,'DONE']];
   await context.cronHandler(authorized,response);
   assert.equal(status,200);
@@ -3658,6 +3896,8 @@ async function checkAuthPasswordIntegration() {
 
   const accepted = await login('fondateur','founder-password');
   assert.equal(accepted.status, 200, JSON.stringify(accepted));
+  const failedWithoutRedis=await login('fondateur','wrong-password');
+  assert.equal(failedWithoutRedis.status,401,'Failed credentials remain rate-limit compatible without Redis');
   for (const [name,password,role,sids] of [
     ['fondateur','founder-password','fondateur',{fondateur:'SIM-FOUNDER',gerant:'SIM-MANAGER'}],
     ['gerant','gerant-password','gerant',{fondateur:'SIM-FOUNDER',gerant:'SIM-MANAGER'}],
@@ -6810,12 +7050,14 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkWeighingMethodConfiguration).then(checkProtectedSopProjection).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
   console.log('PASS: SOP failed/pending/confirmed writes and Sheets round-trip');
+  console.log('PASS: protected SOP projection, sequential copies, missing tab and resets');
   console.log('PASS: two-device convergence, canonical empty/zero values, no cache republishing, offline fallback');
+  console.log('PASS: weighing-method synchronization and RGA configuration merge');
   console.log('PASS: reset entry, required closure receipt, explicit zero, stale drafts and founder-only access');
   console.log('PASS: daily fiche requires four explicit OUI/NON checks');
   console.log('PASS: feed quantities and weighing date/weight/active-animal bounds');
