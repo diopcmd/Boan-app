@@ -1,6 +1,6 @@
 // Service Worker BOANR — consultation hors-ligne basique
 // Stratégie : cache-first pour les assets statiques, network-only pour l'API
-var CACHE_NAME = 'boanr-v21';
+var CACHE_NAME = 'boanr-v22';
 var STATIC_ASSETS = ['/', '/manifest.json', '/services/weight-estimation.js', '/services/gerant-parcours.js', '/services/sop-protocol.js', '/services/calendrier.js'];
 
 self.addEventListener('install', function(e) {

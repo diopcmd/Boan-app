@@ -396,7 +396,7 @@ for (const name of [
   '_offlineCycleScoped', '_offlineCycleKey', '_offlineWritesForMutation', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', '_sendOfflineTableWrite', 'appendRow',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
-  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
+  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_marketCyclePrices', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
   '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', '_commercialHistoryNotice', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe',
@@ -455,7 +455,7 @@ for (const name of [
     _feedStockStatus:()=>({heads:4}), _feedStockSource:()=>({}), _feedActiveHeads:()=>4,
     _dashboardStockSummary:()=>[], parseISO:value=>new Date(value+'T00:00:00Z')
   });
-  for (const name of ['_peseeDateValue','normalizeCycleDate','_treasuryDashboardCard','_founderDashboardInputs','viewDash']) {
+  for (const name of ['_peseeDateValue','normalizeCycleDate','_treasuryDashboardCard','_founderDashboardInputs','_dashboardStockPanel','viewDash']) {
     let source='';
     for (const line of html.slice(html.indexOf('function '+name+'(')).split('\n')) {
       source+=line+'\n';
@@ -3325,6 +3325,20 @@ function checkDashboardStockSummary() {
   const initial=context._dashboardStockSummary({heads:3,items:[{type:'Ripas',kg:74,consumed:6,inventoryKg:null,inventoryDate:null,days:15,runout:'2026-11-12',inPlan:true}]});
   assert.equal(initial[0].reference,'Stock initial');
   assert.equal(initial[0].consumedSince,'depuis début cycle');
+  const panel=context._dashboardStockPanel({heads:3,items:[
+    {type:'Ripas',kg:94.2,consumed:6.5,inventoryKg:100.5,inventoryDate:'2026-10-27',days:15,inPlan:true},
+    {type:'<Son>',kg:25.7,consumed:0,inventoryKg:null,inventoryDate:null,days:null,inPlan:false}
+  ]});
+  assert.match(panel,/Stock restant<\/span><strong>119.9 kg/);
+  assert.match(panel,/Prévu par jour<\/span><strong>6 kg\/j/);
+  assert.match(panel,/Consommé<\/span><strong>6.5 kg/);
+  assert.match(panel,/Couverture · 15 j/);
+  assert.match(panel,/100.5 kg · 27\/10\/2026/);
+  assert.match(panel,/depuis inventaire/);
+  assert.match(panel,/Hors ration/);
+  assert.match(panel,/&lt;Son&gt;/);
+  assert.doesNotMatch(panel,/<Son>/);
+  assert.match(context._dashboardStockPanel({heads:0,items:[]}),/Aucun aliment à afficher/);
 }
 
 function checkKpiPdfUsesDashboardStockRows() {
