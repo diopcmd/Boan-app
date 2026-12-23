@@ -397,7 +397,7 @@ for (const name of [
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
-  '_resetCycleForms', '_clearCycleActivityMarkers', '_simDefaultInputs',
+  '_resetCycleForms', '_clearCycleActivityMarkers', '_marketCyclePrices', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
   '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', '_commercialHistoryNotice', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe',
   '_feedPlanEditorBase', '_nextFeedPlanDate', '_feedPlanEditorValidationError', 'openFeedPlanEditor', 'saveFeedPlanVersion',
@@ -439,6 +439,92 @@ for (const name of [
   }
   assert.ok(script, name + ' must parse');
   script.runInContext(context);
+}
+{
+  const dashboard=vm.createContext({
+    S:{user:'fondateur'}, CYCLE:{dateDebut:'2026-10-01',numCycle:1,dureeMois:8,nbBetes:4,peseeFreq:30},
+    LIVE:{loaded:true,pesees:[],deceased:[],incidents:[]}, MOCK:{betes:4,gmq:0,stock:0}, HISTORY:[],
+    SPARK:{betes:[],gmq:[],stk:[]}, METEO:{loaded:false},
+    calcSemaine:()=>2, calcStockLocal:()=>0, _hasStockData:()=>false, _dashboardLatestDate:()=>null,
+    _nowDakar:()=>({year:2026,month:10,day:10,weekday:6}), today:()=>'10/10/2026',
+    bilanDejaFaitCetteSemaine:()=>false, _gmqLabel:()=>'GMQ moyen', gc:()=>'', sparkline:()=>'',
+    _parcoursMonitorHtml:()=>'<div>Suivi terrain</div>', _venteCnaasBannerHtml:()=>'<div>Alerte CNAAS</div>',
+    _treasuryCycleSnapshot:()=>({value:{balance:125000}}), _treasuryMoney:value=>value+' FCFA',
+    _escHtml:value=>String(value), setTimeout:()=>{}, animateCounters:()=>{},
+    _getVenteCnaasPendingTasks:()=>[], _isPendingDeathIncident:()=>false,
+    _feedStockStatus:()=>({heads:4}), _feedStockSource:()=>({}), _feedActiveHeads:()=>4,
+    _dashboardStockSummary:()=>[], parseISO:value=>new Date(value+'T00:00:00Z')
+  });
+  for (const name of ['_peseeDateValue','normalizeCycleDate','_treasuryDashboardCard','_founderDashboardInputs','viewDash']) {
+    let source='';
+    for (const line of html.slice(html.indexOf('function '+name+'(')).split('\n')) {
+      source+=line+'\n';
+      try { new vm.Script(source).runInContext(dashboard); break; } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+    assert.equal(typeof dashboard[name],'function',name+' must be available to the dashboard fixture');
+  }
+  let rendered=dashboard.viewDash();
+  assert.match(rendered,/class="cnt founder-dashboard"/);
+  assert.match(rendered,/GMQ moyen<\/span><strong class="founder-metric-value">—<\/strong>/,
+    'An absent GMQ must not receive a counter that turns the dash into zero');
+  assert.match(rendered,/Stock aliments<\/span><strong class="founder-metric-value">—<\/strong>/,
+    'Unknown stock must not be animated into a confirmed zero');
+  assert.ok(rendered.indexOf('Indicateurs Cycle')<rendered.indexOf('Saisies du gérant'));
+  assert.match(rendered,/Ventes encaissées − dépenses du cycle/);
+  assert.match(rendered,/Alerte CNAAS/);
+  assert.match(rendered,/Stock inconnu/);
+  assert.match(rendered,/Non envoyé/);
+  dashboard.MOCK.gmq=1.2;
+  assert.match(dashboard.viewDash(),/GMQ moyen<\/span><strong class="founder-metric-value">—<\/strong>/,
+    'A stale positive value is not shown when the current cycle has no measurements');
+  dashboard.MOCK.gmq=0;
+  dashboard.LIVE.pesees=[{date:'05/10/2026',gmqDays:10,gain:0}];
+  rendered=dashboard.viewDash();
+  assert.match(rendered,/GMQ moyen<\/span><strong class="founder-metric-value" data-count="0">0<\/strong>/,
+    'A measured zero gain is different from missing data');
+  assert.match(rendered,/GMQ 0 kg\/j — en dessous de la cible/);
+  dashboard.MOCK.gmq=-2;
+  dashboard.LIVE.pesees[0].gain=-20;
+  assert.match(dashboard.viewDash(),/GMQ -2 kg\/j — en dessous de la cible/,
+    'A real weight loss remains a critical GMQ rather than missing data');
+  dashboard.MOCK.gmq=0;
+  dashboard.LIVE.pesees=[{date:'30/09/2026',gmqDays:10,gain:0}];
+  rendered=dashboard.viewDash();
+  assert.match(rendered,/GMQ moyen<\/span><strong class="founder-metric-value">—<\/strong>/,
+    'A previous-cycle interval must not make the current cycle GMQ available');
+  assert.match(rendered,/aucune pesée enregistrée ce cycle/);
+  dashboard.LIVE.pesees=['01/09/2026','08/09/2026','15/09/2026','22/09/2026']
+    .map(date=>({date,gmqDays:7,gain:7,gmq:1}));
+  rendered=dashboard.viewDash();
+  assert.match(rendered,/aucune pesée enregistrée ce cycle/);
+  assert.doesNotMatch(rendered,/GMQ 1 kg\/j — au-dessus de la cible/,
+    'Old-cycle measurements must not produce a contradictory current-cycle alert');
+  dashboard.LIVE.pesees=[{date:'05/10/2026',gmqDays:0,gain:0}];
+  assert.match(dashboard.viewDash(),/données insuffisantes pour calculer le GMQ/,
+    'A measurement without an interval must not be reported as no measurements');
+  dashboard.LIVE.deceased=[{id:'one'}];
+  dashboard.LIVE.incidents=[{clos:'NON'}];
+  dashboard._hasStockData=()=>true;
+  dashboard._treasuryCycleSnapshot=()=>({error:'Lecture des ventes non confirmée'});
+  rendered=dashboard.viewDash();
+  assert.match(rendered,/Mortalité 25% — AU-DESSUS DU SEUIL/);
+  assert.match(rendered,/Stock critique/);
+  assert.match(rendered,/1 incident\(s\) ouvert/);
+  assert.match(rendered,/Lecture des ventes non confirmée/);
+  assert.match(dashboard._founderDashboardInputs(29),/is-warn[^>]*>Il y a 29j — planifier/);
+  assert.match(dashboard._founderDashboardInputs(35),/is-bad[^>]*>Retard de 5j/);
+  dashboard.HISTORY=[{type:'fiche',date:'10/10/2026'},{type:'bilan',date:'09/10/2026'}];
+  dashboard.bilanDejaFaitCetteSemaine=()=>true;
+  assert.match(dashboard._founderDashboardInputs(0),/Reçue aujourd’hui/);
+  assert.match(dashboard._founderDashboardInputs(0),/Gérant a envoyé le 09\/10\/2026/);
+  dashboard.S.user='rga';
+  rendered=dashboard.viewDash();
+  assert.doesNotMatch(rendered,/founder-dashboard|founder-hero|founder-inputs/);
+  assert.match(rendered,/Avancement cycle/);
+  assert.match(rendered,/Télécharger le rapport KPI en PDF/);
+  assert.match(rendered,/Mortalité 25% — AU-DESSUS DU SEUIL/);
 }
 const actualTaskBelongsToCurrentCycle=context._taskBelongsToCurrentCycle;
 const actualAppendRow=context.appendRow;
@@ -2436,6 +2522,10 @@ function checkCycleResetClearsSubmissions() {
   const saveSource=html.slice(html.indexOf('function saveCycle('),html.indexOf('function saveCycle(')+12000);
   const setupSource=html.slice(html.indexOf('function _syncPendingCycleSetup('),html.indexOf('function _openCycleInitModal('));
   assert.ok(!setupSource.includes("'Incidents!A5:Z200'"),'A new cycle must not clear the incidents sheet');
+  const resetRanges=setupSource.slice(setupSource.indexOf('var dataRanges=['),setupSource.indexOf('var clearTasks=[]'));
+  assert.doesNotMatch(resetRanges,/Suivi_Marche|Suivi_Aliments/,'Cycle setup must not clear price history');
+  assert.doesNotMatch(saveSource,/lsSet\('alimPrix',\s*\[\]\)|LIVE\.alimPrix\s*=\s*\[\]/,
+    'Closing a cycle must not erase the cached feed history');
   assert.ok(setupSource.indexOf("var beginTransition=setupStage==='config'?sheetsProxy('beginCycleTransition'")>=0
     &&setupSource.indexOf("var beginTransition=setupStage==='config'?sheetsProxy('beginCycleTransition'")
       <setupSource.indexOf("sheetsProxyWriteMatrix(sid,'Config_Cycle!A1'"),

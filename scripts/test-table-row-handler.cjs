@@ -35,7 +35,7 @@ async function main() {
   let writes=0,configWrites=0,sopWrites=0,clears=0,lastSopUpdates=null,failNextSopWrite=false,loseNextResponse=false,loseNextConfigResponse=false,tamperNextConfigWrite=false,lastConfigRanges=[],
     holdNextClear=false,clearStartedResolve=null,clearGatePromise=null,holdNextConfigWrite=false,
     configWriteStartedResolve=null,configWriteGatePromise=null,waitForConfigQueueWait=false,configQueueWaitResolve=null,
-    redisUnavailable=false,cnaasRowCount=500,cnaasGrowths=0,failCnaasGrowth=false,loseCnaasGrowth=false,
+    redisUnavailable=false,cnaasRowCount=500,cnaasGrowths=0,failCnaasGrowth=false,loseCnaasGrowth=false,marketRowCount=200,marketGrowths=0,
     changeCnaasGridOnRead=false,truncateCnaasRead=false;
   const source=fs.readFileSync(path.join(__dirname,'..','api','sheets.js'),'utf8')
     .replace(/^import .*;\r?\n/gm,'').replace('export default async function handler','async function handler');
@@ -107,10 +107,16 @@ async function main() {
       }
       if (String(url).includes('?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))')) {
         return {ok:true,json:async()=>({sheets:[{properties:{sheetId:42,title:'Ventes_CNAAS',
-          gridProperties:{rowCount:cnaasRowCount,columnCount:9}}}]})};
+          gridProperties:{rowCount:cnaasRowCount,columnCount:9}}},{properties:{sheetId:43,title:'Suivi_Marche',
+          gridProperties:{rowCount:marketRowCount,columnCount:5}}}]})};
       }
       if (String(url).endsWith(':batchUpdate')) {
         const requestBody=JSON.parse(request.body);
+        if (requestBody.requests[0].appendDimension.sheetId===43) {
+          assert.deepEqual(requestBody.requests,[{appendDimension:{sheetId:43,dimension:'ROWS',length:100}}]);
+          marketRowCount+=100;marketGrowths++;
+          return {ok:true,json:async()=>({replies:[{}]})};
+        }
         assert.deepEqual(requestBody.requests,[{appendDimension:{sheetId:42,dimension:'ROWS',length:100}}]);
         if (failCnaasGrowth) {failCnaasGrowth=false;return {ok:false,json:async()=>({error:{message:'failure'}})};}
         cnaasRowCount+=100;cnaasGrowths++;
@@ -186,7 +192,7 @@ async function main() {
       if (range==='Config_App!A:B') return {ok:true,json:async()=>({range:range,values:table})};
       const matchRange=range.match(/!A(\d+)(?::[A-Z]+(\d+)?)?$/);
       assert.ok(matchRange,'Unexpected simulated range: '+range);
-      const start=Number(matchRange[1]),end=Number(matchRange[2]||start);
+      const start=Number(matchRange[1]),end=Number(matchRange[2]||(range.endsWith(':E')?table.length:start));
       if (request.method==='PUT') {
         table[start-1]=JSON.parse(request.body).values[0];
         writes++;
@@ -258,6 +264,19 @@ async function main() {
       body:Object.assign({sid:'F'},body)},response);
     return {status:status,body:bodyResult};
   }
+  sheets.F.Suivi_Marche=Array.from({length:200},(_,index)=>index<3?[]:['01/01/2026','Thiès',1000+index,1200+index,'']);
+  const marketEntry=['01/12/2026','Thiès',1800,2000,2200];
+  const marketWrite=await call('fallou','Suivi_Marche!A:E',marketEntry,'fixture-market-201');
+  assert.equal(marketWrite.status,200,JSON.stringify(marketWrite.body));
+  assert.equal(marketWrite.body.row,201);
+  assert.equal(marketRowCount,300);
+  assert.equal(marketGrowths,1);
+  assert.equal(sheets.F.Suivi_Marche[199][2],1199,'Previous-cycle prices are not overwritten');
+  assert.equal((await call('fallou','Suivi_Marche!A:E',marketEntry,'fixture-market-201')).body.duplicate,true);
+  const marketRead=await callAction('fallou',{action:'read',range:'Suivi_Marche!A4:E'});
+  assert.equal(marketRead.status,200,JSON.stringify(marketRead.body));
+  assert.equal(marketRead.body.values.length,198,'The open-ended range includes rows past 200');
+  assert.equal((await callAction('gerant',{action:'read',range:'Suivi_Marche!A4:E'})).status,403);
   sheets.F.Ventes_CNAAS=Array.from({length:500},(_,index)=>index<3?[]:['existing-'+index]);
   const cnaasSale=['14/12/2026','SIM-501','','',0,'PENDING','','','2026-12-01'];
   failCnaasGrowth=true;

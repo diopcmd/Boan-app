@@ -128,7 +128,7 @@ async function checkCommercialRouting() {
   }
   const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
   const notice=vm.createContext({
-    S:{user:'fondateur',sub:'test',fm:{}},LIVE:{},_initMarketFormDates(){},
+    S:{user:'fondateur',sub:'test',fm:{}},LIVE:{},_initMarketFormDates(){},_priceHistoryPanel:()=> '',
     _nowDakar:()=>({year:2026,month:4,day:1}),msgHtml:()=> ''
   });
   for (const name of ['_escHtml','_commercialHistoryNotice','viewLiv','viewMarche'])
@@ -150,6 +150,79 @@ async function checkCommercialRouting() {
   assert.match(notice._commercialHistoryNotice('Panne ventes',''),/Ventes non confirmées/);
   assert.match(notice._commercialHistoryNotice('','Panne aliments'),/Prix des aliments non confirmés/);
   assert.equal(notice._commercialHistoryNotice('',''),'','The notice clears after recovery');
+  {
+    let response={ok:true,values:[]},calls=0;
+    const cache={};
+    const prices=vm.createContext({
+      S:{user:'fondateur'},SID:{fondateur:'F'},CYCLE:{dateDebut:'2026-07-01'},
+      LIVE:{prix:[],prixHistory:[],alimPrix:[{date:'01/01/2026',type:'Ripas',prix:100}]},
+      _lastPrixLoad:0,_nowDakar:()=>({year:2026,month:12,day:23}),fmt:value=>String(Math.round(value)),
+      lsSet:(key,value)=>{cache[key]=value;},setStatusMsg(){},r(){},ONLINE:true,
+      TABLE_RANGES:{Suivi_Marche:{start:4,end:200}},_sessionReady:async()=>true,
+      _enqueueOfflineWrite:(sid,range,vals)=>({id:'market-entry',sid,range,vals}),
+      _sendOfflineTableWrite:async()=>({ok:true,row:201}),
+      sheetsProxy:async(action,sid,range)=>{
+        assert.equal(action,'read');assert.equal(sid,'F');assert.equal(range,'Suivi_Marche!A4:E');
+        calls++;return response;
+      }
+    });
+    for (const name of ['normalizeCycleDate','parseISO','isoToFr','_escHtml','_marketCyclePrices','loadPrix','_priceDisplay','_priceHistoryPanel','_resetCycleForms','appendRow'])
+      installFunction(prices,html,name);
+    response.values=[
+      ['20/12/2026','Thiès',2100,2300,2500],['05/01/2026','Thiès',1000,1200,1400],
+      ['15/03/2026','Thiès',1400,1600,1800],['25/03/2026','Thiès',1500,1700,1900],
+      ['01/07/2026','Diourbel',2000,2100,2200],['31/12/2025','Thiès',900,1100,1300]
+    ];
+    for(let i=0;i<510;i++) response.values.push(['01/08/2026','Autre',1000,1200,1400]);
+    response.values.push(['date invalide','Thiès',1000,1200,1400]);
+    assert.equal((await prices.loadPrix(true)).ok,true);
+    assert.equal(calls,1);
+    assert.equal(prices.LIVE.prixHistory.length,516,'All historic rows remain available beyond row 500');
+    assert.equal(prices.LIVE.prixHistory[0].date,'31/12/2025','History is ordered by date, not entry order');
+    assert.equal(prices.LIVE.prix.length,512,'Cycle consumers only see prices from the current cycle');
+    assert.equal(prices.LIVE._prixInvalid,1,'Malformed history is explicitly flagged');
+    prices.S._priceFilters={prix:{year:'2026',category:'Thiès'}};
+    let panel=prices._priceHistoryPanel('prix',prices.LIVE.prixHistory).replace(/[\u00a0\u202f]/g,'');
+    assert.equal((panel.match(/class="price-month"/g)||[]).length,12);
+    assert.match(panel,/Janvier<\/span><strong class="price-month-value">1200<\/strong>/);
+    assert.match(panel,/Février<\/span><strong class="price-month-value">—<\/strong>/);
+    assert.match(panel,/Mars<\/span><strong class="price-month-value">1700<\/strong>/);
+    assert.match(panel,/Décembre<\/span><strong class="price-month-value">2300<\/strong>/);
+    assert.match(panel,/15\/03\/2026<\/span><strong>1600 FCFA\/kg/,
+      'Earlier intra-month observations remain accessible');
+    assert.doesNotMatch(panel,/class="price-chart-line"/,'Missing months are not joined by invented values');
+    assert.match(panel,/kg vif, sans conversion en viande/);
+    assert.match(panel,/1 relevé\(s\) illisible/);
+    prices.S._priceFilters.prix.year='2025';
+    assert.match(prices._priceHistoryPanel('prix',prices.LIVE.prixHistory).replace(/[\u00a0\u202f]/g,''),/Décembre<\/span><strong class="price-month-value">1100<\/strong>/);
+    prices.LIVE._alimConfirmed=true;
+    const feeds=[
+      {date:'20/12/2026',type:'Ripas',prix:180},{date:'05/01/2026',type:'Ripas',prix:100.5},
+      {date:'02/03/2026',type:'Maïs',prix:200},{date:'25/03/2026',type:'Ripas',prix:140}
+    ];
+    prices.S._priceFilters.alim={year:'2026',category:'Ripas'};
+    panel=prices._priceHistoryPanel('alim',feeds);
+    assert.match(panel,/Janvier<\/span><strong class="price-month-value">100,5<\/strong>/,'Fractional prices remain exact');
+    assert.match(panel,/Mars<\/span><strong class="price-month-value">140<\/strong>/);
+    assert.match(panel,/Décembre<\/span><strong class="price-month-value">180<\/strong>/);
+    assert.match(panel,/ce n’est pas le coût total de la ration/);
+    prices.S._priceFilters.alim.category='Maïs';
+    assert.match(prices._priceHistoryPanel('alim',feeds),/Mars<\/span><strong class="price-month-value">200<\/strong>/);
+    prices.CYCLE.dateDebut='2027-01-01';
+    prices._resetCycleForms();
+    assert.equal(prices.LIVE.prix.length,0);
+    assert.equal(prices.LIVE.prixHistory.length,516,'A cycle change preserves market history');
+    assert.equal(prices.LIVE.alimPrix.length,1,'A cycle change preserves feed prices');
+    assert.equal(cache.prixHistory.length,516);
+    const callsBeforeWrite=calls;
+    const newMarket=await prices.appendRow('F','Suivi_Marche!A:E',['23/12/2026','Thiès',1800,2000,2200]);
+    assert.equal(newMarket.row,201);
+    assert.equal(calls,callsBeforeWrite,'Market writes let the server allocate beyond the legacy fixed range');
+    response={ok:false,error:'Panne fictive'};
+    assert.equal((await prices.loadPrix(true)).ok,false);
+    assert.equal(prices.LIVE.prixHistory.length,516,'A failed refresh does not erase the cached history');
+    assert.match(prices._priceHistoryPanel('prix',prices.LIVE.prixHistory),/Panne fictive.*historique non confirmé/);
+  }
   const loadingErrors=[];
   const loading=vm.createContext({
     SID:{fondateur:'F',commerciale:'C',gerant:'G',rga:'R'},S:{user:'fondateur'},

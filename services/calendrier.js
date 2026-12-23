@@ -121,9 +121,9 @@
     if (event._new || selectedRole === normalizeRole(event.creatorRole)
       || attendees.indexOf(selectedRole) < 0 || eventIsCancelled(event)) return '';
     var responses = event.responses && typeof event.responses === 'object' ? event.responses : {};
-    var selectedResponse = responses[selectedRole] || '';
+    var selectedResponse = event._pendingResponse || responses[selectedRole] || '';
     return '<div class="calendar-rsvp"><span class="calendar-rsvp-prompt" role="status">'
-      + (selectedResponse === 'confirmed' ? 'Disponibilité confirmée' : selectedResponse === 'tentative'
+      + (event._pendingResponse ? 'Enregistrement…' : selectedResponse === 'confirmed' ? 'Disponibilité confirmée' : selectedResponse === 'tentative'
         ? 'Réponse provisoire enregistrée' : selectedResponse === 'unavailable'
           ? 'Indisponibilité enregistrée' : 'Serez-vous disponible ?') + '</span><div class="calendar-rsvp-actions">'
       + '<button type="button" class="calendar-rsvp-button' + (selectedResponse === 'confirmed' ? ' is-active' : '') + '"'
@@ -417,8 +417,10 @@
   function renderCompact(event) {
     var dateLabel = formatDate(event.date, { weekday: 'long', day: 'numeric', month: 'long' });
     var response = renderResponse(event);
-    return '<div class="calendar-editor-backdrop calendar-compact-backdrop" onclick="if(event.target===this)BoanCalendar.close()"'
-      + ' onkeydown="BoanCalendar.dialogKey(event)"><section class="card calendar-editor calendar-compact"'
+    return '<div class="calendar-editor-backdrop calendar-compact-backdrop' + (event._closing ? ' is-closing' : '')
+      + '" onclick="if(event.target===this)BoanCalendar.close()"'
+      + ' onkeydown="BoanCalendar.dialogKey(event)"><section class="card calendar-editor calendar-compact'
+      + (event._closing ? ' is-closing' : '') + '"'
       + ' role="dialog" aria-modal="true" aria-labelledby="calendar-editor-title" onclick="event.stopPropagation()">'
       + '<div class="calendar-editor-header"><div><p class="calendar-compact-date">' + escapeHtml(dateLabel)
       + ' · ' + escapeHtml(event.start + '–' + event.end) + '</p><h2 id="calendar-editor-title">'
@@ -810,17 +812,39 @@
     if (event.recurring) payload.occurrenceDate = event.occurrenceDate;
     state.busy = true;
     state.error = '';
+    event._pendingResponse = response;
     render();
     focusEditor();
     post(payload).then(function(data) {
-      state.busy = false;
-      if (state.editor === event) {
-        event.responses = Object.assign({}, data.event.responses);
-        event.version = data.event.version;
+      delete event._pendingResponse;
+      function sameOccurrence(item) {
+        return item && item.id === event.id
+          && (!event.recurring || item.occurrenceDate === event.occurrenceDate);
       }
-      return load();
+      function applyResponse(item) {
+        if (sameOccurrence(item) && item.version <= data.event.version) {
+          item.responses = Object.assign({}, data.event.responses);
+          item.version = data.event.version;
+        }
+      }
+      state.events.forEach(applyResponse);
+      applyResponse(state.editor);
+      if (state.editor === event) {
+        event._closing = true;
+        render();
+        var reducedMotion = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        setTimeout(function() {
+          state.busy = false;
+          if (state.editor === event) close();
+          load();
+        }, reducedMotion ? 0 : 400);
+      } else {
+        state.busy = false;
+        return load();
+      }
     }).catch(function(error) {
       state.busy = false;
+      delete event._pendingResponse;
       state.error = error.message || 'Réponse de présence impossible à enregistrer.';
       if (error.status === 503 && /écriture à vérifier|verrou/i.test(state.error)) state.writeBlocked = true;
       render();

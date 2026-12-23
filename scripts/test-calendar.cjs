@@ -699,6 +699,8 @@ async function run() {
   let fixtureResponses = {};
   let fixtureVersion = 1;
   let failRsvp = false;
+  let delayRsvp = false;
+  let releaseRsvp;
   let fixtureExtraEvents = [];
   class FixtureFormData {
     constructor(form) { this.values = form; }
@@ -718,6 +720,7 @@ async function run() {
       const payload = JSON.parse(options.body);
       requests.push(payload);
       if (payload.action === 'rsvp') {
+        if (delayRsvp) await new Promise(function(resolve) { releaseRsvp = resolve; });
         if (failRsvp) return { ok: false, status: 409, json: async function() {
           return { ok: false, error: 'Événement modifié ailleurs.' };
         } };
@@ -799,30 +802,50 @@ async function run() {
   assert.match(mount.innerHTML, /Serez-vous disponible \?[\s\S]*>Disponible<\/button>[\s\S]*>Peut-être<\/button>[\s\S]*>Indisponible<\/button>/);
   assert.doesNotMatch(mount.innerHTML, /<form|<fieldset|name="title"|>Supprimer<\/button>/,
     'another actor sees no editing form or destructive controls');
+  delayRsvp = true;
   browser.window.BoanCalendar.respond('confirmed');
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
   const rsvpRequest = requests.find(function(item) { return item.action === 'rsvp'; });
   assert.equal(rsvpRequest.actorRole, 'rga');
   assert.equal(rsvpRequest.response, 'confirmed');
-  assert.equal(browser.window.BoanCalendar.isEditorOpen(), true, 'the saved response remains visible');
+  assert.equal(browser.window.BoanCalendar.isEditorOpen(), true, 'the dialog remains open until the server confirms');
+  assert.doesNotMatch(mount.innerHTML, /calendar-compact-backdrop is-closing/);
+  assert.match(mount.innerHTML, /Enregistrement…/, 'the pending write is visible before confirmation');
+  delayRsvp = false;
+  releaseRsvp();
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.match(mount.innerHTML, /calendar-compact-backdrop is-closing/, 'a confirmed response starts the exit animation');
   assert.match(mount.innerHTML, /Disponibilité confirmée/);
+  await new Promise(function(resolve) { setTimeout(resolve, 450); });
+  assert.equal(browser.window.BoanCalendar.isEditorOpen(), false, 'a successful response closes automatically');
   assert.doesNotMatch(mount.innerHTML, /calendar-rsvp-dot/,
     'the pending mark disappears after the invitee responds');
+  browser.window.BoanCalendar.open(0);
+  assert.match(mount.innerHTML, /Disponibilité confirmée/, 'the saved response remains available when reopening');
   failRsvp = true;
   browser.window.BoanCalendar.respond('unavailable');
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
   assert.match(mount.innerHTML, /calendar-editor-error" role="alert">Événement modifié ailleurs/);
   assert.match(mount.innerHTML, /Disponibilité confirmée/, 'a failed response does not appear saved');
+  assert.equal(browser.window.BoanCalendar.isEditorOpen(), true, 'a failed response keeps the dialog open');
   failRsvp = false;
   browser.window.BoanCalendar.respond('tentative');
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
   assert.equal(requests.filter(function(item) { return item.action === 'rsvp'; }).pop().expectedVersion, 2,
     'changing a response uses the version returned by the first write');
   assert.match(mount.innerHTML, /Réponse provisoire enregistrée/);
+  await new Promise(function(resolve) { setTimeout(resolve, 450); });
+  assert.equal(browser.window.BoanCalendar.isEditorOpen(), false);
+  browser.window.BoanCalendar.open(0);
+  assert.match(mount.innerHTML, /Réponse provisoire enregistrée/);
   browser.window.BoanCalendar.respond('unavailable');
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
   assert.match(mount.innerHTML, /Indisponibilité enregistrée/);
+  browser.window.BoanCalendar.close();
   browser.window.BoanCalendar.open(0);
+  await new Promise(function(resolve) { setTimeout(resolve, 450); });
+  assert.equal(browser.window.BoanCalendar.isEditorOpen(), true, 'an earlier closing timer does not close a newly opened dialog');
+  assert.match(mount.innerHTML, /Indisponibilité enregistrée/, 'reopening before refresh retains the saved answer');
   assert.doesNotMatch(mount.innerHTML, />Supprimer<\/button>/, 'other roles cannot see the delete action');
   const beforeDeniedAction = requests.length;
   browser.window.BoanCalendar.chooseAction('delete');

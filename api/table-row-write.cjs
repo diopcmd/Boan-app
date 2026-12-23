@@ -15,7 +15,7 @@ const TABLES={
   KPI_Hebdo:{start:4,end:50,lastColumn:'J',cycleScoped:true},
   Ventes_CNAAS:{start:4,end:500,lastColumn:'I',dynamicCapacity:true},
   Contacts_Refs:{start:4,end:500,lastColumn:'N'},
-  Suivi_Marche:{start:4,end:200,lastColumn:'E'},
+  Suivi_Marche:{start:4,end:200,lastColumn:'E',dynamicCapacity:true},
   Historique_Cycles:{start:2,end:200,lastColumn:'AC'}
 };
 

@@ -715,6 +715,111 @@ body.light .rapport-actions .rapport-preview{border-color:#c8dcc8;color:#355035}
 body.light .rapport-title{color:#1a2e1a}
 body.light .rapport-meta span{color:#557755}
 body.light .rapport-note{color:#557755}
+/* Vue d'ensemble du Fondateur */
+.cnt.founder-dashboard{max-width:900px}
+.founder-hero{padding:21px 22px;margin-bottom:20px;border:1px solid #31513a;border-radius:16px;background:linear-gradient(130deg,#193522,#11271a);color:#edf3e9}
+.founder-hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.founder-eyebrow{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#a6c1a8}
+.founder-hero h2{margin:6px 0 4px;font-size:23px;line-height:1.2;color:#f3f6ed}
+.founder-hero-meta{font-size:12px;color:#b1c6b1}
+.founder-dashboard button.founder-pdf{flex-shrink:0;width:auto;min-height:40px;padding:8px 12px;border:1px solid #66836b;border-radius:9px;background:transparent;box-shadow:none;color:#e3ede0;font-size:12px;font-weight:600;white-space:nowrap}
+.founder-dashboard button.founder-pdf:hover{background:#294b31;border-color:#94b398}
+.founder-progress{margin-top:20px}
+.founder-progress-label{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;color:#b7cdb7;font-size:12px}
+.founder-progress-label strong{color:#e8c99a;font-size:13px}
+.founder-progress-track{height:6px;overflow:hidden;border-radius:10px;background:#38523c}
+.founder-progress-fill{height:100%;border-radius:inherit;background:linear-gradient(90deg,#6fa77a,#d3ae79)}
+.founder-dashboard .kgrid{gap:10px;margin-bottom:18px}
+.founder-metric{box-sizing:border-box;min-width:0;min-height:139px;padding:16px;border:1px solid #304a35;border-radius:13px;background:#192d1e;color:#edf3e9;text-align:left}
+.founder-dashboard button.founder-metric{width:100%;box-shadow:none;font-weight:400}
+.founder-dashboard button.founder-metric:hover{background:#203b27;border-color:#698b70;box-shadow:none}
+.founder-metric-label{display:block;color:#abc1ab;font-size:11px;font-weight:600;line-height:1.35}
+.founder-metric-value{display:block;margin:10px 0 6px;color:#f1f5ee;font-size:26px;font-weight:700;line-height:1.15;overflow-wrap:anywhere}
+.founder-metric-value.money{font-size:19px}
+.founder-metric-note{display:block;color:#aec1ae;font-size:11px;font-weight:400;line-height:1.45}
+.founder-metric.is-warn .founder-metric-note,.founder-metric.is-warn .founder-metric-value{color:#efc484}
+.founder-metric.is-bad .founder-metric-note,.founder-metric.is-bad .founder-metric-value{color:#f3a5a0}
+.founder-inputs{margin-bottom:20px;padding:16px 18px;border:1px solid #304a35;border-radius:13px;background:#192d1e}
+.founder-inputs-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:7px}
+.founder-inputs h3{margin:0;color:#e9f0e7;font-size:14px}
+.founder-inputs-week{color:#a7bea9;font-size:11px}
+.founder-input-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid #304a35;font-size:12px}
+.founder-input-name{color:#c6d6c6}
+.founder-input-status{display:flex;align-items:center;gap:7px;color:#9fd1a3;font-size:11px;font-weight:600;text-align:right}
+.founder-input-status:before{content:'';flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
+.founder-input-status.is-warn{color:#efc484}
+.founder-input-status.is-bad{color:#f3a5a0}
+body.light .founder-hero{background:linear-gradient(130deg,#edf5ed,#e1eee3);border-color:#c5d9c8;color:#213b27}
+body.light .founder-hero h2{color:#1d3824}
+body.light .founder-eyebrow,body.light .founder-hero-meta,body.light .founder-progress-label{color:#527158}
+body.light .founder-progress-label strong{color:#815b29}
+body.light .founder-progress-track{background:#c9dccd}
+body.light .founder-dashboard button.founder-pdf{border-color:#9bb8a1;color:#294c32}
+body.light .founder-dashboard button.founder-pdf:hover{background:#d7e9da}
+body.light .founder-metric,body.light .founder-inputs{background:#f8fbf8;border-color:#d3e2d5}
+body.light .founder-dashboard button.founder-metric:hover{background:#edf6ed;border-color:#aac8ae}
+body.light .founder-metric-label,body.light .founder-metric-note,body.light .founder-inputs-week{color:#537057}
+body.light .founder-metric-value,body.light .founder-inputs h3{color:#1c3822}
+body.light .founder-metric.is-warn .founder-metric-note,body.light .founder-metric.is-warn .founder-metric-value,body.light .founder-input-status.is-warn{color:#865511}
+body.light .founder-metric.is-bad .founder-metric-note,body.light .founder-metric.is-bad .founder-metric-value,body.light .founder-input-status.is-bad{color:#a2352e}
+body.light .founder-input-row{border-color:#dce8dd}
+body.light .founder-input-name{color:#405c45}
+body.light .founder-input-status{color:#34743d}
+@media(min-width:760px){.founder-dashboard .kgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:480px){.founder-hero{padding:17px 16px}.founder-hero h2{font-size:20px}.founder-metric{min-height:130px;padding:13px}.founder-metric-value{font-size:23px}.founder-metric-value.money{font-size:17px}.founder-inputs{padding:14px}}
+/* Historique annuel des prix */
+.cnt.price-page{max-width:900px}
+.price-history,.price-current,.price-entry,.price-latest{box-sizing:border-box;margin-bottom:14px;padding:18px;border:1px solid #304a35;border-radius:14px;background:#192d1e;color:#edf3e9}
+.price-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.price-kicker{color:#a7bea9;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.price-head h2{margin:5px 0;color:#f1f5ee;font-size:19px}
+.price-head p,.price-note{margin:0;color:#abc1ab;font-size:11px;line-height:1.5}
+.price-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+.price-filter{display:flex;flex-direction:column;gap:4px;color:#a7bea9;font-size:10px}
+.price-filter select{box-sizing:border-box;width:auto;min-width:90px;max-width:200px;min-height:38px;padding:6px 26px 6px 10px;border:1px solid #45644a;border-radius:8px;background:#14291a;color:#edf3e9;font-size:12px}
+.price-chart{display:block;width:100%;height:auto;margin:15px 0 3px}
+.price-chart-grid{stroke:#38543d;stroke-width:1}
+.price-chart-line{stroke:#d2ae78;stroke-width:2.5;stroke-linecap:round}
+.price-chart-dot{fill:#e2c090;stroke:#192d1e;stroke-width:2}
+.price-chart-label{fill:#a7bea9;font-size:10px;text-anchor:middle}
+.price-months{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin:12px 0}
+.price-month{min-width:0;padding:9px;border:1px solid #304a35;border-radius:9px;background:#14281a}
+.price-month-name{display:block;color:#a7bea9;font-size:10px}
+.price-month-value{display:block;margin-top:5px;color:#f0d1a3;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.price-month-date{display:block;margin-top:3px;color:#a7bea9;font-size:10px}
+.price-observations{margin-top:12px;border-top:1px solid #304a35;padding-top:10px;color:#c6d6c6;font-size:12px}
+.price-observations summary{cursor:pointer;font-weight:600}
+.price-observation-list{max-height:240px;overflow-y:auto;margin-top:6px}
+.price-observation{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #304a35}
+.price-observation strong{color:#f0d1a3;white-space:nowrap}
+.price-current-value{margin:8px 0 4px;color:#f0d1a3;font-size:28px;font-weight:750}
+.price-current-value span{margin-left:5px;color:#abc1ab;font-size:12px;font-weight:500}
+.price-current-meta{display:flex;gap:10px 18px;flex-wrap:wrap;color:#c1d1c0;font-size:12px}
+.price-entry h3,.price-latest h3{margin:0 0 12px;color:#edf3e9;font-size:14px}
+.price-latest-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #304a35}
+.price-latest-name{color:#e4ece3;font-size:13px;font-weight:600}
+.price-latest-value{color:#f0d1a3;font-size:14px;font-weight:700;white-space:nowrap}
+.price-page button.price-report{width:auto;min-height:40px;margin-bottom:14px;padding:8px 12px;border:1px solid #56715a;border-radius:9px;background:transparent;box-shadow:none;color:#c9dcc9;font-size:12px;font-weight:600}
+.price-page button.price-report:hover{background:#284630}
+.price-page button.price-save{width:auto;min-height:42px;padding:9px 16px;font-size:12px;border-radius:9px}
+body.light .price-history,body.light .price-current,body.light .price-entry,body.light .price-latest{background:#f8fbf8;border-color:#d3e2d5;color:#1c3822}
+body.light .price-head h2,body.light .price-entry h3,body.light .price-latest h3,body.light .price-latest-name{color:#1c3822}
+body.light .price-kicker,body.light .price-head p,body.light .price-note,body.light .price-filter,body.light .price-month-name,body.light .price-month-date,body.light .price-current-meta{color:#527158}
+body.light .price-filter select{background:#fff;border-color:#b9cfbc;color:#1c3822}
+body.light .price-chart-grid{stroke:#d6e5d8}
+body.light .price-chart-line{stroke:#a67a3e}
+body.light .price-chart-dot{fill:#a67a3e;stroke:#f8fbf8}
+body.light .price-chart-label{fill:#527158}
+body.light .price-month{background:#edf5ee;border-color:#dce8dd}
+body.light .price-month-value,body.light .price-current-value,body.light .price-latest-value{color:#785021}
+body.light .price-observations{border-color:#dce8dd;color:#405c45}
+body.light .price-observation{border-color:#dce8dd}
+body.light .price-observation strong{color:#785021}
+body.light .price-current-value span{color:#527158}
+body.light .price-latest-row{border-color:#dce8dd}
+body.light .price-page button.price-report{border-color:#aac5ae;color:#355c3b}
+body.light .price-page button.price-report:hover{background:#e5f1e7}
+@media(max-width:600px){.price-history,.price-current,.price-entry,.price-latest{padding:14px}.price-months{grid-template-columns:repeat(3,minmax(0,1fr))}.price-filter select{max-width:175px}.price-head h2{font-size:17px}}
 /* ── Modal init cycle — fonds sombres step 1+4 non couverts en mode clair ── */
 body.light .modal-body [style*="background:#1a2e1a"]{background:#f0f5f0 !important}
 body.light .modal-body [style*="background:#0f2a0f"]{background:#e8f5e8 !important}
@@ -904,14 +1009,24 @@ body.light .calendar-rsvp-button{background:#fff!important;color:#446044!importa
   body.light .calendar-agenda-time small,body.light .calendar-agenda-details small{color:#557755}
 }
 @keyframes calendarSheetIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
-.calendar-editor-backdrop.calendar-compact-backdrop{align-items:center;padding:16px}
-.calendar-editor-backdrop .calendar-editor.calendar-compact{width:min(390px,100%);max-height:calc(100vh - 32px);padding:18px;border-radius:16px;animation:calendarDialogIn .2s cubic-bezier(.2,.8,.3,1)}
-.calendar-compact h2{font-size:18px;line-height:1.3;overflow-wrap:anywhere}
-.calendar-compact-date{margin:0 0 6px;font-size:12px;color:#a8cba8;text-transform:capitalize}
-.calendar-compact .calendar-rsvp{display:grid;justify-content:stretch;gap:10px}
+.calendar-editor-backdrop.calendar-compact-backdrop{align-items:center;padding:16px;background:rgba(4,12,5,.58)}
+.calendar-editor-backdrop .calendar-editor.calendar-compact{width:min(370px,100%);max-height:calc(100vh - 32px);padding:20px;border-radius:18px;animation:calendarDialogIn .2s cubic-bezier(.2,.8,.3,1)}
+.calendar-compact h2{font-size:18px;line-height:1.3;letter-spacing:-.02em;overflow-wrap:anywhere}
+.calendar-compact-date{display:flex;align-items:center;gap:7px;margin:0 0 8px;font-size:11px;color:#a8cba8}
+.calendar-compact-date::before{content:'';width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:#c9ae76}
+.calendar-compact .calendar-editor-close{width:28px!important;height:28px;min-height:28px!important;flex-basis:28px;border-color:transparent!important;background:rgba(139,174,139,.08)!important}
+.calendar-compact .calendar-rsvp{display:grid;justify-content:stretch;gap:10px;margin-top:16px;padding:14px 0 0;border:0;border-top:1px solid #2a4a2a;border-radius:0;background:transparent}
+.calendar-compact .calendar-rsvp-prompt{font-size:12px;color:#c0d3c0}
 .calendar-compact .calendar-rsvp-actions{gap:6px}
-.calendar-compact .calendar-rsvp-button{width:auto!important;flex:1 1 auto;white-space:nowrap}
-.calendar-compact .calendar-meet-link{margin-top:10px}
+.calendar-compact .calendar-rsvp-button{width:auto!important;flex:1 1 auto;min-height:36px!important;white-space:nowrap;border-radius:20px!important;background:transparent!important;transition:background .16s ease,border-color .16s ease,color .16s ease}
+.calendar-compact .calendar-rsvp-button.is-active{background:#23452a!important;border-color:#629a6c!important;color:#e5f5e6!important}
+.calendar-compact .calendar-meet-link{display:inline-flex;margin-top:14px;padding:0;border:0;background:transparent;font-size:12px}
+.calendar-compact .calendar-meet-icon{width:24px;height:24px;background:rgba(83,139,92,.2)}
+.calendar-compact .calendar-meet-link small{display:none}
+.calendar-compact-backdrop.is-closing{pointer-events:none;animation:calendarReplyBackdropOut .4s ease forwards}
+.calendar-editor-backdrop .calendar-editor.calendar-compact.is-closing{animation:calendarReplyOut .4s ease forwards}
+@keyframes calendarReplyOut{0%,35%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(5px) scale(.99)}}
+@keyframes calendarReplyBackdropOut{0%,35%{opacity:1}100%{opacity:0}}
 .calendar-compact-note{margin:14px 0 0;color:#9eb89e;font-size:12px}
 .calendar-editor-error{margin-top:12px;overflow-wrap:anywhere}
 .calendar-day-choices{display:grid;gap:6px;margin-top:14px}
@@ -919,9 +1034,16 @@ body.light .calendar-rsvp-button{background:#fff!important;color:#446044!importa
 .calendar-day-choice span{color:#a8cba8;white-space:nowrap}
 .calendar-day-choice strong{flex:1;overflow-wrap:anywhere}
 body.light .calendar-compact-date,body.light .calendar-compact-note{color:#557755}
+body.light .calendar-compact h2{color:#1a2e1a}
+body.light .calendar-compact .calendar-rsvp{background:transparent;border-color:#dbe7db}
+body.light .calendar-compact .calendar-rsvp-prompt{color:#446044}
+body.light .calendar-compact .calendar-rsvp-button{background:transparent!important}
+body.light .calendar-compact .calendar-rsvp-button.is-active{background:#e3f3e5!important}
+body.light .calendar-compact .calendar-meet-link{background:transparent}
+body.light .calendar-compact .calendar-meet-icon{color:#2d6a2d}
 body.light .calendar-editor .calendar-day-choice{background:#f6faf6;border-color:#d4e0d4;color:#1a2e1a}
 body.light .calendar-day-choice span{color:#557755}
-@media (prefers-reduced-motion:reduce){.calendar-compact-backdrop,.calendar-editor-backdrop .calendar-editor.calendar-compact{animation:none}}
+@media (prefers-reduced-motion:reduce){.calendar-compact-backdrop,.calendar-editor-backdrop .calendar-editor.calendar-compact,.calendar-compact-backdrop.is-closing,.calendar-editor-backdrop .calendar-editor.calendar-compact.is-closing{animation:none}}
 </style>
 </head>
 <body>
@@ -3271,6 +3393,7 @@ function _resetCycleForms() {
   S.fv={date:'',id:'',race:'',poids:'',prixKg:'',acheteur:'',tel:'',mode:'CASH',ctx:'DIRECT',notes:''};
   S._donePesee=[]; S.selectedBete=null;
   S._sopInlineIdx=null; S._sopCtx=null; S._sopInlineData={};
+  if (typeof LIVE!=='undefined'&&LIVE) LIVE.prix=_marketCyclePrices(LIVE.prixHistory||[]);
 }
 
 function _clearCycleActivityMarkers() {
@@ -5951,7 +6074,7 @@ var TABLE_RANGES = {
   'Pesees_Suivi':       { start: 4, end: 500 },
   'Sante_Mortalite':    { start: 5, end: 200 },
   'Hebdomadaire':       { start: 4, end: 200 },
-  'Suivi_Marche':       { start: 4, end: 200 },
+  'Suivi_Marche':       { start: 4, end: 200 },  // borne historique ; capacité déterminée par le serveur
   'Suivi_Aliments':     { start: 4, end: 200 },
   'KPI_Mensuels':       { start: 4, end: 50  },
   'KPI_Hebdo':          { start: 4, end: 50  },
@@ -6183,7 +6306,7 @@ function appendRow(sid, range, vals) {
   }
   function allocateAndWrite(sheetCreated) {
     var readRange = sheetName+'!A'+tr.start+':A'+tr.end;
-    var preflight=sheetName==='Ventes_CNAAS'?Promise.resolve({ok:true}):sheetsProxy('read',sid,readRange);
+    var preflight=sheetName==='Ventes_CNAAS'||sheetName==='Suivi_Marche'?Promise.resolve({ok:true}):sheetsProxy('read',sid,readRange);
     return preflight.then(function(readResult){
       if (!readResult.ok) {
         return createMissingSheet(readResult.error).then(function(created){
@@ -6676,7 +6799,6 @@ function loadLiveData() {
             LIVE.incidents = []; LIVE.pesees = []; LIVE.beteIds = []; LIVE.deceased = []; LIVE.sold = []; LIVE.ventes = [];
             lsSet('deceased', []); lsSet('deceased_debut', CYCLE.dateDebut);
             lsSet('sold', []); lsSet('sold_debut', CYCLE.dateDebut);
-            lsSet('alimPrix', []);
             CYCLE._lastFicheDate=''; CYCLE._lastSopDate=''; CYCLE._lastStockDate='';
             CYCLE._lastPeseeDate=''; CYCLE._lastIncDate=''; CYCLE._lastSanteDate='';
             CYCLE._lastBilanSem=''; MOCK.incidents=0; MOCK.stock=0;
@@ -6749,7 +6871,6 @@ function loadLiveData() {
                 LIVE.incidents = []; LIVE.pesees = []; LIVE.beteIds = []; LIVE.deceased = []; LIVE.sold = []; LIVE.ventes = [];
                 lsSet('deceased', []); lsSet('deceased_debut', CYCLE.dateDebut);
                 lsSet('sold', []); lsSet('sold_debut', CYCLE.dateDebut);
-                lsSet('alimPrix', []);
                 CYCLE._lastFicheDate=''; CYCLE._lastSopDate=''; CYCLE._lastStockDate='';
                 CYCLE._lastPeseeDate=''; CYCLE._lastIncDate=''; CYCLE._lastSanteDate='';
                 CYCLE._lastBilanSem=''; MOCK.incidents=0; MOCK.stock=0;
@@ -8760,6 +8881,7 @@ var LIVE = {
   contactsRefs: lsGet('contacts_refs') || [], // [{contactId,type,referenceCode,name,...}]
   alimPrix:  lsGet('alimPrix') || [],  // [{date, type, prix}] depuis Suivi_Aliments (persisté)
   prix:      [],  // [{date, foi, bas, moy, haut}] depuis Suivi_Marche
+  prixHistory: lsGet('prixHistory') || [],
   incidents: [],  // { date, id, type, grav, desc, act, clos } — chargées depuis Vague 2
   loaded:    false,
   source:    'cache'  // 'live' | 'cache' | 'loading'
@@ -8969,36 +9091,54 @@ function loadPesees() {
   });
 }
 
-// Charge les derniers prix foirail depuis Suivi_Marche (cache 5 min)
-// Seuls fondateur et commerciale ont accès aux prix marché
+function _marketCyclePrices(history) {
+  var cycleStart=normalizeCycleDate(CYCLE.dateDebut);
+  return (history||[]).filter(function(entry){
+    var day=normalizeCycleDate(entry.date);
+    return day&&(!cycleStart||day>=cycleStart);
+  });
+}
+
+// Charge l'historique marché indépendant des cycles (cache 5 min).
 function loadPrix(force) {
   if (!S.user) return;
   if (['fondateur', 'commerciale', 'rga'].indexOf(S.user) === -1) return; // ✓ validation rôle (rga lit rapports)
-  if (!force && _lastPrixLoad && Date.now() - _lastPrixLoad < 5 * 60 * 1000 && LIVE.prix && LIVE.prix.length) return;
+  if (!force && _lastPrixLoad && Date.now() - _lastPrixLoad < 5 * 60 * 1000) {
+    LIVE.prix=_marketCyclePrices(LIVE.prixHistory);
+    return;
+  }
   // Les prix partagés sont canoniques dans le classeur Fondateur.
   var _sidPrix = SID.fondateur;
-  if (!_sidPrix) return;
-  readSheet(_sidPrix, 'Suivi_Marche!A4:J500').then(function(rows) {
-    if (!rows) return;
-    LIVE.prix = rows
-      .filter(function(r){ return r[0] && (r[2]||r[3]); })
-      .filter(function(r){
-        if (!CYCLE.dateDebut) return true;
-        var _p = r[0].split('/');
-        if (_p.length !== 3) return true;
-        return new Date(_p[2], _p[1]-1, _p[0]) >= (parseISO(CYCLE.dateDebut) || new Date(0));
-      })
-      .map(function(r){
-        return {
-          date: r[0]||'',
-          foi:  r[1]||'Thiès',
-          bas:  parseFloat(r[2])||0,
-          moy:  parseFloat(r[3])||0,
-          haut: parseFloat(r[4])||0
-        };
-      });
+  if (!_sidPrix) {
+    LIVE._prixConfirmed=false;
+    LIVE._prixError='Classeur Fondateur non configuré : prix du kg de viande indisponibles';
+    r();
+    return Promise.resolve({ok:false,error:LIVE._prixError});
+  }
+  return sheetsProxy('read',_sidPrix,'Suivi_Marche!A4:E').then(function(result) {
+    if (!result||!result.ok||!Array.isArray(result.values)) throw new Error(result&&result.error||'Lecture des prix du kg de viande impossible');
+    var invalid=0;
+    var history=result.values.map(function(row,index){
+      if (!Array.isArray(row)||!row.some(function(cell){return cell!==''&&cell!==null&&cell!==undefined;})) return null;
+      var date=normalizeCycleDate(row[0]),bas=Number(row[2]||0),moy=Number(row[3]||0),haut=Number(row[4]||0);
+      if (!date||![bas,moy,haut].every(function(value){return isFinite(value)&&value>=0;})||!(bas>0||moy>0)) { invalid++; return null; }
+      return {day:date,index:index,entry:{date:isoToFr(date),foi:row[1]||'Thiès',bas:bas,moy:moy,haut:haut}};
+    }).filter(Boolean).sort(function(a,b){return a.day<b.day?-1:a.day>b.day?1:a.index-b.index;});
+    LIVE.prixHistory=history.map(function(item){return item.entry;});
+    LIVE.prix=_marketCyclePrices(LIVE.prixHistory);
+    lsSet('prixHistory',LIVE.prixHistory);
+    LIVE._prixInvalid=invalid;
+    LIVE._prixError='';
+    LIVE._prixConfirmed=true;
     _lastPrixLoad = Date.now();
     r();
+    return {ok:true};
+  }).catch(function(error) {
+    LIVE._prixConfirmed=false;
+    LIVE._prixError=error&&error.message||'Lecture des prix du kg de viande impossible';
+    setStatusMsg('err:'+LIVE._prixError,6500);
+    r();
+    return {ok:false,error:LIVE._prixError};
   });
 }
 
@@ -9023,6 +9163,7 @@ function loadAlimPrix(force) {
   if (!force && _lastAlimLoad && Date.now() - _lastAlimLoad < 5 * 60 * 1000 && LIVE.alimPrix && LIVE.alimPrix.length) return;
   return _readCommercialHistory('Suivi_Aliments!A4:C').then(function(result) {
     LIVE._alimError=result.error;
+    LIVE._alimConfirmed=result.confirmed;
     if (!result.confirmed) { setStatusMsg('err:'+result.error,6500); r(); return; }
     var rows=result.rows;
     LIVE.alimPrix = rows
@@ -11777,7 +11918,6 @@ function saveCycle(archiveConfirmed){
   LIVE.ventes    = [];
   lsSet('deceased', []); lsSet('deceased_debut', CYCLE.dateDebut);
   lsSet('sold', []); lsSet('sold_debut', CYCLE.dateDebut); // [fix] sold manquait — persistait entre cycles
-  lsSet('alimPrix', []); LIVE.alimPrix = [];
   LIVE.incidents = [];
   LIVE.loaded    = false;
   LIVE.source    = 'loading';
@@ -14006,6 +14146,12 @@ function _treasuryDashboardCard() {
     +'<div style="font-size:20px;font-weight:700">Masquées</div>'
     +'<div style="font-size:11px;margin-top:4px;color:#88aa88">Aucun montant affiché</div></div>';
   var snapshot=_treasuryCycleSnapshot(),value=snapshot.value;
+  if(S.user==='fondateur') return '<button type="button" class="founder-metric '+(!value?'is-warn':value.balance<0?'is-bad':'')+'" onclick="chTab(\'livrables\');chSub(\'treso\')">'
+    +'<span class="founder-metric-label">Flux du cycle</span>'
+    +'<strong class="founder-metric-value money">'+(value?_treasuryMoney(value.balance):'—')+'</strong>'
+    +'<span class="founder-metric-note">Ventes encaissées − dépenses du cycle</span>'
+    +(value?'':'<span class="founder-metric-note" role="status">'+_escHtml(snapshot.error)+'</span>')
+    +'</button>';
   return '<div class="kcard" role="button" tabindex="0" onclick="chTab(\'livrables\');chSub(\'treso\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();chTab(\'livrables\');chSub(\'treso\')}" style="cursor:pointer">'
     +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">Ventes encaissées − dépenses du cycle</div>'
     +'<div style="font-size:20px;font-weight:700;overflow-wrap:anywhere;color:'+(value?(value.balance>=0?'#71bd74':'#ff8b7b'):'#ffb56b')+'">'+(value?_treasuryMoney(value.balance):'—')+'</div>'
@@ -14150,6 +14296,31 @@ function _projectionConfidenceLabel(projectedMargin, score) {
   return score>=3?'🟢 Projection solide':score>=2?'🟡 À surveiller':'🔴 Cycle à risque';
 }
 
+function _founderDashboardInputs(lastWeighingDays) {
+  var currentDay=today();
+  var hasFiche=HISTORY.some(function(h){return h.type==='fiche'&&h.date===currentDay;})||CYCLE._lastFicheDate===currentDay;
+  var hasBilan=bilanDejaFaitCetteSemaine();
+  var bilans=HISTORY.filter(function(h){return h.type==='bilan';});
+  var bilanDate=bilans.length?bilans[0].date:null;
+  var frequency=CYCLE.peseeFreq||30;
+  var weighingOk=lastWeighingDays!==null&&lastWeighingDays<=frequency-3;
+  var weighingSoon=lastWeighingDays!==null&&lastWeighingDays>frequency-3&&lastWeighingDays<=frequency;
+  function row(label,ok,warn,text){
+    return '<div class="founder-input-row"><span class="founder-input-name">'+label+'</span>'
+      +'<span class="founder-input-status '+(ok?'':warn?'is-warn':'is-bad')+'">'+text+'</span></div>';
+  }
+  var bilanText=hasBilan?'Gérant a envoyé'+(bilanDate?' le '+_escHtml(bilanDate):' sem. '+calcSemaine()):'Non envoyé — sem. '+calcSemaine();
+  var weighingText=lastWeighingDays===null?'Aucune pesée':weighingSoon
+    ?(lastWeighingDays===0?'Aujourd’hui — planifier':'Il y a '+lastWeighingDays+'j — planifier')+' (/'+frequency+'j)'
+    :weighingOk?(lastWeighingDays===0?'Aujourd’hui':lastWeighingDays===1?'Hier':'Il y a '+lastWeighingDays+'j')+' / '+frequency+'j'
+    :'Retard de '+(lastWeighingDays-frequency)+'j';
+  return '<section class="founder-inputs" aria-label="Saisies du gérant"><div class="founder-inputs-head"><h3>Saisies du gérant</h3>'
+    +'<span class="founder-inputs-week">Semaine '+calcSemaine()+'</span></div>'
+    +row('Bilan hebdomadaire',hasBilan,false,bilanText)
+    +row('Fiche du jour',hasFiche,false,hasFiche?'Reçue aujourd’hui':'Non reçue')
+    +row('Pesée (délai '+frequency+'j)',weighingOk,weighingSoon,weighingText)+'</section>';
+}
+
 function viewDash(){
   var semActuelle = calcSemaine();
   MOCK.sem = semActuelle;
@@ -14163,10 +14334,16 @@ function viewDash(){
   var _gmqDisplay = MOCK.gmq;
   var _gc=CYCLE.gmqCible||1, _gw=CYCLE.gmqWarn||0.8;
   var _hasPesees  = LIVE.loaded && LIVE.pesees && LIVE.pesees.length > 0;
-  var _gmqStr     = _gmqDisplay > 0 ? String(_gmqDisplay) : '—';
-  // Quand 0 (pas de pesées) : kcard-warn + kval-warn → orange "pas de données" 
-  var gmqC  = _gmqDisplay > 0 ? (_gmqDisplay>=_gc?'kval-ok':_gmqDisplay>=_gw?'kval-warn':'kval-crit') : 'kval-warn';
-  var gmqBg = _gmqDisplay > 0 ? (_gmqDisplay>=_gc?'kcard-ok':_gmqDisplay>=_gw?'kcard-warn':'kcard-crit') : 'kcard-warn';
+  var _cycleGmqStart = S.user==='fondateur' ? _peseeDateValue(CYCLE.dateDebut) : null;
+  var _cyclePesees = S.user==='fondateur' && _hasPesees ? LIVE.pesees.filter(function(p){
+    var date=_peseeDateValue(p.date);
+    return date && (!_cycleGmqStart||date>=_cycleGmqStart);
+  }) : [];
+  var _hasGmqInterval = _cyclePesees.some(function(p){return (parseFloat(p.gmqDays)||0)>0 && isFinite(parseFloat(p.gain));});
+  var _gmqAvailable = S.user==='fondateur' ? _hasGmqInterval : _gmqDisplay > 0;
+  var _gmqStr = _gmqAvailable ? String(_gmqDisplay) : '—';
+  var gmqC  = _gmqAvailable ? (_gmqDisplay>=_gc?'kval-ok':_gmqDisplay>=_gw?'kval-warn':'kval-crit') : 'kval-warn';
+  var gmqBg = _gmqAvailable ? (_gmqDisplay>=_gc?'kcard-ok':_gmqDisplay>=_gw?'kcard-warn':'kcard-crit') : 'kcard-warn';
   var _dernPeseeJours = (function(){
     var _dateDernierePesee = _dashboardLatestDate('pesee');
     if (!_dateDernierePesee) return null;
@@ -14182,10 +14359,11 @@ function viewDash(){
   var _alertFinCycle = (S.user==='fondateur'||S.user==='rga') && _semRest <= 2 && CYCLE.dateDebut;
   var _alertMeteo = METEO.loaded && !METEO.error && METEO.temp >= 38;
   var _alertGmqChute = (function(){
-    if (!LIVE.loaded || !LIVE.pesees || LIVE.pesees.length < 4) return false;
+    var alertPesees=S.user==='fondateur'?_cyclePesees:LIVE.pesees;
+    if (!LIVE.loaded || !alertPesees || alertPesees.length < 4) return false;
     var _debAlt2 = (function(){ if (!CYCLE.dateDebut) return null; var _q=CYCLE.dateDebut.split('-'); return new Date(Date.UTC(parseInt(_q[0]),parseInt(_q[1])-1,parseInt(_q[2]))); })();
     var byWeek = {};
-    LIVE.pesees.forEach(function(p){
+    alertPesees.forEach(function(p){
       if (!p.date || !p.gmq) return;
       var _dp = p.date.split('/');
       if (_dp.length !== 3) return;
@@ -14235,13 +14413,21 @@ function viewDash(){
       +'</div>'
       +'</div>';
   })();
-  return '<div class="cnt">'
+  return '<div class="cnt'+(S.user==='fondateur'?' founder-dashboard':'')+'">'
     +(LIVE._salesError?'<div class="al al-o">'+_escHtml(LIVE._salesError)+' — statut vendu à vérifier</div>':'')
     +(_rgaDeaths.length?'<div class="al al-r" role="alert"><strong>'+_rgaDeaths.length+' décès signalé(s) à vérifier</strong>'
       +'<div>Vérifiez le signalement avant de confirmer ou refuser le décès.</div>'
       +'<button type="button" class="btn-sec" onclick="chTab(\'livrables\');chSub(\'incidents\')">Voir les signalements</button></div>':'')
     +_rgaUrgentBanner
-    +'<div style="background:linear-gradient(135deg,#142714,#0d1f0d);border-radius:14px;padding:16px 18px;margin-bottom:18px;border:1px solid #2a5a2a;position:relative;overflow:hidden">'
+    +(S.user==='fondateur'
+      ?'<section class="founder-hero" aria-label="Vue d’ensemble du cycle"><div class="founder-hero-top"><div>'
+        +'<div class="founder-eyebrow">Vue d’ensemble · Fondateur</div><h2>Cycle '+_numCycle+'</h2>'
+        +'<div class="founder-hero-meta">Mois '+MOCK.mois+' / '+(CYCLE.dureeMois||8)+' · '+MOCK.betes+' bêtes actives</div></div>'
+        +'<button type="button" class="founder-pdf" onclick="exportKpiPDF()">Rapport PDF</button></div>'
+        +'<div class="founder-progress"><div class="founder-progress-label"><span>Semaine '+semActuelle+' / '+totalSemCycle+'</span><strong>'+pct+' %</strong></div>'
+        +'<div class="founder-progress-track" role="progressbar" aria-label="Avancement du cycle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.max(0,Math.min(100,pct))+'">'
+        +'<div class="founder-progress-fill" style="width:'+Math.max(0,Math.min(100,pct))+'%"></div></div></div></section>'
+      :'<div style="background:linear-gradient(135deg,#142714,#0d1f0d);border-radius:14px;padding:16px 18px;margin-bottom:18px;border:1px solid #2a5a2a;position:relative;overflow:hidden">'
     +'<div style="position:absolute;right:-24px;top:-24px;width:100px;height:100px;border-radius:50%;background:rgba(45,106,45,0.12)"></div>'
     +'<div style="font-size:11px;color:#88aa88;letter-spacing:.05em;text-transform:uppercase;margin-bottom:5px">'+_heroRole+'</div>'
     +'<div style="font-size:20px;font-weight:800;color:#fff;margin-bottom:12px">Cycle '+_numCycle+' &middot; Mois '+MOCK.mois+' <span style="font-size:13px;color:#88aa88;font-weight:400">/ '+(CYCLE.dureeMois||8)+'</span></div>'
@@ -14250,8 +14436,8 @@ function viewDash(){
     +'<div style="background:rgba(200,160,106,0.12);border:1px solid rgba(200,160,106,0.3);border-radius:20px;padding:5px 13px;font-size:12px;color:#C8A06A;font-weight:600">Sem. '+semActuelle+' / '+totalSemCycle+'</div>'
     +'<div style="background:rgba(90,180,255,0.08);border:1px solid rgba(90,180,255,0.2);border-radius:20px;padding:5px 13px;font-size:12px;color:#5ab4ff;font-weight:600">'+pct+'% avancement</div>'
     +'</div>'
-    +'</div>'
-    +((S.user==='fondateur'||S.user==='rga')?_parcoursMonitorHtml():'')
+    +'</div>')
+    +(S.user==='rga'?_parcoursMonitorHtml():'')
     +(S.user==='gerant'?(function(){
       var _tFichOk=ficheDejaSoumise();
       var _tSopStatus=_sopCurrentStatus();
@@ -14284,34 +14470,6 @@ function viewDash(){
         +_tRow('\ud83d\udcca','Bilan hebdo',_tBilOk,_bilWarn,_bilTxt,'bilan')
         +'</div>';
     })():'')
-    +(S.user==='fondateur'?(function(){
-      var _td3=today();
-      var _fF=HISTORY.some(function(h){return h.type==='fiche'&&h.date===_td3;})||CYCLE._lastFicheDate===_td3;
-      var _bF=bilanDejaFaitCetteSemaine();
-      var _bilH=HISTORY.filter(function(h){return h.type==='bilan';});
-      var _bilD=_bilH.length?_bilH[0].date:null;
-      var _pJF=_dernPeseeJours, _pFrF=CYCLE.peseeFreq||30;
-      var _pOkCF=_pJF!==null&&_pJF<=_pFrF-3;
-      var _pWF=_pJF!==null&&_pJF>_pFrF-3&&_pJF<=_pFrF;
-      function _fRow(ico,lbl,ok,warn,txt){
-        var cl=ok?'#4caf50':warn?'#ff9800':'#f44336';
-        var bg=ok?'rgba(76,175,80,0.07)':warn?'rgba(255,152,0,0.07)':'rgba(244,67,54,0.07)';
-        var bdr=ok?'rgba(76,175,80,0.25)':warn?'rgba(255,152,0,0.25)':'rgba(244,67,54,0.25)';
-        return '<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 12px;background:'+bg+';border:1px solid '+bdr+';border-radius:8px;margin-bottom:5px">'
-          +'<span style="font-size:13px;color:#d0d0d0">'+ico+' '+lbl+'</span>'
-          +'<span style="font-size:12px;font-weight:700;color:'+cl+'">'+txt+'</span>'
-          +'</div>';
-      }
-      var _bilTxtF=_bF?'\u2713 Gerant a envoye'+(_bilD?' le '+_bilD:' sem. '+calcSemaine()):'\u2717 Non envoye \u2014 sem. '+calcSemaine();
-      var _fichTxtF=_fF?'\u2713 Recue auj.':'\u2717 Non recue';
-      var _peseTxtF=_pJF===null?'\u2717 Aucune pesee':_pWF?(_pJF===0?'Aujourd\'hui \u2014 planifier (/'+_pFrF+'j)':'Il y a '+_pJF+'j \u2014 planifier (/'+_pFrF+'j)'):_pOkCF?(_pJF===0?'\u2713 Aujourd\'hui / '+_pFrF+'j':_pJF===1?'\u2713 Hier / '+_pFrF+'j':'\u2713 Il y a '+_pJF+'j / '+_pFrF+'j'):'\u2717 Retard de '+(_pJF-_pFrF)+'j';
-      return '<div style="background:#0c1c0c;border:1px solid #1e3a1e;border-radius:12px;padding:12px 14px;margin-bottom:14px">'
-        +'<div style="font-size:11px;color:#88aa88;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">\ud83d\udce5 Saisies g\u00e9rant \u2014 Sem. '+calcSemaine()+'</div>'
-        +_fRow('\ud83d\udcca','Bilan hebdomadaire',_bF,false,_bilTxtF)
-        +_fRow('\ud83d\udccb','Fiche du jour',_fF,false,_fichTxtF)
-        +_fRow('\u2696\ufe0f','Pes\u00e9e (d\u00e9lai '+_pFrF+'j)',_pOkCF,_pWF,_peseTxtF)
-        +'</div>';
-    })():'')
     +'<div class="stitle">Indicateurs Cycle</div>'
     +'<div class="kgrid">'
     +(function(){
@@ -14324,6 +14482,9 @@ function viewDash(){
       var _beteVC = _mortK === 0 ? 'kval-ok'  : _mortK <= _tmK ? 'kval-warn'  : 'kval-crit';
       var _betCol = _mortK === 0 ? '#4caf50'  : _mortK <= _tmK ? '#ff9800'    : '#f44336';
       var _ico    = _mortK === 0 ? ' ✓' : _mortK <= _tmK ? ' ⚠' : ' 🔴';
+      if(S.user==='fondateur') return '<div class="founder-metric '+(_mortK===0?'':_mortK<=_tmK?'is-warn':'is-bad')+'">'
+        +'<span class="founder-metric-label">Bêtes actives</span><strong class="founder-metric-value" data-count="'+MOCK.betes+'">'+MOCK.betes+'</strong>'
+        +'<span class="founder-metric-note">'+_mortK+' % de mortalité</span></div>';
       return '<div class="kcard '+_beteBg+'">'
         +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">Bêtes actives</div>'
         +'<div class="'+_beteVC+'" style="font-size:26px;font-weight:700" data-count="'+MOCK.betes+'">'+MOCK.betes+'</div>'
@@ -14337,9 +14498,12 @@ function viewDash(){
       var _subLbl = _gmqNoData
         ? 'Aucune pesée — '+_gmqLabel()
         : 'kg/j — Cible ≥ '+(CYCLE.gmqCible||1)+(_hasPesees?' <span style="font-size:9px;color:#4caf50">🟢 live</span>':'');
+      if(S.user==='fondateur') return '<div class="founder-metric '+(!_gmqAvailable?'is-warn':_gmqDisplay>=_gc?'':_gmqDisplay>=_gw?'is-warn':'is-bad')+'">'
+        +'<span class="founder-metric-label">'+_gmqLabel()+'</span><strong class="founder-metric-value"'+(_gmqAvailable?' data-count="'+_gmqDisplay+'"':'')+'>'+_gmqStr+'</strong>'
+        +'<span class="founder-metric-note">'+(!_gmqAvailable?(_cyclePesees.length?'Données insuffisantes':'Aucune pesée enregistrée'):'kg/j · Cible ≥ '+(CYCLE.gmqCible||1))+'</span></div>';
       return '<div class="kcard '+gmqBg+'">'
         +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">'+_gmqLabel()+'</div>'
-        +'<div class="'+gmqC+'" style="font-size:26px;font-weight:700" data-count="'+_gmqDisplay+'">'+_gmqStr+'</div>'
+        +'<div class="'+gmqC+'" style="font-size:26px;font-weight:700"'+(_gmqStr==='—'?'':' data-count="'+_gmqDisplay+'"')+'>'+_gmqStr+'</div>'
         +'<div style="font-size:11px;margin-top:4px;color:'+gc('gmq',_gmqDisplay)+'">'+_subLbl+'</div>'
         +(S.user!=='gerant'&&S.user!=='fondateur'&&_dernPeseeJours!==null
           ?'<div style="font-size:10px;margin-top:2px;color:'+(_dernPeseeJours<=(CYCLE.peseeFreq||30)?'#7a9a7a':'#ff9800')+'">⚖️ Pesée il y a '+_dernPeseeJours+' j</div>' : '')
@@ -14352,9 +14516,12 @@ function viewDash(){
     var stkCl = !stockHasData?'kval-warn':stkDisplay>=4?'kval-ok':stkDisplay>=2?'kval-warn':'kval-crit';
     var stkBgCl = !stockHasData?'kcard-warn':stkDisplay>=4?'kcard-ok':stkDisplay>=2?'kcard-warn':'kcard-crit';
     var statut = !stockHasData?'Inconnu':stkDisplay>=4?'Suffisant ✓':stkDisplay>=2?'Attention ⚠':'Critique 🔴';
+    if(S.user==='fondateur') return '<button type="button" class="founder-metric '+(!stockHasData?'is-warn':stkDisplay>=4?'':stkDisplay>=2?'is-warn':'is-bad')+'" onclick="chTab(\'saisie\');chSub(\'stock\')">'
+      +'<span class="founder-metric-label">Stock aliments</span><strong class="founder-metric-value"'+(stockHasData?' data-count="'+stkDisplay+'"':'')+'>'+(stockHasData?stkDisplay:'—')+'</strong>'
+      +'<span class="founder-metric-note">Semaines de stock · '+statut+'</span></button>';
     return '<div class="kcard '+stkBgCl+'" onclick="chTab(\'saisie\');chSub(\'stock\')" style="cursor:pointer" title="Tap pour voir le stock">'
       +'<div style="font-size:12px;color:#88bb88;margin-bottom:4px">Stock aliments</div>'
-      +'<div class="'+stkCl+'" style="font-size:26px;font-weight:700" data-count="'+stkDisplay+'">'+(stockHasData?stkDisplay:'—')+'</div>'
+      +'<div class="'+stkCl+'" style="font-size:26px;font-weight:700"'+(stockHasData?' data-count="'+stkDisplay+'"':'')+'>'+(stockHasData?stkDisplay:'—')+'</div>'
       +'<div style="font-size:11px;margin-top:4px;color:'+gc('stk',stkDisplay)+'">sem. stock — '+statut+'</div>'
       +'<div class="sparkline-wrap">'+sparkline(SPARK.stk,gc('stk',stkDisplay))+'</div>'
       +'</div>';
@@ -14382,12 +14549,14 @@ function viewDash(){
       return _treasuryDashboardCard();
     })()
     +'</div>'
-    +'<div class="card">'
+    +(S.user==='fondateur'?_founderDashboardInputs(_dernPeseeJours):'')
+    +(S.user==='fondateur'?_parcoursMonitorHtml():'')
+    +(S.user!=='fondateur'?'<div class="card">'
     +'<div style="display:flex;justify-content:space-between;margin-bottom:8px"><span style="font-size:13px;color:#aaa">Avancement cycle</span><span style="font-size:11px;background:#2a1f0a;color:#C8A06A;padding:3px 10px;border-radius:12px">Mois '+MOCK.mois+'/'+(CYCLE.dureeMois||8)+'</span></div>'
     +'<div style="display:flex;align-items:center"><div class="prog-bar"><div class="prog-fill" style="width:'+pct+'%;background:linear-gradient(90deg,#2d6a2d,#C8A06A)"></div></div><span style="font-size:12px;color:#C8A06A;font-weight:600;margin-left:4px">'+pct+'%</span></div>'
     +'<div style="margin-top:6px;font-size:11px;color:#a08a60">Semaine '+semActuelle+' / '+totalSemCycle+'</div>'
-    +'</div>'
-    +((S.user==='fondateur'||S.user==='rga')
+    +'</div>':'')
+    +(S.user==='rga'
       ?'<button type="button" onclick="exportKpiPDF()" style="width:100%;padding:10px;border-radius:8px;background:#1a3a6a;color:#fff;font-size:13px;font-weight:700;border:none;cursor:pointer;margin-bottom:8px">📄 Télécharger le rapport KPI en PDF</button>'
       :'')
     +(S.user==='gerant'
@@ -14420,17 +14589,18 @@ function viewDash(){
     +(function(){
       var mort=CYCLE.nbBetes>0?Math.round((LIVE.deceased||[]).length/(CYCLE.nbBetes||4)*100):0;
       var _tmSeuil=CYCLE.tauxMortMax||3;
-      if(mort===0) return '<div class="al al-g">✅ Mortalité 0% — aucune perte ce cycle</div>';
+      if(mort===0) return S.user==='fondateur'?'':'<div class="al al-g">✅ Mortalité 0% — aucune perte ce cycle</div>';
       if(mort<=_tmSeuil) return '<div class="al al-o">⚠️ Mortalité '+mort+'% — surveiller le troupeau (seuil : '+_tmSeuil+'%)</div>';
       return '<div class="al al-r">🔴 Mortalité '+mort+'% — AU-DESSUS DU SEUIL ('+_tmSeuil+'%) — intervention requise</div>';
     })()
     +(function(){
       // Alerte GMQ prédictive depuis données réelles
-      if (LIVE.loaded && LIVE.pesees.length >= 4) {
+      var alertPesees=S.user==='fondateur'?_cyclePesees:LIVE.pesees;
+      if (LIVE.loaded && alertPesees.length >= 4) {
         // Calculer GMQ par semaine (regrouper par semaine)
         var _debPesee = parseISO(CYCLE.dateDebut);
         var byWeek = {};
-        LIVE.pesees.forEach(function(p){
+        alertPesees.forEach(function(p){
           if (!p.date || !p.gain) return;
           var _pp = p.date.split('/');
           if (_pp.length !== 3) return;
@@ -14454,14 +14624,15 @@ function viewDash(){
         }
       }
       // Fallback MOCK
-      if(!MOCK.gmq||MOCK.gmq<=0) return '<div class="al al-o">⏳ GMQ — aucune pesée enregistrée ce cycle</div>';
+      if(S.user==='fondateur'&&!_gmqAvailable) return '<div class="al al-o">⏳ GMQ — '+(_cyclePesees.length?'données insuffisantes pour calculer le GMQ':'aucune pesée enregistrée ce cycle')+'</div>';
+      if(S.user!=='fondateur'&&(!MOCK.gmq||MOCK.gmq<=0)) return '<div class="al al-o">⏳ GMQ — aucune pesée enregistrée ce cycle</div>';
       return '<div class="al '+(MOCK.gmq>=(CYCLE.gmqCible||1)?'al-g':MOCK.gmq>=(CYCLE.gmqWarn||0.8)?'al-o':'al-r')+'">GMQ '+MOCK.gmq+' kg/j — '+(MOCK.gmq>=(CYCLE.gmqCible||1)?'au-dessus de la cible':'en dessous de la cible')+'</div>';
     })()
 
     +(function(){
       var stk = calcStockLocal();
       if(!_hasStockData()) return '<div class="al al-o">⚠️ Stock inconnu — saisir les stocks dans l\'onglet Stock</div>';
-      if(stk>=4) return '<div class="al al-g">🌾 Stock aliments '+stk+' sem. restantes — suffisant ✅</div>';
+      if(stk>=4) return S.user==='fondateur'?'':'<div class="al al-g">🌾 Stock aliments '+stk+' sem. restantes — suffisant ✅</div>';
       if(stk>=2) return '<div class="al al-o">⚠️ Stock '+stk+' sem. — penser à réapprovisionner</div>';
       if(stk>0)  return '<div class="al al-r">🔴 Stock critique '+stk+' sem. — commander maintenant</div>';
       if(_hasStockData()) return '<div class="al al-r">🔴 Stock critique — couverture inférieure à 1 semaine, réapprovisionner maintenant</div>';
@@ -15576,7 +15747,7 @@ function viewLiv(){
           +'<span style="color:#4caf50">'+fmt(_budCible)+' FCFA/j</span></div>':'')
           +'<div style="font-size:10px;color:#7a9a7a;margin-top:8px">🟢 donnée réelle &nbsp;⚡ estimée (sim.)'
           +(_sd.manualFeedUnpricedKg>0?' — <em>Prix manquant pour '+fmt(_sd.manualFeedUnpricedKg)+' kg d’aliment consommé hors ration (coût exclu)</em>'
-            :_sd.useRealAlim?'':' — <em>Saisir les prix Ripas, Maïs pilé et Koray dans Marché &gt; Prix aliments pour le calcul réel</em>')+'</div>'
+            :_sd.useRealAlim?'':' — <em>Saisir les prix Ripas, Maïs pilé et Koray dans Marché &gt; Prix ration pour le calcul réel</em>')+'</div>'
           +'</div>'
           +'<div class="tw"><table>'
           +'<tr><th>Date</th><th>Libellé</th><th style="text-align:right;color:#f44336">Sortie</th><th>Source</th></tr>'
@@ -16570,11 +16741,74 @@ function _initMarketFormDates() {
     }
   });
 }
+function _priceDisplay(value) {
+  return new Intl.NumberFormat('fr-FR',{maximumFractionDigits:20}).format(value);
+}
+function _priceHistoryPanel(kind,prices) {
+  var isMeat=kind==='prix', currentYear=String(_nowDakar().year);
+  var states=S._priceFilters||(S._priceFilters={});
+  var state=states[kind]||(states[kind]={year:currentYear,category:''});
+  var entries=(prices||[]).map(function(item,index){
+    var day=normalizeCycleDate(item.date),category=String((isMeat?item.foi:item.type)||'').trim();
+    var value=Number(isMeat?(item.moy||item.bas):item.prix);
+    return day&&category&&isFinite(value)&&value>0?{day:day,category:category,value:value,index:index}:null;
+  }).filter(Boolean).sort(function(a,b){return a.day<b.day?-1:a.day>b.day?1:a.index-b.index;});
+  var years=[currentYear];
+  entries.forEach(function(entry){var year=entry.day.slice(0,4);if(years.indexOf(year)<0) years.push(year);});
+  years.sort(function(a,b){return Number(b)-Number(a);});
+  if(years.indexOf(String(state.year))<0) state.year=currentYear;
+  var yearEntries=entries.filter(function(entry){return entry.day.slice(0,4)===String(state.year);});
+  var categories=[];
+  yearEntries.forEach(function(entry){if(categories.indexOf(entry.category)<0) categories.push(entry.category);});
+  categories.sort(function(a,b){return a.localeCompare(b,'fr');});
+  if(categories.indexOf(state.category)<0) state.category=yearEntries.length?yearEntries[yearEntries.length-1].category:'';
+  var selectedEntries=yearEntries.filter(function(entry){return entry.category===state.category;});
+  var months=Array(12).fill(null);
+  selectedEntries.forEach(function(entry){months[Number(entry.day.slice(5,7))-1]=entry;});
+  var labels=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+  var shortLabels=['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'];
+  var values=months.filter(Boolean).map(function(entry){return entry.value;});
+  var low=values.length?Math.min.apply(null,values):0,high=values.length?Math.max.apply(null,values):0;
+  var span=high-low||Math.max(high*.1,1);
+  function x(index){return 32+index*52;}
+  function y(value){return 110-((value-low)/span)*80;}
+  var lines='',dots='';
+  months.forEach(function(entry,index){
+    if(!entry) return;
+    if(index>0&&months[index-1]) lines+='<line class="price-chart-line" x1="'+x(index-1)+'" y1="'+y(months[index-1].value)+'" x2="'+x(index)+'" y2="'+y(entry.value)+'"/>';
+    dots+='<circle class="price-chart-dot" cx="'+x(index)+'" cy="'+y(entry.value)+'" r="4"/>';
+  });
+  var chart='<svg class="price-chart" viewBox="0 0 640 145" aria-hidden="true">'
+    +'<line class="price-chart-grid" x1="32" y1="30" x2="604" y2="30"/><line class="price-chart-grid" x1="32" y1="70" x2="604" y2="70"/>'
+    +'<line class="price-chart-grid" x1="32" y1="110" x2="604" y2="110"/>'+lines+dots
+    +shortLabels.map(function(label,index){return '<text class="price-chart-label" x="'+x(index)+'" y="135">'+label+'</text>';}).join('')+'</svg>';
+  var confirmed=isMeat?LIVE._prixConfirmed:LIVE._alimConfirmed;
+  var error=isMeat?LIVE._prixError:LIVE._alimError;
+  var notice=error?'<div class="al al-o" role="status">'+_escHtml(error)+' — historique non confirmé.</div>'
+    :!confirmed?'<div class="al al-o" role="status">Historique non confirmé : actualisez les données avant de les utiliser.</div>':'';
+  if(isMeat&&LIVE._prixInvalid) notice+='<div class="al al-o" role="status">'+LIVE._prixInvalid+' relevé(s) illisible(s) non représenté(s) ; vérifiez la feuille marché.</div>';
+  return notice+'<section class="price-history" aria-label="Évolution annuelle des prix"><div class="price-head"><div>'
+    +'<div class="price-kicker">Janvier — décembre · Indépendant du cycle</div><h2>Évolution annuelle</h2>'
+    +'<p>'+(isMeat?'Dernier prix moyen du mois, ou prix bas si le moyen est absent. Les relevés sont en FCFA/kg vif, sans conversion en viande.':'Dernier prix du mois pour l’aliment sélectionné, en FCFA/kg ; ce n’est pas le coût total de la ration.')+'</p></div>'
+    +'<div class="price-filters"><label class="price-filter">Année<select aria-label="Année des prix" onchange="S._priceFilters.'+kind+'.year=this.value;r()">'
+    +years.map(function(year){return '<option value="'+year+'"'+(year===String(state.year)?' selected':'')+'>'+year+'</option>';}).join('')+'</select></label>'
+    +(categories.length?'<label class="price-filter">'+(isMeat?'Foirail':'Aliment')+'<select aria-label="'+(isMeat?'Foirail':'Aliment')+'" onchange="S._priceFilters.'+kind+'.category=this.value;r()">'
+      +categories.map(function(category){return '<option value="'+_escHtml(category)+'"'+(category===state.category?' selected':'')+'>'+_escHtml(category)+'</option>';}).join('')+'</select></label>':'')
+    +'</div></div>'+chart
+    +'<div class="price-months" aria-label="Prix relevés par mois">'+months.map(function(entry,index){
+      return '<div class="price-month"><span class="price-month-name">'+labels[index]+'</span>'
+        +'<strong class="price-month-value">'+(entry?_priceDisplay(entry.value):'—')+'</strong>'
+        +'<span class="price-month-date">'+(entry?entry.day.slice(8,10)+'/'+entry.day.slice(5,7):'Pas de relevé')+'</span></div>';
+    }).join('')+'</div><p class="price-note">FCFA/kg · Les mois sans relevé restent vides ; aucune valeur n’est inventée.</p>'
+    +(selectedEntries.length?'<details class="price-observations"><summary>Tous les relevés ('+selectedEntries.length+')</summary><div class="price-observation-list">'
+      +selectedEntries.slice().reverse().map(function(entry){return '<div class="price-observation"><span>'+isoToFr(entry.day)+'</span><strong>'+_priceDisplay(entry.value)+' FCFA/kg</strong></div>';}).join('')
+      +'</div></details>':'')+'</section>';
+}
 function viewMarche(){
   _initMarketFormDates();
   var _u = S.user;
-  var subs=[['prix','Prix foirail']];
-  if(_u==='fondateur'||_u==='commerciale'||_u==='rga') subs.push(['alim','Prix aliments']);
+  var subs=[['prix','Prix du kg de viande']];
+  if(_u==='fondateur'||_u==='commerciale'||_u==='rga') subs.push(['alim','Prix ration']);
   if(_u==='commerciale'||_u==='fondateur') subs.push(['vente','💚 Vente']);
   subs.push(['sim','Simulateur'],['reco','Recommandations']);
   if(_u==='commerciale'||_u==='fondateur'||_u==='rga') subs.push(['comm','Fiche comm.']);
@@ -16582,50 +16816,7 @@ function viewMarche(){
   var view='';
   if(S.sub==='prix'){
     var fm=S.fm;
-    var prixData = LIVE.prix && LIVE.prix.length ? LIVE.prix : [];
-
-    // ── Courbe simplifiée : ligne nette + dernier point mis en valeur + objectif ──
-    function courbesPrix(data) {
-      if (!data.length) return '';
-      var pts = data.slice(-10);
-      var n = pts.length;
-      var vals = pts.map(function(p){ return p.moy||p.bas||0; }).filter(function(v){ return v>0; });
-      if (!vals.length) return '';
-      var minV = Math.min.apply(null,vals), maxV = Math.max.apply(null,vals);
-      if (CYCLE.objectifPrix) { if(CYCLE.objectifPrix<minV) minV=CYCLE.objectifPrix; if(CYCLE.objectifPrix>maxV) maxV=CYCLE.objectifPrix; }
-      var rng = maxV - minV || 400;
-      minV = Math.max(0, minV - rng*0.15); maxV = maxV + rng*0.1; rng = maxV - minV;
-      var w=300, h=70, padX=14, padY=10, padR=56; // padR = espace droite pour label objectif
-      var xStep = n>1 ? (w-padX-padR)/(n-1) : 0;
-      function yp(v){ return h-padY-((v-minV)/rng)*(h-padY*2); }
-      // Ligne prix moyen
-      var polyMoy = pts.map(function(p,i){ return (padX+i*xStep)+','+yp(p.moy||p.bas||0); }).join(' ');
-      // Petit point gris pour tous les points sauf le dernier
-      var dots = pts.slice(0,-1).map(function(p,i){
-        return '<circle cx="'+(padX+i*xStep)+'" cy="'+yp(p.moy||p.bas||0)+'" r="2.5" fill="#444" stroke="none"/>';
-      }).join('');
-      // Dernier point : cercle blanc gros + prix en gras
-      var _last = pts[n-1], _lx = padX+(n-1)*xStep, _ly = yp(_last.moy||_last.bas||0);
-      var _lastDot = '<circle cx="'+_lx+'" cy="'+_ly+'" r="5" fill="#C8A06A" stroke="#fff" stroke-width="1.5"/>';
-      // Dates : première + dernière seulement
-      var _lbl0 = '<text x="'+padX+'" y="'+(h+9)+'" font-size="8" fill="#7a9a7a" text-anchor="middle">'+String(pts[0].date||'').slice(-5)+'</text>';
-      var _lblN = n>1 ? '<text x="'+_lx+'" y="'+(h+9)+'" font-size="8" fill="#C8A06A" text-anchor="middle">'+String(_last.date||'').slice(-5)+'</text>' : '';
-      // Ligne objectif à droite avec label
-      var _objLine = '';
-      if (CYCLE.objectifPrix) {
-        var _oy = yp(CYCLE.objectifPrix);
-        if (_oy >= padY-4 && _oy <= h) {
-          _objLine = '<line x1="'+padX+'" y1="'+_oy+'" x2="'+(w-padR+4)+'" y2="'+_oy+'" stroke="#8aaa5a" stroke-width="1" stroke-dasharray="5,3" opacity="0.9"/>'
-            +'<text x="'+(w-padR+7)+'" y="'+(_oy+4)+'" font-size="8.5" fill="#8aaa5a" font-weight="600">'+fmt(CYCLE.objectifPrix)+'</text>';
-        }
-      }
-      return '<div style="background:#0a150a;border-radius:10px;padding:10px 6px 16px;margin-bottom:12px">'
-        +'<svg viewBox="0 0 '+w+' '+h+'" style="width:100%;height:70px;overflow:visible">'
-        +_objLine
-        +'<polyline points="'+polyMoy+'" fill="none" stroke="#C8A06A" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'
-        +dots+_lastDot+_lbl0+_lblN
-        +'</svg></div>';
-    }
+    var prixData = ['fondateur','commerciale','rga'].indexOf(_u)>=0 ? (LIVE.prixHistory||[]) : (LIVE.prix||[]);
 
     // ── Regroupement par date (plusieurs foirails le même jour) ──
     var _prixParDate = {};
@@ -16651,29 +16842,16 @@ function viewMarche(){
       var _curMoyMoy = Math.round(_entriesLast.reduce(function(s,e){return s+(e.moy||0);},0)/_entriesLast.length);
       var _prevMoyMoy = _prevEntries ? Math.round(_prevEntries.reduce(function(s,e){return s+(e.moy||0);},0)/_prevEntries.length) : null;
       var _delta = _prevMoyMoy ? Math.round(_curMoyMoy - _prevMoyMoy) : null;
-      var _deltaCol = _delta===null ? '#88aa88' : _delta>0 ? '#4caf50' : _delta<0 ? '#f44336' : '#88aa88';
       var _deltaStr = _delta===null ? '' : (_delta>0?'↑ +':_delta<0?'↓ ':'→ ')+fmt(Math.abs(_delta))+' FCFA vs j-1';
       var _vsObj = (CYCLE.objectifPrix && _maxEntry.moy) ? Math.round((_maxEntry.moy/CYCLE.objectifPrix-1)*100) : null;
       var _vsObjStr = _vsObj!==null ? (_vsObj>=0?'✅ +'+_vsObj+'% vs objectif':'⚠️ '+_vsObj+'% vs objectif') : '';
-      var _vsObjCol = _vsObj!==null ? (_vsObj>=0?'#4caf50':'#ff9800') : '#88aa88';
       var _nbFoi = _entriesLast.length;
-      _heroHtml = '<div style="background:#111f11;border-radius:12px;padding:16px;margin-bottom:14px;border:1px solid #1e3e1e">'
-        +'<div style="font-size:11px;color:#88aa88;margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em">Relevés du '+_lastDate+' — '+_nbFoi+' foirail'+(_nbFoi>1?'s':'')+'</div>'
-        +'<div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px">'
-        +'<div>'
-        +'<div style="font-size:10px;color:#4caf50;font-weight:600;margin-bottom:2px">↑ Plus haut — '+(_maxEntry.foi||'')+'</div>'
-        +'<div style="font-size:34px;font-weight:900;color:#C8A06A;line-height:1">'+fmt(Math.round(_maxEntry.moy||_maxEntry.bas||0))+'<span style="font-size:13px;font-weight:400;color:#88aa88;margin-left:4px">FCFA/kg</span></div>'
-        +'</div>'
-        +(_nbFoi>1&&Math.round(_minEntry.moy||0)!==Math.round(_maxEntry.moy||0)?'<div style="text-align:right">'
-        +'<div style="font-size:10px;color:#f44336;font-weight:600;margin-bottom:2px">↓ Moins cher — '+(_minEntry.foi||'')+'</div>'
-        +'<div style="font-size:34px;font-weight:900;color:#888;line-height:1">'+fmt(Math.round(_minEntry.moy||_minEntry.bas||0))+'<span style="font-size:13px;font-weight:400;color:#7a9a7a;margin-left:4px">FCFA/kg</span></div>'
-        +'</div>':'')
-        +'</div>'
-        +'<div style="display:flex;gap:14px;margin-top:8px;flex-wrap:wrap">'
-        +(_deltaStr?'<span style="font-size:12px;font-weight:700;color:'+_deltaCol+'">'+_deltaStr+'</span>':'')
-        +(_vsObjStr?'<span style="font-size:12px;font-weight:700;color:'+_vsObjCol+'">'+_vsObjStr+'</span>':'')
-        +'</div>'
-        +'</div>';
+      _heroHtml = '<section class="price-current"><div class="price-kicker">Dernier relevé · '+_escHtml(_lastDate)+'</div>'
+        +'<div class="price-current-value">'+_priceDisplay(_maxEntry.moy||_maxEntry.bas||0)+'<span>FCFA/kg</span></div>'
+        +'<div class="price-current-meta"><span>Plus haut : '+_escHtml(_maxEntry.foi||'')+'</span>'
+        +(_nbFoi>1&&(_minEntry.moy||_minEntry.bas||0)!==(_maxEntry.moy||_maxEntry.bas||0)?'<span>Plus bas : '+_priceDisplay(_minEntry.moy||_minEntry.bas||0)+' FCFA/kg · '+_escHtml(_minEntry.foi||'')+'</span>':'')
+        +(_deltaStr?'<span>'+_escHtml(_deltaStr.replace('vs j-1','vs relevé précédent'))+'</span>':'')
+        +(_vsObjStr?'<span>'+_escHtml(_vsObjStr)+'</span>':'')+'</div></section>';
     }
 
     // ── Historique compact (3 jours précédents, consolidés) ──
@@ -16686,7 +16864,7 @@ function viewMarche(){
         var samePrix = Math.round(mx.moy||0) === Math.round(mn.moy||0);
         return '<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid #1a2e1a">'
           +'<div><div style="font-size:13px;color:#ccc;font-weight:600">'+(mx.moy?fmt(Math.round(mx.moy)):'—')+' FCFA/kg'+(samePrix?'':' <span style="color:#666;font-size:11px">↓ '+fmt(Math.round(mn.moy||0))+'</span>')+'</div>'
-          +'<div style="font-size:10px;color:#7a9a7a">'+mx.foi+(entries.length>1?' +'+( entries.length-1)+'':'')+'  · '+d+'</div></div>'
+          +'<div style="font-size:10px;color:#7a9a7a">'+_escHtml(mx.foi)+(entries.length>1?' +'+( entries.length-1)+'':'')+'  · '+d+'</div></div>'
           +(mx.bas||mx.haut?'<div style="font-size:10px;color:#7a9a7a;text-align:right">'+(mx.bas?fmt(mx.bas)+' bas':'')+(mx.bas&&mx.haut?' · ':'')+(mx.haut?fmt(mx.haut)+' haut':'')+'</div>':'')
           +'</div>';
       }).join('') : '';
@@ -16716,12 +16894,14 @@ function viewMarche(){
     // ── Rapport mensuel foirail ──
     var _ndRap = _nowDakar();
     var _moisDebRap = new Date(_ndRap.year, _ndRap.month-1, 1);
+    var _moisFinRap = new Date(_ndRap.year, _ndRap.month, 1);
     var _moisNom = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'][_ndRap.month-1];
     var _foirailMap = {};
     prixData.forEach(function(p) {
       if (!p.date) return;
       var _pp = p.date.split('/'); if (_pp.length!==3) return;
-      if (new Date(_pp[2],_pp[1]-1,_pp[0]) < _moisDebRap) return;
+      var _dateRap=new Date(_pp[2],_pp[1]-1,_pp[0]);
+      if (_dateRap < _moisDebRap || _dateRap >= _moisFinRap) return;
       if (!_foirailMap[p.foi]) _foirailMap[p.foi] = [];
       _foirailMap[p.foi].push(p);
     });
@@ -16732,18 +16912,19 @@ function viewMarche(){
         +'var nd=_nowDakar();'
         +'var moisNom=[\'Janvier\',\'Février\',\'Mars\',\'Avril\',\'Mai\',\'Juin\',\'Juillet\',\'Août\',\'Septembre\',\'Octobre\',\'Novembre\',\'Décembre\'][nd.month-1];'
         +'var moisDeb=new Date(nd.year,nd.month-1,1);'
+        +'var moisFin=new Date(nd.year,nd.month,1);'
         +'var fMap={};'
-        +'(LIVE.prix||[]).forEach(function(p){'
+        +'(LIVE.prixHistory||[]).forEach(function(p){'
           +'if(!p.date)return;'
           +'var pp=p.date.split(\'/\');if(pp.length!==3)return;'
-          +'if(new Date(pp[2],pp[1]-1,pp[0])<moisDeb)return;'
+          +'var d=new Date(pp[2],pp[1]-1,pp[0]);if(d<moisDeb||d>=moisFin)return;'
           +'if(!fMap[p.foi])fMap[p.foi]=[];'
           +'fMap[p.foi].push(p);'
         +'});'
         +'var keys=Object.keys(fMap);'
         +'if(!keys.length){alert(\'Aucun relevé ce mois\');return;}'
         +'var lines=[];'
-        +'lines.push(\'📊 RAPPORT FOIRAIL — \'+moisNom+\' \'+nd.year);'
+        +'lines.push(\'📊 PRIX DU KG DE VIANDE (KG VIF) — \'+moisNom+\' \'+nd.year);'
         +'lines.push(\'━━━━━━━━━━━━━━━━━━━━━━━━\');'
         +'keys.sort().forEach(function(foi){'
           +'var entries=fMap[foi];'
@@ -16765,37 +16946,36 @@ function viewMarche(){
         +'});'
         +'lines.push(\'\');'
         +'lines.push(\'━━━━━━━━━━━━━━━━━━━━━━━━\');'
-        +'var allMoys=(LIVE.prix||[]).filter(function(p){if(!p.date)return false;var pp=p.date.split(\'/\');if(pp.length!==3)return false;return new Date(pp[2],pp[1]-1,pp[0])>=moisDeb&&(p.moy||p.bas);}).map(function(p){return p.moy||p.bas;});'
+        +'var allMoys=(LIVE.prixHistory||[]).filter(function(p){if(!p.date)return false;var pp=p.date.split(\'/\');if(pp.length!==3)return false;var d=new Date(pp[2],pp[1]-1,pp[0]);return d>=moisDeb&&d<moisFin&&(p.moy||p.bas);}).map(function(p){return p.moy||p.bas;});'
         +'if(allMoys.length)lines.push(\'Moy générale : \'+Math.round(allMoys.reduce(function(s,v){return s+v;},0)/allMoys.length)+\' FCFA/kg\');'
         +'var fMax=keys.reduce(function(a,b){var ma=(fMap[a]||[]).reduce(function(s,e){return s+(e.moy||0);},0)/(fMap[a]||[1]).length;var mb=(fMap[b]||[]).reduce(function(s,e){return s+(e.moy||0);},0)/(fMap[b]||[1]).length;return ma>mb?a:b;},keys[0]);'
         +'var fMin=keys.reduce(function(a,b){var ma=(fMap[a]||[]).reduce(function(s,e){return s+(e.moy||0);},0)/(fMap[a]||[1]).length;var mb=(fMap[b]||[]).reduce(function(s,e){return s+(e.moy||0);},0)/(fMap[b]||[1]).length;return ma<mb?a:b;},keys[0]);'
         +'if(keys.length>1){lines.push(\'+ Cher : \'+fMax+\' / - Cher : \'+fMin);}'
         +'lines.push(\'\');'
         +'lines.push(\'Généré par BOANR · \'+nd.day+\'/\'+nd.month+\'/\'+nd.year);'
-        +'shareRapport(lines.join(\'\\n\'),\'Rapport Foirail \'+moisNom+\' \'+nd.year);'
-        +'})()" style="background:#1a2e3a;border:1px solid #2a4e5a;color:#88ccdd;font-size:13px;font-weight:600;padding:9px 18px;border-radius:8px;cursor:pointer;width:100%">📤 Partager le rapport mensuel foirail</button></div>';
+        +'shareRapport(lines.join(\'\\n\'),\'Prix du kg de viande \'+moisNom+\' \'+nd.year);'
+        +'})()" class="price-report">Partager le rapport mensuel</button></div>';
     }
 
-    view=_prixAlertBanner
+    view=(['fondateur','commerciale','rga'].indexOf(_u)>=0?_priceHistoryPanel('prix',prixData):'')
+      +_prixAlertBanner
       +_heroHtml
-      +(prixData.length ? courbesPrix(prixData) : '')
-      +(histHtml || (!prixData.length ? '<div style="font-size:12px;color:#7a9a7a;padding:8px 0">Aucun prix enregistré — saisissez ci-dessous</div>' : ''))
+      +(histHtml?'<details class="price-latest"><summary>Relevés précédents</summary>'+histHtml+'</details>':'')
       +_btnFoirailHtml
-      +'<div class="sep"></div>'
-      +'<div class="card">'
+      +'<div class="price-entry"><h3>Ajouter un relevé</h3>'
       +'<div class="frow">'
       +'<div class="fg"><label>Date</label><input type="date" value="'+S.fm.date+'" oninput="S.fm.date=this.value"></div>'
       +'<div class="fg"><label>Foirail</label><select onchange="S.fm.foi=this.value;r()"><option'+(S.fm.foi==='Thiès'||!S.fm.foi?' selected':'')+'>Thiès</option><option'+(S.fm.foi==='Tivaouane'?' selected':'')+'>Tivaouane</option><option'+(S.fm.foi==='Diourbel'?' selected':'')+'>Diourbel</option><option'+(S.fm.foi==='Autre'||!['Thiès','Tivaouane','Diourbel',''].includes(S.fm.foi)&&S.fm.foi?' selected':'')+'>Autre</option></select></div>'
       +'</div>'
       +(S.fm.foi==='Autre'||(!['Thiès','Tivaouane','Diourbel',''].includes(S.fm.foi)&&S.fm.foi)
-        ?'<div class="fg"><label>Préciser la région</label><input placeholder="Nom du foirail..." value="'+(S.fm.foiCustom||'')+'" oninput="S.fm.foiCustom=this.value"></div>'
+        ?'<div class="fg"><label>Préciser la région</label><input placeholder="Nom du foirail..." value="'+_escHtml(S.fm.foiCustom||'')+'" oninput="S.fm.foiCustom=this.value"></div>'
         :'')
       +'<div class="frow">'
       +'<div class="fg"><label>Prix bas</label><input type="number" inputmode="decimal" placeholder="FCFA/kg" value="'+(S.fm.bas||'')+'" oninput="S.fm.bas=this.value"></div>'
       +'<div class="fg"><label>Prix moyen</label><input type="number" inputmode="decimal" placeholder="FCFA/kg" value="'+(S.fm.moy||'')+'" oninput="S.fm.moy=this.value"></div>'
       +'</div>'
       +'<div class="fg"><label>Prix haut (optionnel)</label><input type="number" inputmode="decimal" placeholder="FCFA/kg" value="'+(S.fm.haut||'')+'" oninput="S.fm.haut=this.value"></div>'
-      +'<button '+(S.sending?'disabled':'')+' onclick="doSubmit(\'marche\')">Enregistrer</button>'+msgHtml()
+      +'<button class="price-save" '+(S.sending?'disabled':'')+' onclick="doSubmit(\'marche\')">Enregistrer</button>'+msgHtml()
       +'</div>';
   } else if(S.sub==='sim'){
     // Initialiser depuis CYCLE.simCharges si premier affichage (survit au reload)
@@ -17270,7 +17450,7 @@ function viewMarche(){
           +'</div>';
       }
     } else {
-      _globalSig = '<div style="background:#0f1f0f;border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:12px;color:#7a9a7a;text-align:center">Aucun prix foirail enregistré — saisissez des prix dans l\'onglet Prix pour des recommandations.</div>';
+      _globalSig = '<div style="background:#0f1f0f;border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:12px;color:#7a9a7a;text-align:center">Aucun prix du cycle enregistré — saisissez un relevé dans Prix du kg de viande pour des recommandations.</div>';
     }
 
     // ── Saisonnalité prix ce cycle (tendance mensuelle) ──
@@ -17369,29 +17549,28 @@ function viewMarche(){
     });
     var _alimTypes = Object.keys(_alimLatest).sort();
     var _latestHtml = _alimTypes.length
-      ? '<div style="font-size:10px;color:#7a9a7a;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Derniers prix enregistrés</div>'
+      ? '<h3>Derniers prix enregistrés</h3>'
         +_alimTypes.map(function(t){
           var e = _alimLatest[t];
-          return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #1a2e1a">'
-            +'<div><div style="font-size:14px;color:#ccc;font-weight:600">'+t+'</div>'
-            +'<div style="font-size:10px;color:#7a9a7a">'+(e.date||'')+'</div></div>'
-            +'<div style="font-size:16px;font-weight:700;color:#C8A06A">'+fmt(e.prix)+'<span style="font-size:11px;font-weight:400;color:#88aa88;margin-left:3px">FCFA/kg</span></div>'
-            +'</div>';
+          return '<div class="price-latest-row"><div><div class="price-latest-name">'+_escHtml(t)+'</div>'
+            +'<div class="price-note">'+_escHtml(e.date||'')+'</div></div>'
+            +'<div class="price-latest-value">'+_priceDisplay(e.prix)+' <span class="price-note">FCFA/kg</span></div></div>';
         }).join('')
-      : '<div style="font-size:12px;color:#7a9a7a;padding:8px 0">Aucun prix enregistré — saisissez ci-dessous</div>';
+      : '<h3>Derniers prix enregistrés</h3><div class="price-note">Aucun relevé disponible.</div>';
     var _recentAlim = (LIVE.alimPrix||[]).slice(-5).reverse();
     var _recentHtml = _recentAlim.length
       ? '<div style="font-size:10px;color:#7a9a7a;text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px">5 dernières saisies</div>'
         +_recentAlim.map(function(e){
           return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #111e11">'
-            +'<div style="font-size:12px;color:#88aa88">'+e.type+' · '+e.date+'</div>'
-            +'<div style="font-size:12px;color:#C8A06A;font-weight:600">'+fmt(e.prix)+' FCFA/kg</div>'
+            +'<div style="font-size:12px;color:#88aa88">'+_escHtml(e.type)+' · '+_escHtml(e.date)+'</div>'
+            +'<div style="font-size:12px;color:#C8A06A;font-weight:600">'+_priceDisplay(e.prix)+' FCFA/kg</div>'
             +'</div>';
         }).join('')
       : '';
     // ── Rapport mensuel aliments ──
     var _ndAlim = _nowDakar();
     var _moisDebAlim = new Date(_ndAlim.year, _ndAlim.month-1, 1);
+    var _moisFinAlim = new Date(_ndAlim.year, _ndAlim.month, 1);
     var _moisPrecAlim = new Date(_ndAlim.year, _ndAlim.month-2, 1);
     var _moisFinPrecAlim = new Date(_ndAlim.year, _ndAlim.month-1, 0);
     var _alimMoisCur = {}, _alimMoisPrec = {};
@@ -17399,7 +17578,7 @@ function viewMarche(){
       if(!e.date||!e.type) return;
       var pp=e.date.split('/'); if(pp.length!==3) return;
       var d=new Date(pp[2],pp[1]-1,pp[0]);
-      if(d>=_moisDebAlim){ _alimMoisCur[e.type]=e; }
+      if(d>=_moisDebAlim&&d<_moisFinAlim){ _alimMoisCur[e.type]=e; }
       else if(d>=_moisPrecAlim&&d<=_moisFinPrecAlim){ _alimMoisPrec[e.type]=e; }
     });
     var _btnAlimHtml = '';
@@ -17409,6 +17588,7 @@ function viewMarche(){
         +'var moisNom=[\'Janvier\',\'Février\',\'Mars\',\'Avril\',\'Mai\',\'Juin\',\'Juillet\',\'Août\',\'Septembre\',\'Octobre\',\'Novembre\',\'Décembre\'][nd.month-1];'
         +'var moisPrecNom=[\'Janvier\',\'Février\',\'Mars\',\'Avril\',\'Mai\',\'Juin\',\'Juillet\',\'Août\',\'Septembre\',\'Octobre\',\'Novembre\',\'Décembre\'][nd.month-2<0?11:nd.month-2];'
         +'var moisDeb=new Date(nd.year,nd.month-1,1);'
+        +'var moisFin=new Date(nd.year,nd.month,1);'
         +'var moisPrecDeb=new Date(nd.year,nd.month-2,1);'
         +'var moisPrecFin=new Date(nd.year,nd.month-1,0);'
         +'var cur={},prec={};'
@@ -17416,13 +17596,13 @@ function viewMarche(){
           +'if(!e.date||!e.type)return;'
           +'var pp=e.date.split(\'/\');if(pp.length!==3)return;'
           +'var d=new Date(pp[2],pp[1]-1,pp[0]);'
-          +'if(d>=moisDeb){if(!cur[e.type]||e.date>cur[e.type].date)cur[e.type]=e;}'
-          +'else if(d>=moisPrecDeb&&d<=moisPrecFin){if(!prec[e.type]||e.date>prec[e.type].date)prec[e.type]=e;}'
+          +'if(d>=moisDeb&&d<moisFin){if(!cur[e.type]||normalizeCycleDate(e.date)>=normalizeCycleDate(cur[e.type].date))cur[e.type]=e;}'
+          +'else if(d>=moisPrecDeb&&d<=moisPrecFin){if(!prec[e.type]||normalizeCycleDate(e.date)>=normalizeCycleDate(prec[e.type].date))prec[e.type]=e;}'
         +'});'
         +'var keys=Object.keys(cur);'
         +'if(!keys.length){alert(\'Aucun relevé ce mois\');return;}'
         +'var lines=[];'
-        +'lines.push(\'🌽 RAPPORT ALIMENTS — \'+moisNom+\' \'+nd.year);'
+        +'lines.push(\'🌽 PRIX RATION — \'+moisNom+\' \'+nd.year);'
         +'lines.push(\'━━━━━━━━━━━━━━━━━━━━━━━━\');'
         +'keys.sort().forEach(function(t){'
           +'var e=cur[t];'
@@ -17442,22 +17622,22 @@ function viewMarche(){
         +'if(ok&&ration>0)lines.push(\'  ≈ \'+Math.round(ration)+\' FCFA/kg\');'
         +'lines.push(\'\');'
         +'lines.push(\'Généré par BOANR · \'+nd.day+\'/\'+nd.month+\'/\'+nd.year);'
-        +'shareRapport(lines.join(\'\\n\'),\'Rapport Aliments \'+moisNom+\' \'+nd.year);'
-        +'})()" style="background:#1a3a1a;border:1px solid #2a5a2a;color:#88dd88;font-size:13px;font-weight:600;padding:9px 18px;border-radius:8px;cursor:pointer;width:100%">📤 Partager le rapport mensuel aliments</button></div>';
+        +'shareRapport(lines.join(\'\\n\'),\'Prix ration \'+moisNom+\' \'+nd.year);'
+        +'})()" class="price-report">Partager le rapport mensuel</button></div>';
     }
-    view='<div class="stitle">🌽 Prix aliments</div>'
-      +'<div class="card">'+_latestHtml+_recentHtml+'</div>'
+    view=_priceHistoryPanel('alim',LIVE.alimPrix||[])
+      +'<div class="price-latest">'+_latestHtml+'</div>'
+      +(_recentHtml?'<details class="price-latest"><summary>Dernières saisies</summary>'+_recentHtml+'</details>':'')
       +_btnAlimHtml
-      +'<div class="sep"></div>'
-      +'<div class="card">'
+      +'<div class="price-entry"><h3>Ajouter un prix d’aliment</h3>'
       +'<div class="frow">'
       +'<div class="fg"><label>Date</label><input type="date" value="'+fa.date+'" oninput="S.falim.date=this.value"></div>'
-      +'<div class="fg"><label>Type d\'aliment</label><input list="dl-alim-modal" placeholder="Maïs pilé, Ripas, Koray..." value="'+(fa.type||'')+'" oninput="S.falim.type=this.value" autocomplete="off"></div>'
+      +'<div class="fg"><label>Type d\'aliment</label><input list="dl-alim-modal" placeholder="Maïs pilé, Ripas, Koray..." value="'+_escHtml(fa.type||'')+'" oninput="S.falim.type=this.value" autocomplete="off"></div>'
       +'</div>'
       +'<div class="fg"><label>Prix (FCFA/kg)</label><input type="number" inputmode="decimal" placeholder="ex: 185" value="'+(fa.prix||'')+'" oninput="S.falim.prix=this.value"></div>'
       +(S.msg?'<div class="msg '+(S.msg.startsWith('ok')?'ok':'err')+'">'+S.msg.slice(3)+'</div>':'')
-      +'<button class="btn'+(S.sending?' disabled':'')+'" onclick="if(!S.sending)doSubmit(\'alim\')"'+(S.sending?' disabled':'')+'>'
-      +(S.sending?'Enregistrement...':'💾 Enregistrer le prix')+'</button>'
+      +'<button class="price-save'+(S.sending?' disabled':'')+'" onclick="if(!S.sending)doSubmit(\'alim\')"'+(S.sending?' disabled':'')+'>'
+      +(S.sending?'Enregistrement...':'Enregistrer le prix')+'</button>'
       +'</div>';
   } else if(S.sub==='vente'){
     // ── Vente de bête(s) ──
@@ -17614,7 +17794,7 @@ function viewMarche(){
       + '</div>'
       + '</div>';
   }
-  return '<div class="cnt"><div class="subtabs">'+stabs+'</div>'
+  return '<div class="cnt'+(S.sub==='prix'||S.sub==='alim'?' price-page':'')+'"><div class="subtabs">'+stabs+'</div>'
     +_commercialHistoryNotice(LIVE._salesError,LIVE._alimError)
     +view+'</div>';
 }
@@ -17721,7 +17901,7 @@ function viewGuide(){
     ]);
     view += _card('🏁','Décider de vendre',[
       ['✅','Lire le Go/No-Go','Livrables > Go/No-Go — tous les feux verts requis.'],
-      ['💹','Comparer marché vs objectif','Marché > Prix foirail — cours actuel vs objectifPrix.'],
+      ['💹','Comparer marché vs objectif','Marché > Prix du kg de viande — cours actuel vs objectifPrix.'],
       ['🧮','Simuler la marge finale','Marché > Simulateur — ajuster le prix de vente visé.'],
       ['🤝','Enregistrer la vente','Marché > 💚 Vente — sélectionner la bête, saisir le prix/kg et l\'acheteur.'],
       ['💰','Contrôler les ventes','Livrables > 💰 Ventes — historique complet, récap Cash/Mobile/Crédit.'],
@@ -17757,13 +17937,13 @@ function viewGuide(){
       ['💵','Tréso au-dessus du plancher ?','Livrables > Trésorerie.'],
     ]);
     view += _card('📆','Contrôle mensuel',[
-      ['🧮','Préparer rapport mensuel aliments','Marché > Prix aliments > bouton Rapport mensuel.'],
+      ['🧮','Préparer rapport mensuel aliments','Marché > Prix ration > bouton Rapport mensuel.'],
       ['📋','Audit des ventes du cycle','Livrables > 💰 Ventes — vérifier dates, prix/kg, acheteurs, modes de paiement.'],
       ['🔄','Comparer avec cycle précédent','Livrables > Cycles — historique archivé.'],
       ['💰','Coût de revient vs objectif','Livrables > KPI — colonne Coût / kg gain vs coutRevientMax.'],
     ]);
     view += _card('🏁','Préparer une recommandation de vente',[
-      ['💹','Relever le cours foirail','Marché > Prix foirail — dernier relevé < 3 jours ?'],
+      ['💹','Relever le cours foirail','Marché > Prix du kg de viande — dernier relevé < 3 jours ?'],
       ['🧮','Simuler plusieurs scénarios','Marché > Simulateur — prix bas / moyen / haut.'],
       ['✅','Vérifier Go/No-Go','Livrables > Go/No-Go — tous les critères au vert ?'],
     ]);
@@ -17796,16 +17976,16 @@ function viewGuide(){
       + '</div>'
       + '</div>';
     view += _card('📅','Cadence des relevés — À respecter',[
-      ['📊','Prix foirail','Minimum 1×/semaine en cycle actif. 2×/semaine si fin de cycle proche (≤ 3 sem).'],
-      ['🌽','Prix aliments (son + tourteau)','1×/semaine minimum. Chaque modification de prix fournisseur.'],
+      ['📊','Prix du kg de viande','Minimum 1×/semaine en cycle actif. 2×/semaine si fin de cycle proche (≤ 3 sem).'],
+      ['🌽','Prix ration (son + tourteau)','1×/semaine minimum. Chaque modification de prix fournisseur.'],
     ]);
     view += _card('📍','Comment saisir un relevé foirail',[
-      ['1️⃣','Aller dans Marché > Prix foirail','Sélectionner le foirail + la date du relevé.'],
+      ['1️⃣','Aller dans Marché > Prix du kg de viande','Sélectionner le foirail + la date du relevé.'],
       ['2️⃣','Saisir prix BAS, MOYEN, (HAUT optionnel)','Bas = animal médiocre. Moyen = référence standard. Haut = animal exceptionnel.'],
       ['⚠️','Ne pas utiliser le prix haut comme référence','Le prix haut (Tabaski, coup de cœur) fausse les projections du cycle ordinaire.'],
     ]);
     view += _card('🧮','Préparer une recommandation de vente',[
-      ['💹','Vérifier le cours actuel','Marché > Prix foirail — le dernier relevé est-il récent (< 3 jours) ?'],
+      ['💹','Vérifier le cours actuel','Marché > Prix du kg de viande — le dernier relevé est-il récent (< 3 jours) ?'],
       ['📈','Croiser avec le signal poids','Dashboard — GMQ en plateau ou décroissant depuis 2 pesées = signal vente.'],
       ['🧮','Simuler la marge','Marché > Simulateur — essayer prix bas / moyen / haut. Partager le résultat.'],
       ['📤','Envoyer le rapport','Marché > Simulateur > bouton Partager.'],

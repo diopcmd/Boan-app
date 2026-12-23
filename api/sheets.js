@@ -135,28 +135,28 @@ async function readTableRowsStrict(sid, sheet, start, end, lastColumn, headers) 
   return result.values||[];
 }
 
-async function readCnaasGrid(sid,headers) {
+async function readTrackedGrid(sid,headers,title,minColumns) {
   const url='https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sid)
     +'?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))';
   const response=await fetch(url,{headers:headers});
   const data=await response.json();
-  if (!response.ok||!data||data.error||!Array.isArray(data.sheets)) throw new Error('Métadonnées CNAAS illisibles');
-  const sheets=data.sheets.filter(function(sheet){return sheet&&sheet.properties&&sheet.properties.title==='Ventes_CNAAS';});
+  if (!response.ok||!data||data.error||!Array.isArray(data.sheets)) throw new Error('Métadonnées du tableau illisibles');
+  const sheets=data.sheets.filter(function(sheet){return sheet&&sheet.properties&&sheet.properties.title===title;});
   if (!sheets.length) {
-    const error=new Error('Feuille CNAAS introuvable');
+    const error=new Error('Feuille '+title+' introuvable');
     error.missingSheet=true;
     throw error;
   }
   const properties=sheets.length===1&&sheets[0].properties,grid=properties&&properties.gridProperties;
   if (!grid||!Number.isSafeInteger(properties.sheetId)||properties.sheetId<0
     ||!Number.isSafeInteger(grid.rowCount)||grid.rowCount<1
-    ||!Number.isSafeInteger(grid.columnCount)||grid.columnCount<9) throw new Error('Dimensions CNAAS invalides');
+    ||!Number.isSafeInteger(grid.columnCount)||grid.columnCount<minColumns) throw new Error('Dimensions du tableau invalides');
   return {sheetId:properties.sheetId,rowCount:grid.rowCount,columnCount:grid.columnCount};
 }
 
-async function growCnaasGrid(sid,previous,headers) {
-  const current=await readCnaasGrid(sid,headers);
-  if (current.sheetId!==previous.sheetId||current.rowCount<previous.rowCount) throw new Error('Dimensions CNAAS modifiées');
+async function growTrackedGrid(sid,previous,headers,title,minColumns) {
+  const current=await readTrackedGrid(sid,headers,title,minColumns);
+  if (current.sheetId!==previous.sheetId||current.rowCount<previous.rowCount) throw new Error('Dimensions du tableau modifiées');
   if (current.rowCount>previous.rowCount) return current;
   const length=Math.max(100,4-current.rowCount);
   const response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sid)+':batchUpdate',{
@@ -164,11 +164,13 @@ async function growCnaasGrid(sid,previous,headers) {
     body:JSON.stringify({requests:[{appendDimension:{sheetId:current.sheetId,dimension:'ROWS',length:length}}]})
   });
   const data=await response.json();
-  if (!response.ok||!data||data.error) throw new Error('Agrandissement CNAAS impossible');
-  const grown=await readCnaasGrid(sid,headers);
-  if (grown.sheetId!==current.sheetId||grown.rowCount<current.rowCount+length) throw new Error('Agrandissement CNAAS non confirmé');
+  if (!response.ok||!data||data.error) throw new Error('Agrandissement du tableau impossible');
+  const grown=await readTrackedGrid(sid,headers,title,minColumns);
+  if (grown.sheetId!==current.sheetId||grown.rowCount<current.rowCount+length) throw new Error('Agrandissement du tableau non confirmé');
   return grown;
 }
+
+function readCnaasGrid(sid,headers) { return readTrackedGrid(sid,headers,'Ventes_CNAAS',9); }
 
 async function ensureParcoursJournalSheet(sid, headers) {
   const spreadsheetUrl=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}?fields=sheets.properties(sheetId,title)`;
@@ -1194,8 +1196,8 @@ export default async function handler(req, res) {
         readRows:function(target,sheet,start,end,lastColumn){
           return readTableRowsStrict(target,sheet,start,end,lastColumn,headers);
         },
-        readCapacity:function(target){return readCnaasGrid(target,headers);},
-        growCapacity:function(target,capacity){return growCnaasGrid(target,capacity,headers);},
+        readCapacity:function(target){return readTrackedGrid(target,headers,parsed.sheet,tableRowWriteModule.columnNumber(parsed.table.lastColumn));},
+        growCapacity:function(target,capacity){return growTrackedGrid(target,capacity,headers,parsed.sheet,tableRowWriteModule.columnNumber(parsed.table.lastColumn));},
         readRow:async function(target,sheet,line,lastColumn){
           const rows=await readTableRowsStrict(target,sheet,line,line,lastColumn,headers);
           return rows[0]||[];

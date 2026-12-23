@@ -24,6 +24,12 @@ node scripts/test-calendar.cjs
 
 Ces simulations ne remplacent pas les validations autorisées sur appareils, services ou classeurs réels.
 
+## Prix et évolution annuelle
+
+Dans Marché, « Prix du kg de viande » et « Prix ration » présentent les douze mois d’une année civile, avec choix de l’année et du foirail ou de l’aliment. Chaque mois affiche son dernier relevé ; les mois sans donnée restent vides. Les relevés du foirail sont exprimés en FCFA/kg vif, sans conversion en viande ; les prix de ration sont ceux des aliments individuels, pas le coût total de la ration.
+
+Les historiques restent dans les feuilles `Suivi_Marche` et `Suivi_Aliments` du classeur Fondateur, indépendamment de la clôture d’un cycle. Les calculs propres au cycle continuent d’utiliser uniquement ses relevés de marché. En cas de lecture indisponible, l’interface signale que les éventuelles données en cache ne sont pas confirmées.
+
 ## Calendrier
 
 Le calendrier est accessible à la Direction, à la RGA et à la Commerciale, mais pas au Gérant. L’API vérifie le rôle de la session signée : les rôles autorisés peuvent lire et créer, la Direction conserve les droits de gestion, et la RGA ou la Commerciale ne peuvent modifier, annuler ou supprimer que les événements de leur rôle. Dans l’interface, chaque acteur ne peut modifier que ses propres événements ; ceux des autres s’ouvrent dans une fiche compacte.
@@ -34,7 +40,7 @@ Les formulaires de création et de modification, ainsi que les fiches de présen
 
 Sur téléphone, les vues mensuelle et hebdomadaires tiennent sur la largeur de l’écran. Les points et les blocs colorés signalent les événements ; toucher une date occupée ouvre l’événement ou le choix entre plusieurs événements. La liste sous la grille permet aussi de les ouvrir.
 
-Les nouveaux événements invitent par défaut les autres acteurs ayant accès au calendrier : Direction, RGA et Commerciale (le Gérant n’y a pas accès). Le créateur peut modifier cette sélection ; les invitations existantes ne changent pas. Les invités répondent « Disponible », « Peut-être » ou « Indisponible » dans la fiche et peuvent modifier leur réponse ; pour une série, elle est propre à chaque occurrence. Le lien Meet est facultatif et saisi par le créateur : aucune réunion Google n’est générée automatiquement.
+Les nouveaux événements invitent par défaut les autres acteurs ayant accès au calendrier : Direction, RGA et Commerciale (le Gérant n’y a pas accès). Le créateur peut modifier cette sélection ; les invitations existantes ne changent pas. Les invités répondent « Disponible », « Peut-être » ou « Indisponible » dans la fiche, qui se ferme après confirmation de l’enregistrement ; ils peuvent rouvrir l’événement pour modifier leur réponse. En cas d’échec, la fiche reste ouverte et affiche l’erreur. Pour une série, la réponse est propre à chaque occurrence. Le lien Meet est facultatif et saisi par le créateur : aucune réunion Google n’est générée automatiquement.
 
 Les événements et exceptions sont stockés dans la feuille `Calendrier` du classeur Fondateur. Si son absence est confirmée, l’API crée automatiquement l’onglet et son en-tête en une seule opération, puis les vérifie. Une feuille existante, vide ou avec un en-tête différent n’est jamais écrasée ; une erreur de lecture ou un échec de création est signalé. Les dates/heures sont en heure de Dakar (`Africa/Dakar`) ; les répétitions hebdomadaires gardent le même jour et la même heure. Les séries et exceptions utilisent des identifiants stables, une version optimiste et un verrou Redis partagé. Une occurrence déplacée conserve la version de sa série, même affichée hors de sa semaine d’origine. Si une écriture Sheets a un résultat incertain, le verrou reste actif sans expiration : la Direction doit vérifier les identifiants dans la feuille avant de le débloquer. Les suppressions de séries incluent leurs exceptions en une seule mise à jour ; une exception orpheline n’est pas affichée.
 
