@@ -8170,6 +8170,42 @@ async function checkAiContextAndInterface() {
   assert.equal(ai.S._aiLoading,false);
 }
 
+function checkCycleAndAccessPresentation() {
+  const ui=vm.createContext({
+    S:{_pwdMgrOpen:true,_pwdMgrStep:'auth',_pwdMgrError:'<erreur>',_pwdMgrNewLogin:'',_cycleSaveInProgress:false},
+    MODAL:{step:1,data:{dateDebut:'2026-10-01',nbBetes:2,betes:[],stockLines:[]}},
+    CYCLE:{numCycle:1},PWD_ROLES:[{key:'fondateur',label:'Direction',icon:'🔑'}],
+    _escHtml:context._escHtml,todayISO:()=> '2026-10-01',_feedPlanHtml:()=> '',
+    _cycleSetupPending:()=>false,setTimeout:()=>{}
+  });
+  for (const name of ['pageModal','pagePwdManager']) {
+    const start=html.indexOf('function '+name+'(');
+    let source='',script;
+    for (const line of html.slice(start).split('\n')) {
+      source+=line+'\n';
+      try {script=new vm.Script(source);break;} catch {}
+    }
+    assert.ok(script,name+' must parse');
+    script.runInContext(ui);
+  }
+  for(let step=1;step<=4;step++) {
+    ui.MODAL.step=step;
+    const rendered=ui.pageModal();
+    assert.match(rendered,new RegExp('aria-valuenow="'+step+'"'));
+    assert.match(rendered,step===4?/onclick="saveCycle\(\)"/:/MODAL\.step\+\+/);
+  }
+  assert.match(ui.pagePwdManager(),/for="pwd-mgr-current-inp"/);
+  assert.match(ui.pagePwdManager(),/&lt;erreur&gt;/);
+  ui.S._pwdMgrStep='choose';
+  assert.match(ui.pagePwdManager(),/pwdMgrSelectRole\('fondateur'\)/);
+  ui.S._pwdMgrStep='change';ui.S._pwdMgrRole='fondateur';ui.S._pwdMgrNewLogin='<test>';
+  assert.match(ui.pagePwdManager(),/value="&lt;test&gt;"/);
+  assert.match(ui.pagePwdManager(),/onclick="pwdMgrApply\(\)"/);
+  ui.S._pwdMgrStep='done';ui.S._pwdMgrSuccess='<ok>';
+  assert.match(ui.pagePwdManager(),/&lt;ok&gt;/);
+}
+checkCycleAndAccessPresentation();
+
 checkPersistence().then(checkDeviceSync).then(checkWeighingMethodConfiguration).then(checkMarketObservationLoading).then(checkProtectedSopProjection).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkIncidentDraftRecovery).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkAiContextAndInterface).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
