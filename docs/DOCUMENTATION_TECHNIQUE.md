@@ -36,6 +36,7 @@ Les en-têtes utilisent des dégradés discrets de vert et l'accent sable `#d3ae
 - Navigation principale et sous-onglets : `.tabs`, `.tab`, `.subtabs`, `.stab` ; l'état actif doit rester immédiatement identifiable. Le menu Direction (`.dd`, `.ddi`) et les panneaux latéraux (`.sb-*`) suivent la même famille de verts.
 - Espaces Saisie, Livrables et Marché : `.workspace-page`, `.workspace-intro`, `.card`, `.stitle` et `.tw`. Les cartes principales utilisent en général des rayons autour de 13 à 16 px, des bordures discrètes et peu d'ombres. Réutiliser ces styles pour les nouveaux écrans plutôt que recréer une ancienne palette.
 - Contacts, SOP Véto, cycles, Go/No-Go, trésorerie et simulateur conservent leurs structures et leurs indications métier tout en reprenant les surfaces communes. Le calendrier possède ses variables `--cal-*` dans `.calendar-app` ; sa pastille et sa carte de rappel restent compactes.
+- Le panneau latéral RGA propose « Contacts rapides », replié par défaut : il appelle les numéros actifs enregistrés du vétérinaire, de la CNAAS et de la gendarmerie, ou ouvre Livrables > Contacts pour les gérer. Un numéro manquant ou invalide ne produit aucun lien d'appel. Lorsque la lecture n'est pas confirmée, les coordonnées locales sont signalées comme potentiellement périmées ; aucun numéro d'urgence n'est inventé.
 - Les actions de l'estimation au ruban et de l'historique des cycles utilisent `.workspace-action`, avec une variante secondaire pour le rafraîchissement. Le réglage de durée de la sidebar utilise les styles `.sb-duration-*`, adaptés aux deux thèmes.
 - La connexion (`.lbg`, `.lcard`, `.login-*`) présente une marque centrée au-dessus du formulaire : le « B » en thème sombre et le logo au taureau en thème clair. Le parcours guidé du Gérant (`.manager-flow-card`) et les dialogues de cycle ou de mot de passe reprennent les mêmes principes, avec des espacements adaptés à leur usage.
 
@@ -93,6 +94,8 @@ Les projections finales KPI passent par `_kpiFinalProjection()` et `_kpiRevenueP
 ## Parcours Gérant et SOP
 
 Le parcours guidé utilise la fenêtre de 18 h à 2 h Dakar et conserve les réponses localement avant synchronisation. Les points et les données en attente restent provisoires. Les projections du questionnaire, les décisions de décès, les transitions de cycle et leurs reprises sont protégées côté serveur, mais les deux classeurs restent susceptibles d'être partiellement synchronisés.
+
+Si une pesée ou un soin reste en attente sur le téléphone, la fiche ne peut pas être certifiée tant que les sources ne sont pas vérifiées. Le bouton « Réessayer » relance la file locale avant de relire les données ; conserver les données du téléphone et contacter la direction si l'envoi reste bloqué.
 
 Un décès signalé suspend provisoirement l'animal des tâches et de la ration ; la RGA statue après synchronisation. Le contact d'urgence propose un appel ou WhatsApp, sans envoi automatique. Une file locale, une projection partielle ou une copie en quarantaine ne prouvent pas que la RGA a reçu une alerte. Les anciennes écritures d'un autre cycle sont conservées et peuvent être copiées en quarantaine sans être réinjectées automatiquement.
 

@@ -407,7 +407,7 @@ for (const name of [
   '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
   '_parcoursQuarantineSync', '_parcoursQuarantinePage', '_parcoursQuarantineRecordHtml', '_parcoursQuarantineHtml',
   '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds', '_parcoursRefusalMatches', '_pendingDeathIdsForHerd',
-  '_contactPhoneForSheet', '_contactToRowVals', '_cloneContactRef', '_contactDefault', '_contactsNowLabel',
+  '_contactPhoneForSheet', '_contactToRowVals', '_cloneContactRef', '_contactDefault', '_contactsNowLabel', '_parseContactTs', '_rgaDialNumber', '_rgaQuickContactsHtml', '_openRgaContactSettings',
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
@@ -418,7 +418,7 @@ for (const name of [
   '_parcoursHasPendingSourceWrites', '_parcoursWeighingRows', '_parcoursScreenContext', '_parcoursScreenCurrent', '_parcoursScreenNext', '_parcoursScreenApply', '_parcoursScreenOpen', '_parcoursScreenSave', '_parcoursScreenFinish', '_parcoursScreenAnswer', '_parcoursScreenResolve', '_parcoursScreenSync',
   '_parcoursTextDraftKey', '_parcoursTextDraftSubject', '_parcoursTextDraftValue', '_parcoursTextChanged',
   '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput', '_parcoursMarkInputUncertain',
-  '_parcoursScreenRebase',
+  '_parcoursScreenRebase', '_parcoursRetrySources',
   '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationKey', '_parcoursRationOpen', '_parcoursRationRefresh', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
   '_parcoursScreenWaitWeighing', '_parcoursRefreshWeighingMethod', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursExtraCompletedAnimals', '_parcoursExtraPendingAnimals', '_parcoursPreviousTapeValues', '_parcoursExtraWeighingSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing', '_parcoursWeatherRefresh',
   'toggleLight', 'applyLight', 'fetchMeteo',
@@ -3484,7 +3484,7 @@ function checkSidebarIndicators() {
     _sopCurrentStatus:()=>null,_sopStatusLabel:()=> 'À vérifier',bilanDejaFaitCetteSemaine:()=>false,
     calcStockLocal:()=>0,_hasStockData:()=>false,_sidebarStockStatus:()=> 'inconnu',
     _getVenteCnaasPendingTasks:()=>[],fmt:value=>String(value),isoToFr:context.isoToFr,
-    _findContactByType:()=>null
+    _findContactByType:()=>null,_rgaQuickContactsHtml:()=>'<div>Contacts rapides simulés</div>'
   });
   const sidebarStart=html.indexOf('function buildSidebar(){');
   const sidebarEnd=html.indexOf('function animateCounters()',sidebarStart);
@@ -3498,10 +3498,51 @@ function checkSidebarIndicators() {
   assert.doesNotMatch(sidebar.buildSidebar(),/1.?450.?000|ROI projeté/,'Cycle view must not invent capital or ROI');
   sidebar.S.user='rga'; sidebar.SB.tab='today'; sidebar.LIVE._salesError='non confirmé';
   assert.match(sidebar.buildSidebar(),/Ventes CNAAS[\s\S]*à vérifier/,'Unconfirmed CNAAS status is not shown as clear');
+  assert.match(sidebar.buildSidebar(),/Contacts rapides simulés/,'The RGA can reach quick contacts from the sidebar');
   assert.doesNotMatch(sidebar.buildSidebar(),/>Semaine<\/button>|>Mois<\/button>/,'RGA does not offer duplicated periods');
   sidebar.S.user='commerciale'; sidebar.SB.tab='today';
   assert.match(sidebar.buildSidebar(),/Prix ratio/);
   assert.doesNotMatch(sidebar.buildSidebar(),/Commission estimée/);
+  assert.doesNotMatch(sidebar.buildSidebar(),/Contacts rapides simulés/,'Other roles do not get the RGA control');
+  const quick=vm.createContext({S:{user:'rga'},LIVE:{loaded:true,source:'live',_readWarnings:[],contactsRefs:[
+    {type:'VETERINAIRE',actif:'OUI',name:'Dr <Test>',tel1:'invalide',tel2:'77 123 45 67'},
+    {type:'CNAAS',actif:'NON',tel1:'77 111 22 33'},
+    {type:'GENDARMERIE',actif:'OUI',tel1:'17'}
+  ]}});
+  for (const name of ['_escHtml','_parcoursPhone','_parseContactTs','_rgaDialNumber','_rgaQuickContactsHtml','_openRgaContactSettings']) {
+    new vm.Script(context[name].toString()).runInContext(quick);
+  }
+  const quickHtml=quick._rgaQuickContactsHtml();
+  assert.match(quickHtml,/href="tel:\+221771234567"/,'Use a valid secondary phone when the primary is invalid');
+  assert.match(quickHtml,/href="tel:17"/,'Configured short emergency numbers remain dialable');
+  assert.match(quickHtml,/Dr &lt;Test&gt;/,'Contact names are escaped');
+  assert.doesNotMatch(quickHtml,/221771112233/,'Inactive contacts must not be callable');
+  assert.match(quickHtml,/CNAAS<small>Numéro indisponible/);
+  assert.equal(quick._rgaDialNumber('javascript:17'),'');
+  assert.equal(quick._rgaDialNumber('+33 1 23 45 67 89'),'+33123456789');
+  const navigation=[];
+  quick.chTab=value=>navigation.push(value);quick.chSub=value=>navigation.push(value);quick.closeSB=()=>navigation.push('close');
+  quick._openRgaContactSettings();
+  assert.deepEqual(navigation,['livrables','contacts','close']);
+  quick.LIVE._readWarnings=['Contacts_Refs!A4:N500'];
+  assert.match(quick._rgaQuickContactsHtml(),/vérifie qu’ils sont à jour/,'Cached contacts must be identified');
+  quick.S.user='fondateur';
+  assert.equal(quick._rgaQuickContactsHtml(),'','Quick call data is restricted to the RGA view');
+  quick._openRgaContactSettings();
+  assert.equal(navigation.length,3,'Other roles cannot use the RGA quick navigation');
+  const cards=vm.createContext({
+    S:{user:'rga',sub:'contacts'},LIVE:{},_isContactEditable:()=>true,_ensureContactDraft:()=>({tel1:'77 123 45 67'}),
+    _findContactByType:type=>type==='VETERINAIRE'?{name:'Dr Test',actif:'OUI'}:null,
+    _isContactSectionOpen:type=>type==='VETERINAIRE',_contactReferenceLabel:()=> 'Référence',
+    _contactTypeLabel:type=>type,_escHtml:quick._escHtml,_commercialHistoryNotice:()=> ''
+  });
+  new vm.Script(context.viewLiv.toString()).runInContext(cards);
+  const cardsHtml=cards.viewLiv();
+  assert.match(cardsHtml,/aria-expanded="true" aria-controls="contact-section-VETERINAIRE"/);
+  assert.match(cardsHtml,/id="contact-section-CNAAS" class="contact-body" hidden/);
+  assert.match(cardsHtml,/<label for="contact-VETERINAIRE-tel1">Téléphone principal<\/label>/);
+  assert.match(cardsHtml,/id="contact-VETERINAIRE-tel1" type="tel"[^>]*value="77 123 45 67"/);
+  assert.match(cardsHtml,/_saveContactType\('VETERINAIRE'\)/);
   assert.equal(context._weighingBannerText(999,0,7),'','A new cycle does not show a fictitious 999-day delay');
   assert.equal(context._weighingBannerText(999,7,7),'','The first weighing is not overdue on its due day');
   assert.match(context._weighingBannerText(999,8,7),/Aucune pesée enregistrée/);
@@ -7302,6 +7343,20 @@ async function checkGerantGuidedWeighing() {
     const previousReloads=reloads;
     assert.equal((await context._parcoursScreenSaveWeighing()).ok,false);
     assert.equal(reloads,previousReloads+1,'A confirmed measurement must be reloaded even when the journal save fails');
+    screen=setup('balance');
+    await context._parcoursScreenAnswer('weighing','OUI');
+    context._parcoursInputChanged('weighing','weight','300');context._parcoursWeighingNext();
+    context._parcoursInputChanged('weighing','time','10:15');
+    let queued=false;
+    context._parcoursScreenCurrent=target=>target===context.GERANT_PARCOURS_SCREEN&&!queued;
+    context._appendTypedWeighingRow=async()=>{queued=true;return {ok:true,pending:true};};
+    assert.equal((await context._parcoursScreenSaveWeighing()).pending,true);
+    assert.equal(screen.busy,false,'A queued weighing must release the busy state after context changes');
+    const unavailable=setup('balance');
+    unavailable.weighings=null;
+    context._parcoursRestoreInput(unavailable);
+    assert.equal(drafts['parcours_input_'+unavailable.context].weight,'300',
+      'A temporarily unavailable weighing snapshot must not discard the measurement draft');
   } finally {
     context.GERANT_PARCOURS_SCREEN=previous.screen;context._parcoursScreenCurrent=previous.current;context.BoanGerantParcours=previous.service;
     context.CYCLE=previous.cycle;context._parcoursScreenSave=previous.save;context._appendTypedWeighingRow=previous.append;context.loadPesees=previous.load;
@@ -7312,7 +7367,7 @@ async function checkGerantGuidedWeighing() {
 
 async function checkGerantGuidedCare() {
   const previous={screen:context.GERANT_PARCOURS_SCREEN,current:context._parcoursScreenCurrent,service:context.BoanGerantParcours,
-    sid:context.SID,save:context._parcoursScreenSave,append:context.appendRow,load:context.loadLiveData,
+    sid:context.SID,save:context._parcoursScreenSave,append:context.appendRow,appendCare:context._parcoursAppendCareRow,load:context.loadLiveData,
     dateError:context._typedWeighingDateError,render:context.r,offline:context._offlineWrites,get:context.lsGet,set:context.lsSet};
   const rows=[];
   const drafts={};
@@ -7360,9 +7415,46 @@ async function checkGerantGuidedCare() {
     context._offlineWrites=()=>[{sid:'SIM_G',range:'Sante_Mortalite!A:K',vals:['03/10/2026','SIM01','Soin prévu','Soin réalisé','','','','','','Soin prévu','ACT']}];
     context.appendRow=async()=>{throw new Error('Pending care must not be written again');};
     assert.equal((await context._parcoursScreenSaveCare()).pending,true,'A care still queued after reopening must not be written again');
+
+    context._offlineWrites=()=>[];
+    screen=setup();
+    await context._parcoursScreenAnswer('protocol','OUI');
+    context._parcoursInputChanged('care','description','Soin en attente');
+    let queued=false, renders=0;
+    context._parcoursScreenCurrent=target=>target===context.GERANT_PARCOURS_SCREEN&&!queued;
+    context._parcoursAppendCareRow=async()=>{queued=true;return {ok:true,pending:true};};
+    context.r=()=>{renders++;};
+    const pendingResult=await context._parcoursScreenSaveCare();
+    assert.equal(pendingResult.pending,true,'Queueing a care must not strand the old screen');
+    assert.equal(screen.busy,false,'A queued care must release the busy state even when its context changes');
+    assert.ok(renders>=2,'The changed context must be rendered so the manager sees the pending state');
+    const unavailable=setup();
+    unavailable.protocols=null;
+    context._parcoursRestoreInput(unavailable);
+    assert.equal(drafts['parcours_input_'+unavailable.context].description,'Soin en attente',
+      'A temporarily unavailable protocol snapshot must not discard the care draft');
+
+    let releaseFlush,loads=0;
+    const retry=vm.createContext({
+      GERANT_PARCOURS_RETRYING:false,_LIVE_LOADING:false,S:{user:'gerant'},r:()=>{},
+      _flushOfflineWrites:()=>new Promise(resolve=>{releaseFlush=resolve;}),
+      loadLiveData:()=>{loads++;return Promise.resolve({ok:true});}
+    });
+    new vm.Script(context._parcoursRetrySources.toString()).runInContext(retry);
+    const retrying=retry._parcoursRetrySources();
+    assert.equal((await retry._parcoursRetrySources()).ok,false,'Do not start overlapping retries');
+    assert.equal(loads,0,'Wait for pending writes before reading the protocol');
+    releaseFlush({sent:1});
+    assert.equal((await retrying).ok,true);
+    assert.equal(loads,1,'Refresh the protocol after replaying pending writes');
+    assert.equal(retry.GERANT_PARCOURS_RETRYING,false);
+    retry._flushOfflineWrites=async()=>({ok:false,error:'File inaccessible'});
+    assert.equal((await retry._parcoursRetrySources()).ok,false);
+    assert.equal(loads,1,'Do not present a refreshed snapshot after a failed replay');
+    assert.equal(retry.GERANT_PARCOURS_RETRYING,false);
   } finally {
     context.GERANT_PARCOURS_SCREEN=previous.screen;context._parcoursScreenCurrent=previous.current;context.BoanGerantParcours=previous.service;
-    context.SID=previous.sid;context._parcoursScreenSave=previous.save;context.appendRow=previous.append;context.loadLiveData=previous.load;
+    context.SID=previous.sid;context._parcoursScreenSave=previous.save;context.appendRow=previous.append;context._parcoursAppendCareRow=previous.appendCare;context.loadLiveData=previous.load;
     context._typedWeighingDateError=previous.dateError;context.r=previous.render;context._offlineWrites=previous.offline;context.lsGet=previous.get;context.lsSet=previous.set;
   }
 }
@@ -7457,7 +7549,8 @@ async function checkGerantIncompleteDisplay() {
     online:context.ONLINE,saveFinished:context._parcoursSaveFinished,render:context.r,meteo:context.METEO,today:context.todayISO,
     weather:context.GERANT_PARCOURS_WEATHER,weatherRefresh:context._parcoursWeatherRefresh,weatherHtml:context._parcoursWeatherHtml,
     flush:context._parcoursFlush,read:context._parcoursRead,ration:context.GERANT_PARCOURS_RATION,cycle:context.CYCLE,live:context.LIVE,feedPlan:context._feedPlanForDate,
-    scoreStart:context.GERANT_PARCOURS_SCORE_START,user:context.S,offlineWrites:context._offlineWrites,submit:context.doSubmit};
+    scoreStart:context.GERANT_PARCOURS_SCORE_START,user:context.S,offlineWrites:context._offlineWrites,submit:context.doSubmit,
+    retrying:context.GERANT_PARCOURS_RETRYING,sourceWrites:context._parcoursHasPendingSourceWrites};
   try {
     context.BoanGerantParcours=Object.assign({},gerantParcours,{questionnaireDay:()=> '2026-10-03'});
     context.GERANT_PARCOURS_WEATHER={loading:false,error:'Météo indisponible. Réessaie.',loadedAt:0,hours:[]};
@@ -7465,6 +7558,7 @@ async function checkGerantIncompleteDisplay() {
     context._parcoursWeatherHtml=()=>'<div>ALERTE TEST</div>';
     context.LIGHT_MODE=false;context.GERANT_PARCOURS_EMERGENCY=false;context.SID={fondateur:'F'};
     context.ONLINE=false;context.r=()=>{};context.METEO={loaded:false,error:false,week:[]};context.todayISO=()=> '2026-10-03';
+    context.GERANT_PARCOURS_RETRYING=false;context._parcoursHasPendingSourceWrites=()=>false;
     context.GERANT_PARCOURS_SCORE_START='2026-10-01';context.LIVE={beteIds:['SIM01'],deceased:[],incidents:[],sold:[],ventes:[]};
     context._parcoursScreenCurrent=()=>true;
     context._parcoursScreenContext=()=>({animals:['SIM01']});
@@ -7507,6 +7601,9 @@ async function checkGerantIncompleteDisplay() {
     const unavailablePage=context._parcoursScreenPage();
     assert.ok(unavailablePage.includes('Impossible de vérifier les pesées, les soins et la liste de contrôle.'));
     assert.ok(unavailablePage.includes('Réessayer'));
+    assert.ok(unavailablePage.includes('_parcoursRetrySources()'),'Retry must send pending source writes before refreshing');
+    context._parcoursHasPendingSourceWrites=()=>true;
+    assert.match(context._parcoursScreenPage(),/Des saisies sont en attente sur ce téléphone/);
     assert.ok(!unavailablePage.includes('Vérifie chaque réponse pour terminer.'),'Unavailable sources are not missing answers');
     assert.ok(!unavailablePage.includes('>Terminer</button>'),'Unavailable sources must not be treated as verified');
     context.ONLINE=false;
@@ -7621,6 +7718,7 @@ async function checkGerantIncompleteDisplay() {
     assert.equal(screen.answers.water,'OUI','Viewing the ration must not change the questionnaire');
   } finally {
     context.GERANT_PARCOURS_SCREEN=previous.screen;context._parcoursScreenCurrent=previous.current;context._parcoursScreenContext=previous.contextFn;
+    context.GERANT_PARCOURS_RETRYING=previous.retrying;context._parcoursHasPendingSourceWrites=previous.sourceWrites;
     context.BoanGerantParcours=previous.service;context.LIGHT_MODE=previous.light;context.GERANT_PARCOURS_EMERGENCY=previous.emergency;context.SID=previous.sid;
     context.ONLINE=previous.online;context._parcoursSaveFinished=previous.saveFinished;context.r=previous.render;context.METEO=previous.meteo;context.todayISO=previous.today;
     context.GERANT_PARCOURS_WEATHER=previous.weather;context._parcoursWeatherRefresh=previous.weatherRefresh;context._parcoursWeatherHtml=previous.weatherHtml;

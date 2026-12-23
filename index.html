@@ -1313,6 +1313,52 @@ body.light .ddi.on .ddi-desc{color:#e4efe4 !important}
 .workspace-page .contact-card .contact-body,.simu-wrap .sim-panel-body{background:#14281a !important;border-color:#304a35 !important}
 body.light .workspace-page .contact-card .contact-header,body.light .simu-wrap .sim-panel-header{background:linear-gradient(130deg,#edf5ed,#e1eee3) !important}
 body.light .workspace-page .contact-card .contact-body,body.light .simu-wrap .sim-panel-body{background:#f8fbf8 !important;border-color:#d3e2d5 !important}
+.contact-card .contact-header{display:block;box-shadow:none;transform:none}
+.contact-card .contact-header:hover{box-shadow:none;transform:none}
+.contact-card .contact-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.contact-card .contact-heading-main{min-width:0}
+.contact-card .contact-title{color:#edf3e9;font-size:15px;font-weight:700;line-height:1.35}
+.contact-card .contact-hint,.contact-card .contact-updated,.contact-card .contact-summary{color:#b1c6b1;font-size:12px;line-height:1.5}
+.contact-card .contact-hint{margin-top:4px}
+.contact-card .contact-updated,.contact-card .contact-summary{margin-top:7px}
+.contact-card .contact-state{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.contact-card .contact-status{padding:4px 8px;border:1px solid #6b9473;border-radius:999px;color:#d4ead6;font-size:11px;font-weight:700}
+.contact-card .contact-status.is-inactive{border-color:#b78a54;color:#f2d3a7}
+.contact-card .contact-status.is-empty{border-color:#66806b;color:#c5d5c6}
+.contact-card .contact-chevron{color:#b1c6b1;font-size:14px}
+.contact-card .contact-body-inner{padding:16px}
+.contact-card .contact-body label{color:#c6d9c8;font-size:13px;font-weight:600}
+.contact-card .contact-body input,.contact-card .contact-body textarea{min-height:46px;color:#edf3e9}
+.contact-card .contact-body input::placeholder,.contact-card .contact-body textarea::placeholder{color:#93ad98;opacity:1}
+.contact-card .contact-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.contact-card .contact-actions button{flex:1 1 140px;min-height:46px}
+body.light .contact-card .contact-title{color:#1c3822}
+body.light .contact-card .contact-hint,body.light .contact-card .contact-updated,body.light .contact-card .contact-summary{color:#46634c}
+body.light .contact-card .contact-status{border-color:#87ad8c;color:#245b32}
+body.light .contact-card .contact-status.is-inactive{border-color:#c49c69;color:#795020}
+body.light .contact-card .contact-status.is-empty{border-color:#a6bda8;color:#49664e}
+body.light .contact-card .contact-chevron,body.light .contact-card .contact-body label{color:#36573e}
+body.light .contact-card .contact-body input,body.light .contact-card .contact-body textarea{color:#1c3822}
+body.light .contact-card .contact-body input::placeholder,body.light .contact-card .contact-body textarea::placeholder{color:#637d69}
+.rga-quick-contacts{margin-bottom:12px;border:1px solid #426448;border-radius:12px;background:#1a3022;overflow:hidden}
+.rga-quick-contacts summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:46px;padding:10px 12px;color:#edf3e9;font-size:13px;font-weight:700;cursor:pointer;list-style:none}
+.rga-quick-contacts summary::-webkit-details-marker{display:none}
+.rga-quick-contacts summary:focus-visible{outline:2px solid #d3ae79;outline-offset:-3px}
+.rga-quick-contacts summary span:last-child{font-size:11px;font-weight:500;color:#b1c6b1}
+.rga-quick-body{padding:0 12px 12px}
+.rga-quick-note{margin:0 0 8px;color:#b1c6b1;font-size:11px;line-height:1.45}
+.rga-quick-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid #34523b}
+.rga-quick-name{min-width:0;color:#edf3e9;font-size:12px;font-weight:700}
+.rga-quick-name small{display:block;margin-top:3px;color:#b1c6b1;font-size:11px;font-weight:400;overflow-wrap:anywhere}
+.rga-quick-call,.rga-quick-manage{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 11px;border:1px solid #6b9473;border-radius:9px;background:#315c3a;color:#fff;text-decoration:none;font-size:12px;font-weight:700;box-shadow:none}
+.rga-quick-call:focus-visible,.rga-quick-manage:focus-visible{outline:2px solid #d3ae79;outline-offset:2px}
+.rga-quick-manage{width:100%;margin-top:8px;background:transparent;color:#d4ead6}
+body.light .rga-quick-contacts{background:#c9dbc6;border-color:#abc3a7}
+body.light .rga-quick-contacts summary,body.light .rga-quick-name{color:#203b29}
+body.light .rga-quick-contacts summary span:last-child,body.light .rga-quick-note,body.light .rga-quick-name small{color:#426448}
+body.light .rga-quick-row{border-color:#adc6a9}
+body.light .rga-quick-call{background:#315c3a;border-color:#315c3a;color:#fff}
+body.light .rga-quick-manage{background:transparent;border-color:#8eae88;color:#244b2c}
 .simu-wrap .sim-overview{background:linear-gradient(130deg,#193522,#11271a) !important;border-color:#31513a !important}
 body.light .simu-wrap .sim-overview{background:linear-gradient(130deg,#edf5ed,#e1eee3) !important;border-color:#c5d9c8 !important}
 .simu-wrap .sim-mode-btn[aria-pressed="true"]{background:#315c3a !important;border-color:#6b9473 !important;color:#fff !important}
@@ -2552,7 +2598,7 @@ function _contactsNowLabel() {
 function _contactTypeLabel(type) {
   type = String(type || '').toUpperCase();
   if (type === 'CNAAS') return 'Assurance CNAAS';
-  if (type === 'VETERINAIRE') return 'Veterinaire';
+  if (type === 'VETERINAIRE') return 'Vétérinaire';
   if (type === 'GENDARMERIE') return 'Gendarmerie';
   if (type === 'RGA') return 'RGA';
   return 'Urgence interne';
@@ -2739,6 +2785,42 @@ function _findContactByType(type, includeInactive) {
   var rows = _getContactsRefs().filter(function(c){ return c.type === type; });
   if (!includeInactive) rows = rows.filter(function(c){ return c.actif !== 'NON'; });
   return rows.length ? rows[0] : null;
+}
+function _rgaDialNumber(value) {
+  var raw=String(value||'').trim();
+  var international=_parcoursPhone(raw);
+  if (international) return '+'+international;
+  if (/^[0-9\s().-]+$/.test(raw)) {
+    var digits=raw.replace(/\D/g,'');
+    if (digits.length>=2 && digits.length<=6) return digits;
+  }
+  return '';
+}
+function _rgaQuickContactsHtml() {
+  if (S.user!=='rga') return '';
+  var confirmed=LIVE.loaded && (LIVE.source==='live'||LIVE.source==='partial')
+    && Array.isArray(LIVE._readWarnings) && LIVE._readWarnings.indexOf('Contacts_Refs!A4:N500')<0;
+  var rows=Array.isArray(LIVE.contactsRefs)?LIVE.contactsRefs.slice():[];
+  rows.sort(function(a,b){return _parseContactTs(b&&b.updatedAt)-_parseContactTs(a&&a.updatedAt);});
+  var types=[['VETERINAIRE','Vétérinaire'],['CNAAS','CNAAS'],['GENDARMERIE','Gendarmerie']];
+  return '<details class="rga-quick-contacts"><summary><span>☎ Contacts rapides</span><span>Ouvrir ▾</span></summary>'
+    +'<div class="rga-quick-body"><p class="rga-quick-note">'
+    +(confirmed?'Numéros enregistrés dans les contacts.':'Numéros enregistrés sur cet appareil : vérifie qu’ils sont à jour.')+'</p>'
+    +types.map(function(spec){
+      var contact=rows.filter(function(item){return item && item.type===spec[0] && item.actif!=='NON';})[0];
+      var number=contact&&(_rgaDialNumber(contact.tel1)||_rgaDialNumber(contact.tel2));
+      var detail=contact&&(contact.name||contact.organisation);
+      return '<div class="rga-quick-row"><div class="rga-quick-name">'+spec[1]
+        +'<small>'+_escHtml(number?(detail||'Numéro enregistré'):'Numéro indisponible')+'</small></div>'
+        +(number?'<a class="rga-quick-call" href="tel:'+number+'" aria-label="Appeler '+spec[1]+'">Appeler</a>':'')
+        +'</div>';
+    }).join('')
+    +'<button type="button" class="rga-quick-manage" onclick="_openRgaContactSettings()">Gérer les contacts</button>'
+    +'</div></details>';
+}
+function _openRgaContactSettings() {
+  if (S.user!=='rga') return;
+  chTab('livrables'); chSub('contacts'); closeSB();
 }
 function _ensureContactDraft(type) {
   type = String(type || 'CNAAS').toUpperCase();
@@ -5152,6 +5234,7 @@ function _parcoursSetCurrentWeighingMethod(method) {
 }
 
 var GERANT_PARCOURS_SCREEN = null;
+var GERANT_PARCOURS_RETRYING = false;
 var GERANT_PARCOURS_EMERGENCY = false;
 var GERANT_PARCOURS_RATION = false;
 var GERANT_RATION_SYNC = {loading:false,error:'',versions:null,key:''};
@@ -5459,6 +5542,7 @@ function _parcoursRestoreInput(screen) {
   if (!screen) return;
   var draft=lsGet(_parcoursInputDraftKey(screen));
   if (!draft||draft.date!==screen.day||typeof draft.id!=='string') return;
+  if ((draft.kind==='care'&&screen.protocols===null) || (draft.kind==='weighing'&&screen.weighings===null)) return;
   var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (draft.kind==='weighing'&&question&&question.key==='weighing'&&question.animalId===draft.id&&draft.method===screen.weighingMethod) {
     screen.weighingInput={id:draft.id,method:draft.method,date:draft.date,stage:draft.stage===2?2:1,
@@ -5692,12 +5776,15 @@ function _parcoursScreenSaveWeighing() {
       _parcoursMarkInputUncertain(screen,'weighing');
       return {ok:false,err:form.error};
     }
+    if (GERANT_PARCOURS_SCREEN===screen && screen.weighingInput===form && result && result.ok && result.pending) {
+      screen.busy=false;form.pending=true;form.error='Pesée gardée sur ce téléphone. Envoi en attente.';_parcoursPersistInput(screen,'weighing');r();return result;
+    }
     if (!_parcoursScreenCurrent(screen) || screen.weighingInput!==form) {
+      if (GERANT_PARCOURS_SCREEN===screen) {screen.busy=false;r();}
       return {ok:false,stale:true};
     }
     screen.busy=false;
     if (!result || !result.ok) {form.error=result&&result.err||'Pesée non enregistrée';r();return result||{ok:false};}
-    if (result.pending) {form.pending=true;form.error='Pesée gardée sur ce téléphone. Envoi en attente.';_parcoursPersistInput(screen,'weighing');r();return result;}
     var answers=JSON.parse(JSON.stringify(screen.answers));
     answers.weighings=(Array.isArray(answers.weighings)?answers.weighings:[]).filter(function(item){return item&&item.id!==form.id;});
     answers.weighings.push({id:form.id,value:'OUI'});
@@ -5752,12 +5839,15 @@ function _parcoursScreenSaveCare() {
       _parcoursMarkInputUncertain(screen,'care');
       return {ok:false,err:form.error};
     }
+    if (GERANT_PARCOURS_SCREEN===screen && screen.careInput===form && result && result.ok && result.pending) {
+      screen.busy=false;form.pending=true;form.error='Soin gardé sur ce téléphone. Envoi en attente.';_parcoursPersistInput(screen,'care');r();return result;
+    }
     if (!_parcoursScreenCurrent(screen) || screen.careInput!==form) {
+      if (GERANT_PARCOURS_SCREEN===screen) {screen.busy=false;r();}
       return {ok:false,stale:true};
     }
     screen.busy=false;
     if (!result || !result.ok) {form.error=result&&result.err||'Soin non enregistré';r();return result||{ok:false};}
-    if (result.pending) {form.pending=true;form.error='Soin gardé sur ce téléphone. Envoi en attente.';_parcoursPersistInput(screen,'care');r();return result;}
     var answers=JSON.parse(JSON.stringify(screen.answers));
     answers.protocols=(Array.isArray(answers.protocols)?answers.protocols:[]).filter(function(item){return item&&(item.eventId!==form.eventId||item.animalId!==form.id);});
     answers.protocols.push({eventId:form.eventId,animalId:form.id,label:question.eventLabel,value:'OUI'});
@@ -5914,6 +6004,20 @@ function _parcoursScreenBack() {
 function _parcoursScreenRetry() {
   var screen = GERANT_PARCOURS_SCREEN;
   if (screen) return _parcoursScreenOpen(screen.requestedDay||screen.day);
+}
+function _parcoursRetrySources() {
+  if (GERANT_PARCOURS_RETRYING || _LIVE_LOADING || S.user!=='gerant') return Promise.resolve({ok:false});
+  GERANT_PARCOURS_RETRYING=true; r();
+  return _flushOfflineWrites().then(function(result){
+    if (result && result.ok===false) return result;
+    return Promise.resolve(loadLiveData());
+  }).catch(function(error){
+    console.error('[parcours] reprise des saisies impossible',error);
+    setStatusMsg('err:Synchronisation impossible. Vérifie la connexion ou appelle la direction.');
+    return {ok:false,error:error&&error.message||'Synchronisation impossible'};
+  }).then(function(result){
+    GERANT_PARCOURS_RETRYING=false; r(); return result;
+  });
 }
 function _parcoursRefreshWeighingMethod(screen) {
   if (!screen || screen._methodRefreshBusy || S.user!=='gerant' || GERANT_PARCOURS_SCREEN!==screen) return Promise.resolve({ok:false});
@@ -6525,7 +6629,8 @@ function _parcoursScreenPage() {
           :'<div class="stitle">Fiche du jour</div><div>Tes réponses sont enregistrées.</div>'
           +((screen.weighings===null||screen.protocols===null||screen.sopDue===null)
             ?'<div class="al al-o">'+(ONLINE?'Impossible de vérifier les pesées, les soins et la liste de contrôle.':'Pas de connexion. Les pesées, les soins et la liste de contrôle sont à vérifier.')+'</div>'
-              +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(_LIVE_LOADING?'disabled ':'')+'onclick="loadLiveData();r()">Réessayer</button>'
+              +(_parcoursHasPendingSourceWrites()?'<div class="al al-o">Des saisies sont en attente sur ce téléphone. Réessaie leur envoi avant de terminer.</div>':'')
+              +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(_LIVE_LOADING||GERANT_PARCOURS_RETRYING?'disabled ':'')+'onclick="_parcoursRetrySources()">Réessayer</button>'
             :'')
           +(reward?'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenFinish()">Terminer</button>'
             :(screen.weighings===null||screen.protocols===null||screen.sopDue===null?'':'<div class="al al-o">'+(unrecordedMeasurement?'Il manque une mesure ou un soin. Appelle la RGA.':'Vérifie chaque réponse pour terminer.')+'</div>')
@@ -13642,7 +13747,7 @@ function buildSidebar(){
     +'</div>'
     +'</div>'
     +'<div class="sb-tabs">'+tabsHtml+'</div>'
-    +'<div class="sb-body'+(_sbAnimClass()?' '+_sbAnimClass():'')+'">'+body
+    +'<div class="sb-body'+(_sbAnimClass()?' '+_sbAnimClass():'')+'">'+(u==='rga'?_rgaQuickContactsHtml():'')+body
     +(u==='fondateur'?'<div class="sb-settings">':'')
     +(u==='fondateur'
       ? '<div class="sb-duration">'
@@ -16371,9 +16476,11 @@ function viewLiv(){
       function _inputField(type, label, key, placeholder) {
         var d = _ensureContactDraft(type);
         var v = _escHtml(d[key] || '');
+        var id='contact-'+type+'-'+key;
+        var inputType=key==='email'?'email':(['tel1','tel2','whatsapp'].indexOf(key)>=0?'tel':'text');
         return '<div class="fg">'
-          +'<label>'+label+'</label>'
-          +'<input placeholder="'+_escHtml(placeholder || '')+'" value="'+v+'" '
+          +'<label for="'+id+'">'+label+'</label>'
+          +'<input id="'+id+'" type="'+inputType+'" placeholder="'+_escHtml(placeholder || '')+'" value="'+v+'" '
           +(_canEditContact ? 'oninput="_setContactDraft(\''+type+'\',\''+key+'\',this.value)"' : 'disabled')
           +'>'
           +'</div>';
@@ -16381,39 +16488,41 @@ function viewLiv(){
       function _textareaField(type, label, key, placeholder) {
         var d = _ensureContactDraft(type);
         var v = _escHtml(d[key] || '');
+        var id='contact-'+type+'-'+key;
         return '<div class="fg">'
-          +'<label>'+label+'</label>'
-          +'<textarea placeholder="'+_escHtml(placeholder || '')+'" '
+          +'<label for="'+id+'">'+label+'</label>'
+          +'<textarea id="'+id+'" placeholder="'+_escHtml(placeholder || '')+'" '
           +(_canEditContact ? 'oninput="_setContactDraft(\''+type+'\',\''+key+'\',this.value)"' : 'disabled')
           +'>'+v+'</textarea>'
           +'</div>';
       }
       function _contactCard(spec) {
         var type = spec.type;
-        var d = _ensureContactDraft(type);
         var active = _findContactByType(type, false);
         var latest = _findContactByType(type, true);
         var isActive = !!active;
         var isOpen = _isContactSectionOpen(type);
-        var statusCol = isActive ? '#4caf50' : (latest ? '#ff9800' : '#7a9a7a');
         var statusTxt = isActive ? 'Active' : (latest ? 'Inactive' : 'Non renseignée');
+        var statusClass = isActive ? '' : (latest ? ' is-inactive' : ' is-empty');
         var updatedTxt = latest && latest.updatedAt ? ('Mise à jour: ' + _escHtml(latest.updatedAt) + (latest.updatedBy ? (' · par ' + _escHtml(latest.updatedBy)) : '')) : 'Aucune fiche enregistrée';
-        return '<div class="card contact-card" style="margin-bottom:12px;padding:0;overflow:hidden;border-color:'+statusCol+'22">'
-          +'<button class="contact-header" type="button" onclick="_toggleContactSection(\''+type+'\')" style="width:100%;background:linear-gradient(135deg,#0c170c,#111f11);border:none;color:inherit;padding:14px 14px 12px;cursor:pointer;text-align:left">'
-            +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">'
-              +'<div style="min-width:0">'
-                +'<div class="stitle" style="margin-bottom:2px">'+spec.ico+' '+_contactTypeLabel(type)+'</div>'
-                +'<div style="font-size:11px;color:#7a9a7a">'+_escHtml(spec.hint || '')+'</div>'
+        var summary=active&&(active.name||active.organisation);
+        return '<div class="card contact-card" style="margin-bottom:12px;padding:0;overflow:hidden">'
+          +'<button class="contact-header" type="button" aria-expanded="'+(isOpen?'true':'false')+'" aria-controls="contact-section-'+type+'" onclick="_toggleContactSection(\''+type+'\')" style="width:100%;border:none;color:inherit;padding:14px 16px;cursor:pointer;text-align:left">'
+            +'<div class="contact-heading">'
+              +'<div class="contact-heading-main">'
+                +'<div class="contact-title">'+spec.ico+' '+_contactTypeLabel(type)+'</div>'
+                +'<div class="contact-hint">'+_escHtml(spec.hint || '')+'</div>'
+                +(summary?'<div class="contact-summary">'+_escHtml(summary)+'</div>':'')
               +'</div>'
-              +'<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">'
-                +'<div style="font-size:11px;color:'+statusCol+';font-weight:700;background:#0a1a0a;border:1px solid '+statusCol+';padding:4px 8px;border-radius:999px">'+statusTxt+'</div>'
-                +'<span style="font-size:16px;color:#88aa88;transform:'+(isOpen?'rotate(90deg)':'rotate(0deg)')+';display:inline-block;transition:transform .22s ease">▶</span>'
+              +'<div class="contact-state">'
+                +'<span class="contact-status'+statusClass+'">'+statusTxt+'</span>'
+                +'<span class="contact-chevron" aria-hidden="true">'+(isOpen?'▴':'▾')+'</span>'
               +'</div>'
             +'</div>'
-            +'<div style="font-size:10px;color:#7a9a7a;margin-top:6px">'+updatedTxt+'</div>'
+            +'<div class="contact-updated">'+updatedTxt+'</div>'
           +'</button>'
-          +'<div class="contact-body" style="max-height:'+(isOpen?'1400px':'0')+';overflow:hidden;opacity:'+(isOpen?'1':'0')+';transition:max-height .28s ease, opacity .22s ease;background:#0a120a;border-top:1px solid #1a2e1a">'
-            +'<div style="padding:12px 14px">'
+          +'<div id="contact-section-'+type+'" class="contact-body"'+(isOpen?'':' hidden')+' style="border-top:1px solid">'
+            +'<div class="contact-body-inner">'
               +'<div class="frow">'
                 +_inputField(type, _contactReferenceLabel(type), 'referenceCode', type==='CNAAS'?'Ex: CNAAS-2026-00045':'Code/Ref interne')
                 +_inputField(type, 'Nom référence', 'name', type==='VETERINAIRE'?'Ex: Dr Ndiaye':'Ex: Mme Fall')
@@ -16432,7 +16541,7 @@ function viewLiv(){
               +'</div>'
               +_textareaField(type, 'Notes opérationnelles', 'notes', 'Procédure d\'appel, horaires, documents requis...')
               +(_canEditContact
-                ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
+                ? '<div class="contact-actions">'
                     +'<button class="btn" onclick="_saveContactType(\''+type+'\')">💾 Enregistrer</button>'
                     +(isActive
                       ? '<button class="btn-sec" onclick="_disableContactType(\''+type+'\')" style="border-color:#8a0000;color:#ff9090">🗑 Désactiver</button>'
