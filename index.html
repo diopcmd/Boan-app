@@ -1044,6 +1044,65 @@ body.light .calendar-compact .calendar-meet-icon{color:#2d6a2d}
 body.light .calendar-editor .calendar-day-choice{background:#f6faf6;border-color:#d4e0d4;color:#1a2e1a}
 body.light .calendar-day-choice span{color:#557755}
 @media (prefers-reduced-motion:reduce){.calendar-compact-backdrop,.calendar-editor-backdrop .calendar-editor.calendar-compact,.calendar-compact-backdrop.is-closing,.calendar-editor-backdrop .calendar-editor.calendar-compact.is-closing{animation:none}}
+/* Langage visuel partagé par les espaces de travail */
+.hdr{background:linear-gradient(130deg,#193522,#11271a);border-bottom:1px solid #31513a;box-shadow:none}
+.logo-b{border-radius:11px;background:#315f3b}
+.tabs{background:rgba(17,39,26,.96);border-color:#304a35}
+.tab{padding:12px 18px;color:#a6c1a8;font-weight:600}
+.tab.on{background:rgba(166,193,168,.09);border-bottom-color:#d3ae79;color:#f3f6ed;text-shadow:none}
+.tab:hover{background:rgba(166,193,168,.08)}
+.workspace-page{max-width:900px}
+.workspace-intro{margin-bottom:16px;padding:18px 20px;border:1px solid #31513a;border-radius:16px;background:linear-gradient(130deg,#193522,#11271a)}
+.workspace-intro-kicker{color:#a6c1a8;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.workspace-intro h1{margin:5px 0 3px;color:#f3f6ed;font-size:21px;line-height:1.25}
+.workspace-intro p{margin:0;color:#b1c6b1;font-size:12px;line-height:1.5}
+.subtabs{gap:7px;margin-bottom:18px}
+.stab{min-height:36px;display:inline-flex;align-items:center;padding:8px 13px;border:1px solid #304a35;border-radius:10px;background:#192d1e;color:#b1c6b1;font-weight:600;line-height:1.25;box-shadow:none}
+.stab:hover{background:#203b27;border-color:#698b70;color:#edf3e9}
+.stab.on{background:#315c3a;border-color:#6b9473;color:#fff;box-shadow:none}
+.cnt .card,.cnt .reco-card,.cnt .mkt{border-color:#304a35;border-radius:14px;background:#192d1e}
+.cnt .card{padding:18px}
+.cnt .kcard:not(.kcard-warn):not(.kcard-crit){border-color:#304a35;border-radius:13px;background:#192d1e}
+.cnt .kcard.kcard-ok{border-top-color:#4caf50}
+.cnt .stitle{border-left-color:#8db394;color:#abc1ab}
+.cnt input:not([type=range]):not([type=checkbox]):not([type=radio]),.cnt select,.cnt textarea{border-color:#405d45;border-radius:9px;background:#14281a}
+.cnt input:focus,.cnt select:focus,.cnt textarea:focus{border-color:#91b99a;box-shadow:0 0 0 3px rgba(111,167,122,.16)}
+.cnt .tw{border:1px solid #304a35;border-radius:12px}
+.cnt .tw th{background:#203b27;color:#b1c6b1}
+.cnt .tw td{border-color:#304a35}
+.cnt .treasury-card{border-color:#304a35;border-radius:13px}
+.rapports-head{padding:18px 20px;border:1px solid #31513a;border-radius:16px;background:linear-gradient(130deg,#193522,#11271a)}
+.rapports-group{padding:16px;border:1px solid #304a35;border-radius:14px;background:#192d1e}
+.rapport-actions button,.rapport-count,.rapports-overview span{border-radius:9px}
+.calendar-scroll{border-color:#304a35;border-radius:14px;box-shadow:none}
+.calendar-heading{background:#203b27;border-color:#304a35}
+body.light .hdr{background:linear-gradient(130deg,#edf5ed,#e1eee3);border-color:#c5d9c8}
+body.light .tabs{background:rgba(237,245,237,.97);border-color:#d3e2d5}
+body.light .tab{color:#527158}
+body.light .tab.on{background:#dcebdd;border-bottom-color:#a67a3e;color:#1d3824}
+body.light .workspace-intro,body.light .rapports-head{background:linear-gradient(130deg,#edf5ed,#e1eee3);border-color:#c5d9c8}
+body.light .workspace-intro h1{color:#1d3824}
+body.light .workspace-intro-kicker,body.light .workspace-intro p{color:#527158}
+body.light .subtabs .stab{background:#f8fbf8;border-color:#d3e2d5;color:#527158}
+body.light .subtabs .stab:hover{background:#edf6ed;border-color:#aac8ae;color:#294c32}
+body.light .subtabs .stab.on{background:#315c3a;border-color:#315c3a;color:#fff}
+body.light .cnt .card,body.light .cnt .reco-card,body.light .cnt .mkt,body.light .cnt .kcard:not(.kcard-warn):not(.kcard-crit),body.light .rapports-group{background:#f8fbf8;border-color:#d3e2d5}
+body.light .cnt .kcard.kcard-ok{border-top-color:#4caf50}
+body.light .cnt .stitle{color:#527158;border-left-color:#81a98a}
+body.light .cnt .tw{border-color:#d3e2d5}
+body.light .cnt .tw th{background:#edf5ee;color:#527158}
+body.light .cnt .tw td{border-color:#dce8dd}
+body.light .calendar-app{color:#1c3822}
+body.light .calendar-scroll{border-color:#d3e2d5}
+body.light .calendar-heading{background:#edf5ee;border-color:#d3e2d5}
+@media(max-width:480px){
+  .tab{padding:10px 9px;font-size:12px}
+  .workspace-intro{padding:15px 16px}
+  .workspace-intro h1{font-size:19px}
+  .cnt .card{padding:14px}
+  .cnt .tw{margin:0 0 14px;max-width:100%}
+  .rapports-head,.rapports-group{padding:14px}
+}
 </style>
 </head>
 <body>
@@ -15235,7 +15294,7 @@ function viewSaisie(){
     +'<summary style="padding:12px 0;color:#a8bca9;font-size:13px;font-weight:600;cursor:pointer">Historique des pesées et estimations</summary>'
     +_typedWeighingHistoryHtml()
     +'</details>'+_typedWeighingModalHtml();
-  return '<div class="cnt"><div class="subtabs">'+stabs+'</div>'+form+'</div>';
+  return '<div class="cnt workspace-page"><header class="workspace-intro"><div class="workspace-intro-kicker">Suivi du terrain</div><h1>Saisie</h1><p>Enregistrez et consultez les informations du cycle.</p></header><div class="subtabs">'+stabs+'</div>'+form+'</div>';
 }
 
 function _sopEdit(i){
@@ -16714,7 +16773,7 @@ function viewLiv(){
       view += '<button class="btn-sec" style="margin-top:8px;width:100%;font-size:12px" onclick="LIVE._histCycles=null;S._cycleExpanded={};r()">🔄 Rafraîchir</button>';
     }
   }
-  return '<div class="cnt"><div class="subtabs">'+stabs+'</div>'
+  return '<div class="cnt workspace-page"><header class="workspace-intro"><div class="workspace-intro-kicker">Pilotage du cycle</div><h1>Livrables</h1><p>Retrouvez les indicateurs, registres et documents de suivi.</p></header><div class="subtabs">'+stabs+'</div>'
     +_commercialHistoryNotice(LIVE._salesError,LIVE._alimError)
     +view+'</div>';
 }
@@ -17794,7 +17853,7 @@ function viewMarche(){
       + '</div>'
       + '</div>';
   }
-  return '<div class="cnt'+(S.sub==='prix'||S.sub==='alim'?' price-page':'')+'"><div class="subtabs">'+stabs+'</div>'
+  return '<div class="cnt workspace-page'+(S.sub==='prix'||S.sub==='alim'?' price-page':'')+'"><header class="workspace-intro"><div class="workspace-intro-kicker">Économie &amp; commercial</div><h1>Marché</h1><p>Suivez les prix, les ventes et les perspectives du marché.</p></header><div class="subtabs">'+stabs+'</div>'
     +_commercialHistoryNotice(LIVE._salesError,LIVE._alimError)
     +view+'</div>';
 }
@@ -18005,7 +18064,7 @@ function viewGuide(){
 
   }
 
-  return '<div class="cnt">'+view+'</div>';
+  return '<div class="cnt workspace-page"><header class="workspace-intro"><div class="workspace-intro-kicker">Repères pratiques</div><h1>Guide</h1><p>Retrouvez les actions et informations utiles à votre rôle.</p></header>'+view+'</div>';
 }
 
 // GUIDE GÉRANT — Modal "Quoi faire et quand"
