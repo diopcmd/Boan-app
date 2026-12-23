@@ -1,6 +1,6 @@
 # Runbook — notifications CNAAS
 
-Mis à jour le 22 décembre 2026. Ce document décrit la configuration et les vérifications autorisées du flux de notifications. Une réponse simulée ou un test local ne valide pas la livraison en production.
+Mis à jour le 23 décembre 2026. Ce document décrit la configuration et les vérifications autorisées du flux de notifications CNAAS. Une réponse simulée ou un test local ne valide pas la livraison en production. Les rappels du calendrier sont distincts : ils s'affichent uniquement dans l'application ouverte, sans courriel ni notification système ; voir le [README](../README.md#calendrier).
 
 ## Flux
 

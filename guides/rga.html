@@ -44,12 +44,19 @@
 
 <button class="no-print" onclick="window.print()" style="background:#2d6a2d;color:#fff;border:none;border-radius:6px;padding:8px 18px;font-size:12px;cursor:pointer;margin-bottom:16px">🖨️ Imprimer / Enregistrer en PDF</button>
 
+<h2>📱 Dans l'application</h2>
+<div class="card">
+  <div class="row"><div class="ico">📅</div><div><div class="label">Calendrier</div><div class="desc">Les rappels apparaissent lorsque l'application est ouverte, pour les rôles concernés. Un lien Meet renseigné s'ouvre au toucher ; sinon, le rappel ouvre l'événement.</div></div></div>
+  <div class="row"><div class="ico">🧾</div><div><div class="label">Trésorerie et KPI</div><div class="desc">Consulte les dépenses et le flux du cycle dans Livrables. Les projections et la couverture de stock sont indicatives ; le rapport KPI ne remplace pas un P&amp;L.</div></div></div>
+  <div class="row"><div class="ico">🔄</div><div><div class="label">Signalements</div><div class="desc">Un signalement du Gérant doit être synchronisé avant d'être visible ici. En cas d'urgence, conserver le contact direct ; l'application n'envoie pas automatiquement de message.</div></div></div>
+</div>
+
 <h2>🎯 Rôle de la RGA</h2>
 <div class="card">
   <div class="row"><div class="ico">✅</div><div><div class="label">Valide les prix et paiements</div><div class="desc">Elle valide le prix final des aliments et des bovins, puis confirme ou exécute les paiements selon le process.</div></div></div>
   <div class="row"><div class="ico">📞</div><div><div class="label">Coordonne l'exécution terrain</div><div class="desc">Elle pilote le suivi vétérinaire, la déclaration CNAAS, les achats, la fiabilité des données et les points de vigilance du cycle.</div></div></div>
   <div class="row"><div class="ico">🧾</div><div><div class="label">Contrôle la cohérence du cycle</div><div class="desc">Elle vérifie les écarts, la discipline de saisie, les anomalies et remonte les situations critiques au CEO.</div></div></div>
-  <div class="row"><div class="ico">📊</div><div><div class="label">Pilote la performance op</div><div class="desc">Elle suit les KPI, les rendements, les coûts et l'avancement du cycle sans intervenir sur la trésorerie de décision ni sur le Go/No-Go.</div></div></div>
+  <div class="row"><div class="ico">📊</div><div><div class="label">Pilote la performance op</div><div class="desc">Elle suit les KPI, les dépenses et l'avancement du cycle. La décision finale Go/No-Go reste à la Direction.</div></div></div>
   <div class="row"><div class="ico">🚨</div><div><div class="label">Escalade les anomalies</div><div class="desc">Elle alerte le CEO lorsque le risque opérationnel ou sanitaire dépasse les seuils acceptés.</div></div></div>
 </div>
 
@@ -72,7 +79,7 @@
   </div>
   <div class="card">
     <h3>Mortalité cycle</h3>
-    <div class="row"><div class="ico">📞</div><div><div class="label">Déclaration CNAAS</div><div class="desc">Dès le constat du décès, elle appelle la CNAAS et déclare le sinistre sous 48h maximum.</div></div></div>
+    <div class="row"><div class="ico">📞</div><div><div class="label">Déclaration CNAAS</div><div class="desc">Dès le constat du décès, elle contacte la CNAAS et vérifie les délais et démarches prévus au contrat applicable.</div></div></div>
     <div class="row"><div class="ico">🧾</div><div><div class="label">Pièces justificatives</div><div class="desc">Elle coordonne la date du vétérinaire et de l’expert CNAAS pour le dossier.</div></div></div>
   </div>
 </div>
@@ -80,7 +87,7 @@
 <h2>💸 Ventes et validation</h2>
 <div class="card">
   <div class="row"><div class="ico">🧾</div><div><div class="label">Validation du prix de vente</div><div class="desc">Le commercial négocie ; la RGA valide le prix final et le bon de sortie avant ou après réception du paiement.</div></div></div>
-  <div class="row"><div class="ico">📋</div><div><div class="label">Déclaration CNAAS</div><div class="desc">La vente doit être déclarée sous 24h pour clôturer ou transférer la garantie.</div></div></div>
+  <div class="row"><div class="ico">📋</div><div><div class="label">Déclaration CNAAS</div><div class="desc">Vérifier les délais et conditions de déclaration de la vente et de la garantie auprès de la CNAAS.</div></div></div>
   <div class="row"><div class="ico">📊</div><div><div class="label">Contrôle qualité</div><div class="desc">Elle vérifie le prix/kg, le paiement et la cohérence entre la vente enregistrée et les données du marché.</div></div></div>
 </div>
 
@@ -102,6 +109,7 @@
   <div class="esc-row">🔴 Défaillance du gérant sur la saisie, le suivi ou la discipline terrain.</div>
   <div class="esc-row">🔴 Anomalie sur prix, achat ou vente non cohérente.</div>
   <div class="esc-row">🟠 Retard ou défaut dans le dossier CNAAS, le dossier vétérinaire ou la sécurisation du cycle.</div>
+  <div class="esc-row">🟠 Protocole sanitaire ou échéance non validé par le vétérinaire référent.</div>
 </div>
 
 <div class="footer">

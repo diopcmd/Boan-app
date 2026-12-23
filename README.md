@@ -8,7 +8,7 @@ Application web mobile de gestion d'élevage bovin pour la Ferme BOAN (Thiès, S
 
 ## Développement et tests
 
-Les tests automatisés utilisent Node.js et des classeurs/services simulés. Ils n'écrivent pas dans les données de production.
+Les tests automatisés utilisent Node.js et des classeurs/services simulés. Ils n'écrivent pas dans les données de production. Les services réels, la livraison des notifications et les appareils terrain nécessitent des validations distinctes.
 
 ```powershell
 node scripts/test-gmq-sop.cjs
@@ -78,7 +78,7 @@ Les tests du calendrier utilisent de faux services en mémoire, sans accès exte
 - [Documentation technique](docs/DOCUMENTATION_TECHNIQUE.md) — architecture, règles métier, données, API et maintenance.
 - [Audit général](docs/AUDIT_GENERAL.md) — constats, décisions, améliorations et validations encore ouvertes.
 - [Runbook notifications](docs/NOTIFICATIONS_RUNBOOK.md) — variables Vercel, contrôles et diagnostic CNAAS.
-- Les [guides par rôle](guides/) sont des documents opérationnels imprimables utilisés par l'application.
+- Les [guides par rôle](guides/) sont des documents opérationnels imprimables. Ils ne remplacent ni les procédures validées, ni le contrat d'assurance, ni l'avis vétérinaire.
 
 ## Structure
 
@@ -97,12 +97,12 @@ vercel.json Configuration de déploiement et cron
 
 Configurer les variables d'environnement dans Vercel ; la liste utile au flux CNAAS et les contrôles sont dans le [runbook notifications](docs/NOTIFICATIONS_RUNBOOK.md). Ne jamais enregistrer de secrets dans le dépôt, les issues ou les journaux.
 
-Après les tests :
+Après les tests, vérifier les changements et créer un commit selon les conventions du dépôt. Un push sur `main` peut déclencher un déploiement Vercel : ne le faire qu'après autorisation.
 
 ```powershell
 git status
 git add <fichiers concernés>
-git commit -m "type: description"
+git commit -m "Description concise"
 git push origin main
 ```
 

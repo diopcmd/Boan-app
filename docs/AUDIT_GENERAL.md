@@ -1,4 +1,4 @@
-# Audit général BOANR — suivi au 22 décembre 2026
+# Audit général BOANR — suivi au 23 décembre 2026
 
 ## Reprise rapide pour une nouvelle conversation
 
@@ -6,7 +6,7 @@ Ce document conserve le rapport initial du 21 décembre et ajoute ci-dessous l'�
 
 ### Point de pause — 22 décembre 2026
 
-L'audit est mis en pause après les corrections locales T01, T02 et T19, publiées dans `49de6b4`. La dernière action ouverte à reprendre côté code est **T20** : définir avec la direction une procédure de vérification et de reprise des pesées/soins incertains avant d'autoriser une nouvelle saisie. Les décisions T03, T05, T14–T16 et T18, ainsi que les validations externes T04, T06–T13 et T17, restent listées ci-dessous ; aucune validation de production ou de terrain n'est présumée.
+Les corrections T01, T02 et T19 sont dans le commit `49de6b4`, présent sur `origin/main` ; leur déploiement et leur validation sur appareils et services réels ne sont pas établis. L'action ouverte **T20** consiste à définir avec la direction une procédure de vérification et de reprise des pesées/soins incertains avant d'autoriser une nouvelle saisie. Les décisions T03, T05, T14–T16 et T18, ainsi que les validations externes T04, T06–T13 et T17, restent listées ci-dessous.
 
 ## Plan de travail — propositions restant à faire
 
@@ -16,11 +16,11 @@ L'audit est mis en pause après les corrections locales T01, T02 et T19, publié
 
 ### 1. Actions techniques à préparer
 
-- [x] **T01 — File hors ligne lisible (A02) — Corrigé localement, non publié.** La lecture distingue une file absente d'une file illisible ; les décisions dépendantes, le rejeu et l'actualisation générale sont bloqués avec avertissement, sans supprimer la file.
+- [x] **T01 — File hors ligne lisible (A02) — Correction présente sur `origin/main`.** La lecture distingue une file absente d'une file illisible ; les décisions dépendantes, le rejeu et l'actualisation générale sont bloqués avec avertissement, sans supprimer la file.
   - **Preuve :** simulations de file absente, valide, corrompue, stockage inaccessible, panne pendant le rejeu ou une saisie et reprise. Pour une pesée ou un soin guidé incertain, un marqueur local bloque la ressaisie après réouverture ; sa levée n'est pas automatique et demande vérification par la direction. Si le marqueur ne peut pas être enregistré, garder la page ouverte. Le déploiement et les appareils réels restent à vérifier dans T07.
   - **Point de départ :** [index.html](../index.html), fonctions `_offlineWrites` et `_offlineWritesForMutation`.
 
-- [x] **T02 — Périmètre et dates des rappels CNAAS (A12) — Corrigé localement, non publié.** Le cron lit la grille complète et signale les dates de début de cycle absentes ou invalides. Le calcul actuel depuis minuit UTC est conservé et explicité ; il ne mesure pas 24 heures après l'heure réelle de vente.
+- [x] **T02 — Périmètre et dates des rappels CNAAS (A12) — Correction présente sur `origin/main`.** Le cron lit la grille complète et signale les dates de début de cycle absentes ou invalides. Le calcul actuel depuis minuit UTC est conservé et explicité ; il ne mesure pas 24 heures après l'heure réelle de vente.
   - **Preuve :** simulations des lignes 500 et 501, dimensions invalides ou modifiées, réponse tronquée, dates de cycle et seuil UTC. Le déploiement et les services restent à vérifier dans T06.
   - **Point de départ :** [api/cron.js](../api/cron.js).
 
@@ -35,7 +35,7 @@ L'audit est mis en pause après les corrections locales T01, T02 et T19, publié
 - [ ] **T05 — Révocation des sessions (A08) — Décision préalable.** Décider si et quand un changement de mot de passe doit invalider les sessions déjà ouvertes, et comment l'utilisateur est invité à se reconnecter.
   - **Terminé quand :** la politique choisie et sa gestion des pannes sont documentées, appliquées si nécessaire, puis couvertes par des tests de changement de mot de passe et de session existante. La correction actuelle confirme l'écriture du mot de passe mais ne révoque pas ces sessions.
 
-- [x] **T19 — Capacité CNAAS dans l'application (A12) — Corrigé localement, non publié.** La lecture et la recherche couvrent la grille complète ; le serveur alloue une ligne libre et ajoute 100 lignes lorsque la grille est pleine, sous son verrou d'allocation. La Commerciale reste limitée à la colonne A en lecture.
+- [x] **T19 — Capacité CNAAS dans l'application (A12) — Correction présente sur `origin/main`.** La lecture et la recherche couvrent la grille complète ; le serveur alloue une ligne libre et ajoute 100 lignes lorsque la grille est pleine, sous son verrou d'allocation. La Commerciale reste limitée à la colonne A en lecture.
   - **Preuve :** simulations de consultation et validation ligne 501, protections d'écriture après 500, échec et réponse perdue lors de l'extension ou de l'écriture, et concurrence. La lecture n'est pas un instantané atomique ; les modifications directes Sheets contournent les verrous et leur expiration reste une limite. Le déploiement et les services réels restent à vérifier dans T06–T07.
 
 - [ ] **T20 — Reprise d'une saisie guidée incertaine (A02) — Décision préalable.** Un marqueur protège désormais une pesée ou un soin si la file devient illisible pendant son envoi, mais aucune action dans l'interface ne permet de lever ce blocage après vérification.
@@ -103,16 +103,14 @@ Ces actions nécessitent un environnement et des données autorisés. **Ne pas �
 
 ### État du dépôt
 
-- Branche `main` ; avant l'ajout de ce rapport, le dernier commit publié était `b9e68cd`. A08 et la première version d'A09 sont dans `4830e77` ; les protections de cycle précédentes sont notamment dans `171ccb2`, `17efb5a` et `3afecad`.
-- Les corrections A09 et A15 ont été poussées respectivement dans `2cc10dd` et `7c3f2a0` ; les renforcements SOP/CNAAS/authentification ont suivi dans `5650203`, `07ece93`, `c305fda`, `9c145de` et `1e89c16`. Le commit `b24425b` corrige la régression CNAAS et renforce la reprise locale et les brouillons d'incident. Leur déploiement n'est pas vérifié. Vérifier `git status` et préserver tout changement local avant de poursuivre.
-- Les simulations de reprise utilisent des données fictives. Ne pas accéder en écriture aux classeurs de production sans autorisation explicite.
+Utiliser `git status` et `git log` pour connaître l'état courant : ce document ne constitue pas un suivi de branche en temps réel. La présence d'un commit sur GitHub ne confirme pas son déploiement Vercel. Les simulations utilisent des données fictives ; ne pas écrire dans les classeurs de production sans autorisation explicite.
 
 ### Suivi des constats
 
-| ID | État au 22 décembre 2026 |
+| ID | État du suivi |
 |---|---|
 | A01 | Protections d'allocation et de reprise publiées, avec simulations de collision. Limites : chemins historiques, modifications directes Sheets et expiration des verrous ; pas de garantie universelle. |
-| A02 | Transitions de cycle et mutations associées protégées par un verrou partagé, avec reprises et simulations. `b24425b` refuse les ajouts et suppressions si la file locale est illisible ou ne respecte pas les contrôles de structure ; une suppression non confirmée après écriture Sheets demande vérification. Correction locale non publiée : la lecture distingue désormais file absente et illisible, avec avertissement et suspension des décisions dépendantes. Vérifier le déploiement et les appareils réels (T07). |
+| A02 | Transitions de cycle et mutations associées protégées par un verrou partagé, avec reprises et simulations. La lecture distingue file absente et illisible, avec avertissement et suspension des décisions dépendantes ; une suppression non confirmée après écriture Sheets demande vérification. Vérifier le déploiement et les appareils réels (T07). |
 | A03 | Circuit de signalement et décision RGA publié, avec simulations. Un animal signalé est suspendu provisoirement ; le contact RGA utilise l'interface d'urgence existante. Ne pas promettre de notification automatique ni de visibilité avant synchronisation. |
 | A04 | Reprise financière avec identifiant conservé localement publiée. Protection partielle : changement de téléphone ou effacement du stockage nécessite une vérification ; deux saisies distinctes d'un même paiement ne sont pas automatiquement reconnues. |
 | A05 | Validation vétérinaire et réglementaire non démontrée ; ne pas présenter le contenu comme validé. |
@@ -122,7 +120,7 @@ Ces actions nécessitent un environnement et des données autorisés. **Ne pas �
 | A09 | Correction initiale commitée et poussée (`2cc10dd`). Une correction supplémentaire exclut les lectures `Config_App` de la file Redis : une panne Redis bloque toujours les mutations, mais pas la lecture. Déploiement, Redis/Sheets et appareils réels restent à valider ; les écritures génériques historiques ne font pas toutes la fusion par clé. |
 | A10 | Le brouillon du formulaire classique publié dans `0691ee9` ne sauvegardait pas tous les champs et ne distinguait pas les cycles de même date. Correction poussée dans `b24425b` : champs du formulaire sauvegardés, séparation par classeur, rôle et identité complète du cycle, avertissement en cas d'échec ; les anciens brouillons restent conservés sans restauration automatique. L'échec du KPI ne fait plus passer un incident enregistré pour un échec de saisie ; une écriture en attente reste signalée. Validation sur téléphone réel à faire. |
 | A11 | Zoom rétabli et gestes multipoints protégés ; tests clavier, lecteur d'écran et accessibilité terrain encore nécessaires. |
-| A12 | La régression renvoyant HTTP 500 pour un rappel valide sans date invalide est corrigée dans `b24425b`. Corrections locales non publiées : le cron et l'application lisent la grille CNAAS complète, les dates de cycle invalides sont signalées et la grille pleine est agrandie pour les nouvelles tâches (T19). Le déploiement, la supervision et les services réels restent à valider. |
+| A12 | La régression renvoyant HTTP 500 pour un rappel valide sans date invalide est corrigée dans `b24425b`. Le cron et l'application lisent la grille CNAAS complète, les dates de cycle invalides sont signalées et la grille pleine est agrandie pour les nouvelles tâches (T19). Le déploiement, la supervision et les services réels restent à valider. |
 | A13 | Le compteur publié intervient **après** vérification du mot de passe : il renvoie 429 à partir du sixième échec mais ne bloque pas une connexion correcte, y compris si Redis est en panne. Une configuration Redis incomplète désactive le compteur ; les alias et en-têtes d'adresse ajoutent des limites. Ne pas considérer A13 comme résolu ; politique et protections Vercel restent à définir et valider. |
 | A14 | `ROLE_READABLE_SHEETS.rga` autorise toutes les feuilles connues ; des exceptions protègent certains journaux et des projections masquent quelques colonnes. Un brouillon de matrice fondé sur les lectures de l'application est proposé ci-dessous, sans changement de droits, à valider avec le Fondateur et la RGA. |
 | A15 | La vente et le cycle sont relus dans Sheets et une clé cycle/date/ID déduplique les envois. Une correction supplémentaire empêche l'expiration des réservations incertaines après dix minutes ; les erreurs SendGrid 5xx/408 sont traitées comme incertaines, et une vente antérieure au cycle est refusée. Services réels non validés. |
@@ -155,7 +153,7 @@ L'ouverture de l'onglet SOP signalait auparavant silencieusement une projection 
 
 ### Dernière validation locale
 
-Après T01 et T02, `test-gmq-sop.cjs` réussit avec des données et services simulés. Pour T01, `test-table-row-handler.cjs`, `test-table-row-write.cjs`, `test-parcours-death-report.cjs` et `test-parcours-quarantine.cjs` réussissent également. Dans un navigateur local avec données fictives et API bloquées, l'alerte, la conservation de la file corrompue, le blocage du changement de cycle, la disparition de l'alerte après rétablissement et l'accès au contact d'urgence ont aussi été vérifiés. Ces changements ne sont pas publiés et ne remplacent pas T06 ni T07.
+Après T01 et T02, `test-gmq-sop.cjs` réussit avec des données et services simulés. Pour T01, `test-table-row-handler.cjs`, `test-table-row-write.cjs`, `test-parcours-death-report.cjs` et `test-parcours-quarantine.cjs` réussissent également. Dans un navigateur local avec données fictives et API bloquées, l'alerte, la conservation de la file corrompue, le blocage du changement de cycle, la disparition de l'alerte après rétablissement et l'accès au contact d'urgence ont aussi été vérifiés. Ces simulations ne remplacent pas T06 ni T07.
 
 Attention : plusieurs lancements récents de `test-gmq-sop.cjs` via `Code.exe` n'attendaient pas réellement la fin du processus ; les succès annoncés pour ces lancements ne sont pas établis. Une exécution avec attente et capture des sorties a révélé la régression CNAAS ci-dessus. L'échec précédent de `test-treasury-assignments.cjs` venait de son mock Redis, qui partageait un verrou unique entre des clés différentes ; le mock indexe maintenant les verrous par clé.
 
