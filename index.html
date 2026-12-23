@@ -168,6 +168,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#4caf50;box-sh
 .frow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .contact-card .frow{min-width:0}
 @media(max-width:560px){.contact-card .frow{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.frow.animal-fields{grid-template-columns:minmax(0,1fr)}}
 .rg{display:flex;gap:8px;flex-wrap:wrap}
 .rb{padding:8px 16px;border-radius:8px;border:1px solid #2a4a2a;color:#88aa88;cursor:pointer;font-size:14px;background:linear-gradient(180deg,rgba(30,46,30,.65),rgba(16,26,16,.8));box-shadow:inset 0 1px 0 rgba(160,200,160,.06);transition:background .18s ease,transform .12s ease,border-color .18s ease,box-shadow .18s ease}
 .rb:hover{border-color:#3d7a3d;box-shadow:0 2px 10px rgba(45,106,45,.16),inset 0 1px 0 rgba(180,220,180,.1)}
@@ -1425,12 +1426,13 @@ body.light .calendar-reminder-kicker{color:#665b32}
 body.light .calendar-reminder-detail,body.light .calendar-reminder-close{color:#48644c}
 @keyframes calendar-reminder-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.calendar-reminder{animation:none}.calendar-reminder-open,.calendar-reminder-close{transition:none}}
-.lbg{background:radial-gradient(ellipse at 50% 0,rgba(46,102,57,.22),transparent 58%),#0f1a0f;padding:24px 16px}
-.lcard{max-width:390px;padding:30px 28px;border-color:#38543b;border-radius:20px;background:linear-gradient(155deg,#1d3421,#152719);box-shadow:0 18px 45px rgba(0,0,0,.25)}
-.login-brand{display:flex;align-items:center;gap:12px;margin-bottom:26px}
-.login-mark{display:grid;place-items:center;flex:none;width:48px;height:48px;border:1px solid #548459;border-radius:14px;background:#2d6a2d;color:#fff;font-size:23px;font-weight:800}
-.login-brand strong{display:block;color:#f2f7ef;font-size:20px;letter-spacing:.05em}
-.login-brand span{display:block;margin-top:3px;color:#a6c1a6;font-size:11px}
+.lbg{background:radial-gradient(ellipse at 50% 0,rgba(77,130,81,.24),transparent 55%),#0f1a0f;padding:24px 16px}
+.lcard{max-width:400px;padding:30px 28px;border-color:#38543b;border-radius:20px;background:linear-gradient(155deg,#1d3421,#152719);box-shadow:0 18px 45px rgba(0,0,0,.25)}
+.login-brand{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:24px;text-align:center}
+.login-mark{display:grid;place-items:center;flex:none;width:94px;height:94px;overflow:hidden;border:1px solid #548459;border-radius:22px;background:#315c3a;color:#fff;font-size:48px;font-weight:900;box-shadow:0 8px 24px rgba(0,0,0,.16)}
+.login-mark img{display:block;width:100%;height:100%;object-fit:cover}
+.login-brand strong{display:block;color:#f2f7ef;font-size:26px;line-height:1.15;letter-spacing:.08em}
+.login-brand span{display:block;margin-top:5px;color:#a6c1a6;font-size:11px;letter-spacing:.05em}
 .login-title{margin-bottom:5px;color:#eef6eb;font-size:21px}
 .login-intro{margin-bottom:22px;color:#a6c1a6;font-size:13px;line-height:1.5}
 .lcard .fg{margin-bottom:15px}
@@ -1440,6 +1442,7 @@ body.light .calendar-reminder-detail,body.light .calendar-reminder-close{color:#
 .login-footer{margin-top:20px;padding-top:16px;border-top:1px solid #38543b;color:#9bb39b;text-align:center;font-size:11px;line-height:1.6}
 body.light .lbg{background:radial-gradient(ellipse at 50% 0,rgba(90,145,90,.16),transparent 58%),#f0f5f0}
 body.light .lcard{background:linear-gradient(155deg,#fff,#edf5ed);border-color:#c8dcc8;box-shadow:0 18px 45px rgba(36,67,40,.12)}
+body.light .login-mark{background:#fff;border-color:#c5d9c8}
 body.light .login-brand strong,body.light .login-title{color:#203b29}
 body.light .login-brand span,body.light .login-intro,body.light .login-footer{color:#506d54}
 body.light .lcard .fg label{color:#36533b}
@@ -12550,7 +12553,8 @@ function exportPDF() {
 function pageLogin(){
   return '<div class="lbg">'
     +'<div class="lcard">'
-    +'<div class="login-brand"><div class="login-mark" aria-hidden="true">B</div>'
+    +'<div class="login-brand"><div class="login-mark" aria-hidden="true">'
+    +(LIGHT_MODE?'<img src="data:image/svg+xml;charset=utf-8,'+encodeURIComponent(LOGO_SVG)+'" alt="">':'B')+'</div>'
     +'<div><strong>BOANR</strong><span>Gestion élevage bovin</span></div></div>'
     +'<h1 class="login-title">Bienvenue</h1>'
     +'<p class="login-intro">Connectez-vous pour accéder à votre espace.</p>'
@@ -14932,10 +14936,10 @@ function viewSaisie(){
     var _incCount=(function(){ var t=today(); return HISTORY.filter(function(h){return h.type==='inc'&&h.date===t;}).length; })();
     form='<div class="card">'+prog
       +(_incCount>0?'<div class="al al-o" style="margin-bottom:8px">'+_incCount+' incident(s) saisi(s) aujourd\'hui — vous pouvez en ajouter un autre</div>':'')
-      +'<div class="frow">'
+      +'<div class="frow animal-fields">'
       +fl('Date','<input type="date" value="'+_escHtml(f.date)+'" oninput="_incidentDraftInput(\'date\',this.value)">',f.date)
       +beteDropdown(f.id, 'S.fin.id', '_incidentDraftInput(\'id\',this.value)', [])
-      +'<div style="font-size:10px;color:#88aa88;margin-top:-10px;margin-bottom:4px">Optionnel — laisser vide si non lié à une bête</div>'
+      +'<div style="grid-column:1/-1;font-size:10px;color:#88aa88;margin-top:-10px;margin-bottom:4px">Optionnel — laisser vide si non lié à une bête</div>'
       +'</div>'
       +fl('Type incident *','<input placeholder=" " value="'+_escHtml(f.type)+'" oninput="_incidentDraftInput(\'type\',this.value)">',f.type)
       +'<div class="fg"><label>Gravité</label><div class="rg">'
@@ -15029,7 +15033,7 @@ function viewSaisie(){
     var prog=formProgress(countFilled([f.date,f.id,f.poids]),3);
     form='<div class="card">'+prog
       +(S._sopCtx?'<div style="background:#0a1e0a;border:1px solid #2d6a2d;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:11px;color:#88ee88">\uD83D\uDCCB Pes\u00e9e SOP J+'+S._sopCtx.j+' \u2014 '+S._sopCtx.label+'</div>':'')
-      +'<div class="frow">'
+      +'<div class="frow animal-fields">'
       +fl('Date pesée','<input type="date" min="'+(normalizeCycleDate(CYCLE.dateDebut)||'')+'" max="'+todayISO()+'" value="'+f.date+'" onchange="S.fp.date=this.value;S.fp.prev=\'\';S.fp.datePrev=\'\';S.fp._autoFilled=false;r()">',f.date)
       +beteDropdown(f.id, 'S.fp.id', 'S.fp._autoFilled=false', S._donePesee)
       +'</div>'
@@ -15070,7 +15074,7 @@ function viewSaisie(){
           +'<button type="button" onclick="resetSante()" style="font-size:11px;padding:3px 10px;border-radius:6px;background:#1a0a0a;color:#888;border:1px solid #2a1a1a;cursor:pointer">Nouveau</button>'
           +'</div>';
       })()
-      +'<div class="frow">'
+      +'<div class="frow animal-fields">'
       +fl('Date','<input type="date" value="'+f.date+'" oninput="S.fsa.date=this.value">',f.date)
       +beteDropdown(f.id, 'S.fsa.id', '', [])
       +'</div>'
@@ -17694,7 +17698,7 @@ function viewMarche(){
         +_pendingVenteTasks.length+' vente(s) enregistrée(s) attendent encore l\'appel RGA à la CNAAS pour retrait de garantie.'
         +'</div>'
         +'</div>'
-      : '<div class="card" style="margin-bottom:12px;background:#0f1f0f;border-color:#2d6a2d">'
+      : '<div class="card" style="margin-bottom:12px">'
         +'<div style="font-size:11px;color:#88aa88;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Assurance CNAAS</div>'
         +'<div style="font-size:12px;color:#ccc;line-height:1.6">Chaque vente crée une action RGA: appeler la CNAAS pour retirer la bête vendue du contrat.</div>'
         +'</div>';
