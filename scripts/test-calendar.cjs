@@ -341,7 +341,7 @@ async function run() {
   assert.equal(selfInvite.status, 400, 'organizers cannot invite themselves');
   assert.equal((await call('rga', {
     action: 'rsvp', scope: 'occurrence', id: meetingId, expectedVersion: 1, response: 'maybe'
-  })).status, 400, 'RSVP accepts only a confirmed or unavailable status');
+  })).status, 400, 'RSVP rejects unknown response values');
   const confirmed = await call('rga', {
     action: 'rsvp', scope: 'occurrence', id: meetingId, expectedVersion: 1, response: 'confirmed'
   });
@@ -353,6 +353,13 @@ async function run() {
   assert.equal(unavailable.status, 200);
   assert.equal(stored(meetingId).responses.rga, 'unavailable', 'participants can change their RSVP');
   assert.equal(stored(meetingId).title, 'Réunion de coordination', 'RSVP cannot edit event content');
+  const tentative = await call('rga', {
+    action: 'rsvp', scope: 'occurrence', id: meetingId, expectedVersion: 3, response: 'tentative'
+  });
+  assert.equal(tentative.status, 200);
+  assert.equal(stored(meetingId).responses.rga, 'tentative', 'tentative responses survive the Sheets round trip');
+  const tentativeList = await call('fondateur', { action:'list', from:'2026-03-23', to:'2026-03-23' });
+  assert.equal(tentativeList.data.events.find(item => item.id === meetingId).responses.rga, 'tentative');
 
   const filteredMeeting = await call('fondateur', {
     action: 'create',
@@ -368,9 +375,15 @@ async function run() {
     event: Object.assign(event('Réunion hebdomadaire', '2026-03-23', 'weekly'), { attendees: ['rga'] })
   });
   assert.equal(rsvpSeries.status, 200);
+  const seriesWideResponse = await call('rga', {
+    action: 'rsvp', scope: 'series', id: rsvpSeries.data.event.id,
+    expectedVersion: 1, response: 'tentative'
+  });
+  assert.equal(seriesWideResponse.status, 400, 'a response cannot apply to the entire series');
+  assert.deepEqual(stored(rsvpSeries.data.event.id).responses, {});
   const seriesResponse = await call('rga', {
     action: 'rsvp', scope: 'occurrence', id: rsvpSeries.data.event.id,
-    occurrenceDate: '2026-03-30', expectedVersion: 1, response: 'confirmed'
+    occurrenceDate: '2026-03-30', expectedVersion: 1, response: 'tentative'
   });
   assert.equal(seriesResponse.status, 200, seriesResponse.data && seriesResponse.data.error);
   assert.equal(stored(rsvpSeries.data.event.id).responses.rga, undefined,
@@ -379,7 +392,7 @@ async function run() {
   const respondedOccurrence = rsvpOccurrence.data.events.find(function(item) {
     return item.seriesId === rsvpSeries.data.event.id;
   });
-  assert.equal(respondedOccurrence.responses.rga, 'confirmed');
+  assert.equal(respondedOccurrence.responses.rga, 'tentative');
   const updateMeetingSeries = await call('fondateur', {
     action: 'update', scope: 'series', id: rsvpSeries.data.event.id, expectedVersion: 1,
     event: Object.assign(event('Réunion hebdomadaire', '2026-03-23', 'weekly'), {
@@ -391,9 +404,59 @@ async function run() {
     action: 'list', from: '2026-03-30', to: '2026-03-30'
   })).data.events.find(function(item) { return item.seriesId === rsvpSeries.data.event.id; });
   assert.deepEqual(updatedOccurrence.attendees, ['rga', 'fallou']);
-  assert.equal(updatedOccurrence.responses.rga, 'confirmed', 'series invitation edits preserve retained responses');
+  assert.equal(updatedOccurrence.responses.rga, 'tentative', 'series invitation edits preserve retained responses');
   assert.equal(updatedOccurrence.responses.fallou, undefined, 'new series invitees start pending on exceptions');
   assert.equal(updatedOccurrence.meetUrl, 'https://meet.google.com/xyz-abcd-efg');
+
+  for (const organizer of creatorRoles) {
+    const invitees = creatorRoles.filter(role => role !== organizer);
+    const created = await call(organizer, {
+      action:'create', event:Object.assign(event('Simulation ' + organizer, '2026-04-18'), {attendees:invitees})
+    });
+    assert.equal(created.status, 200);
+    const id = created.data.event.id;
+    for (const invitee of invitees) {
+      for (const answer of ['confirmed','tentative','unavailable']) {
+        const version = stored(id).version;
+        const result = await call(invitee, {action:'rsvp', scope:'occurrence', id,
+          expectedVersion:version, response:answer});
+        assert.equal(result.status, 200, organizer + ' -> ' + invitee + ' -> ' + answer);
+        assert.equal(stored(id).responses[invitee], answer);
+        const retry = await call(invitee, {action:'rsvp', scope:'occurrence', id,
+          expectedVersion:version + 1, response:answer});
+        assert.equal(retry.status, 200, 'a repeated answer is idempotent');
+        assert.equal(stored(id).version, version + 1, 'a repeated answer does not create another version');
+      }
+    }
+    const lastVersion = stored(id).version;
+    const stale = await call(invitees[0], {action:'rsvp', scope:'occurrence', id,
+      expectedVersion:lastVersion - 1, response:'confirmed'});
+    assert.equal(stale.status, 409, 'an outdated answer cannot overwrite another participant');
+    assert.equal(stored(id).responses[invitees[1]], 'unavailable');
+    const cancelled = await call(organizer, {action:'cancel', scope:'occurrence', id, expectedVersion:lastVersion});
+    assert.equal(cancelled.status, 200);
+    const afterCancellation = await call(invitees[0], {action:'rsvp', scope:'occurrence', id,
+      expectedVersion:stored(id).version, response:'confirmed'});
+    assert.equal(afterCancellation.status, 409, 'cancelled events reject responses');
+  }
+  const legacy = await call('fondateur', {action:'create', event:event('Ancien événement', '2026-04-18')});
+  assert.equal(legacy.status, 200);
+  assert.equal((await call('rga', {action:'rsvp', scope:'occurrence', id:legacy.data.event.id,
+    expectedVersion:1, response:'tentative'})).status, 403, 'legacy events without invitees do not silently add participants');
+  const failureMeeting = await call('fondateur', {
+    action:'create', event:Object.assign(event('Simulation panne', '2026-04-18'), {attendees:['rga']})
+  });
+  const failureId = failureMeeting.data.event.id;
+  nextWriteFault = 'rejected';
+  const rejectedAnswer = await call('rga', {action:'rsvp', scope:'occurrence', id:failureId,
+    expectedVersion:1, response:'tentative'});
+  assert.equal(rejectedAnswer.status, 502);
+  assert.deepEqual(stored(failureId).responses, {}, 'a rejected write cannot look confirmed');
+  nextWriteFault = 'lost-response';
+  const recoveredAnswer = await call('rga', {action:'rsvp', scope:'occurrence', id:failureId,
+    expectedVersion:1, response:'tentative'});
+  assert.equal(recoveredAnswer.status, 200, 'a lost write response is verified by rereading the sheet');
+  assert.equal(stored(failureId).responses.rga, 'tentative');
   const managerList = await call('gerant', { action: 'list', from: '2026-03-23', to: '2026-03-23' });
   assert.equal(managerList.status, 403, 'Gérant cannot read the calendar');
   const rowsBeforeManagerCreate = rows.length;
@@ -634,6 +697,8 @@ async function run() {
   const requests = [];
   const mount = { innerHTML: '' };
   let fixtureResponses = {};
+  let fixtureVersion = 1;
+  let failRsvp = false;
   let fixtureExtraEvents = [];
   class FixtureFormData {
     constructor(form) { this.values = form; }
@@ -652,14 +717,23 @@ async function run() {
     fetch: async function(url, options) {
       const payload = JSON.parse(options.body);
       requests.push(payload);
-      if (payload.action === 'rsvp') fixtureResponses[payload.actorRole] = payload.response;
+      if (payload.action === 'rsvp') {
+        if (failRsvp) return { ok: false, status: 409, json: async function() {
+          return { ok: false, error: 'Événement modifié ailleurs.' };
+        } };
+        fixtureResponses[payload.actorRole] = payload.response;
+        fixtureVersion++;
+        return { ok: true, json: async function() {
+          return { ok: true, event: { responses: Object.assign({}, fixtureResponses), version: fixtureVersion } };
+        } };
+      }
       return { ok: true, json: async function() {
         return {
-          ok: true, role: fakeWindow.S.user, events: [{
+          ok: true, role: fakeWindow.S.user === 'commerciale' ? 'fallou' : fakeWindow.S.user, events: [{
             id: 'ui-event', title: 'UI', date: payload.from, occurrenceDate: payload.from,
             start: '09:00', end: '10:00', category: 'Réunion', creatorRole: fixtureOwner,
-            version: 1, recurring: false, cancelled: false,
-            attendees: fixtureOwner === 'fondateur' ? ['rga'] : [],
+            version: fixtureVersion, recurring: false, cancelled: false,
+            attendees: fixtureOwner === 'fondateur' ? ['rga'] : ['fondateur'],
             responses: fixtureResponses, meetUrl: fixtureOwner === 'fondateur' ? 'https://meet.google.com/abc-defg-hij' : ''
           }].concat(fixtureExtraEvents)
         };
@@ -712,26 +786,65 @@ async function run() {
   fixtureExtraEvents = [];
   browser.window.BoanCalendar.setView('Mois');
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
-  browser.window.BoanCalendar.open(0);
+  const eventDay = requests.filter(function(item) { return item.action === 'list'; }).pop().from;
+  assert.ok(mount.innerHTML.includes('BoanCalendar.openDay(\'' + eventDay + '\')'),
+    'occupied dates open their events rather than the creation form');
+  browser.window.BoanCalendar.openDay(eventDay);
   assert.equal(browser.window.BoanCalendar.isEditorOpen(), true);
-  assert.match(mount.innerHTML, /Créé par : Direction/);
+  assert.match(mount.innerHTML, /Organisé par Direction/);
   assert.match(mount.innerHTML, /role="dialog" aria-modal="true"/,
     'event details open in an accessible foreground dialog');
-  assert.match(mount.innerHTML, /Lecture seule/);
+  assert.match(mount.innerHTML, /calendar-editor calendar-compact/);
   assert.match(mount.innerHTML, /Rejoindre la réunion/);
-  assert.match(mount.innerHTML, /serai présent/);
+  assert.match(mount.innerHTML, /Serez-vous disponible \?[\s\S]*>Disponible<\/button>[\s\S]*>Peut-être<\/button>[\s\S]*>Indisponible<\/button>/);
+  assert.doesNotMatch(mount.innerHTML, /<form|<fieldset|name="title"|>Supprimer<\/button>/,
+    'another actor sees no editing form or destructive controls');
   browser.window.BoanCalendar.respond('confirmed');
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
   const rsvpRequest = requests.find(function(item) { return item.action === 'rsvp'; });
   assert.equal(rsvpRequest.actorRole, 'rga');
   assert.equal(rsvpRequest.response, 'confirmed');
+  assert.equal(browser.window.BoanCalendar.isEditorOpen(), true, 'the saved response remains visible');
+  assert.match(mount.innerHTML, /Disponibilité confirmée/);
   assert.doesNotMatch(mount.innerHTML, /calendar-rsvp-dot/,
     'the pending mark disappears after the invitee responds');
+  failRsvp = true;
+  browser.window.BoanCalendar.respond('unavailable');
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.match(mount.innerHTML, /calendar-editor-error" role="alert">Événement modifié ailleurs/);
+  assert.match(mount.innerHTML, /Disponibilité confirmée/, 'a failed response does not appear saved');
+  failRsvp = false;
+  browser.window.BoanCalendar.respond('tentative');
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.equal(requests.filter(function(item) { return item.action === 'rsvp'; }).pop().expectedVersion, 2,
+    'changing a response uses the version returned by the first write');
+  assert.match(mount.innerHTML, /Réponse provisoire enregistrée/);
+  browser.window.BoanCalendar.respond('unavailable');
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.match(mount.innerHTML, /Indisponibilité enregistrée/);
   browser.window.BoanCalendar.open(0);
   assert.doesNotMatch(mount.innerHTML, />Supprimer<\/button>/, 'other roles cannot see the delete action');
   const beforeDeniedAction = requests.length;
   browser.window.BoanCalendar.chooseAction('delete');
   assert.equal(requests.length, beforeDeniedAction);
+  fixtureExtraEvents = [
+    { id:'uninvited', title:'Invitation ciblée', date:'2027-01-01', start:'09:00', end:'10:00',
+      category:'Réunion', creatorRole:'fondateur', version:1, attendees:['fallou'], responses:{} },
+    { id:'cancelled', title:'Réunion annulée', date:'2027-01-01', start:'09:00', end:'10:00',
+      category:'Réunion', creatorRole:'fondateur', version:1, attendees:['rga'], responses:{}, cancelled:true }
+  ];
+  browser.window.BoanCalendar.load();
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  browser.window.BoanCalendar.openDay('2027-01-01');
+  assert.match(mount.innerHTML, /calendar-day-choice[\s\S]*Invitation ciblée[\s\S]*Réunion annulée/,
+    'a date with multiple events opens a choice rather than a creation form');
+  assert.doesNotMatch(mount.innerHTML, /<form/);
+  for (const index of [1,2]) {
+    browser.window.BoanCalendar.open(index);
+    assert.doesNotMatch(mount.innerHTML, /class="calendar-rsvp"/,
+      'uninvited actors and cancelled events cannot display response actions');
+  }
+  fixtureExtraEvents = [];
   fixtureOwner = 'rga';
   browser.window.BoanCalendar.enter();
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
@@ -740,9 +853,12 @@ async function run() {
   browser.window.BoanCalendar.newAt('2026-12-23', 9);
   assert.doesNotMatch(mount.innerHTML, /type="time"/, 'Time controls never depend on browser AM/PM locale');
   assert.match(mount.innerHTML, /Heure de début/);
-  browser.window.BoanCalendar.toggleAttendee('fallou');
+  assert.match(mount.innerHTML, /aria-pressed="true" onclick="BoanCalendar.toggleAttendee\('fondateur',this\)"/);
   assert.match(mount.innerHTML, /aria-pressed="true" onclick="BoanCalendar.toggleAttendee\('fallou',this\)"/,
-    'the invitee selector uses a compact selectable chip');
+    'the other actors are invited by default');
+  browser.window.BoanCalendar.toggleAttendee('fondateur');
+  assert.match(mount.innerHTML, /aria-pressed="false" onclick="BoanCalendar.toggleAttendee\('fondateur',this\)"/,
+    'the organizer may remove a default invitee');
   const draft = { title: 'Réunion test', date: '2026-12-23', startHour: '14', startMinute: '05',
     endHour: '15', endMinute: '30', category: 'Réunion', meetUrl: 'https://meet.google.com/abc-defg-hij' };
   browser.window.BoanCalendar.updateDraft(draft);
@@ -766,12 +882,31 @@ async function run() {
   assert.equal(escapedDialog, true, 'Escape closes the foreground event dialog');
   assert.equal(browser.window.BoanCalendar.isEditorOpen(), false);
   assert.doesNotMatch(mount.innerHTML, /calendar-editor-backdrop/);
+  for (const [role,others] of [
+    ['fondateur',['rga','fallou']], ['rga',['fondateur','fallou']], ['commerciale',['fondateur','rga']]
+  ]) {
+    fakeWindow.S.user = role;
+    browser.window.BoanCalendar.enter();
+    await new Promise(function(resolve) { setTimeout(resolve, 0); });
+    browser.window.BoanCalendar.newAt('2026-12-23', 9);
+    for (const other of others) {
+      assert.ok(mount.innerHTML.includes('aria-pressed="true" onclick="BoanCalendar.toggleAttendee(\''+other+'\',this)"'),
+        role + ' invites ' + other + ' by default');
+    }
+    const self = role === 'commerciale' ? 'fallou' : role;
+    assert.ok(!mount.innerHTML.includes('BoanCalendar.toggleAttendee(\''+self+'\',this)'),
+      'the organizer cannot invite themselves');
+  }
   fakeWindow.S.user = 'fondateur';
   fixtureOwner = 'rga';
   browser.window.BoanCalendar.enter();
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
   browser.window.BoanCalendar.open(0);
-  assert.match(mount.innerHTML, />Supprimer<\/button>/, 'founder view retains permission to delete other roles’ events');
+  assert.match(mount.innerHTML, /calendar-editor calendar-compact/);
+  assert.doesNotMatch(mount.innerHTML, /<form|>Supprimer<\/button>/,
+    'the founder also gets the compact view for another actor’s event');
+  assert.match(mount.innerHTML, /Serez-vous disponible \?/,
+    'the founder can respond to an invitation without opening the editing form');
   browser.window.BoanCalendar.close();
   fakeWindow.S.authRole = 'rga';
   fakeWindow.S.user = 'rga';

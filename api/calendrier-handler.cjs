@@ -469,6 +469,9 @@ function createHandler(dependencies) {
       if (scope !== 'series' && scope !== 'occurrence') {
         return { status: 400, error: 'Précisez cette occurrence ou toute la série.' };
       }
+      if (action === 'rsvp' && scope !== 'occurrence') {
+        return { status: 400, error: 'La réponse concerne une seule occurrence.' };
+      }
 
       const target = eventById(entries, body.id);
       if (!target) return { status: 404, error: 'Événement introuvable; actualisez le calendrier.' };
@@ -509,7 +512,7 @@ function createHandler(dependencies) {
         return { status: 409, error: 'Cet événement a été modifié ailleurs; actualisez avant de continuer.' };
       }
       if (action === 'rsvp') {
-        if (body.response !== 'confirmed' && body.response !== 'unavailable') {
+        if (!['confirmed', 'tentative', 'unavailable'].includes(body.response)) {
           return { status: 400, error: 'Réponse de présence invalide.' };
         }
         if (!Array.isArray(current.attendees) || current.attendees.indexOf(role) < 0) {

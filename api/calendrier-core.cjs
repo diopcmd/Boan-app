@@ -80,7 +80,7 @@ function normalizeResponses(value, attendees) {
     const role = normalizeRole(key);
     if (ATTENDEE_ROLES.indexOf(role) < 0 || attendees.indexOf(role) < 0
       || Object.prototype.hasOwnProperty.call(result, role)
-      || ['confirmed', 'unavailable'].indexOf(value[key]) < 0) return null;
+      || ['confirmed', 'tentative', 'unavailable'].indexOf(value[key]) < 0) return null;
     result[role] = value[key];
   }
   return result;

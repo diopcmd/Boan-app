@@ -83,7 +83,7 @@
   function canEditEvent(event) {
     var selected = normalizeRole(root.S && root.S.user);
     return !!event && !!state.role && state.role === selected
-      && (event._new || selected === 'fondateur' || normalizeRole(event.creatorRole) === selected);
+      && (event._new || normalizeRole(event.creatorRole) === selected);
   }
 
   function inviteableRoles(event) {
@@ -94,7 +94,10 @@
   function renderParticipantPicker(event) {
     var attendees = Array.isArray(event.attendees) ? event.attendees : [];
     return '<div class="calendar-invite"><div><div class="calendar-section-label">Participants</div>'
-      + '<div class="calendar-editor-note">Choisis qui doit confirmer sa présence.</div></div>'
+      + '<div class="calendar-editor-note">'
+      + (event._new ? 'Les autres acteurs sont invités par défaut. Modifie cette sélection si besoin.'
+        : canEditEvent(event) ? 'Choisis qui doit confirmer sa présence.' : 'Participants invités à cet événement.')
+      + '</div></div>'
       + '<div class="calendar-person-chips" role="group" aria-label="Inviter des participants">'
       + inviteableRoles(event).map(function(role) {
         var selected = attendees.indexOf(role) >= 0;
@@ -112,15 +115,42 @@
         + '<span><strong>Rejoindre la réunion</strong><small>Google Meet</small></span></a>' : '';
   }
 
+  function renderResponse(event) {
+    var attendees = Array.isArray(event.attendees) ? event.attendees : [];
+    var selectedRole = normalizeRole(root.S && root.S.user);
+    if (event._new || selectedRole === normalizeRole(event.creatorRole)
+      || attendees.indexOf(selectedRole) < 0 || eventIsCancelled(event)) return '';
+    var responses = event.responses && typeof event.responses === 'object' ? event.responses : {};
+    var selectedResponse = responses[selectedRole] || '';
+    return '<div class="calendar-rsvp"><span class="calendar-rsvp-prompt" role="status">'
+      + (selectedResponse === 'confirmed' ? 'Disponibilité confirmée' : selectedResponse === 'tentative'
+        ? 'Réponse provisoire enregistrée' : selectedResponse === 'unavailable'
+          ? 'Indisponibilité enregistrée' : 'Serez-vous disponible ?') + '</span><div class="calendar-rsvp-actions">'
+      + '<button type="button" class="calendar-rsvp-button' + (selectedResponse === 'confirmed' ? ' is-active' : '') + '"'
+      + ' aria-pressed="' + (selectedResponse === 'confirmed' ? 'true' : 'false') + '"'
+      + ' onclick="BoanCalendar.respond(\'confirmed\')"'
+      + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Disponible</button>'
+      + '<button type="button" class="calendar-rsvp-button' + (selectedResponse === 'tentative' ? ' is-active' : '') + '"'
+      + ' aria-pressed="' + (selectedResponse === 'tentative' ? 'true' : 'false') + '"'
+      + ' onclick="BoanCalendar.respond(\'tentative\')"'
+      + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Peut-être</button>'
+      + '<button type="button" class="calendar-rsvp-button' + (selectedResponse === 'unavailable' ? ' is-active' : '') + '"'
+      + ' aria-pressed="' + (selectedResponse === 'unavailable' ? 'true' : 'false') + '"'
+      + ' onclick="BoanCalendar.respond(\'unavailable\')"'
+      + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Indisponible</button></div></div>';
+  }
+
   function renderAttendance(event) {
     var attendees = Array.isArray(event.attendees) ? event.attendees : [];
     if (!attendees.length) return '';
     var responses = event.responses && typeof event.responses === 'object' ? event.responses : {};
     var confirmed = attendees.filter(function(role) { return responses[role] === 'confirmed'; }).length;
+    var tentative = attendees.filter(function(role) { return responses[role] === 'tentative'; }).length;
     var unavailable = attendees.filter(function(role) { return responses[role] === 'unavailable'; }).length;
-    var pending = attendees.length - confirmed - unavailable;
+    var pending = attendees.length - confirmed - tentative - unavailable;
     var summary = confirmed + ' confirmé' + (confirmed === 1 ? '' : 's') + ' · '
-      + pending + ' en attente' + (unavailable ? ' · ' + unavailable + ' indisponible' + (unavailable === 1 ? '' : 's') : '');
+      + pending + ' en attente' + (tentative ? ' · ' + tentative + ' provisoire' + (tentative === 1 ? '' : 's') : '')
+      + (unavailable ? ' · ' + unavailable + ' indisponible' + (unavailable === 1 ? '' : 's') : '');
     var rows = '';
     if (event.creatorRole) {
       rows += '<div class="calendar-person-row"><span class="calendar-person-dot">'
@@ -129,31 +159,18 @@
     }
     rows += attendees.map(function(role) {
       var response = responses[role];
-      var status = response === 'confirmed' ? 'Confirmé' : response === 'unavailable' ? 'Indisponible' : 'En attente';
+      var status = response === 'confirmed' ? 'Confirmé' : response === 'tentative' ? 'Provisoire'
+        : response === 'unavailable' ? 'Indisponible' : 'En attente';
       var statusClass = response === 'confirmed' ? 'is-confirmed' : response === 'unavailable' ? 'is-unavailable' : 'is-pending';
       return '<div class="calendar-person-row"><span class="calendar-person-dot">'
         + escapeHtml(roleName(role).slice(0, 1)) + '</span><span class="calendar-person-name">'
         + escapeHtml(roleName(role)) + '</span><span class="calendar-attendee-status ' + statusClass + '">'
         + escapeHtml(status) + '</span></div>';
     }).join('');
-    var selectedRole = normalizeRole(root.S && root.S.user);
-    var canRespond = !event._new && selectedRole !== normalizeRole(event.creatorRole)
-      && attendees.indexOf(selectedRole) >= 0 && !eventIsCancelled(event);
-    var selectedResponse = responses[selectedRole] || '';
-    var actions = canRespond
-      ? '<div class="calendar-rsvp"><span class="calendar-rsvp-prompt">'
-        + (selectedResponse === 'confirmed' ? 'Présence confirmée' : selectedResponse === 'unavailable'
-          ? 'Indisponibilité enregistrée' : 'Ta réponse') + '</span><div class="calendar-rsvp-actions">'
-        + '<button type="button" class="calendar-rsvp-button' + (selectedResponse === 'confirmed' ? ' is-active' : '') + '"'
-        + ' onclick="BoanCalendar.respond(\'confirmed\')"'
-        + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Je serai présent</button>'
-        + '<button type="button" class="calendar-rsvp-button' + (selectedResponse === 'unavailable' ? ' is-active' : '') + '"'
-        + ' onclick="BoanCalendar.respond(\'unavailable\')"'
-        + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Indisponible</button></div></div>' : '';
     return '<section class="calendar-attendance" aria-label="Participants et présences">'
       + '<div class="calendar-attendance-header"><div class="calendar-section-label">Présences</div>'
       + '<span class="calendar-attendance-summary">' + escapeHtml(summary) + '</span></div>'
-      + '<div class="calendar-attendee-list">' + rows + '</div>' + actions + '</section>';
+      + '<div class="calendar-attendee-list">' + rows + '</div></section>';
   }
 
   function period() {
@@ -281,7 +298,8 @@
       var today = day === dakarToday();
       var items = visibleEvents(day);
       html += '<div class="calendar-day-cell' + (outside ? ' is-outside' : '') + (today ? ' is-today' : '')
-        + '" onclick="BoanCalendar.newAt(\'' + day + '\',9)"><span class="calendar-day-number">'
+        + '" onclick="BoanCalendar.' + (items.length ? 'openDay(\'' + day + '\')' : 'newAt(\'' + day + '\',9)')
+        + '"><span class="calendar-day-number">'
         + escapeHtml(formatDate(day, { day: 'numeric' })) + '</span>';
       items.forEach(function(event) { html += eventChip(event, eventIndex(event), 'month'); });
       if (items.length) {
@@ -396,9 +414,42 @@
       + options(0, 59, parts[1]) + '</select></span>';
   }
 
+  function renderCompact(event) {
+    var dateLabel = formatDate(event.date, { weekday: 'long', day: 'numeric', month: 'long' });
+    var response = renderResponse(event);
+    return '<div class="calendar-editor-backdrop calendar-compact-backdrop" onclick="if(event.target===this)BoanCalendar.close()"'
+      + ' onkeydown="BoanCalendar.dialogKey(event)"><section class="card calendar-editor calendar-compact"'
+      + ' role="dialog" aria-modal="true" aria-labelledby="calendar-editor-title" onclick="event.stopPropagation()">'
+      + '<div class="calendar-editor-header"><div><p class="calendar-compact-date">' + escapeHtml(dateLabel)
+      + ' · ' + escapeHtml(event.start + '–' + event.end) + '</p><h2 id="calendar-editor-title">'
+      + escapeHtml(event.title) + '</h2><p class="calendar-editor-note">Organisé par '
+      + escapeHtml(roleName(event.creatorRole)) + '</p></div>'
+      + '<button type="button" class="calendar-editor-close" aria-label="Fermer" onclick="BoanCalendar.close()">×</button></div>'
+      + (state.error ? '<div class="al al-r calendar-editor-error" role="alert">' + escapeHtml(state.error) + '</div>' : '')
+      + (eventIsCancelled(event) ? '<p class="calendar-compact-note">Événement annulé</p>'
+        : response || '<p class="calendar-compact-note">Vous n’êtes pas invité à cet événement.</p>')
+      + renderMeetingLink(event) + '</section></div>';
+  }
+
+  function renderDayChoice(day) {
+    return '<div class="calendar-editor-backdrop calendar-compact-backdrop" onclick="if(event.target===this)BoanCalendar.close()"'
+      + ' onkeydown="BoanCalendar.dialogKey(event)"><section class="card calendar-editor calendar-compact"'
+      + ' role="dialog" aria-modal="true" aria-labelledby="calendar-editor-title" onclick="event.stopPropagation()">'
+      + '<div class="calendar-editor-header"><h2 id="calendar-editor-title">'
+      + escapeHtml(formatDate(day, { weekday: 'long', day: 'numeric', month: 'long' }))
+      + '</h2><button type="button" class="calendar-editor-close" aria-label="Fermer" onclick="BoanCalendar.close()">×</button></div>'
+      + '<div class="calendar-day-choices">' + visibleEvents(day).map(function(item) {
+        return '<button type="button" class="calendar-day-choice" onclick="BoanCalendar.open(' + eventIndex(item) + ')">'
+          + '<span>' + escapeHtml(item.start) + '</span><strong>' + escapeHtml(item.title) + '</strong>'
+          + (eventIsCancelled(item) ? ' <small>Annulé</small>' : '') + '</button>';
+      }).join('') + '</div></section></div>';
+  }
+
   function renderEditor() {
     if (!state.editor) return '';
     var event = state.editor;
+    if (event._day) return renderDayChoice(event._day);
+    if (!event._new && normalizeRole(event.creatorRole) !== normalizeRole(root.S && root.S.user)) return renderCompact(event);
     var create = event._new;
     var role = state.role || '';
     var canEdit = canEditEvent(event);
@@ -413,6 +464,8 @@
       + '<p class="calendar-editor-note">Créé par : '
       + escapeHtml(roleName(create ? role : event.creatorRole)) + '</p></div>'
       + '<button type="button" class="calendar-editor-close" aria-label="Fermer" onclick="BoanCalendar.close()">×</button></div>'
+      + (state.error ? '<div class="al al-r calendar-editor-error" role="alert">' + escapeHtml(state.error) + '</div>' : '')
+      + renderResponse(event)
       + (readOnly ? '<p class="calendar-editor-note" role="status">Lecture seule : seul le rôle créateur ou la Direction peut modifier, annuler ou supprimer cet événement.</p>' : '')
       + '<form oninput="BoanCalendar.updateDraft(this)" onchange="BoanCalendar.updateDraft(this)" onsubmit="BoanCalendar.save(event)">'
       + '<fieldset' + (!canEdit ? ' disabled' : '') + '>'
@@ -503,6 +556,8 @@
     if (!mount) return;
     var focused = document.activeElement;
     var focusedName = focused && focused.name && mount.contains(focused) ? focused.name : '';
+    var restoreEditorFocus = !focusedName && focused && focused.closest
+      && focused.closest('.calendar-editor') && mount.contains(focused);
     var selectionStart = null, selectionEnd = null;
     if (focusedName) {
       try { selectionStart = focused.selectionStart; selectionEnd = focused.selectionEnd; } catch (error) {}
@@ -528,7 +583,7 @@
       + '<label class="calendar-category-filter">Catégorie<select onchange="BoanCalendar.filter(this.value)">'
       + categoryOptions + '</select></label><div class="calendar-views">' + viewButtons + '</div></div></div>'
       + (state.warning ? '<div class="al al-o" role="status">' + escapeHtml(state.warning) + '</div>' : '')
-      + (state.error ? '<div class="al al-r" role="alert">' + escapeHtml(state.error)
+      + (state.error && !state.editor ? '<div class="al al-r" role="alert">' + escapeHtml(state.error)
         + '<button type="button" class="btn-sec" onclick="BoanCalendar.load()">Réessayer</button></div>' : '')
       + (state.writeBlocked && state.uncertain ? '<div class="al al-r" role="alert">Les modifications sont temporairement bloquées. La Direction doit vérifier l’écriture incertaine dans la feuille « Calendrier » avant de débloquer.</div>'
         + (state.uncertain && state.role === 'fondateur' ? '<div class="card"><strong>Vérification requise</strong><p>Vérifiez dans Google Sheets les identifiants concernés (' + escapeHtml(state.uncertain.reference || 'Calendrier') + ') avant tout déblocage. La demande est conservée jusqu’à cette vérification.</p>'
@@ -547,7 +602,7 @@
           try { restored.setSelectionRange(selectionStart, selectionEnd); } catch (error) {}
         }
       }
-    }
+    } else if (restoreEditorFocus && state.editor) focusEditor();
     syncModalOpen();
   }
 
@@ -568,7 +623,7 @@
       end: '10:00',
       category: 'Réunion',
       recurrence: '',
-      attendees: [],
+      attendees: inviteableRoles({ creatorRole: state.role }),
       responses: {},
       meetUrl: ''
     };
@@ -594,6 +649,18 @@
     state.scopeAction = '';
     render();
     focusEditor();
+  }
+
+  function openDay(day) {
+    var items = visibleEvents(day);
+    if (items.length === 1) {
+      open(eventIndex(items[0]));
+    } else if (items.length > 1) {
+      state.editor = { _day: day };
+      state.scopeAction = '';
+      render();
+      focusEditor();
+    }
   }
 
   function close() {
@@ -730,7 +797,7 @@
     var event = state.editor;
     var role = normalizeRole(root.S && root.S.user);
     if (state.busy || state.writeBlocked || !event || event._new
-      || ['confirmed', 'unavailable'].indexOf(response) < 0
+      || ['confirmed', 'tentative', 'unavailable'].indexOf(response) < 0
       || !Array.isArray(event.attendees) || event.attendees.indexOf(role) < 0
       || role === normalizeRole(event.creatorRole) || eventIsCancelled(event)) return;
     var payload = {
@@ -744,13 +811,18 @@
     state.busy = true;
     state.error = '';
     render();
-    post(payload).then(function() {
+    focusEditor();
+    post(payload).then(function(data) {
       state.busy = false;
-      state.editor = null;
+      if (state.editor === event) {
+        event.responses = Object.assign({}, data.event.responses);
+        event.version = data.event.version;
+      }
       return load();
     }).catch(function(error) {
       state.busy = false;
       state.error = error.message || 'Réponse de présence impossible à enregistrer.';
+      if (error.status === 503 && /écriture à vérifier|verrou/i.test(state.error)) state.writeBlocked = true;
       render();
     });
   }
@@ -833,6 +905,7 @@
     move: move,
     newAt: newAt,
     open: open,
+    openDay: openDay,
     resolve: resolve,
     save: save,
     setView: setView,
