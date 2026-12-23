@@ -365,7 +365,8 @@ const context = vm.createContext({
     removeItem:key=>values.delete(key)
   };})(),
   _nowDakar: () => ({year:2026,month:12,day:13,hour:12,minute:0,weekday:0}),
-  BoanWeightEstimation: weightEstimation, BoanSopProtocol:sopProtocolDefault,
+  todayISO: () => '2026-12-13',
+  BoanWeightEstimation: weightEstimation, BoanSopProtocol:sopProtocolDefault, BoanGerantParcours:gerantParcours,
   GERANT_LOCAL_DEATH_CACHE:{controller:null,raw:null,cycle:'',reports:[]},
   GERANT_LOCAL_DEATH_ERROR:'',
   GERANT_DEATH_REPORT_UI:{open:false,form:null,error:'',saved:false},
@@ -376,12 +377,12 @@ const context = vm.createContext({
   _offlineWrites:()=>[]
 });
 for (const name of [
-  'lsGet', 'lsSet', 'normalizeCycleDate', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
-  '_sopEntryMatchesEvent', '_sopFallbackId', '_normalizeSopProtocol', '_sopSave', '_sopDel', '_sopReset', '_syncSopProtocol',
+  'lsGet', 'lsSet', 'normalizeCycleDate', '_validCalendarDay', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
+  '_sopEntryMatchesEvent', '_sopCreateId', '_sopFallbackId', '_normalizeSopProtocol', '_sopSave', '_sopDel', '_sopReset', '_syncSopProtocol',
   '_notifySopProjection', 'chSub',
   '_gmqLabel', '_mergeGmqPesees', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
-  'addHistory', '_historyEntryKey', '_liveIncidentsFromRows', '_sopActiveBeteIds', '_sopDoneBeteIds',
-  '_sopInlineSave', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
+  'addHistory', '_historyEntryKey', '_liveIncidentsFromRows', '_sopActiveBeteIds', '_sopDoneBeteIds', '_sopScheduleSummary',
+  '_sopInlineSave', '_sopValider', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
   'loadLiveData', 'loadPesees', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
   'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError', '_cycleIndividualGain', '_archiveCycle', '_cycleArchiveId',
   '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue', '_cycleSaveValidationError',
@@ -466,7 +467,7 @@ for (const name of [
     assert.equal(typeof dashboard[name],'function',name+' must be available to the dashboard fixture');
   }
   let rendered=dashboard.viewDash();
-  assert.match(rendered,/class="cnt founder-dashboard"/);
+  assert.match(rendered,/class="cnt role-dashboard founder-dashboard"/);
   assert.match(rendered,/GMQ moyen<\/span><strong class="founder-metric-value">—<\/strong>/,
     'An absent GMQ must not receive a counter that turns the dash into zero');
   assert.match(rendered,/Stock aliments<\/span><strong class="founder-metric-value">—<\/strong>/,
@@ -521,10 +522,25 @@ for (const name of [
   assert.match(dashboard._founderDashboardInputs(0),/Gérant a envoyé le 09\/10\/2026/);
   dashboard.S.user='rga';
   rendered=dashboard.viewDash();
-  assert.doesNotMatch(rendered,/founder-dashboard|founder-hero|founder-inputs/);
-  assert.match(rendered,/Avancement cycle/);
+  assert.match(rendered,/class="cnt role-dashboard"/);
+  assert.match(rendered,/Vue d’ensemble · RGA/);
+  assert.match(rendered,/class="founder-hero"/);
+  assert.match(rendered,/class="founder-metric/);
+  assert.doesNotMatch(rendered,/founder-dashboard|founder-inputs/);
   assert.match(rendered,/Télécharger le rapport KPI en PDF/);
+  assert.match(rendered,/onclick="exportKpiPDF\(\)"/);
+  assert.match(rendered,/Suivi terrain/);
   assert.match(rendered,/Mortalité 25% — AU-DESSUS DU SEUIL/);
+  assert.doesNotMatch(rendered,/onclick="chTab\('saisie'\);chSub\('stock'\)"/,
+    'RGA cannot be offered a shortcut to a forbidden tab');
+  dashboard.S.user='commerciale';
+  rendered=dashboard.viewDash();
+  assert.match(rendered,/Vue d’ensemble · Commerciale/);
+  assert.match(rendered,/class="founder-metric/);
+  assert.match(rendered,/Finances<\/span><strong class="founder-metric-value money">Masquées/);
+  assert.doesNotMatch(rendered,/exportKpiPDF|Lecture des ventes non confirmée|Suivi terrain/,
+    'Commerciale cannot gain financial information or Founder/RGA actions');
+  assert.doesNotMatch(rendered,/onclick="chTab\('saisie'\);chSub\('stock'\)"/);
 }
 const actualTaskBelongsToCurrentCycle=context._taskBelongsToCurrentCycle;
 const actualAppendRow=context.appendRow;
@@ -637,10 +653,25 @@ assert.equal(context._sopEntryMatchesEvent(
 assert.equal(context._sopEntryMatchesEvent(
   {type: 'pesee', date: '02/10/2026', sopId: 'stepA'}, event, target, 3
 ), false);
+assert.equal(context._sopEntryMatchesEvent(
+  {type:'sante',date:'02/10/2026'},event,target,7
+),false,'An unrelated health record must not validate a protocol act');
+assert.equal(context._sopEntryMatchesEvent(
+  {type:'sante',date:'2027-01-01',sopId:'stepA'},event,target,7
+),false,'Future records cannot complete an act today');
+assert.equal(context._sopEntryMatchesEvent(
+  {type:'sante',date:'31/02/2026',sopId:'stepA'},event,target,7
+),false,'Invalid dates must not be normalized into a different day');
+assert.equal(context._sopEntryMatchesEvent(
+  {type:'sante',date:'02/10/2026',sopId:'stepA',pending:true},event,target,7
+),false,'Pending health records cannot validate a stage');
 context.CYCLE._sopResetAt = '2026-10-05';
 assert.equal(context._sopEntryMatchesEvent(
   {type: 'sante', date: '02/10/2026', sopId: 'stepA'}, event, target, 3
 ), false);
+assert.equal(context._sopEntryMatchesEvent(
+  {type:'sante',date:'2026-10-02',sopId:'stepA'},event,target,7
+),false,'Reset filtering also applies to ISO dates');
 assert.notEqual(
   context._historyEntryKey({type:'sante', date:'02/10/2026', id:'B01', sopId:'stepA'}),
   context._historyEntryKey({type:'sante', date:'02/10/2026', id:'B01', sopId:'stepB'})
@@ -655,6 +686,36 @@ context.HISTORY.push({type:'sante',date:'02/10/2026',id:'foreign',sopId:'stepA'}
 assert.equal(context._sopDoneBeteIds(event,target,context._sopActiveBeteIds(),7).length,1);
 context.HISTORY.push({type:'sante',date:'02/10/2026',id:'__tous__',sopId:'stepA'});
 assert.equal(context._sopDoneBeteIds(event,target,context._sopActiveBeteIds(),7).length,2);
+{
+  const steps=[{id:'w1',label:'Première',type:'pesee',j:10},{id:'w2',label:'Deuxième',type:'pesee',j:20}];
+  const readings=[{id:'B01',date:'25/01/2026',poids:300}];
+  let state=gerantParcours.protocolWeighingState('2026-02-01','2026-01-01',['B01'],steps,readings,'');
+  assert.deepEqual(state.completed.w1,['B01']);
+  assert.deepEqual(state.completed.w2,[],'One unlinked weighing cannot complete two different due dates');
+  assert.deepEqual(state.due,['B01']);
+  assert.deepEqual(gerantParcours.protocolWeighingDue('2026-02-01','2026-01-01',['B01'],steps,readings,''),state.due);
+  state=gerantParcours.protocolWeighingState('2026-02-01','2026-01-01',['B01'],steps,
+    readings.concat([{id:'B01',date:'28/01/2026',poids:305}]),'');
+  assert.deepEqual(state.completed.w2,['B01']);
+  assert.deepEqual(state.due,[]);
+  state=gerantParcours.protocolWeighingState('2026-02-01','2026-01-01',['B01'],steps,
+    [{id:'B01',date:'08/01/2026',poids:300,sopId:'w2'}],'');
+  assert.deepEqual(state.completed.w2,['B01'],'An explicitly linked weighing remains associated even if early');
+  const saved={CYCLE:context.CYCLE,LIVE:context.LIVE,HISTORY:context.HISTORY,
+    _getSopProtocol:context._getSopProtocol,todayISO:context.todayISO};
+  context.CYCLE={dateDebut:'2026-01-01',numCycle:1,betes:[{id:'B01'}]};
+  context.LIVE={deceased:[],sold:[],beteIds:['B01'],
+    _parcoursData:{cycle:'2026-01-01#1',schedulePesees:readings}};
+  context.HISTORY=[];context._getSopProtocol=()=>steps;context.todayISO=()=> '2026-02-01';
+  assert.deepEqual(Array.from(context._sopDoneBeteIds(steps[0],null,['B01'],7)),['B01']);
+  assert.deepEqual(Array.from(context._sopDoneBeteIds(steps[1],null,['B01'],7)),[],
+    'SOP status uses the same allocation as the guided manager flow');
+  assert.match(context._sopScheduleSummary(),/^1\/2 suivis/,'The assistant summary uses the complete active herd and the same stage allocation');
+  context.LIVE._parcoursData.schedulePesees=[];
+  context.HISTORY=[{type:'pesee',id:'B01',date:'25/01/2026',poids:300,sopId:'w1',pending:true}];
+  assert.equal(context._sopDoneBeteIds(steps[0],null,['B01'],7).length,0,'Pending weighings do not confirm a stage');
+  Object.assign(context,saved);
+}
 {
   const saved={cycle:context.CYCLE,live:context.LIVE,mock:context.MOCK,service:context.BoanGerantParcours,
     screen:context.GERANT_PARCOURS_SCREEN};
@@ -810,6 +871,12 @@ async function checkPersistence() {
   assert.match(context.S.msg,/vérifié par la RGA/);
   assert.equal(written.length,0);
   context.LIVE.incidents=[];context.BoanGerantParcours=savedService;
+  const savedQueue=context._offlineWrites;
+  context._offlineWrites=()=>[{sid:'founder',range:'Sante_Mortalite!A:K',vals:['02/10/2026','B01','','','','','','','','Acte A','stepA']}];
+  context.S._sopInlineData={id:'B01',res:''};
+  await context._sopInlineSave(0,false);
+  assert.match(context.S.msg,/confirmation en attente/,'A queued act must not be sent twice');
+  context._offlineWrites=savedQueue;
   context.S._sopInlineData={id:'B01',res:'Test'};
   await context._sopInlineSave(0,false);
   assert.equal(context.HISTORY.length,0,'Failed write must not validate the step');
@@ -826,10 +893,31 @@ async function checkPersistence() {
     written.push({sid,range,row});
     return {ok:true};
   };
+  let founderWrites=0;
+  context.appendRow=async (sid,range,row)=>{
+    written.push({sid,range,row});
+    if(sid==='founder'&&++founderWrites===2) return {ok:false,err:'Deuxième écriture refusée'};
+    return {ok:true};
+  };
   await context._sopInlineSave(0,true);
+  assert.equal(context.HISTORY.length,1,'A confirmed first animal survives a later batch failure');
+  assert.match(context.S.msg,/1\/2 acte\(s\) confirmé\(s\).*Deuxième écriture refusée/);
+  context.HISTORY=[];written=[];
+  context.appendRow=async sid=>sid==='field'?{ok:false,err:'Miroir indisponible'}:{ok:true};
+  await context._sopInlineSave(0,false);
   assert.equal(context.HISTORY.length,1);
+  assert.match(context.S.msg,/^err:1\/1 acte\(s\) confirmé\(s\).*copie miroir échouée.*Miroir indisponible/);
+  context.HISTORY=[];written=[];context.S._sopInlineData={id:'B01',res:'Test'};
+  context.appendRow = async (sid, range, row) => {
+    written.push({sid,range,row});
+    return {ok:true};
+  };
+  await context._sopInlineSave(0,true);
+  assert.equal(context.HISTORY.length,2);
   assert.equal(context.HISTORY[0].sopId,event.id);
-  assert.equal(context.HISTORY[0].id,'__tous__');
+  assert.deepEqual(Array.from(context.HISTORY,entry=>entry.id),['B01','B02'],
+    'Group actions record each animal so later arrivals are not marked treated');
+  assert.equal(context.HISTORY[0].tra,'','A protocol note must not be recorded as an administered treatment');
   assert.equal(context.S._sopInlineIdx,null);
   assert.equal(written[0].range,'Sante_Mortalite!A:K');
   assert.equal(written[0].row[9],event.label);
@@ -838,10 +926,10 @@ async function checkPersistence() {
   const secondEvent = {id:'stepB',label:'Acte B',type:'sante',j:1};
   context._getSopProtocol = () => [{...event,label:'Renamed A',j:1},secondEvent];
   context.HISTORY = [];
-  const healthRows = [written[0].row,
+  const healthRows = [written[0].row,written[2].row,
     ['02/10/2026','B01','Acte B','','','Test','','','','Acte B','stepB']];
   const restored = context.buildHistoryFromSheets([],[],healthRows,[],[],[],[]);
-  assert.equal(restored.filter(entry => entry.type==='sante').length,2);
+  assert.equal(restored.filter(entry => entry.type==='sante').length,3);
   assert.equal(context._sopDoneBeteIds({...event,label:'Renamed A'},target,['B01','B02'],7).length,2,
     'SOP must survive reload and label changes');
   assert.equal(context._sopDoneBeteIds(secondEvent,target,['B01','B02'],7).length,1);
@@ -853,8 +941,10 @@ async function checkPersistence() {
   const busyHistory = Array.from({length:110},(_,index) =>
     ['20/10/2026','B'+index,'Incident','1','Test','','NON']);
   context.buildHistoryFromSheets([],busyHistory,healthRows,[],[],[],[]);
-  assert.equal(context.HISTORY.filter(entry => entry.sopId).length,2,
+  assert.equal(context.HISTORY.filter(entry => entry.sopId).length,3,
     'Old SOP treatments must survive the recent-history limit');
+  context.buildHistoryFromSheets([],[],[['02/10/2026','B01','Acte B','','','','']],[],[],[],[]);
+  assert.equal(context.HISTORY[0].sopId,'','A symptom matching an event name is not an explicit SOP association');
 }
 
 function checkCnaasAcrossCycles() {
@@ -998,8 +1088,28 @@ async function checkProtectedSopProjection() {
     context._syncSopProtocol=async ()=>{projections++;return {ok:true};};
     context._syncConfigApp=async ()=>{events.push('founder-config');return configResult;};
     context._syncConfigObjectives=async updates=>{events.push('rga-config');assert.equal(updates.sopProtocol,null);return configResult;};
+    context.S.fs={sopStep:0,sopStepId:'old'};
+    context.S._sopEd={j:366,label:'Hors limites',type:'sante',note:''};
+    context._sopSave(true);
+    assert.match(messages[messages.length-1],/entre 1 et 365/);
+    assert.equal(context.CYCLE.sopProtocol,null,'Invalid day must not change the protocol or discard the draft');
+    assert.equal(context.S._sopEd.j,366);
     context.S._sopEd={id:'fixture',j:1,label:'Essai',type:'sante',note:''};
     context._sopSave(true);
+    assert.equal(context.S.fs.sopStep,-1,'Reordering clears the old checklist selection');
+    const savedCount=context.CYCLE.sopProtocol.length;
+    context.S._sopEd={j:2,label:'Essai',type:'sante',note:''};
+    context._sopSave(true);
+    assert.match(messages[messages.length-1],/existe déjà/);
+    assert.equal(context.CYCLE.sopProtocol.length,savedCount);
+    context._sopDel(0,'wrong-id');
+    assert.equal(context.CYCLE.sopProtocol.length,savedCount,'A stale deletion must not remove another event');
+    let fixtureIndex=context.CYCLE.sopProtocol.findIndex(step=>step.id==='fixture');
+    context.S._sopEd={idx:fixtureIndex,id:'fixture',j:365,label:'Essai',type:'pesee',note:''};
+    context._sopSave(false);
+    const changed=context.CYCLE.sopProtocol.find(step=>step.label==='Essai');
+    assert.notEqual(changed.id,'fixture','Changing a stage type creates a new identity rather than reusing old completions');
+    assert.equal(context.CYCLE.sopProtocol[context.CYCLE.sopProtocol.length-1].id,changed.id,'An edited day reorders the protocol');
     assert.equal(projections,0,'Editing a step does not immediately project an unconfirmed protocol');
     context._sopDel(0);
     assert.equal(projections,0,'Deleting a step does not immediately project an unconfirmed protocol');
@@ -2599,7 +2709,7 @@ function checkInsuranceAndMortality() {
 }
 
 function checkManualOffPlanConsumption() {
-  const saved={CYCLE:context.CYCLE,todayISO:context.todayISO,plan:context._feedPlanForDate,m1:context.FEED_PLAN_MONTH_1,m2:context.FEED_PLAN_MONTH_2,status:context._feedStockStatus,iso:context._feedIso,canon:context._feedCanonicalType};
+  const saved={CYCLE:context.CYCLE,todayISO:context.todayISO,plan:context._feedPlanForDate,m1:context.FEED_PLAN_MONTH_1,m2:context.FEED_PLAN_MONTH_2,feeds:context.FEED_PLAN_FEEDS,version:context.FEED_PLAN_VERSION,status:context._feedStockStatus,iso:context._feedIso,canon:context._feedCanonicalType};
   for (const name of ['_feedStockStatus','_feedIso','_feedCanonicalType']) {
     const start=html.indexOf('function '+name+'(');
     let source='';
@@ -2621,6 +2731,9 @@ function checkManualOffPlanConsumption() {
   assert.equal(byType.Ruminant.consumed,8);
   assert.equal(byType.Ruminant.inPlan,false);
   assert.equal(byType.Ripas.kg,94,'Manual consumption of a planned feed is ignored (ration already deducted)');
+  assert.equal(byType.Ripas.days,47,'Coverage counts complete future days after today’s ration');
+  assert.equal(byType.Ripas.runout,'2026-12-14');
+  assert.equal(status.weeks,6.7);
   const evening=[
     {date:'25/10/2026',type:'Ripas',mode:'ajouter',kg:100},
     {date:'26/10/2026',type:'Ripas',mode:'corriger',kg:40,afterMeals:true}
@@ -2632,7 +2745,50 @@ function checkManualOffPlanConsumption() {
     'An explicit empty inventory remains zero');
   assert.equal(context._feedStockStatus([{...evening[1],afterMeals:false}],1,'2026-10-26').items[0].kg,38,
     'Existing before-meals inventories preserve their calculation');
-  Object.assign(context,{CYCLE:saved.CYCLE,todayISO:saved.todayISO,_feedPlanForDate:saved.plan,FEED_PLAN_MONTH_1:saved.m1,FEED_PLAN_MONTH_2:saved.m2,_feedStockStatus:saved.status,_feedIso:saved.iso,_feedCanonicalType:saved.canon});
+  const exact=context._feedStockStatus([{date:'2026-10-27',type:'Ripas',mode:'corriger',kg:4,afterMeals:true}],1,'2026-10-27');
+  assert.equal(exact.items[0].days,2,'Exactly two rations cover two full days');
+  assert.equal(exact.items[0].runout,'2026-10-30');
+  const partial=context._feedStockStatus([{date:'2026-10-27',type:'Ripas',mode:'corriger',kg:1.9,afterMeals:true}],1,'2026-10-27');
+  assert.equal(partial.items[0].days,0,'A partial ration does not cover a full day');
+  const year=context._feedStockStatus([{date:'2026-10-27',type:'Ripas',mode:'corriger',kg:730,afterMeals:true}],1,'2026-10-27');
+  assert.equal(year.items[0].days,365);
+  assert.equal(year.items[0].runout,null,'The simulation stops after 365 covered days');
+  context._feedPlanForDate=day=>({perHead:{Ripas:2,Koray:day>='2026-10-29'?3:0}});
+  const future=context._feedStockStatus([{date:'2026-10-27',type:'Ripas',mode:'corriger',kg:100,afterMeals:true}],1,'2026-10-27');
+  assert.equal(future.limit.type,'Koray','A future ration without an existing stock movement limits coverage');
+  assert.equal(future.limit.days,1);
+  assert.equal(future.limit.runout,'2026-10-29');
+  const noHeadsStatus=context._feedStockStatus([{date:'2026-10-27',type:'Koray',mode:'ajouter',kg:10}],0,'2026-10-27');
+  assert.equal(noHeadsStatus.items.find(item=>item.type==='Koray').planned,true);
+  assert.equal(noHeadsStatus.limit,null,'No coverage can be calculated without active heads');
+  context.CYCLE={dateDebut:'2023-01-01'};
+  context._feedPlanForDate=()=>({perHead:{Ripas:1}});
+  const longCycle=context._feedStockStatus([{date:'2023-01-01',type:'Ripas',mode:'ajouter',kg:1500}],1,'2026-10-27');
+  assert.equal(longCycle.items[0].kg,104,'Historical consumption must not stop after 1,000 days');
+  assert.equal(longCycle.items[0].days,104);
+  context.CYCLE={dateDebut:'2026-10-01',feedPlanVersions:[
+    {id:'initial',effectiveFrom:'2026-10-01',phases:{M1:{Ripas:2,Koray:0},'M2+':{Ripas:1,Koray:3}}}
+  ]};
+  context.FEED_PLAN_FEEDS=['Ripas','Maïs pilé','Koray','Ruminant'];
+  context.FEED_PLAN_MONTH_1=[];
+  context.FEED_PLAN_MONTH_2=[];
+  context.FEED_PLAN_VERSION='test';
+  context._feedPlanForDate=saved.plan;
+  const inventories=[
+    {date:'2026-10-30',type:'Ripas',mode:'corriger',kg:20,afterMeals:true},
+    {date:'2026-10-30',type:'Koray',mode:'corriger',kg:3,afterMeals:true}
+  ];
+  const phaseChange=context._feedStockStatus(inventories,1,'2026-10-30');
+  assert.equal(phaseChange.limit.type,'Koray');
+  assert.equal(phaseChange.limit.days,2,'The M2 ration starts on the cycle anniversary');
+  assert.equal(phaseChange.limit.runout,'2026-11-02');
+  context.CYCLE.feedPlanVersions.push(
+    {id:'future',effectiveFrom:'2026-11-01',phases:{M1:{Ripas:2,Koray:0},'M2+':{Ripas:1,Koray:1}}}
+  );
+  const revised=context._feedStockStatus(inventories,1,'2026-10-30');
+  assert.equal(revised.limit.days,4,'The future ration version is applied on its effective date');
+  assert.equal(revised.limit.runout,'2026-11-04');
+  Object.assign(context,{CYCLE:saved.CYCLE,todayISO:saved.todayISO,_feedPlanForDate:saved.plan,FEED_PLAN_MONTH_1:saved.m1,FEED_PLAN_MONTH_2:saved.m2,FEED_PLAN_FEEDS:saved.feeds,FEED_PLAN_VERSION:saved.version,_feedStockStatus:saved.status,_feedIso:saved.iso,_feedCanonicalType:saved.canon});
   assert.ok(/mode === 'ajouter' && S\.user !== 'fondateur'/.test(html),'Only the Founder records feed arrivals');
 }
 
@@ -3365,6 +3521,209 @@ function checkSidebarIndicators() {
   checkDashboardStockSummary();
 }
 
+function checkKpiFinalProjection() {
+  const kpi=vm.createContext({
+    S:{user:'fondateur',sub:'kpi'},
+    CYCLE:{dateDebut:'2026-01-01',dureeMois:3,nbBetes:3,poidsDepart:270,poidsCible:400,gmqCible:1,objectifPrix:2000,commission:2,
+      betes:[{id:'A',poidsEntree:270},{id:'B',poidsEntree:250},{id:'C',poidsEntree:260}]},
+    LIVE:{loaded:true,beteIds:['A','B'],sold:['C'],deceased:[],prix:[],
+      ventes:[{id:'C',total:640000,poids:320}],
+      pesees:[{id:'A',date:'11/01/2026',poids:300,gain:20,gmqDays:10}]},
+    MOCK:{betes:2,gmq:2,treso:800000},
+    todayISO:()=> '2026-01-21',
+    _pendingDeathIdsForHerd:()=>[],
+    _feedActiveHeads:()=>kpi.MOCK.betes,
+    calcStockLocal:()=>2,
+    calcSemaine:()=>4,
+    _gmqLabel:()=> 'GMQ moyen',
+    _calcDepSim:()=>({total:1500000,manualFeedUnpricedKg:0}),
+    _commercialHistoryNotice:()=> '',
+    fmt:value=>String(Math.round(Number(value)))
+  });
+  for (const name of ['normalizeCycleDate','_gmqSummary','_kpiFinalProjection','viewLiv']) {
+    const start=html.indexOf('function '+name+'(');
+    assert.ok(start>=0,name+' must exist');
+    let source='';
+    for (const line of html.slice(start).split('\n')) {
+      source+=line+'\n';
+      try { new vm.Script(source).runInContext(kpi); break; } catch {}
+    }
+  }
+  const projected=kpi._kpiFinalProjection(kpi.CYCLE,kpi.LIVE,2,'2026-01-21',[]);
+  assert.equal(projected.daysRemaining,70,'Remaining duration uses actual days, not the current numbered week');
+  assert.equal(projected.currentWeight,305,'Latest weighing and individual entry weights anchor the current estimate');
+  assert.equal(projected.finalWeight,445);
+  assert.equal(projected.activeGain,370);
+  const rendered=kpi.viewLiv();
+  assert.match(rendered,/~445 kg\/bête/);
+  assert.match(rendered,/2420000 FCFA/,'Revenue includes the recorded sale exactly once');
+  assert.match(rendered,/2400000 FCFA/,'The objective retains the full initial herd');
+  assert.match(rendered,/3601 F\/kg/,'Cost per kilogram uses projected charges, commission and all gains');
+  assert.match(rendered,/290533 FCFA/,'Margin uses projected costs rather than capital and divides by sold plus active animals');
+  assert.match(rendered,/70 jours restants/);
+  kpi.CYCLE.commission=0;
+  assert.match(kpi.viewLiv(),/306667 FCFA/,'An explicit zero commission is respected');
+  kpi.CYCLE.commission=2;
+  const withoutInitial={...kpi.CYCLE,poidsDepart:0,betes:[{id:'A',poidsEntree:0}]};
+  const measuredWithoutInitial=kpi._kpiFinalProjection(withoutInitial,kpi.LIVE,1,'2026-01-21',[]);
+  assert.equal(measuredWithoutInitial.finalWeight,460,'A known weighing still permits a revenue projection without an entry weight');
+  assert.equal(measuredWithoutInitial.activeGain,null,'Weight gain remains unknown without the entry weight');
+  const stable=kpi._kpiFinalProjection(kpi.CYCLE,{...kpi.LIVE,pesees:[{id:'A',date:'11/01/2026',poids:270,gain:0,gmqDays:10}]},2,'2026-01-21',[]);
+  assert.equal(stable.gmq,0,'A measured zero GMQ is not confused with missing data');
+  assert.equal(stable.finalWeight,260);
+  kpi.LIVE.pesees=[];
+  assert.match(kpi.viewLiv(),/Projection indisponible/,'Missing weight intervals cannot produce a fabricated projection');
+  kpi.LIVE.pesees=[{id:'A',date:'11/01/2026',poids:250,gain:-20,gmqDays:10}];
+  const declining=kpi._kpiFinalProjection(kpi.CYCLE,kpi.LIVE,2,'2026-01-21',[]);
+  assert.equal(declining.gmq,-2,'Measured weight loss is not replaced with a positive default');
+  assert.equal(declining.finalWeight,80);
+  kpi.LIVE.pesees=[{id:'A',date:'11/01/2026',poids:300,gain:20,gmqDays:10}];
+  kpi.LIVE._salesError='Ventes indisponibles';
+  assert.match(kpi.viewLiv(),/Projection indisponible/,'Unconfirmed sales cannot produce a complete revenue projection');
+  delete kpi.LIVE._salesError;
+  kpi.LIVE.ventes.push({...kpi.LIVE.ventes[0]});
+  assert.match(kpi.viewLiv(),/Projection indisponible/,'Duplicate sale rows cannot double-count revenue');
+  kpi.LIVE.ventes=[];
+  assert.match(kpi.viewLiv(),/Projection indisponible/,'A sold animal without its recorded revenue prevents a complete projection');
+  kpi.MOCK.betes=0;
+  kpi.LIVE.sold=['A','B','C'];
+  kpi.LIVE.ventes=[{id:'A',total:100000,poids:300},{id:'B',total:200000,poids:300},{id:'C',total:300000,poids:320}];
+  kpi.LIVE.pesees=[];
+  const soldOut=kpi.viewLiv();
+  assert.match(soldOut,/Aucune bête active/);
+  assert.match(soldOut,/600000 FCFA/,'A fully sold herd retains its actual total without requiring a GMQ');
+  const overdue=kpi._kpiFinalProjection(kpi.CYCLE,{...kpi.LIVE,pesees:[{id:'A',date:'11/01/2026',poids:300,gain:20,gmqDays:10}],sold:['C']},2,'2026-05-01',[]);
+  assert.equal(overdue.daysRemaining,0);
+  assert.equal(overdue.overdue,true);
+}
+
+checkKpiFinalProjection();
+
+function checkCommercialDecisionViews() {
+  const commercial=vm.createContext({
+    S:{user:'commerciale',sub:'reco'},
+    CYCLE:{dateDebut:'2026-01-01',dureeMois:3,nbBetes:2,poidsDepart:270,poidsVenteMin:330,
+      betes:[{id:'A',poidsEntree:270},{id:'B',poidsEntree:270}]},
+    LIVE:{loaded:true,beteIds:['A','B'],sold:['B'],deceased:[],_prixConfirmed:true,
+      prixHistory:[
+        {date:'01/01/2026',foi:'Thiès',moy:1900},
+        {date:'12/01/2026',foi:'Dakar',moy:3000},
+        {date:'10/01/2026',foi:'Thiès',moy:2000},
+        {date:'22/01/2026',foi:'Thiès',moy:9000},
+        {date:'31/02/2026',foi:'Thiès',moy:8000}
+      ],
+      pesees:[{id:'A',date:'15/01/2026',poids:310,gain:0,gmqDays:10},
+        {id:'B',date:'20/01/2026',poids:500},{id:'A',date:'10/01/2026',poids:290}]},
+    todayISO:()=> '2026-01-21',
+    _pendingDeathIdsForHerd:()=>[],
+    _sopActiveBeteIds:()=>['A'],
+    _initMarketFormDates:()=>{},
+    _commercialHistoryNotice:()=> '',
+    fmt:value=>String(Math.round(Number(value)))
+  });
+  for (const name of ['normalizeCycleDate','isoToFr','_escHtml','_gmqSummary','_kpiFinalProjection',
+    '_validCalendarDay','_commercialMarketObservations','_commercialMarketSummary','_commercialMarketCard',
+    '_commercialRecommendations','viewMarche']) {
+    const start=html.indexOf('function '+name+'(');
+    assert.ok(start>=0,name+' must exist');
+    let source='';
+    for (const line of html.slice(start).split('\n')) {
+      source+=line+'\n';
+      try { new vm.Script(source).runInContext(commercial); break; } catch {}
+    }
+  }
+  let summary=commercial._commercialMarketSummary();
+  assert.equal(summary.latest.market,'Dakar','The most recent dated observation is used, not a future or malformed one');
+  assert.equal(summary.previous,null,'Observations from different markets cannot imply a trend');
+  let rendered=commercial.viewMarche();
+  assert.match(rendered,/Dernière pesée : <strong>310 kg<\/strong>/,'The latest actual weighing is used even if rows are unordered');
+  assert.doesNotMatch(rendered,/500 kg|VENDRE MAINTENANT|Bénéfice estimé/);
+  commercial.LIVE.prixHistory.push({date:'20/01/2026',foi:'Thiès',moy:2100});
+  summary=commercial._commercialMarketSummary();
+  assert.equal(summary.previous.price,2000,'A comparable prior observation uses the same market and price category');
+  commercial.LIVE._prixConfirmed=false;
+  assert.equal(commercial._commercialMarketSummary(),null);
+  assert.match(commercial.viewMarche(),/non confirmé ou indisponible/);
+  commercial.LIVE._prixConfirmed=true;
+  commercial.S.sub='comm';
+  rendered=commercial.viewMarche();
+  assert.match(rendered,/Bêtes actives identifiées<\/span><span[^>]*>1 têtes/);
+  assert.match(rendered,/GMQ observé<\/span><span[^>]*>0 kg\/j/,'Measured zero GMQ is not replaced with one');
+  assert.match(rendered,/70 jours/);
+  assert.doesNotMatch(rendered,/vente rentable|Seuil de rentabilité/);
+  commercial._sopActiveBeteIds=()=>[];
+  rendered=commercial.viewMarche();
+  assert.match(rendered,/Bêtes actives identifiées<\/span><span[^>]*>0 têtes/,'Zero active animals never becomes a demo herd');
+  commercial.LIVE.loaded=false;
+  assert.match(commercial.viewMarche(),/Bêtes actives identifiées<\/span><span[^>]*>Indisponible/);
+}
+checkCommercialDecisionViews();
+
+async function checkMarketObservationLoading() {
+  const market=vm.createContext({
+    S:{user:'fondateur'},SID:{fondateur:'F'},CYCLE:{dateDebut:'2026-01-01'},
+    LIVE:{},_lastPrixLoad:0,lsSet:()=>{},r:()=>{},setStatusMsg:()=>{},
+    sheetsProxy:async()=>({ok:true,values:[
+      ['21/01/2026','',1800,1900,2000],
+      ['31/02/2026','Thiès',1800,1900,2000],
+      ['20/01/2026','Dakar',1800,1900,2000]
+    ]})
+  });
+  for (const name of ['normalizeCycleDate','isoToFr','_validCalendarDay','_marketCyclePrices','loadPrix']) {
+    const start=html.indexOf('function '+name+'(');
+    assert.ok(start>=0,name+' must exist');
+    let source='';
+    for (const line of html.slice(start).split('\n')) {
+      source+=line+'\n';
+      try { new vm.Script(source).runInContext(market); break; } catch {}
+    }
+  }
+  assert.equal((await market.loadPrix(true)).ok,true);
+  assert.equal(market.LIVE._prixInvalid,2,'Invalid dates and missing markets are reported rather than invented');
+  assert.equal(market.LIVE.prixHistory.length,1);
+  assert.equal(market.LIVE.prixHistory[0].foi,'Dakar');
+}
+
+function checkSopViewStates() {
+  const sop=vm.createContext({
+    S:{user:'fondateur',sub:'protocole',fs:{sopStep:-1}},
+    CYCLE:{dateDebut:'2026-01-01',betes:[{id:'A'}]},
+    LIVE:{loaded:true,beteIds:['A'],deceased:[],sold:[]},
+    HISTORY:[],
+    todayISO:()=> '2026-03-01',_nowDakar:()=>({year:2026,month:3,day:1}),
+    _pendingDeathIdsForHerd:()=>[],
+    _getSopProtocol:()=>[{id:'event',j:1,type:'sante',label:'Soin <test>',note:'À confirmer',ico:'+'}],
+    _sopDoneBeteIds:()=>[],
+    formProgress:()=>'',countFilled:()=>0,calBadge:()=>'',_sopCurrentStatus:()=>null,
+    _sopStatusLabel:()=>'',fl:()=>'',yn:()=>'',msgHtml:()=>'',r:()=>{}
+  });
+  for (const name of ['normalizeCycleDate','parseISO','_escHtml','_sopActiveBeteIds','getSaisieSubtabs','viewSaisie','_sopValider']) {
+    const start=html.indexOf('function '+name+'(');
+    assert.ok(start>=0,name+' must exist');
+    let source='';
+    for (const line of html.slice(start).split('\n')) {
+      source+=line+'\n';
+      try { new vm.Script(source).runInContext(sop); break; } catch {}
+    }
+  }
+  let rendered=sop.viewSaisie();
+  assert.match(rendered,/Soin &lt;test&gt;/);
+  assert.match(rendered,/Enregistrer l’acte effectué en retard \(58 j\)/);
+  assert.doesNotMatch(rendered,/ne comptera pas|Délai expiré/);
+  sop._sopValider(0,'event');
+  assert.equal(sop.S._sopInlineId,'event','A late completed act can be recorded');
+  assert.equal(sop.S._sopInlineData.res,'','A cure is never invented');
+  sop._sopValider(0,'stale-id');
+  assert.match(sop.S.msg,/protocole a changé/);
+  sop.CYCLE.betes=[];sop.LIVE.beteIds=[];sop.CYCLE.nbBetes=4;
+  assert.match(sop.viewSaisie(),/Aucune bête active identifiée/,'A count alone cannot invent animal IDs');
+  sop.S.sub='sop';sop.S.fs={sopStep:4,sopStepId:'deleted'};
+  rendered=sop.viewSaisie();
+  assert.equal(sop.S.fs.sopStep,-1,'A deleted selected step cannot crash the checklist');
+  assert.match(sop.S.msg,/protocole a changé/);
+}
+checkSopViewStates();
+
 function checkDashboardStockSummary() {
   context._stockPageType='';
   context.todayISO=()=> '2026-10-27';
@@ -3410,6 +3769,15 @@ function checkDashboardStockSummary() {
   ]});
   assert.match(selected,/aria-label="Afficher &lt;Son&gt; \(2 sur 2\)" aria-controls="stock-overview-list" aria-current="true"/);
   assert.match(context._dashboardStockPanel({heads:0,items:[]}),/Aucun aliment à afficher/);
+  const noHeads=context._dashboardStockPanel({heads:0,items:[
+    {type:'Ripas',kg:10,consumed:0,inventoryKg:null,inventoryDate:null,days:null,inPlan:false,planned:true}
+  ]});
+  assert.match(noHeads,/Couverture · Indisponible/);
+  assert.doesNotMatch(noHeads,/Hors ration/,'A planned feed is not off-ration merely because there are no active heads');
+  const horizon=context._dashboardStockPanel({heads:3,items:[
+    {type:'Ripas',kg:3000,consumed:0,inventoryKg:null,inventoryDate:null,days:365,inPlan:true}
+  ]});
+  assert.match(horizon,/Couverture · ≥ 365 j/,'The one-year simulation horizon is a lower bound');
   const single=context._dashboardStockPanel({heads:3,items:[
     {type:'Ripas',kg:74,consumed:6,inventoryKg:null,inventoryDate:null,days:15,inPlan:true}
   ]});
@@ -3496,7 +3864,7 @@ function checkKpiPdfUsesDashboardStockRows() {
 
 function checkGerantKeepsAliments() {
   context.S={user:'gerant'};
-  assert.ok(context.getSaisieSubtabs().some(function(tab){return tab[0]==='stock';}));
+  assert.ok(context.getSaisieSubtabs().some(function(tab){return tab[0]==='stock'&&tab[1]==='Ratio';}));
 }
 
 function checkSwipeIgnoresHorizontalScroller() {
@@ -6574,6 +6942,8 @@ async function checkParcoursWeighingSetup() {
     assert.equal((await context._parcoursSetCurrentWeighingMethod('ruban')).ok,true,'Unrelated partial sources do not block confirmed weighing inputs');
     assert.equal(context.CYCLE.peseeMethode,'ruban','The chosen method applies to the current cycle');
     assert.match(context._parcoursWeighingMethodHtml(),/Méthode enregistrée : <strong>Ruban/);
+    assert.match(context._parcoursWeighingMethodHtml(true),/Pesée : <strong>Ruban<\/strong> · enregistrée/,
+      'A confirmed method can be summarized without losing its status');
     assert.ok(!context._parcoursWeighingMethodHtml().includes('onclick="_parcoursSetCurrentWeighingMethod'));
     assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'An existing method cannot be changed');
     assert.equal(writes,1);
@@ -6594,6 +6964,8 @@ async function checkParcoursWeighingSetup() {
     assert.match(context._parcoursWeighingMethodHtml(),/Méthode enregistrée : <strong>Balance/);
     context.LIVE._weighingMethodConfirmed=null;
     assert.match(context._parcoursWeighingMethodHtml(),/Méthode à vérifier/,'A cached method is not presented as confirmed');
+    assert.match(context._parcoursWeighingMethodHtml(true),/Méthode à vérifier[\s\S]*>Vérifier<\/button>/,
+      'The compact view preserves the verification action');
     assert.equal((await context._parcoursCheckCurrentWeighingMethod()).ok,true,'The saved method can be verified after reload');
     assert.match(context._parcoursWeighingMethodHtml(),/Méthode enregistrée : <strong>Balance/);
     rows['Config_App!A:B']=[['peseeMethode','not-json']];context.CYCLE.peseeMethode='';
@@ -7165,6 +7537,10 @@ async function checkGerantIncompleteDisplay() {
     context.GERANT_PARCOURS_RATION=false;
     const managerHome=context._parcoursScreenPage();
     assert.ok(managerHome.includes('Ration du jour'),'The ration remains accessible before 18 h');
+    assert.match(managerHome,/class="founder-hero" aria-label="Espace gérant"/);
+    assert.match(managerHome,/class="cnt manager-home"/);
+    assert.match(managerHome,/onclick="_parcoursRationOpen\(\)"/);
+    assert.match(managerHome,/Reviens à 18 h/);
     assert.doesNotMatch(managerHome,/>Signaler un décès<\/button>/,
       'The death report launcher is available from the emergency screen only');
     assert.doesNotMatch(managerHome,/Stock aliments|_parcoursInventoryOpen|Météo · Thiès/,'Stock and weather are absent from the manager home');
@@ -7268,12 +7644,17 @@ async function checkGerantMonitor() {
     await new Promise(resolve=>setImmediate(resolve));
     const view=context._parcoursMonitorHtml();
     assert.ok(view.includes('02/10/2026 · En cours'));
-    assert.match(view,/<details class="manager-report" open/,'The latest manager response is open by default');
+    assert.doesNotMatch(view,/<details class="manager-report" open/,'The latest manager response starts collapsed');
+    assert.match(view,/class="btn-sec manager-refresh" aria-label="Actualiser les réponses et les points"/,
+      'The compact refresh control retains an accessible label');
     assert.match(view,/<summary>[^<]*En cours[^<]*<span class="manager-report-attention">Vérifications en attente · Action confiée à un tiers<\/span><\/summary>/,
       'Unverified answers and delegated actions remain visible in the summary');
     context.S._managerDetailsOpen={'2026-10-01#1|2026-10-02':false};
     assert.ok(!context._parcoursMonitorHtml().includes('<details class="manager-report" open'),
       'The latest response can be collapsed and stays collapsed on rerender');
+    context.S._managerDetailsOpen={'2026-10-01#1|2026-10-02':true};
+    assert.match(context._parcoursMonitorHtml(),/<details class="manager-report" open/,
+      'Opening the response is preserved across renders');
     context.S._managerDetailsOpen={};
     assert.ok(view.includes('Bêtes comptées: 2'));
     assert.ok(view.includes('Eau: Pas vérifié'));
@@ -7361,7 +7742,8 @@ async function checkGerantMonitor() {
     const compact=await reloadMonitor();
     assert.equal((compact.match(/<details class="manager-report"/g)||[]).length,1,
       'The dashboard displays only the current day’s report');
-    assert.match(compact,/<details class="manager-report" open[^>]*><summary>05\/10\/2026/);
+    assert.match(compact,/<details class="manager-report"[^>]*><summary>05\/10\/2026/);
+    assert.doesNotMatch(compact,/<details class="manager-report" open/);
     assert.ok(compact.includes('Fiche du jour'));
     assert.ok(!compact.includes('class="manager-history"')&&!compact.includes('01/10/2026 ·')&&!compact.includes('03/10/2026 ·'),
       'Previous reports are not shown on the dashboard');
@@ -7377,7 +7759,8 @@ async function checkGerantMonitor() {
     monitorRows=monitorRows.filter(row=>row[2]!=='2026-10-05');
     const lastAvailable=await reloadMonitor();
     assert.ok(lastAvailable.includes('Dernière fiche synchronisée'));
-    assert.match(lastAvailable,/<details class="manager-report" open[^>]*><summary>03\/10\/2026 · En cours/);
+    assert.match(lastAvailable,/<details class="manager-report"[^>]*><summary>03\/10\/2026 · En cours/);
+    assert.doesNotMatch(lastAvailable,/<details class="manager-report" open/);
     assert.ok(lastAvailable.includes('&lt;script&gt;test&lt;/script&gt;')&&!lastAvailable.includes('<script>test</script>'));
     assert.ok(!lastAvailable.includes('01/10/2026 ·')&&!lastAvailable.includes('Bêtes comptées: 99')
       &&!lastAvailable.includes('Bêtes comptées: 88'),'Only the latest available report of the current cycle is shown');
@@ -7722,7 +8105,72 @@ async function checkAiFounderRoleGuard() {
   assert.equal(outbound,1,'Invalid AI message roles must not reach Anthropic');
 }
 
-checkPersistence().then(checkDeviceSync).then(checkWeighingMethodConfiguration).then(checkProtectedSopProjection).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkIncidentDraftRecovery).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+async function checkAiContextAndInterface() {
+  let fetchCalls=0,request;
+  const ai=vm.createContext({
+    S:{_aiOpen:true,_aiQuestion:'</textarea><script>test</script>',sessionToken:'SIM'},
+    LIVE:{loaded:true,source:'cache',incidents:[{clos:'NON'},{clos:'OUI'}]},
+    CYCLE:{dateDebut:'2026-10-01'},
+    todayISO:()=> '2026-10-15',isoToFr:context.isoToFr,
+    _validCalendarDay:value=>value,fmt:value=>String(value),
+    _priceDisplay:value=>String(value),
+    _escHtml:context._escHtml,r:()=>{},
+    _pendingDeathIdsForHerd:()=>[],_feedActiveHeads:()=>2,_sopActiveBeteIds:()=>['A','B'],
+    _hasStockData:()=>true,_feedStockSource:()=>[],
+    _feedStockStatus:()=>({items:[{type:'Ripas',kg:0,days:0},{type:'Koray',kg:12.5,days:null}]}),
+    _feedPlanForDate:()=>({perHead:{Ripas:1.25}}),
+    _commercialMarketSummary:()=>({latest:{day:'2026-10-10',price:1850,kind:'moyen',market:'Marché test'},age:5}),
+    _treasuryCycleSnapshot:()=>({value:{sales:0,expenses:20,balance:-20}}),
+    _kpiFinalProjection:()=>({daysRemaining:0,gmq:0,currentWeight:300,finalWeight:300}),
+    _sopScheduleSummary:()=> '1/2 suivis enregistrés',
+    fetch:async(url,options)=>{
+      fetchCalls++;request={url,body:JSON.parse(options.body)};
+      return {ok:false,json:async()=>({error:'Session <expirée>'})};
+    }
+  });
+  const start=html.indexOf('function _aiSnapshot()');
+  const end=html.indexOf('// Partager la réponse IA',start);
+  assert.ok(start>=0&&end>start);
+  new vm.Script(html.slice(start,end)).runInContext(ai);
+  let result=ai.buildAIContext();
+  assert.match(result,/indisponibles ou non actualisés/);
+  assert.doesNotMatch(result,/1850|300 kg|Ripas|Flux enregistrés/,'Cache data is not supplied as confirmed');
+  assert.match(ai.pageAI(),/&lt;\/textarea&gt;&lt;script&gt;test&lt;\/script&gt;/,'Question text is escaped');
+  assert.match(ai.pageAI(),/envoyés à Claude/);
+  ai.LIVE.source='live';
+  result=ai.buildAIContext();
+  assert.match(result,/Ripas : 0 kg ; ration actuelle estimée : 2\.5 kg\/j ; couverture : 0 jour/);
+  assert.match(result,/Alertes ouvertes : 1/);
+  assert.match(result,/Koray : 12\.5 kg ; ration actuelle estimée : 0 kg\/j ; couverture : non calculable/);
+  assert.match(result,/GMQ moyen observé 0 g\/j ; poids moyen actuel estimé 300 kg/);
+  assert.match(result,/10\/10\/2026 : 1850 FCFA\/kg vif \(prix moyen, Marché test, 5 jour/);
+  assert.match(result,/ventes encaissées 0 FCFA ; dépenses 20 FCFA ; différence -20 FCFA/);
+  assert.match(result,/1\/2 suivis enregistrés/);
+  assert.doesNotMatch(result,/undefined|NaN|A, B/);
+  ai._kpiFinalProjection=()=>({daysRemaining:10,gmq:null,currentWeight:null,finalWeight:null});
+  assert.match(ai.buildAIContext(),/Projection de poids fiable indisponible/);
+  await ai.askAI('  Question test  ');
+  assert.equal(fetchCalls,1);
+  assert.equal(request.body.messages[0].content,'Question test');
+  assert.match(request.body.system,/ne prescris ni traitement ni dose/);
+  assert.match(ai.S._aiError,/Session <expirée>/,'String API errors are displayed');
+  assert.match(ai.pageAI(),/Session &lt;expirée&gt;/,'API errors are escaped');
+  await ai.askAI('   ');
+  assert.equal(fetchCalls,1,'Empty questions never trigger a request');
+  let resolveFetch;
+  ai.fetch=()=>new Promise(resolve=>{resolveFetch=resolve;});
+  ai.S._aiOpen=true;
+  const pending=ai.askAI('Analyse test');
+  assert.equal(ai.S._aiLoading,true);
+  ai.closeAI();
+  ai.S._aiOpen=true;
+  resolveFetch({ok:true,json:async()=>({content:[{text:'Ancienne réponse'}]})});
+  await pending;
+  assert.equal(ai.S._aiResult,null,'Closing the modal prevents a late response from reopening stale content');
+  assert.equal(ai.S._aiLoading,false);
+}
+
+checkPersistence().then(checkDeviceSync).then(checkWeighingMethodConfiguration).then(checkMarketObservationLoading).then(checkProtectedSopProjection).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkIncidentDraftRecovery).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkAiContextAndInterface).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
@@ -7758,6 +8206,7 @@ checkPersistence().then(checkDeviceSync).then(checkWeighingMethodConfiguration).
   console.log('PASS: auth handler accepts a valid scrypt override and rejects an invalid password');
   console.log('PASS: Sheets read handler applies the commercial health-data projection');
   console.log('PASS: AI proxy is Founder-only and blocks provider calls from other roles');
+  console.log('PASS: AI context reliability, privacy, rendering, errors and stale response handling');
   console.log('PASS: Livrables Bêtes shows an empty live herd without demo IDs and keeps the pre-load fallback');
   console.log('PASS: KPI PDF stock rows use the same Dashboard stock summary data');
   console.log('PASS: Gerant retains the Aliments tab for inventory and off-plan feed');

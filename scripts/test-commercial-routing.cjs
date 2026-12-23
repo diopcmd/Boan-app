@@ -166,7 +166,7 @@ async function checkCommercialRouting() {
         calls++;return response;
       }
     });
-    for (const name of ['normalizeCycleDate','parseISO','isoToFr','_escHtml','_marketCyclePrices','loadPrix','_priceDisplay','_priceHistoryPanel','_resetCycleForms','appendRow'])
+    for (const name of ['normalizeCycleDate','_validCalendarDay','parseISO','isoToFr','_escHtml','_marketCyclePrices','loadPrix','_priceDisplay','_priceHistoryPanel','_resetCycleForms','appendRow'])
       installFunction(prices,html,name);
     response.values=[
       ['20/12/2026','Thiès',2100,2300,2500],['05/01/2026','Thiès',1000,1200,1400],

@@ -48,7 +48,7 @@
 - Les tests locaux couvrent les doublons, réponses tardives, pertes d'accusé, stockage indisponible, contention du verrou partagé et reprises après écritures partielles. Ils ne démontrent pas une transaction atomique Google Sheets; les modifications directes dans Sheets contournent les verrous de l'application. Aucune écriture Google de production n'est exécutée par ces tests.
 - Avec le verrou activé, l'écran quotidien conserve les brouillons et les transmet au journal lors du retour du réseau. Quand toutes les questions planifiées ont une réponse vérifiée, les tâches sont réglées ou confiées explicitement à un tiers, et les sources sont disponibles, le Gérant peut terminer la fiche. Le service calcule alors +4 pour le jour même ou +2 pour une fiche de la veille reprise avant 2 h; les événements terminés sont idempotents sur un appareil/journal déjà visible. Les points restent provisoires tant que le journal est en attente. Les scénarios sont testés uniquement avec des réponses fictives et ne démontrent pas la concurrence réelle Google Sheets.
 - La fiche quotidienne du parcours conserve ses questions chaque jour et alimente `Fiche_Quotidienne`. Le contrôle SOP est dû dès le début du cycle, puis 14 jours après la dernière ligne `SOP_Check` du cycle; il reste dû jusqu’à son enregistrement. Une validation anticipée relance l’intervalle et une seconde validation manuelle le même jour reste interdite. Une source SOP indisponible empêche la finalisation sans masquer les autres échéances confirmées. Le parcours propose aussi les questions du vendredi et les échéances de pesée et de soin par bête lorsque les sources sont disponibles. Le Fondateur choisit balance ou ruban par cycle, y compris pour le cycle déjà démarré sans pesée existante; le choix est associé à la date et au numéro du cycle dans `Config_App`. Si les lectures de pesées sont partielles ou une pesée existe déjà, le choix est refusé pour vérification. Le Gérant saisit une mesure guidée et le soin réellement effectué; toute écriture en attente est marquée comme telle et ne confirme pas la tâche. Les brouillons de mesure et de soin intermédiaires sont sauvegardés et repris localement. Des écrans simples sans onglets permettent une pesée ou un soin imprévu avec les mêmes écritures Sheets que les formulaires existants. Un décès peut être signalé depuis le parcours ou Santé, sans terminer le questionnaire. Le signalement est conservé dans la file locale puis envoyé par l'action protégée `saveStandaloneDeathReport`; le serveur vérifie le cycle et le registre dans les deux classeurs, l'historique des ventes et les mortalités existantes, puis écrit et relit un incident dans chaque classeur. La file locale n'est acquittée qu'après confirmation des deux copies. Les reprises réutilisent les lignes réservées et ne dupliquent pas une copie déjà confirmée. Un verrou Redis partagé et un verrou par animal protègent l'opération; une indisponibilité ou contention laisse le signalement en attente sur le téléphone. La RGA voit les signalements synchronisés sur son tableau de bord et décide dans les incidents via l'action protégée `decideParcoursDeath`. Les animaux connus en attente sont exclus des tâches et du calcul de ration, sans être comptés comme décès confirmés; le soin SOP collectif est bloqué pendant cette attente pour éviter de les marquer traités. Un refus réintègre l'animal lorsque la décision refusée est synchronisée sur le téléphone Gérant; une confirmation crée la ligne de mortalité dans les deux classeurs et l'animal reste exclu. Le contact d'urgence RGA est proposé pour appeler ou ouvrir une conversation WhatsApp; aucun message n'est envoyé automatiquement. Ces écritures multi-feuilles ne sont pas une transaction Google atomique et les modifications manuelles directes dans Sheets contournent les verrous de l'application. La journée du dernier animal en attente ou d'un troupeau confirmé vide reste sans gratification ni pénalité.
-- Les pesées du protocole sont aussi proposées par bête dès leur date, indépendamment de la fréquence périodique. Une mesure suffit lorsque plusieurs échéances de pesée tombent le même jour. Les mesures sans identifiant SOP sont affectées aux échéances successives sans utiliser une même mesure pour des jours différents ; une pesée déjà faite aujourd'hui évite une nouvelle question ce jour-là. Le rappel porte sur la mesure seule : l'enregistrement dans `Pesees_Suivi` ne confirme pas automatiquement les autres actions d'une étape SOP ni son statut dans la vue Protocole.
+- Les pesées du protocole sont aussi proposées par bête dès leur date, indépendamment de la fréquence périodique. Une mesure suffit lorsque plusieurs échéances de pesée tombent le même jour. Les mesures sans identifiant SOP sont affectées aux échéances successives sans utiliser une même mesure pour des jours différents ; une pesée déjà faite aujourd'hui évite une nouvelle question ce jour-là. `protocolWeighingState()` partage cette affectation avec les vues et la projection SOP ; la pesée ne confirme aucun acte de santé.
 - Le démarrage d'un nouveau cycle ne vide plus l'onglet `Incidents`. Les incidents non clôturés des cycles précédents restent dans la liste active ; les anciens incidents clôturés n'y sont pas repris. Les plages actuelles restent limitées aux lignes 5 à 200 : la projection refuse un nouvel incident si cette plage est pleine, et sa capacité doit être surveillée avant activation prolongée.
 - La clôture d'un incident ordinaire relit d'abord le classeur Fondateur et recherche séparément une ligne correspondante unique dans chaque copie disponible. Les doublons sont refusés ; une copie non synchronisée est signalée même si la clôture centrale a réussi. La lecture puis l'écriture ne sont pas atomiques entre appareils, et une copie en échec n'est pas automatiquement reprise.
 - En cas d'interruption réseau après réservation d'une ligne, la file conserve cette réservation au lieu d'ajouter une deuxième écriture. Une pesée ou un soin déjà en attente sur le téléphone ne peut pas être remis en file pour la même échéance. Ces contrôles ne prouvent pas l'absence de doublons entre appareils ni la reprise complète après toutes les interruptions.
@@ -212,8 +212,9 @@
 
 - `_peseeReference()` est la référence commune au formulaire, à la sauvegarde et au recalcul du GMQ. Ne pas reprendre une pesée d'un ancien cycle ou du même jour comme pesée précédente.
 - Le GMQ reste quotidien même si `peseeFreq > 7` : ne pas le renommer gain inter-pesée (kg). Préserver les pertes de poids et la moyenne pondérée par les jours réels.
-- Métadonnées SOP ajoutées à droite, sans déplacement : H:I de `Pesees`, J:K de `Sante_Mortalite` = `sopLabel`, `sopId`. Étendre les lectures avec les écritures. Les anciennes lignes restent compatibles.
+- Métadonnées SOP ajoutées à droite, sans déplacement : H:I de `Pesees`, J:K de `Sante_Mortalite` = `sopLabel`, `sopId`. Étendre les lectures avec les écritures. Les anciens soins sans association explicite restent dans l'historique mais ne valident pas une étape ; les anciennes pesées non liées sont attribuées aux échéances dues.
 - Un `sopId` explicite ne doit jamais retomber sur le matching par date d'une autre étape. Filtrer cycle et reset avant matching ; ne compter que les bêtes actives, pas une seule bête pour tout le troupeau.
+- Les recommandations commerciales utilisent uniquement des relevés confirmés, datés et non futurs, comparés au même foirail et pour le même type de prix ; elles ne déduisent ni bénéfice ni décision de vente. La fiche commerciale reprend les projections KPI et indique les données manquantes.
 - La déduplication de l'historique inclut l'étape SOP. Conserver les actes SOP au-delà des 100 dernières activités afin de ne pas perdre les étapes anciennes du cycle.
 - `_sopInlineSave()` confirme le soin auprès du classeur Fondateur avant de valider l'étape. Respecter les écritures en attente et ne pas afficher un faux succès.
 - `buildHistoryFromSheets()` doit rester autonome : un helper local à `loadLiveData()` n'est pas accessible depuis cette fonction.
@@ -311,7 +312,7 @@ Le Guide est affiché uniquement pour le Gérant. Dans Livrables, Trésorerie et
 
 | Variable | Mutée par | Impact si corrompue |
 |---|---|---|
-| `MOCK.gmq` | `loadPesees()`, `loadLiveData()` Vague 1 | Dashboard KPI, sidebar, PDF, IA, alertes, simulateur — **source canonique, ne jamais recalculer inline dans les vues** |
+| `MOCK.gmq` | `loadPesees()`, `loadLiveData()` Vague 1 | Dashboard KPI, sidebar, PDF, alertes, simulateur — **source canonique, ne jamais recalculer inline dans les vues** |
 | `MOCK.betes` | `loadLiveData()` Vague 1+2, `buildHistoryFromSheets()` | Dashboard, Go/No-Go, PDF, simulateur — seedé depuis `CYCLE.nbBetes` au démarrage |
 | `MOCK.stock` | `calcStockLocal()`, `loadLiveData()` | Dashboard, sidebar, alertes — recalculé depuis `STOCK_MVTS` |
 | `MOCK.treso` | `loadLiveData()` Vague 1, `_submitActual` | PDF, simulateur, Go/No-Go |
@@ -321,11 +322,17 @@ Le Guide est affiché uniquement pour le Gérant. Dans Livrables, Trésorerie et
 | `LIVE.pesees` | `loadPesees()` | GMQ live dashboard, section Bêtes, SOP véto pesée |
 | `LIVE.deceased` | `loadLiveData()` Vague 1, `saveCycle()` | `beteSelect()`, `beteDropdown()`, `loadPesees()` |
 | `LIVE.sold` | `loadLiveData()` Vague 1 (Ventes_Betes) | `beteSelect()`, `beteDropdown()`, `MOCK.betes` — persisté localStorage `boanr_sold` |
-| `LIVE.ventes` | `loadLiveData()` Vague 1 (Ventes_Betes) | `viewLiv sub=ventes`, trésorerie, IA — **non persisté**, reconstruit depuis Sheets à chaque reload |
+| `LIVE.ventes` | `loadLiveData()` Vague 1 (Ventes_Betes) | `viewLiv sub=ventes`, trésorerie — **non persisté**, reconstruit depuis Sheets à chaque reload |
 | `LIVE._histCycles` | `viewLiv sub=cycles`, `saveCycle()` | Accordéon cycles — `null`=non chargé, `'loading'`=en cours, `[]`=vide, `[...]`=données |
 | `S._clotureData` | `pageClotureCycle()` oninput, `confirmResetWithPwd()` | Données manuelles de clôture (recetteVente, BCS, etc.) — effacé par `saveCycle()` et bouton Annuler |
 | `S._cycleExpanded` | `viewLiv sub=cycles` onclick | État accordéon `{idx: bool}` — reset sur Rafraîchir |
 | `S._clotureOpen` | `confirmResetWithPwd()`, `_ouvrirModalInit()` | Contrôle affichage `pageClotureCycle` via `r()` |
+
+### Assistant IA
+
+L’assistant Fondateur envoie la question et un résumé des indicateurs disponibles du cycle à Claude via `/api/ai`. L’interface avertit de cet envoi et invite à éviter les informations sensibles. Le résumé ne contient ni identifiants individuels ni historique sanitaire détaillé.
+
+Le troupeau, les pesées, le stock et le suivi SOP ne sont utilisés que si la source du cycle est actualisée (`LIVE.source === 'live'`). Les prix doivent être confirmés et datés ; les flux financiers proviennent du journal et des ventes confirmées. La couverture du stock et les poids projetés restent des estimations. Les flux ventes moins dépenses ne constituent ni une marge ni la trésorerie totale. Le suivi SOP est administratif et ne remplace pas l’avis d’un vétérinaire. Si une source est indisponible, elle est indiquée comme telle sans utiliser les valeurs de démonstration.
 
 ### Fonctions à fort impact — modifier avec précaution
 
@@ -666,7 +673,7 @@ var CYCLE = lsGet('cycle') || {
 
 | Clé | Type | Rôle |
 |---|---|---|
-| `S._sopCtx` | `{label, j}` ou `null` | Contexte pesée SOP — bannière dans le form pesée, nettoyé après submit |
+| `S._sopCtx` | `{label, sopId, j}` ou `null` | Contexte pesée SOP — bannière dans le form pesée, nettoyé après submit |
 | `S._sopInlineIdx` | `number` ou `null` | Index acte SOP en cours de saisie inline (onglet Protocole) |
 | `S._sopInlineData` | `{id, res}` | Données du mini-form inline (bête + résultat) |
 ```
@@ -773,22 +780,7 @@ Stocké dans `S._clotureData` via `oninput`. Boutons : Annuler (`S._clotureData=
 
 ### _sopEntryAfterReset(h) *(commit ff578e2)*
 
-Filtre les entrées d'historique antérieures au dernier reset SOP :
-```javascript
-function _sopEntryAfterReset(h) {
-  if (!CYCLE._sopResetAt || !h.date) return true;  // pas de reset = tout passe
-  var _p = h.date.split('/');  // DD/MM/YYYY
-  if (_p.length !== 3) return true;
-  var _hd = new Date(_p[2], _p[1]-1, _p[0]);
-  var _rd = parseISO(CYCLE._sopResetAt);
-  return _rd ? (_hd >= _rd) : true;  // ne garde que les entrées >= date du reset
-}
-```
-
-**Appliqué dans 3 endroits :**
-1. `viewSaisie/protocole` — `_pdCards` boucle sur `HISTORY` (affichage calendrier)
-2. `_syncSopProtocol()` — boucle interne `HISTORY.forEach` (écriture Sheets)
-3. Calendrier SOP — `HISTORY.some` (calcul statut ✅/⚠️/🔔/📅)
+Filtre les actes antérieurs au reset en normalisant les dates françaises et ISO. Les vues et la projection partagent `_sopDoneBeteIds()` : les soins nécessitent un identifiant ou libellé SOP explicite ; les pesées utilisent `protocolWeighingState()`. Les saisies en attente ne confirment pas un acte. Les données ne conservant que la date, une entrée du jour du reset peut rester comptée : une vérification manuelle est nécessaire.
 
 **`CYCLE._sopResetAt`** — clé ISO `YYYY-MM-DD` du dernier reset. Persisté via `lsSet('cycle', CYCLE)` + `_syncConfigApp()`. Null par défaut.
 
@@ -817,11 +809,11 @@ AC=JSON           configuration CYCLE complète + snapshot de clôture
 - Backup localStorage : `_cycleToArchive` — retry au prochain `loadLiveData()` si réseau ko; la clôture attend l’archive confirmée avant de remplacer le cycle.
 
 
-### _sopValider(idx) — déclenchement acte SOP
+### _sopValider(idx, expectedId) — déclenchement acte SOP
 Appelée depuis les boutons ✅ / ⚠️ de l'onglet Protocole :
-- **Pesée** → `S._sopCtx = {label, j}` + `S.sub = 'pesee'` (bannière affichée dans le formulaire de pesée)
-- **Santé** → `S._sopInlineIdx = idx` + `S._sopInlineData = {id:'', res:'Guéri'}` (mini-form inline dans la carte)
-- Guard : acte bloqué si >21 jours après la date planifiée
+- **Pesée** → `S._sopCtx = {label, sopId, j}` + `S.sub = 'pesee'`.
+- **Santé** → formulaire par bête avec résultat facultatif, sans traitement ni guérison inventés.
+- L'identifiant protège contre une liste modifiée ; la saisie est possible au plus tôt sept jours avant l'échéance, sans blocage en retard. Cela ne constitue pas un avis médical.
 
 ### _sopInlineSave(idx, tous) *(refonte complète — commits 32c081e + 61fc2c0)*
 
@@ -832,25 +824,7 @@ Valide le formulaire inline d'un acte Santé SOP avec suivi **par bête** :
 | `tous=true` | Bouton "🐄 Toutes les bêtes restantes" | Crée une entrée par bête restante — ferme le form |
 | `tous=false` | Bouton "✅ 1 bête" | Crée une entrée pour la bête sélectionnée — form reste ouvert si d'autres restent |
 
-**Champ `sopLabel`** (commit 61fc2c0) : chaque entrée créée par `_sopInlineSave` porte `sopLabel: evt.label`. La détection `_fait` l'utilise pour isoler les étapes de même type proches dans le temps :
-```javascript
-// Avant fix : Vitamine AD3E (J+1) et Déparasitage (J+7) — écart 6j < fenêtre ±7j
-//   => une validation en déclenchait une autre
-// Après fix : si h.sopLabel existe && h.sopLabel !== evt.label => ignoré
-if(h.sopLabel !== undefined && h.sopLabel !== null && h.sopLabel !== evt.label) return;
-// Entrées manuelles santé (sans sopLabel) : comportement inchangé (date-based)
-```
-
-**Format de l'entrée** :
-```javascript
-{ type:'sante', date:td, id:bid, sopLabel:evt.label, sym:evt.label,
-  tra:evt.note||'Acte SOP vét.', cout:'', res:d.res||'Guéri', dec:'', bcs:'', muq:'' }
-```
-
-- Pousse dans `HISTORY` + `lsSet('history', HISTORY)`
-- Écrit dans `Sante_Mortalite!A:I` via `appendRow` pour les SIDs disponibles et autorisés au rôle
-- Met à jour `CYCLE._lastSanteDate`
-- Ne redirige pas — reste sur l'onglet Protocole
+Les lignes portent `sopLabel` et `sopId` dans `Sante_Mortalite!A:K`. Une saisie collective écrit séquentiellement une ligne par bête : chaque confirmation Fondateur est conservée, une panne ultérieure signale le nombre confirmé et les copies miroir en attente. Les anciennes lignes collectives `__tous__` restent prises en charge, mais ne permettent pas de reconstituer précisément la composition historique du troupeau.
 
 ### _pdDone / _pdPartial — compteurs SOP (refonte 32c081e)
 ```javascript
@@ -859,7 +833,7 @@ if(h.sopLabel !== undefined && h.sopLabel !== null && h.sopLabel !== evt.label) 
 // Affiché : "✅ X · 🔄 Y / total" dans l'en-tête
 //
 // _fait = TOUTES les bêtes actives traitées (plus 1 bête != tout le troupeau)
-// La liste _sopBeteIds est calculée une fois avant la map (même logique que beteDropdown)
+// Le troupeau identifié exclut ventes, décès et décès en attente.
 ```
 
 ### viewGuide() *(commit 14468d4)*
@@ -1323,18 +1297,11 @@ renderTab(tab)
 ## 15. SOP Véto — détails d'implémentation (commit 8599ed6)
 
 ### Flux complet d'un acte Santé
-1. Bouton ✅ ou ⚠️ dans la carte de la timeline → `_sopValider(idx)`
-2. Sante → `S._sopInlineIdx = idx`, `S._sopInlineData = {id:'', res:'Guéri'}` → `r()`
-3. Le re-render affiche un mini-form inline dans la carte (beteDropdown + select résultat)
-4. Clic "Valider" → `_sopInlineSave(idx)` :
-   - Pousse dans `HISTORY` (format sante)
-   - Appelle `appendRow` sur `Sante_Mortalite!A:I` pour chaque SID disponible
-   - Remet `S._sopInlineIdx = null`, `S._sopInlineData = {}`
-   - Reste sur l'onglet Protocole — pas de navigation
+Voir `_sopValider` et `_sopInlineSave` ci-dessus. Le calendrier standard et ses dates sont indicatifs et doivent être validés par un vétérinaire.
 
 ### Flux complet d'une Pesée SOP
 1. Bouton ✅ ou ⚠️ → `_sopValider(idx)` (type=pesee)
-2. `S._sopCtx = {label, j}`, `S.sub = 'pesee'` → `r()`
+2. `S._sopCtx = {label, sopId, j}`, `S.sub = 'pesee'` → `r()`
 3. Le form pesée affiche une bannière verte "📋 Pesée SOP J+X — [label]"
 4. L'utilisateur remplit et soumet → `doSubmit('pesee')`
 5. Après succès : `S._sopCtx = null` (nettoyé dans `_submitActual`)
@@ -1342,6 +1309,5 @@ renderTab(tab)
 ### Seuils de délai (SOP)
 | Délai | Comportement |
 |---|---|
-| `_daysTo >= -7` (dans les 7j de chaque côté) | Bouton vert ✅ — compte dans `_pdDone` |
-| `-21 <= _daysTo < -7` (8 à 21j en retard) | Bouton orange ⚠️ avec `confirm()` — count dans `_pdLate` |
-| `_daysTo < -21` (>21j de retard) | 🔒 Bloqué — acte non réalisable via l'app |
+| Plus de 7 jours avant l'échéance | Saisie anticipée bloquée |
+| Dans les 7 jours avant l'échéance ou après | Saisie disponible ; un acte lié confirmé reste compté même en retard |

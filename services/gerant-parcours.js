@@ -225,7 +225,7 @@
     return {due:due,total:animalIds.length};
   }
 
-  function protocolWeighingDue(day, startDay, animalIds, protocol, readings, resetDay) {
+  function protocolWeighingState(day, startDay, animalIds, protocol, readings, resetDay) {
     var current=parseDay(day).getTime(), start=parseDay(startDay).getTime();
     if (current<start || !Array.isArray(animalIds) || !Array.isArray(protocol) || !Array.isArray(readings)
       || animalIds.some(function(id,index){return typeof id!=='string' || !id.trim() || animalIds.indexOf(id)!==index;}))
@@ -238,13 +238,14 @@
       if (!event.id || !event.label || !isFinite(offset) || offset<1 || Math.floor(offset)!==offset)
         throw new RangeError('Étape de pesée invalide');
       var due=start+offset*86400000;
-      if (due>current) return;
       var group=groups.filter(function(item){return item.due===due;})[0];
       if (!group) {group={due:due,events:[]};groups.push(group);}
       group.events.push(event);
     });
     groups.sort(function(a,b){return a.due-b.due;});
-    return animalIds.filter(function(animalId) {
+    var completed=Object.create(null), dueAnimals=[];
+    protocol.forEach(function(event){if(event&&event.type==='pesee') completed[event.id]=[];});
+    animalIds.forEach(function(animalId) {
       var available=readings.filter(function(reading) {
         var weight=reading && Number(String(reading.poids).replace(',','.'));
         return reading && reading.id===animalId && (!reading.cycleStart || reading.cycleStart===startDay)
@@ -257,22 +258,29 @@
         } catch (error) { return null; }
       }).filter(function(reading){return reading && reading.date>=earliest && reading.date<=current;})
         .sort(function(a,b){return a.date-b.date;});
-      var missing=groups.some(function(group) {
+      var missing=false;
+      groups.forEach(function(group) {
         var missingEvents=group.events.filter(function(event) {
-          return !available.some(function(reading) {
+          var linked=available.some(function(reading) {
             return reading.id?reading.id===event.id:!!reading.label && reading.label===event.label;
           });
+          if(linked) completed[event.id].push(animalId);
+          return !linked;
         });
-        if (!missingEvents.length) return false;
+        if (!missingEvents.length||group.due>current) return;
         var generic=available.filter(function(reading) {
           return !reading.used && !reading.id && !reading.label && reading.date>=Math.max(group.due,earliest);
         })[0];
-        if (!generic) return true;
+        if (!generic) {missing=true; return;}
         generic.used=true;
-        return false;
+        missingEvents.forEach(function(event){completed[event.id].push(animalId);});
       });
-      return missing && !available.some(function(reading){return reading.date===current;});
+      if(missing && !available.some(function(reading){return reading.date===current;})) dueAnimals.push(animalId);
     });
+    return {completed:completed,due:dueAnimals};
+  }
+  function protocolWeighingDue(day, startDay, animalIds, protocol, readings, resetDay) {
+    return protocolWeighingState(day,startDay,animalIds,protocol,readings,resetDay).due;
   }
 
   function protocolTasks(day, startDay, animalIds, protocol, records, resetDay) {
@@ -953,6 +961,7 @@
     sopDue: sopDue,
     sopStatus: sopStatus,
     protocolWeighingDue: protocolWeighingDue,
+    protocolWeighingState: protocolWeighingState,
     cycleWeekNumber: cycleWeekNumber,
     previousDraftDay: previousDraftDay,
     questionsForDay: questionsForDay,
