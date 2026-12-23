@@ -872,6 +872,7 @@ body.light .simu-wrap [style*="color:#eee"]{color:#1a2e1a !important}
 .calendar-toolbar button,.calendar-editor-actions button,.calendar-scope button{width:auto;min-height:36px;padding:7px 12px;border-radius:8px;font-size:13px;font-weight:600;box-shadow:none}
 .calendar-toolbar button::before,.calendar-editor-actions button::before,.calendar-scope button::before{display:none}
 .calendar-toolbar>.btn-pri{justify-self:start;white-space:nowrap}
+.calendar-create-short{display:none}
 .calendar-view-on{background:#2d6a2d!important;color:#fff!important;border-color:#3d7a3d!important}
 .calendar-filters{min-width:0;justify-content:flex-end;gap:10px}
 .calendar-category-filter{display:flex;align-items:center;gap:7px;font-size:12px;color:#a8cba8;white-space:nowrap}
@@ -898,7 +899,8 @@ body.light .simu-wrap [style*="color:#eee"]{color:#1a2e1a !important}
 .calendar-time-grid{grid-template-columns:52px repeat(var(--day-count),minmax(96px,1fr));min-width:620px}
 .calendar-hours{padding-top:0}
 .calendar-hour-label{height:48px;padding:2px 5px 0 0;color:#88aa88;font-size:11px;text-align:right}
-.calendar-time-column{position:relative;height:720px;border-right:1px solid #2a4a2a;background:repeating-linear-gradient(transparent 0 47px,#2a4a2a 47px 48px)}
+.calendar-time-column{position:relative;height:864px;border-right:1px solid #2a4a2a;background:repeating-linear-gradient(transparent 0 47px,#2a4a2a 47px 48px)}
+.calendar-hour-end{height:auto;transform:translateY(-50%)}
 .calendar-event-positioned{position:absolute;z-index:1;left:0;width:100%;margin:0;white-space:normal;overflow:hidden}
 .calendar-loading{padding:18px;text-align:center;color:#a8cba8}
 .calendar-editor{max-width:720px;margin:16px auto;padding:18px}
@@ -987,6 +989,7 @@ body.light .calendar-rsvp{background:#f0f8f0;border-color:#bdd5bf}
 body.light .calendar-rsvp-button{background:#fff!important;color:#446044!important;border-color:#bdcebd!important}
 @media(max-width:1100px){.calendar-toolbar{grid-template-columns:1fr;gap:12px}.calendar-filters{justify-content:space-between}}
 @media(max-width:760px){.calendar-full{padding:12px 12px 24px}.calendar-toolbar{gap:10px}.calendar-toolbar>.btn-pri{justify-self:start}.calendar-navigation h1{font-size:17px}.calendar-filters{display:grid;grid-template-columns:1fr;gap:9px}.calendar-category-filter{justify-content:space-between}.calendar-category-filter select{flex:1;max-width:none}.calendar-views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;flex-wrap:initial}.calendar-views button{min-height:36px}.calendar-form-row{grid-template-columns:1fr}.calendar-scope{align-items:stretch}.calendar-scope button{min-height:40px}.calendar-editor-backdrop{align-items:flex-end;padding:0}.calendar-editor-backdrop .calendar-editor{width:100%;max-height:92vh;max-height:92dvh;padding:16px 14px calc(18px + env(safe-area-inset-bottom));border-radius:16px 16px 0 0;animation:calendarSheetIn .24s cubic-bezier(.2,.8,.3,1)}}
+@media(max-width:760px){.calendar-toolbar{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title title" "navigation create" "filters filters";gap:8px}.calendar-toolbar>.btn-pri{grid-area:create;justify-self:end;min-height:44px;padding:7px 6px;font-size:12px;white-space:nowrap;line-height:1.2}.calendar-create-long{display:none}.calendar-create-short{display:inline}.calendar-navigation{display:contents}.calendar-navigation h1{grid-area:title}.calendar-navigation-controls{grid-area:navigation;justify-content:flex-start;gap:4px}.calendar-navigation-controls button{flex:none;min-width:44px;min-height:44px;padding:7px 4px;font-size:12px;white-space:nowrap}.calendar-filters{grid-area:filters}.calendar-views button,.calendar-category-filter select{min-height:44px}}
 @media(max-width:760px){
   .calendar-month-grid{grid-template-columns:repeat(7,minmax(0,1fr));min-width:0}
   .calendar-month-grid .calendar-heading{min-height:32px;padding:8px 0;font-size:10px;letter-spacing:0}
@@ -1324,6 +1327,46 @@ body.light .no-open-incidents{color:#286b36}
 body.light .workspace-page .sop-add{color:#365d3c}
 body.light .simu-wrap button.sim-mode-btn[aria-pressed="true"]{background:#2d6a2d !important;color:#fff !important;border-color:#2d6a2d !important}
 body.light .confirm-inner .confirm-primary{color:#fff}
+.calendar-reminder-count{display:inline-flex;align-items:center;justify-content:center;min-width:14px;height:14px;margin-left:4px;padding:0 3px;border-radius:7px;background:#d5b57d;color:#203522;font-size:9px;font-weight:700;line-height:1}
+.calendar-reminder-count[hidden]{display:none}
+.calendar-reminder-host{position:sticky;z-index:8;top:var(--reminder-top,110px);width:min(300px,calc(100% - 32px));margin:8px 16px 0 auto;pointer-events:none}
+.calendar-reminder-host:empty{display:none}
+.calendar-reminder{display:flex;align-items:center;gap:6px;padding:7px 8px 7px 11px;border:1px solid #496b4d;border-radius:12px;background:#193523;box-shadow:0 8px 20px rgba(0,0,0,.22);pointer-events:auto;animation:calendar-reminder-in .25s ease-out}
+.calendar-reminder-open{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 6px;flex:1;min-width:0;padding:1px 0 2px;background:none;border:0;color:#eef6eb;text-align:left;box-shadow:none}
+.calendar-reminder-open strong{grid-column:1/-1;grid-row:2;font-size:12px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calendar-reminder-kicker{grid-column:1;grid-row:1;color:#d5b57d;font-size:10px;font-weight:700;line-height:1.35;text-transform:uppercase;letter-spacing:.04em}
+.calendar-reminder-detail{grid-column:2;grid-row:1;color:#bfd2bd;font-size:10px;line-height:1.35;white-space:nowrap}
+.calendar-reminder-close{width:28px;min-width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:#bfd2bd;font-size:19px;line-height:1;box-shadow:none}
+.calendar-reminder .calendar-reminder-open:hover,.calendar-reminder .calendar-reminder-close:hover{background:transparent;box-shadow:none;transform:none}
+.calendar-reminder-open:focus-visible,.calendar-reminder-close:focus-visible{outline:2px solid #d5b57d;outline-offset:3px}
+body.light .calendar-reminder{background:#edf5e9;border-color:#aec6a8;box-shadow:0 12px 35px rgba(36,67,40,.18)}
+body.light .calendar-reminder-open{color:#203b29}
+body.light .calendar-reminder .calendar-reminder-open,body.light .calendar-reminder .calendar-reminder-close{background:transparent}
+body.light .calendar-reminder-kicker{color:#665b32}
+body.light .calendar-reminder-detail,body.light .calendar-reminder-close{color:#48644c}
+@keyframes calendar-reminder-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.calendar-reminder{animation:none}.calendar-reminder-open,.calendar-reminder-close{transition:none}}
+.lbg{background:radial-gradient(ellipse at 50% 0,rgba(46,102,57,.22),transparent 58%),#0f1a0f;padding:24px 16px}
+.lcard{max-width:390px;padding:30px 28px;border-color:#38543b;border-radius:20px;background:linear-gradient(155deg,#1d3421,#152719);box-shadow:0 18px 45px rgba(0,0,0,.25)}
+.login-brand{display:flex;align-items:center;gap:12px;margin-bottom:26px}
+.login-mark{display:grid;place-items:center;flex:none;width:48px;height:48px;border:1px solid #548459;border-radius:14px;background:#2d6a2d;color:#fff;font-size:23px;font-weight:800}
+.login-brand strong{display:block;color:#f2f7ef;font-size:20px;letter-spacing:.05em}
+.login-brand span{display:block;margin-top:3px;color:#a6c1a6;font-size:11px}
+.login-title{margin-bottom:5px;color:#eef6eb;font-size:21px}
+.login-intro{margin-bottom:22px;color:#a6c1a6;font-size:13px;line-height:1.5}
+.lcard .fg{margin-bottom:15px}
+.lcard .fg label{display:block;margin-bottom:7px;color:#c3d6c1;font-size:12px;font-weight:600}
+.lcard input{min-height:46px;background:#101e13;border-color:#405b43}
+.login-submit{margin-top:5px}
+.login-footer{margin-top:20px;padding-top:16px;border-top:1px solid #38543b;color:#9bb39b;text-align:center;font-size:11px;line-height:1.6}
+body.light .lbg{background:radial-gradient(ellipse at 50% 0,rgba(90,145,90,.16),transparent 58%),#f0f5f0}
+body.light .lcard{background:linear-gradient(155deg,#fff,#edf5ed);border-color:#c8dcc8;box-shadow:0 18px 45px rgba(36,67,40,.12)}
+body.light .login-brand strong,body.light .login-title{color:#203b29}
+body.light .login-brand span,body.light .login-intro,body.light .login-footer{color:#506d54}
+body.light .lcard .fg label{color:#36533b}
+body.light .lcard input{background:#fff;border-color:#bfd2bd;color:#203b29}
+body.light .login-footer{border-color:#d4e4d3}
+@media(max-width:420px){.lcard{padding:25px 20px}.login-brand{margin-bottom:22px}}
 @media(max-width:420px){.cycle-dialog .modal-head,.cycle-dialog .modal-body{padding:16px}.cycle-dialog .modal-foot{padding:12px 16px}.cycle-animal-row{flex-wrap:wrap}.password-actions{flex-direction:column}.cnt .manager-flow-card{padding:17px}}
 </style>
 </head>
@@ -1353,6 +1396,7 @@ window.addEventListener('error', function(event) {
 <script src="services/treasury-ledger.js"></script>
 <script src="services/sop-protocol.js"></script>
 <script src="services/calendrier.js"></script>
+<script src="services/calendar-reminders.js"></script>
 <script>
 // SA credentials — supprimés du code, gérés par Vercel Environment Variables
 // Les jetons Google restent côté serveur; le client utilise uniquement le proxy /api/sheets.
@@ -2129,6 +2173,9 @@ function _dashboardStockSummary(status) {
     };
   });
 }
+function _dashboardStockCoverage(item) {
+  return !item.inPlan?'Hors ration':item.days===null?'Indisponible':item.days>=365?'≥ 365 j':item.days+' j';
+}
 var _stockPageType='';
 function _stockPageSync(list) {
   if (!list.isConnected || !list.clientWidth || !list.children.length) return;
@@ -2165,7 +2212,7 @@ function _dashboardStockPanel(status) {
   if(selected<0) selected=0;
   var cards=rows.map(function(item,index){
     totals.remaining+=item.remaining; totals.consumed+=item.consumed; totals.perDay+=item.perDay; totals.added+=item.added;
-    var coverage=!item.inPlan?'Hors ration':item.days===null?'Indisponible':item.days>=365?'≥ 365 j':item.days+' j';
+    var coverage=_dashboardStockCoverage(item);
     var coverageClass=!item.inPlan||item.days===null?'is-muted':item.days<14?'is-critical':item.days<28?'is-warning':'';
     var reference=item.inventoryDate?kgLabel(item.inventoryKg)+' kg · '+isoToFr(item.inventoryDate)
       :item.reference==='Stock initial'?kgLabel(item.inventoryKg)+' kg':'—';
@@ -3857,6 +3904,7 @@ function _renderNow() {
   var _atag = _ae ? _ae.tagName : '';
   var _calendarMount = S.page === 'app' && S.tab === 'calendrier'
     ? document.getElementById('calendar-content') : null;
+  var _reminderMount = document.getElementById('calendar-reminder-host');
   var _calendarFocus = _calendarMount && _ae && _calendarMount.contains(_ae);
   var _asel0 = null, _asel1 = null;
   if ((_aid || _calendarFocus) && _ae.selectionStart !== undefined) {
@@ -3902,12 +3950,17 @@ function _renderNow() {
     }
   }
   el.innerHTML = html;
+  var _newReminderMount = document.getElementById('calendar-reminder-host');
+  if (_reminderMount && _newReminderMount && _reminderMount !== _newReminderMount && _newReminderMount.parentNode) {
+    _newReminderMount.parentNode.replaceChild(_reminderMount, _newReminderMount);
+  }
   _stockPageRestore();
   if (_calendarMount) {
     var _newCalendarMount = document.getElementById('calendar-content');
     if (_newCalendarMount) _newCalendarMount.parentNode.replaceChild(_calendarMount, _newCalendarMount);
     else _calendarFocus = false;
   }
+  if (typeof window !== 'undefined' && window.BoanReminders) window.BoanReminders.sync();
   // Restaurer le focus après le rendu.
   if (_calendarFocus || (_aid && (_atag === 'INPUT' || _atag === 'TEXTAREA'))) {
     var _re = _calendarFocus ? _ae : document.getElementById(_aid);
@@ -4084,10 +4137,10 @@ function doLogin() {
     } else {
       SID[role] = data.sid; // rétrocompatibilité
     }
-    S.tab = USERS[role].tabs[0];
+    S.tab = USERS[role].tabs.indexOf('calendrier') >= 0 ? 'calendrier' : USERS[role].tabs[0];
     S.sub = _defaultSubForTab(S.tab);
     var _nav = _restoreNavState(role);
-    if (_nav) {
+    if (_nav && USERS[role].tabs.indexOf('calendrier') < 0) {
       S.tab = _nav.tab;
       S.sub = _normalizeSubForTab(S.tab, _nav.sub, role);
     } else {
@@ -4103,6 +4156,7 @@ function doLogin() {
     });
     setTimeout(rebuildAlimList, 50);
     r();
+    if (window.BoanReminders) window.BoanReminders.start();
     if (S.tab === 'calendrier' && window.BoanCalendar) setTimeout(function() { BoanCalendar.enter(); }, 0);
   })
   .catch(function(e){
@@ -11008,206 +11062,175 @@ function pagePwdManager() {
 }
 
 // ── Export PDF KPI Dashboard ──
-function exportKpiPDF(){
+function exportKpiPDF(options){
   if(typeof jsPDF === 'undefined' && typeof window.jspdf === 'undefined'){
     S.msg='err:jsPDF non chargé'; r(); return;
   }
-  var doc = new (window.jspdf ? window.jspdf.jsPDF : jsPDF)({orientation:'portrait',unit:'mm',format:'a4'});
-  doc.setFont(undefined,'normal');  // Force UTF-8 support
-  // Fonction pour normaliser les accents en latin-9 compatible jsPDF
-  var normalize = function(str) {
-    if (!str) return str;
-    return String(str)
-      .replace(/é/g, 'e').replace(/è/g, 'e').replace(/ê/g, 'e').replace(/ë/g, 'e')
-      .replace(/à/g, 'a').replace(/â/g, 'a').replace(/ä/g, 'a')
-      .replace(/ù/g, 'u').replace(/û/g, 'u').replace(/ü/g, 'u')
-      .replace(/ô/g, 'o').replace(/ö/g, 'o')
-      .replace(/î/g, 'i').replace(/ï/g, 'i')
-      .replace(/ç/g, 'c')
-      .replace(/œ/g, 'oe').replace(/æ/g, 'ae');
-  };
-  doc.setFont(undefined,'normal');  // Force UTF-8 support
-  var today = (function(){var n=_nowDakar();var mFR=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];return (n.day<10?'0':'')+n.day+' '+mFR[n.month-1]+' '+n.year;})();
-  var sem = calcSemaine();
-  var totalSemCycle = Math.round((CYCLE.dureeMois||8)*4.33);
-  var pct = Math.round((sem/totalSemCycle)*100);
-  var gmqL = MOCK.gmq; // valeur canonique (loadPesees filtre gmq>0)
+  try {
+    var doc = new (window.jspdf ? window.jspdf.jsPDF : jsPDF)({orientation:'portrait',unit:'mm',format:'a4'});
+    var day=todayISO(), sem=CYCLE.dateDebut?calcSemaine():null;
+    var totalSem=sem===null?null:Math.round((CYCLE.dureeMois||8)*4.33);
+    var gmq=_dashboardGmqStatus(), stockKnown=_hasStockData();
+    var stockStatus=_feedStockStatus(_feedStockSource(),_feedActiveHeads());
+    var stockRows=_dashboardStockSummary(stockStatus);
+    var finance=CYCLE.dateDebut?_treasuryCycleSnapshot():{error:'Cycle non démarré'};
+    var y=44;
 
-  // ── En-tête ──
-  doc.setFillColor(15,26,15);
-  doc.rect(0,0,210,34,'F');
-  doc.setTextColor(200,160,106);
-  doc.setFontSize(18);
-  doc.setFont(undefined,'bold');
-  doc.text(normalize('BOANR — Rapport KPI'), 14, 14);
-  doc.setFontSize(9);
-  doc.setFont(undefined,'normal');
-  doc.setTextColor(136,170,136);
-  doc.text(normalize('Elevage bovin engraissement — Thies/Thienaba, Senegal'), 14, 22);
-  doc.text(normalize('Edite le ')+normalize(today), 14, 28);
-  doc.text(normalize('Semaine ')+sem+normalize(' / '+totalSemCycle+'  (')+pct+normalize('% du cycle)'), 130, 28);
-
-  // ── Bloc infos cycle ──
-  doc.setTextColor(30,30,30);
-  doc.setFontSize(11);
-  doc.setFont(undefined,'bold');
-  doc.text(normalize('Informations du cycle'), 14, 46);
-  doc.setFont(undefined,'normal');
-  doc.setFontSize(10);
-  var infos = [
-    [normalize('Debut du cycle'), CYCLE.dateDebut ? isoToFr(CYCLE.dateDebut) : '—'],
-    [normalize('Nombre de betes'), (CYCLE.nbBetes||4)+' tetes'],
-    ['Race', CYCLE.race||'Djakore'],
-    [normalize('Foirail'), CYCLE.foirail||'Thies'],
-    [normalize('Ration / j'), _feedPlanForDate(todayISO()).totalPerHead+' kg/bete — '+_feedPlanSummary(todayISO())],
-    [normalize('Capital investi'), fmt(CYCLE.capital||1450000)+' FCFA'],
-    [normalize('Objectif prix'), fmt(CYCLE.objectifPrix||2000)+' FCFA/kg'],
-    [normalize('Veterinaire'), CYCLE.veterinaire||'—'],
-  ];
-  var y = 54;
-  infos.forEach(function(r,i){
-    if(i%2===0){ doc.setFillColor(245,250,245); doc.rect(14,y-4,182,7,'F'); }
-    doc.setTextColor(100,100,100);
-    doc.text(r[0], 16, y);
-    doc.setTextColor(30,30,30);
-    doc.setFont(undefined,'bold');
-    doc.text(r[1], 120, y);
-    doc.setFont(undefined,'normal');
-    y += 8;
-  });
-
-  // ── KPIs ──
-  y += 4;
-  doc.setFillColor(15,26,15);
-  doc.rect(14,y,182,8,'F');
-  doc.setTextColor(200,160,106);
-  doc.setFontSize(11);
-  doc.setFont(undefined,'bold');
-  doc.text(normalize('KPIs Principaux'), 16, y+5.5);
-  y += 12;
-
-  var kpis = [
-    [normalize('Betes actives'), MOCK.betes+' / '+(CYCLE.nbBetes||4)+((LIVE.sold||[]).length>0?' ('+LIVE.sold.length+' vendue'+(LIVE.sold.length>1?'s':'')+')'  :''), MOCK.betes>=(CYCLE.nbBetes||4)-(LIVE.sold||[]).length],
-    [normalize(_gmqLabel()), gmqL+' kg/j', gmqL>=(CYCLE.gmqCible||1)],
-    [normalize('Stock aliments'), _hasStockData()?calcStockLocal()+' semaines':'Inconnu', _hasStockData()&&calcStockLocal()>=4],
-    [normalize('Tresorerie'), Math.round(MOCK.treso/1000)+'k FCFA', MOCK.treso>=_treasuryFloor()],
-    [normalize('Avancement cycle'), pct+'% (Sem. '+sem+'/'+totalSemCycle+')', pct>=0],
-  ];
-  kpis.forEach(function(k,i){
-    if(i%2===0){ doc.setFillColor(245,250,245); doc.rect(14,y-4,182,7,'F'); }
-    doc.setTextColor(80,80,80);
-    doc.setFont(undefined,'normal');
-    doc.text(k[0], 16, y);
-    doc.setTextColor(k[2] ? 34 : 180, k[2] ? 120 : 50, k[2] ? 34 : 50);
-    doc.setFont(undefined,'bold');
-    doc.text(k[1], 120, y);
-    doc.setFont(undefined,'normal');
-    doc.text(normalize(k[2] ? 'OK' : 'Attention'), 180, y);
-    y += 8;
-  });
-
-  // ── Synthèse stock issue du même modèle que le Dashboard ──
-  y += 8;
-  // Nouvelle page si nécessaire
-  if(y > 250) { doc.addPage(); y = 20; }
-
-  doc.setFillColor(15,26,15);
-  doc.rect(14,y,182,8,'F');
-  doc.setTextColor(200,160,106);
-  doc.setFontSize(11);
-  doc.setFont(undefined,'bold');
-  doc.text(normalize('Synthese Stock du Cycle'), 16, y+5.5);
-  y += 12;
-
-  var pdfStockStatus=_feedStockStatus(_feedStockSource(),_feedActiveHeads());
-  var pdfStockRows=_dashboardStockSummary(pdfStockStatus);
-  if(!_hasStockData()||!pdfStockRows.length){
-    doc.setTextColor(130,130,130);
-    doc.setFont(undefined,'normal');
-    doc.setFontSize(10);
-    doc.text(normalize('Aucun stock initial ou mouvement enregistre ce cycle.'), 16, y);
-    y += 10;
-  } else {
-    var stockColumns=[
-      {label:'Aliment',x:16,align:'left'},
-      {label:'Restant',x:58,align:'right'},
-      {label:'Couv.',x:83,align:'right'},
-      {label:'Consomme',x:109,align:'right'},
-      {label:'Prevu/j',x:134,align:'right'},
-      {label:'Reference',x:171,align:'right'},
-      {label:'Ajoute',x:194,align:'right'}
-    ];
-    function stockKgLabel(value){return String(Math.round((Number(value)||0)*10)/10).replace(/\.0$/,'');}
-    function drawStockPdfHeader(){
-      doc.setFillColor(230,240,230);
-      doc.rect(14,y-4,182,8,'F');
-      doc.setTextColor(60,60,60);
-      doc.setFontSize(7.5);
-      doc.setFont(undefined,'bold');
-      stockColumns.forEach(function(column){doc.text(normalize(column.label),column.x,y,{align:column.align});});
-      doc.setFont(undefined,'normal');
-      y += 9;
+    function safe(value) {
+      return String(value===undefined||value===null?'':value)
+        .replace(/[–—]/g,'-').replace(/[‘’]/g,"'").replace(/[“”]/g,'"')
+        .replace(/≥/g,'>=').replace(/≤/g,'<=').replace(/œ/g,'oe').replace(/Œ/g,'OE')
+        .replace(/[\u00a0\u202f]/g,' ').replace(/[^\x20-\xff]/g,'?');
     }
-    var totalRemaining=0, totalConsumed=0, totalPerDay=0, totalAdded=0;
-    drawStockPdfHeader();
-    pdfStockRows.forEach(function(item,index){
-      if(y>270){doc.addPage();y=20;drawStockPdfHeader();}
-      var coverage=!item.inPlan?'Hors ration':item.days===null?'>365 j':item.days+' j'+(item.runout?' · rupture '+isoToFr(item.runout):'');
-      var reference=item.inventoryDate
-        ? stockKgLabel(item.inventoryKg)+' kg · '+isoToFr(item.inventoryDate)
-        : item.reference==='Stock initial'?'Initial : '+stockKgLabel(item.inventoryKg)+' kg':'—';
-      var values=[String(item.type||'').slice(0,24),stockKgLabel(item.remaining)+' kg',coverage,
-        '-'+stockKgLabel(item.consumed)+' kg',stockKgLabel(item.perDay)+' kg/j',reference,'+'+stockKgLabel(item.added)+' kg'];
-      totalRemaining+=Number(item.remaining)||0;
-      totalConsumed+=Number(item.consumed)||0;
-      totalPerDay+=Number(item.perDay)||0;
-      totalAdded+=Number(item.added)||0;
-      if(index%2===0){doc.setFillColor(248,252,248);doc.rect(14,y-4,182,8,'F');}
-      doc.setFontSize(7.5);
-      doc.setTextColor(30,30,30);
-      values.forEach(function(value,col){
-        var column=stockColumns[col];
-        if(col===1) doc.setTextColor(200,160,106);
-        else if(col===3) doc.setTextColor(180,50,50);
-        else if(col===6) doc.setTextColor(34,120,34);
-        else doc.setTextColor(50,50,50);
-        doc.text(normalize(value),column.x,y,{align:column.align});
+    function text(value,x,pos,options){ doc.text(safe(value),x,pos,options); }
+    function lines(value,width){ return doc.splitTextToSize(safe(value),width); }
+    function ensure(height){
+      if(y+height<=278) return;
+      doc.addPage(); y=20;
+    }
+    function section(title){
+      ensure(19);
+      doc.setTextColor(34,71,41); doc.setFont('helvetica','bold'); doc.setFontSize(12);
+      text(title,14,y); y+=7;
+    }
+    function rowLines(label,value){
+      doc.setFont('helvetica','normal'); doc.setFontSize(9);
+      var wrappedLabel=lines(label,55);
+      doc.setFont('helvetica','bold');
+      var wrapped=lines(value,115);
+      return {label:wrappedLabel,value:wrapped};
+    }
+    function rowHeight(label,value){
+      var wrapped=rowLines(label,value);
+      return Math.max(9,Math.max(wrapped.label.length,wrapped.value.length)*4.5+4);
+    }
+    function row(label,value){
+      var wrapped=rowLines(label,value), count=Math.max(wrapped.label.length,wrapped.value.length);
+      for(var offset=0;offset<count;offset+=50){
+        var labels=wrapped.label.slice(offset,offset+50), values=wrapped.value.slice(offset,offset+50);
+        var height=Math.max(9,Math.max(labels.length,values.length)*4.5+4);
+        ensure(height);
+        doc.setFillColor(244,248,243); doc.roundedRect(14,y-4,182,height-1,2,2,'F');
+        doc.setFont('helvetica','normal'); doc.setTextColor(84,106,87);
+        if(labels.length) doc.text(labels,18,y+1);
+        doc.setTextColor(32,54,36); doc.setFont('helvetica','bold');
+        if(values.length) doc.text(values,77,y+1);
+        y+=height;
+      }
+    }
+    function present(value){ return value!==undefined&&value!==null&&String(value).trim()!==''; }
+    function number(value){ return String(Math.round((Number(value)||0)*10)/10); }
+    function metric(x,top,label,value,note){
+      doc.setFillColor(238,246,236); doc.roundedRect(x,top,88,31,3,3,'F');
+      doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(81,112,85); text(label,x+5,top+7);
+      doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(29,66,38);
+      doc.text(lines(value,78),x+5,top+15);
+      doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(81,105,85);
+      doc.text(lines(note,78),x+5,top+25);
+    }
+
+    doc.setFillColor(20,46,27); doc.rect(0,0,210,36,'F');
+    doc.setFont('helvetica','bold'); doc.setFontSize(17); doc.setTextColor(244,249,241);
+    text('BOANR',14,13);
+    doc.setFontSize(10); doc.setTextColor(220,192,145); text('RAPPORT KPI',14,21);
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(191,211,188);
+    text('Édité le '+isoToFr(day)+' · heure de Dakar',14,29);
+    text(sem===null?'Cycle non démarré':'Semaine '+sem+' / '+totalSem,196,29,{align:'right'});
+
+    section('Vue d’ensemble');
+    var gmqNote=gmq.available?'Cible : '+(CYCLE.gmqCible||1)+' kg/j'
+      :gmq.cyclePesees.length?'Données insuffisantes':'Aucune pesée exploitable';
+    metric(14,y,'Bêtes actives',LIVE.loaded?String(MOCK.betes):'Indisponible',
+      LIVE.loaded?'Effectif actuel':'Synchronisation requise');
+    metric(108,y,_gmqLabel(),gmq.available?MOCK.gmq+' kg/j':'Indisponible',gmqNote);
+    metric(14,y+35,'Stock aliments',!stockKnown?'Inconnu':stockStatus.limit?stockStatus.weeks+' semaines':'Indisponible',
+      stockStatus.limit?'Couverture estimée':'Couverture non calculable');
+    metric(108,y+35,'Flux du cycle',finance.value?fmt(finance.value.balance)+' FCFA':'Indisponible',
+      'Ventes encaissées - dépenses');
+    y+=75;
+
+    section('Informations du cycle');
+    row('Début',CYCLE.dateDebut?isoToFr(CYCLE.dateDebut):'Non renseigné');
+    row('Effectif initial',present(CYCLE.nbBetes)?CYCLE.nbBetes+' têtes':'Non renseigné');
+    row('Race',CYCLE.race||'Non renseignée');
+    row('Foirail',CYCLE.foirail||'Non renseigné');
+    row('Poids de départ moyen',present(CYCLE.poidsDepart)?CYCLE.poidsDepart+' kg':'Non renseigné');
+    row('Ration par tête',_feedPlanForDate(day).totalPerHead+' kg/j · '+_feedPlanSummary(day));
+    row('Capital investi',present(CYCLE.capital)?fmt(CYCLE.capital)+' FCFA':'Non renseigné');
+    row('Objectif prix',present(CYCLE.objectifPrix)?fmt(CYCLE.objectifPrix)+' FCFA/kg':'Non renseigné');
+    row('Vétérinaire',CYCLE.veterinaire||'Non renseigné');
+    if(!finance.value) row('Flux du cycle',finance.error||'Données indisponibles');
+
+    y+=4; section('Projections de fin de cycle');
+    var projection=_kpiFinalProjection(CYCLE,LIVE,stockStatus.heads,day,_pendingDeathIdsForHerd());
+    var revenue=_kpiRevenueProjection(CYCLE,LIVE,stockStatus.heads,projection);
+    row('Lecture','Estimations indicatives, non garanties.');
+    row('Jours restants',projection.daysRemaining===null?'Indisponible':projection.daysRemaining+' jours');
+    row('Poids moyen actuel',projection.currentWeight===null?'Indisponible':projection.currentWeight+' kg');
+    row('Poids final projeté',projection.finalWeight===null?'Indisponible':projection.finalWeight+' kg par tête');
+    row('CA projeté total',revenue.projected===null?'Indisponible':fmt(revenue.projected)+' FCFA');
+    if(!revenue.salesComplete) row('Ventes','Données incomplètes ou incohérentes : total non confirmé.');
+
+    y+=4; section('Synthèse du stock');
+    row('Méthode','Ration déduite et consommation estimée depuis le dernier inventaire ou le début du cycle.');
+    if(!stockKnown||!stockRows.length) row('Stock','Aucun aliment à afficher.');
+    else {
+      var totals={remaining:0,consumed:0,perDay:0,added:0};
+      stockRows.forEach(function(item){
+        totals.remaining+=Number(item.remaining)||0; totals.consumed+=Number(item.consumed)||0;
+        totals.perDay+=Number(item.perDay)||0; totals.added+=Number(item.added)||0;
+        var reference=item.inventoryDate?number(item.inventoryKg)+' kg · '+isoToFr(item.inventoryDate)
+          :item.reference==='Stock initial'?number(item.inventoryKg)+' kg':'Non renseignée';
+        var summary=number(item.remaining)+' kg restants · '+_dashboardStockCoverage(item);
+        var detail=number(item.consumed)+' kg consommés ('+item.consumedSince+') · '
+          +number(item.perDay)+' kg/j prévus · +'+number(item.added)+' kg ajoutés';
+        var referenceLabel=item.reference==='—'?'Référence':item.reference;
+        var groupHeight=rowHeight(item.type,summary)+rowHeight('Détail',detail)+rowHeight(referenceLabel,reference);
+        if(groupHeight<=258) ensure(groupHeight);
+        row(item.type,summary);
+        row('Détail',detail);
+        row(referenceLabel,reference);
       });
-      y += 8;
-    });
-    if(y>270){doc.addPage();y=20;drawStockPdfHeader();}
-    doc.setFillColor(15,26,15);
-    doc.rect(14,y-4,182,8,'F');
-    doc.setFontSize(7.5);
-    doc.setFont(undefined,'bold');
-    doc.setTextColor(200,160,106);
-    doc.text('TOTAL',stockColumns[0].x,y);
-    doc.text(stockKgLabel(totalRemaining)+' kg',stockColumns[1].x,y,{align:'right'});
-    doc.text('—',stockColumns[2].x,y,{align:'right'});
-    doc.setTextColor(180,50,50);
-    doc.text('-'+stockKgLabel(totalConsumed)+' kg',stockColumns[3].x,y,{align:'right'});
-    doc.setTextColor(200,160,106);
-    doc.text(stockKgLabel(totalPerDay)+' kg/j',stockColumns[4].x,y,{align:'right'});
-    doc.text('—',stockColumns[5].x,y,{align:'right'});
-    doc.setTextColor(34,120,34);
-    doc.text('+'+stockKgLabel(totalAdded)+' kg',stockColumns[6].x,y,{align:'right'});
-    doc.setFont(undefined,'normal');
-    y += 12;
+      row('TOTAL',number(totals.remaining)+' kg restants · '+number(totals.consumed)+' kg consommés · '
+        +number(totals.perDay)+' kg/j prévus · +'+number(totals.added)+' kg ajoutés');
+    }
+    var activity=(HISTORY||[]).filter(function(item){return item.type!=='cycle';}).slice(0,8);
+    if(activity.length){
+      y+=4; section('Activité récente disponible');
+      activity.forEach(function(item){
+        row((item.date||'Date inconnue')+(item.time?' · '+item.time:''),item.label||'Saisie sans libellé');
+      });
+    }
+    var pageCount=doc.internal.getNumberOfPages();
+    for(var p=1;p<=pageCount;p++){
+      doc.setPage(p); doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(107,128,109);
+      text('BOANR · Document généré depuis les données disponibles',14,289);
+      text('Page '+p+' / '+pageCount,196,289,{align:'right'});
+    }
+    var filename='BOANR_KPI_'+day+'.pdf';
+    if(options&&options.share&&navigator.share&&navigator.canShare&&typeof File!=='undefined'){
+      var file=new File([doc.output('blob')],filename,{type:'application/pdf'});
+      if(navigator.canShare({files:[file]})){
+        navigator.share({title:'BOANR - Rapport KPI',text:'Rapport KPI BOANR du '+isoToFr(day),files:[file]})
+          .then(function(){haptic('success');})
+          .catch(function(){
+            try { doc.save(filename); haptic('success'); }
+            catch(error) { S.msg='err:Erreur export PDF : '+(error&&error.message||'inconnue'); r(); }
+          });
+        return;
+      }
+    }
+    doc.save(filename);
+    S.msg='ok:PDF téléchargé'; r();
+    if(options&&options.share){
+      haptic('success');
+      if(confirm('PDF téléchargé ✅\n\nPartager le bilan sur WhatsApp ?')){
+        window.open('https://wa.me/?text='+encodeURIComponent('Rapport KPI BOANR du '+isoToFr(day)+'. Fichier : '+filename),'_blank');
+      }
+    }
+  } catch(error) {
+    S.msg='err:Erreur export PDF : '+(error&&error.message||'inconnue'); r();
   }
-
-  // ── Pied de page (toutes les pages) ──
-  var pageCount = doc.internal.getNumberOfPages();
-  for(var p=1; p<=pageCount; p++){
-    doc.setPage(p);
-    doc.setTextColor(136,136,136);
-    doc.setFont(undefined,'normal');
-    doc.setFontSize(8);
-    doc.text('BOANR — boan-app.vercel.app  |  Page '+p+'/'+pageCount, 105, 290, {align:'center'});
-  }
-
-  var fname = 'BOANR_KPI_Sem'+sem+'_'+today.replace(/ /g,'-')+'.pdf';
-  doc.save(fname);
-  S.msg = 'ok:PDF téléchargé'; r();
 }
 
 // ── Rapport du jour WhatsApp (gérant → fondateur) ──
@@ -12441,125 +12464,25 @@ function submitCloseInc() {
 }
 
 function exportPDF() {
-  try {
-    var doc = new window.jspdf.jsPDF({unit:'mm', format:'a4'});
-    var sem = calcSemaine();
-    var totalSemCycle = Math.round((CYCLE.dureeMois||8)*4.33);
-    var now = today();
-    // En-tête
-    doc.setFillColor(30, 74, 30);
-    doc.rect(0, 0, 210, 28, 'F');
-    doc.setTextColor(255,255,255);
-    doc.setFontSize(20); doc.setFont('helvetica','bold');
-    doc.text('BOANR', 14, 12);
-    doc.setFontSize(10); doc.setFont('helvetica','normal');
-    doc.text('Bilan Mensuel — Cycle '+(CYCLE.numCycle||1)+' — Semaine '+sem+'/'+totalSemCycle, 14, 20);
-    doc.text('Généré le '+now, 150, 20);
-    // KPIs
-    doc.setTextColor(30,74,30);
-    doc.setFontSize(13); doc.setFont('helvetica','bold');
-    doc.text('Indicateurs clés', 14, 40);
-    doc.setDrawColor(200,160,106); doc.setLineWidth(0.4);
-    doc.line(14, 42, 196, 42);
-    var kpis = [
-      ['Bêtes actives', MOCK.betes+' / '+(CYCLE.nbBetes||4)+' têtes', (function(){var mort=CYCLE.nbBetes>0?Math.round((LIVE.deceased||[]).length/(CYCLE.nbBetes||4)*100):0;return mort+'% mortalité'+(mort===0?' ✓':' ⚠');}())],
-      [_gmqLabel(), (function(){return MOCK.gmq;})()+' kg/j', 'Cible \u2265 '+(CYCLE.gmqCible||1)+' kg/j'],
-      ['Stock aliments', _hasStockData()?calcStockLocal()+' semaines':'Inconnu', !_hasStockData()?'Inventaire à saisir':calcStockLocal()>=4?'Suffisant ✓':calcStockLocal()>=2?'Attention ⚠':'Critique 🔴'],
-      ['Trésorerie', fmt(MOCK.treso)+' FCFA', MOCK.treso>=_treasuryFloor()?'Seuil OK':'Surveiller']
-    ];
-    doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(40,40,40);
-    kpis.forEach(function(k, i) {
-      var y = 52 + i*14;
-      doc.setFillColor(245,250,245); doc.roundedRect(14, y-5, 182, 12, 2, 2, 'F');
-      doc.setFont('helvetica','bold'); doc.text(k[0], 18, y+2);
-      doc.setFont('helvetica','normal');
-      doc.setTextColor(45,106,45); doc.text(k[1], 90, y+2);
-      doc.setTextColor(100,100,100); doc.text(k[2], 150, y+2);
-      doc.setTextColor(40,40,40);
-    });
-    // Cycle info
-    doc.setTextColor(30,74,30);
-    doc.setFontSize(13); doc.setFont('helvetica','bold');
-    doc.text('Informations cycle', 14, 115);
-    doc.line(14, 117, 196, 117);
-    doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(40,40,40);
-    var infos = [
-      ['Date de début', CYCLE.dateDebut ? isoToFr(CYCLE.dateDebut) : 'Non définie'],
-      ['Nombre de bêtes', (CYCLE.nbBetes||4)+' têtes'],
-      ['Race', CYCLE.race||'Djakoré'],
-      ['Poids départ moyen', (CYCLE.poidsDepart||270)+' kg'],
-      ['Ration journalière', _feedPlanForDate(todayISO()).totalPerHead+' kg/tête — '+_feedPlanSummary(todayISO())],
-      ['Capital investi', fmt(CYCLE.capital||1450000)+' FCFA'],
-      ['Objectif prix vente', fmt(CYCLE.objectifPrix||2000)+' FCFA/kg'],
-    ];
-    infos.forEach(function(info, i) {
-      var y = 126 + i*9;
-      doc.setFont('helvetica','bold'); doc.text(info[0]+' :', 18, y);
-      doc.setFont('helvetica','normal'); doc.text(info[1], 90, y);
-    });
-    // Historique saisies
-    if (HISTORY.length > 0) {
-      doc.setTextColor(30,74,30);
-      doc.setFontSize(13); doc.setFont('helvetica','bold');
-      doc.text('Activité récente', 14, 200);
-      doc.line(14, 202, 196, 202);
-      doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(40,40,40);
-      HISTORY.filter(function(h){ return h.type !== 'cycle'; }).slice(0,8).forEach(function(h, i) {
-        doc.text('• '+h.date+' '+h.time+' — '+h.label, 18, 210+i*8);
-      });
-    }
-    // Pied de page
-    doc.setFillColor(245,250,245); doc.rect(0, 282, 210, 15, 'F');
-    doc.setFontSize(8); doc.setTextColor(100,100,100);
-    doc.text('BOANR — Document généré automatiquement le '+now, 14, 290);
-    doc.text('Confidentiel', 170, 290);
-    var filename = 'BOANR_Bilan_Sem'+sem+'_'+now.replace(/\//g,'-')+'.pdf';
-    // Tentative partage natif (mobile) sinon téléchargement direct
-    if (navigator.share && navigator.canShare) {
-      try {
-        var pdfBlob = doc.output('blob');
-        var file = new File([pdfBlob], filename, {type:'application/pdf'});
-        if (navigator.canShare({files:[file]})) {
-          navigator.share({
-            title: 'BOANR — Bilan Semaine '+sem,
-            text: 'Bilan d\'élevage BOANR — Cycle '+(CYCLE.numCycle||1)+' — Semaine '+sem,
-            files: [file]
-          }).then(function(){ haptic('success'); })
-            .catch(function(){ doc.save(filename); haptic('success'); });
-          return;
-        }
-      } catch(shareErr) { /* fallback */ }
-    }
-    doc.save(filename);
-    haptic('success');
-    // Bouton WhatsApp (si pas de partage natif)
-    var waMsg = encodeURIComponent('Bilan BOANR — Semaine '+sem+' généré le '+now+'. Fichier : '+filename);
-    var waUrl = 'https://wa.me/?text='+waMsg;
-    if (confirm('PDF téléchargé ✅\n\nPartager le bilan sur WhatsApp ?')) {
-      window.open(waUrl, '_blank');
-    }
-  } catch(e) {
-    S.msg = 'err:Erreur export PDF : ' + (e.message || 'inconnue'); r();
-  }
+  exportKpiPDF({share:true});
 }
 
 
 function pageLogin(){
-  // Pattern hexagonal SVG en data URI
-  var hexSvg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='100'%3E%3Cpath d='M28 0 L56 16 L56 48 L28 64 L0 48 L0 16Z' fill='none' stroke='%232d4a2d' stroke-width='0.8' opacity='0.4'/%3E%3Cpath d='M28 36 L56 52 L56 84 L28 100 L0 84 L0 52Z' fill='none' stroke='%232d4a2d' stroke-width='0.8' opacity='0.4'/%3E%3C/svg%3E";
-  return '<div class="lbg" style="background:#0f1a0f url(\''+hexSvg+'\') center/56px auto">'
+  return '<div class="lbg">'
     +'<div class="lcard">'
-    +'<div style="display:flex;flex-direction:column;align-items:center;margin-bottom:16px;gap:0">'
-    +'<div style="width:140px;height:140px;border-radius:20px;overflow:hidden;background:'+(LIGHT_MODE?'transparent':'#2d6a2d')+';display:flex;align-items:center;justify-content:center;margin-bottom:6px">'+(LIGHT_MODE?'<img src="data:image/svg+xml;charset=utf-8,'+encodeURIComponent(LOGO_SVG)+'" style="width:140px;height:140px;object-fit:contain" alt="BOANR">':' <span style="font-size:64px;font-weight:900;color:#fff">B</span>')+'</div>'
-    +'<div style="font-size:38px;font-weight:900;letter-spacing:.06em;line-height:1">BOANR</div>'
-    +'<div style="font-size:12px;color:#88aa88;margin-top:5px;letter-spacing:.08em;text-transform:uppercase">Gestion élevage bovin</div>'
+    +'<div class="login-brand"><div class="login-mark" aria-hidden="true">B</div>'
+    +'<div><strong>BOANR</strong><span>Gestion élevage bovin</span></div></div>'
+    +'<h1 class="login-title">Bienvenue</h1>'
+    +'<p class="login-intro">Connectez-vous pour accéder à votre espace.</p>'
+    +'<form onsubmit="event.preventDefault();doLogin()">'
+    +'<div class="fg"><label for="login-id">Identifiant</label><input id="login-id" type="text" placeholder="Votre identifiant" value="'+_escHtml(S.lid)+'" oninput="S.lid=this.value" autocomplete="username"></div>'
+    +'<div class="fg"><label for="login-password">Mot de passe</label><input id="login-password" type="password" value="'+_escHtml(S.lpw)+'" oninput="S.lpw=this.value" autocomplete="current-password"></div>'
+    +(S.lerr?'<div class="msg-err" role="alert">'+_escHtml(S.lerr)+'</div>':'')
+    +'<button class="login-submit" type="submit"'+(S.sending?' disabled':'')+'>'+(S.sending?'Connexion…':'Se connecter')+'</button></form>'
+    +'<div class="login-footer">Direction · Gérant terrain · RGA · Commerciale</div>'
     +'</div>'
-    +'<div class="fg"><label>Identifiant</label><input type="text" placeholder="ex: gerant" value="'+S.lid+'" oninput="S.lid=this.value" autocomplete="username"></div>'
-    +'<div class="fg"><label>Mot de passe</label><input type="password" value="'+S.lpw+'" oninput="S.lpw=this.value" onkeydown="if(event.key===\'Enter\')doLogin()" autocomplete="current-password"></div>'
-    +(S.lerr?'<div class="msg-err">'+_escHtml(S.lerr)+'</div>':'')
-    +'<button style="margin-top:6px" onclick="doLogin()">Se connecter</button>'
-    +'<div style="margin-top:14px;font-size:11px;color:#7a9a7a;text-align:center">Direction · Gérant terrain · RGA · Commerciale</div>'
-    +'</div></div>';
+    +'</div>';
 }
 
 function renderRapports(){
@@ -12789,8 +12712,9 @@ function _openRapportPreview(id){
   var f = String(d.format || '').toLowerCase();
   var hasPdf = f.indexOf('pdf') >= 0;
   var kind = hasPdf ? 'PDF' : 'Texte / App';
-  var note = hasPdf
-    ? 'Ce rapport est prévu en PDF (ou email) selon le module source.'
+  var note = (id==='rap_monthly' || id==='p_and_l')
+    ? 'Le PDF KPI présente les flux du cycle ; il ne constitue pas un P&L mensuel. Consultez la trésorerie pour les données détaillées.'
+    : hasPdf ? 'Ce rapport est prévu en PDF (ou email) selon le module source.'
     : 'Ce rapport est opérationnel dans l\'application (texte/tableau/notification).';
   S._rapportData = {
     id:d.id,
@@ -12851,7 +12775,7 @@ function pageRapportPreview(){
       +'<div style="background:#0f1f0f;border:1px solid #2a4a2a;border-radius:8px;padding:10px;font-size:12px;color:#ccc">'+_escHtml(d.note||'')+'</div>'
     +'</div>'
     +'<div class="modal-foot">'
-      +(d.canPdf?'<button class="btn-sec" onclick="exportKpiPDF()">📄 Exporter en PDF</button>':'')
+      +(d.canPdf?'<button class="btn-sec" onclick="exportKpiPDF()">📄 Exporter le rapport KPI</button>':'')
       +'<button class="btn-sec" onclick="S._rapportOpen=false;S._rapportData=null;r()">Fermer</button>'
       +'<button onclick="_openRapportSource()">Ouvrir le module source</button>'
     +'</div>'
@@ -12898,7 +12822,10 @@ function pageApp(){
   }
   S.sub = _normalizeSubForTab(S.tab, S.sub, S.user);
   var tabsHtml=utabs.map(function(t){
-    return'<div class="tab '+(S.tab===t?'on':'')+'" onclick="chTab(\''+t+'\')">'+tnames[t]+'</div>';
+    return'<div class="tab '+(S.tab===t?'on':'')+'" role="button" tabindex="0"'
+      +(S.tab===t?' aria-current="page"':'')+(t==='calendrier'?' data-calendar-tab':'')
+      +' onclick="chTab(\''+t+'\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();chTab(\''+t+'\')}">'+tnames[t]
+      +(t==='calendrier'?'<span class="calendar-reminder-count" data-calendar-reminder-count hidden></span>':'')+'</div>';
   }).join('');
 
   // Dropdown switch user (fondateur only)
@@ -13053,6 +12980,7 @@ function pageApp(){
     +'</div></div>'
     +bannerHtml
     +'<div class="tabs">'+tabsHtml+'</div>'
+    +'<div id="calendar-reminder-host" class="calendar-reminder-host" aria-live="polite" aria-atomic="true"></div>'
     +'<div class="tab-wrap" id="tab-wrap"><div class="tab-content" id="tab-content">'+content+'</div></div>'
     +sbHtml
     +'</div>';
@@ -14449,6 +14377,18 @@ function _founderDashboardInputs(lastWeighingDays) {
     +row('Pesée (délai '+frequency+'j)',weighingOk,weighingSoon,weighingText)+'</section>';
 }
 
+function _dashboardGmqStatus() {
+  var hasPesees = !!(LIVE.loaded && LIVE.pesees && LIVE.pesees.length);
+  var start = S.user==='fondateur' ? _peseeDateValue(CYCLE.dateDebut) : null;
+  var cyclePesees = S.user==='fondateur' && hasPesees ? LIVE.pesees.filter(function(p){
+    var date=_peseeDateValue(p.date);
+    return date && (!start||date>=start);
+  }) : [];
+  var hasInterval = cyclePesees.some(function(p){return (parseFloat(p.gmqDays)||0)>0 && isFinite(parseFloat(p.gain));});
+  return {hasPesees:hasPesees,cyclePesees:cyclePesees,
+    available:S.user==='fondateur'?hasInterval:MOCK.gmq>0};
+}
+
 function viewDash(){
   var semActuelle = calcSemaine();
   MOCK.sem = semActuelle;
@@ -14461,14 +14401,10 @@ function viewDash(){
   // GMQ affiché : MOCK.gmq est déjà la valeur live (mis à jour par loadPesees)
   var _gmqDisplay = MOCK.gmq;
   var _gc=CYCLE.gmqCible||1, _gw=CYCLE.gmqWarn||0.8;
-  var _hasPesees  = LIVE.loaded && LIVE.pesees && LIVE.pesees.length > 0;
-  var _cycleGmqStart = S.user==='fondateur' ? _peseeDateValue(CYCLE.dateDebut) : null;
-  var _cyclePesees = S.user==='fondateur' && _hasPesees ? LIVE.pesees.filter(function(p){
-    var date=_peseeDateValue(p.date);
-    return date && (!_cycleGmqStart||date>=_cycleGmqStart);
-  }) : [];
-  var _hasGmqInterval = _cyclePesees.some(function(p){return (parseFloat(p.gmqDays)||0)>0 && isFinite(parseFloat(p.gain));});
-  var _gmqAvailable = S.user==='fondateur' ? _hasGmqInterval : _gmqDisplay > 0;
+  var _gmqStatus = _dashboardGmqStatus();
+  var _hasPesees = _gmqStatus.hasPesees;
+  var _cyclePesees = _gmqStatus.cyclePesees;
+  var _gmqAvailable = _gmqStatus.available;
   var _gmqStr = _gmqAvailable ? String(_gmqDisplay) : '—';
   var _dernPeseeJours = (function(){
     var _dateDernierePesee = _dashboardLatestDate('pesee');
@@ -15713,6 +15649,23 @@ function _kpiFinalProjection(cycle, live, activeHeads, asOf, pendingIds) {
   return result;
 }
 
+function _kpiRevenueProjection(cycle, live, activeHeads, projection) {
+  var sales=live.ventes||[], sold=live.sold||[];
+  var total=sales.reduce(function(sum,item){return sum+(Number(item.total)||0);},0);
+  var complete=!live._salesError&&sales.every(function(item){
+    return item.id&&Number(item.total)>0&&sold.indexOf(item.id)>=0
+      &&sales.filter(function(sale){return sale.id===item.id;}).length===1;
+  })&&sold.every(function(id){return sales.some(function(item){return item.id===id;});});
+  var price=Number(cycle.objectifPrix)>0?Number(cycle.objectifPrix):null;
+  var heads=Math.max(0,Number(activeHeads)||0), initial=Math.max(0,Number(cycle.nbBetes)||0);
+  return {
+    salesTotal:total, salesCount:sales.length, salesComplete:complete,
+    projected:projection.daysRemaining===null||!complete||(heads&&(!price||projection.finalWeight===null))
+      ?null:total+heads*(projection.finalWeight||0)*price,
+    objective:initial&&price&&Number(cycle.poidsCible)>0?initial*Number(cycle.poidsCible)*price:null
+  };
+}
+
 function viewLiv(){
   var _canObj=(S.user==='fondateur'||S.user==='rga');
   var subs=[['kpi','KPI'],['betes','Bêtes'],['incidents','Incidents']];
@@ -15874,24 +15827,17 @@ function viewLiv(){
     var objBetes   = Math.max(0,cycleHeads-_soldCnt);
     var actStock   = calcStockLocal();
     var actBetes   = _feedActiveHeads();
-    var _ventesCA  = (LIVE.ventes||[]).reduce(function(s,v){return s+(Number(v.total)||0);},0);
-    var _nVentes   = (LIVE.ventes||[]).length;
-    var salesComplete=!LIVE._salesError&&(LIVE.ventes||[]).every(function(v){
-      return v.id&&Number(v.total)>0&&(LIVE.sold||[]).indexOf(v.id)>=0
-        &&(LIVE.ventes||[]).filter(function(sale){return sale.id===v.id;}).length===1;
-    })
-      &&(LIVE.sold||[]).every(function(id){return (LIVE.ventes||[]).some(function(v){return v.id===id;});});
     var semCourante = calcSemaine();
     var totalSemCycle = Math.round((CYCLE.dureeMois||8)*4.33);
     var projection=_kpiFinalProjection(CYCLE,LIVE,actBetes,todayISO(),_pendingDeathIdsForHerd());
+    var revenueProjection=_kpiRevenueProjection(CYCLE,LIVE,actBetes,projection);
+    var _ventesCA=revenueProjection.salesTotal, _nVentes=revenueProjection.salesCount;
+    var salesComplete=revenueProjection.salesComplete;
     var actGMQ=projection.gmq, poidsProj=projection.currentWeight, poidsFinalProj=projection.finalWeight;
     var poidsObjActuel=projection.elapsed!==null&&objGMQ!==null&&Number(CYCLE.poidsDepart)>0
       ?Math.round(Number(CYCLE.poidsDepart)+objGMQ*projection.elapsed):null;
     var joursRestants=projection.daysRemaining;
-    var caProj=joursRestants===null||!salesComplete||(actBetes&&(!objPoids||poidsFinalProj===null))
-      ?null:_ventesCA+actBetes*(poidsFinalProj||0)*objPoids;
-    var caObj=cycleHeads&&objPoids&&Number(CYCLE.poidsCible)>0
-      ?cycleHeads*Number(CYCLE.poidsCible)*objPoids:null;
+    var caProj=revenueProjection.projected, caObj=revenueProjection.objective;
 
     function kpiBar(lbl, act, obj, unit, hib) {
       if(act===null||obj===null) return '<div style="margin-bottom:12px;display:flex;justify-content:space-between;font-size:12px;color:#88aa88"><span>'+lbl+'</span><span>— données insuffisantes</span></div>';

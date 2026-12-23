@@ -108,6 +108,22 @@
       }).join('') + '</div></div>';
   }
 
+  function renderConcernedPicker(event) {
+    var selectedRoles = Array.isArray(event.concernedRoles)
+      ? event.concernedRoles : ['fondateur', 'gerant', 'rga', 'fallou'];
+    return '<div class="calendar-invite"><div><div class="calendar-section-label">Rôles concernés par les rappels</div>'
+      + '<div class="calendar-editor-note">Indépendant des invitations. Le Gérant n’a pas accès aux rappels du calendrier.</div></div>'
+      + '<div class="calendar-person-chips" role="group" aria-label="Rôles concernés par les rappels">'
+      + ['fondateur', 'gerant', 'rga', 'fallou'].map(function(role) {
+        var selected = role !== 'gerant' && selectedRoles.indexOf(role) >= 0;
+        return '<button type="button" class="calendar-person-chip' + (selected ? ' is-selected' : '') + '"'
+          + ' aria-pressed="' + (selected ? 'true' : 'false') + '"'
+          + (role === 'gerant' ? ' disabled title="Rappels indisponibles pour le Gérant"' : '')
+          + ' onclick="BoanCalendar.toggleConcerned(\'' + role + '\',this)">' + escapeHtml(roleName(role))
+          + (selected ? '<span aria-hidden="true">✓</span>' : '') + '</button>';
+      }).join('') + '</div></div>';
+  }
+
   function renderMeetingLink(event) {
     return event.meetUrl
       ? '<a class="calendar-meet-link" href="' + escapeHtml(event.meetUrl)
@@ -252,6 +268,10 @@
       && !(event.responses && event.responses[role]);
   }
 
+  function endMinutes(event) {
+    return event.end === '00:00' ? 1440 : Number(event.end.slice(0, 2)) * 60 + Number(event.end.slice(3));
+  }
+
   function eventChip(event, index, mode) {
     var cancelled = eventIsCancelled(event);
     var repeated = event.recurring ? ' · Répété chaque semaine' : '';
@@ -268,9 +288,9 @@
         + (event.recurring ? ' ↻' : '') + rsvpMarker + (cancelled ? ' <span>Annulé</span>' : '') + '</button>';
     }
     var startMinutes = Number(event.start.slice(0, 2)) * 60 + Number(event.start.slice(3));
-    var endMinutes = Number(event.end.slice(0, 2)) * 60 + Number(event.end.slice(3));
-    var top = (startMinutes - 360) * 0.8;
-    var height = Math.max(22, (endMinutes - startMinutes) * 0.8);
+    var end = endMinutes(event);
+    var top = Math.min((startMinutes - 360) * 0.8, 864 - 22);
+    var height = Math.min(Math.max(22, (end - startMinutes) * 0.8), 864 - top);
     return '<button type="button" class="' + classes + ' calendar-event-positioned"'
       + ' style="--event-color:' + categories[event.category] + ';top:' + top + 'px;height:' + height + 'px"'
       + ' title="' + escapeHtml(label) + '" aria-label="' + escapeHtml(label) + '"'
@@ -362,8 +382,8 @@
         + '<strong>' + escapeHtml(formatDate(day, { day: 'numeric' })) + '</strong></span></div>';
     });
     html += '<div class="calendar-hours">';
-    for (var hour = 6; hour < 21; hour++) html += '<div class="calendar-hour-label">' + String(hour).padStart(2, '0') + ':00</div>';
-    html += '</div>';
+    for (var hour = 6; hour < 24; hour++) html += '<div class="calendar-hour-label">' + String(hour).padStart(2, '0') + ':00</div>';
+    html += '<div class="calendar-hour-label calendar-hour-end">00:00</div></div>';
     days.forEach(function(day) {
       html += '<div class="calendar-time-column" onclick="BoanCalendar.slot(event,\'' + day + '\')">';
       var items = visibleEvents(day);
@@ -371,7 +391,7 @@
       var placed = [];
       items.forEach(function(event) {
         var start = Number(event.start.slice(0, 2)) * 60 + Number(event.start.slice(3));
-        var end = Number(event.end.slice(0, 2)) * 60 + Number(event.end.slice(3));
+        var end = endMinutes(event);
         var lane = lanes.findIndex(function(laneEnd) { return laneEnd <= start; });
         if (lane < 0) lane = lanes.length;
         lanes[lane] = end;
@@ -400,18 +420,21 @@
 
   function timeSelect(name, value, label) {
     var parts = (value || '09:00').split(':');
-    function options(first, last, selected) {
+    function options(first, last, selected, midnight) {
       var html = '';
       for (var i = first; i <= last; i++) {
         var option = String(i).padStart(2, '0');
-        html += '<option value="' + option + '"' + (option === selected ? ' selected' : '') + '>' + option + '</option>';
+        html += '<option value="' + option + '"' + (option === selected ? ' selected' : '')
+          + (midnight && i > 0 ? ' disabled' : '') + '>' + option + '</option>';
       }
       return html;
     }
-    return '<span class="calendar-time-input"><select name="' + name + 'Hour" aria-label="Heure de ' + label + '">'
-      + options(6, name === 'start' ? 20 : 21, parts[0]) + '</select><span aria-hidden="true">:</span>'
+    return '<span class="calendar-time-input"><select name="' + name + 'Hour" aria-label="Heure de ' + label + '"'
+      + (name === 'end' ? ' onchange="BoanCalendar.limitEndMinutes(this)"' : '') + '>'
+      + options(6, 23, parts[0]) + (name === 'end' ? '<option value="00"' + (parts[0] === '00' ? ' selected' : '') + '>00</option>' : '')
+      + '</select><span aria-hidden="true">:</span>'
       + '<select name="' + name + 'Minute" aria-label="Minute de ' + label + '">'
-      + options(0, 59, parts[1]) + '</select></span>';
+      + options(0, 59, parts[1], name === 'end' && parts[0] === '00') + '</select></span>';
   }
 
   function renderCompact(event) {
@@ -483,6 +506,7 @@
       + (event.recurrence === 'weekly' || (create && event.recurrence === 'weekly') ? ' checked' : '')
       + '> Répéter chaque semaine, sans date de fin</label>'
       + renderParticipantPicker(event)
+      + renderConcernedPicker(event)
       + '<label>Lien Google Meet (facultatif)<input name="meetUrl" type="url" maxlength="300"'
       + ' placeholder="https://meet.google.com/…" value="' + escapeHtml(event.meetUrl || '') + '">'
       + '<span class="calendar-editor-note">Colle le lien de la réunion pour le partager avec les invités.</span></label>'
@@ -575,8 +599,8 @@
     }).join('');
     var dates = period();
     var grid = state.view === 'Mois' ? renderMonth() : renderTimeGrid();
-    mount.innerHTML = '<div class="calendar-app"><div class="calendar-toolbar"><button type="button" class="btn-pri" onclick="BoanCalendar.newAt(\''
-      + state.cursor + '\',9)"' + (state.writeBlocked ? ' disabled' : '') + '>Nouvel événement</button>'
+    mount.innerHTML = '<div class="calendar-app"><div class="calendar-toolbar"><button type="button" class="btn-pri" aria-label="Nouvel événement" onclick="BoanCalendar.newAt(\''
+      + state.cursor + '\',9)"' + (state.writeBlocked ? ' disabled' : '') + '><span class="calendar-create-long">Nouvel événement</span><span class="calendar-create-short" aria-hidden="true">+ Événement</span></button>'
       + '<div class="calendar-navigation"><h1>' + escapeHtml(titleText()) + '</h1>'
       + '<div class="calendar-navigation-controls"><button type="button" class="btn-sec" aria-label="Période précédente"'
       + ' onclick="BoanCalendar.move(-1)">‹</button><button type="button" class="btn-sec" onclick="BoanCalendar.today()">Aujourd’hui</button>'
@@ -626,6 +650,7 @@
       category: 'Réunion',
       recurrence: '',
       attendees: inviteableRoles({ creatorRole: state.role }),
+      concernedRoles: ['fondateur', 'rga', 'fallou'],
       responses: {},
       meetUrl: ''
     };
@@ -633,11 +658,11 @@
 
   function newAt(date, hour) {
     if (state.writeBlocked || !state.role || state.role !== normalizeRole(root.S && root.S.user)) return;
-    var h = Math.max(6, Math.min(20, Number(hour) || 9));
+    var h = Math.max(6, Math.min(23, Number(hour) || 9));
     state.editor = Object.assign(freshEvent(), {
       date: date || state.cursor,
       start: String(h).padStart(2, '0') + ':00',
-      end: String(h + 1).padStart(2, '0') + ':00'
+      end: String((h + 1) % 24).padStart(2, '0') + ':00'
     });
     state.scopeAction = '';
     render();
@@ -685,6 +710,15 @@
     current.meetUrl = values.get('meetUrl') || '';
   }
 
+  function limitEndMinutes(select) {
+    var minutes = select.form.elements.endMinute;
+    var midnight = select.value === '00';
+    Array.prototype.forEach.call(minutes.options, function(option) {
+      option.disabled = midnight && option.value !== '00';
+    });
+    if (midnight) minutes.value = '00';
+  }
+
   function toggleAttendee(role, button) {
     var event = state.editor;
     if (!canEditEvent(event) || inviteableRoles(event).indexOf(role) < 0) return;
@@ -695,6 +729,22 @@
     event.attendees = attendees;
     var selected = attendees.indexOf(role) >= 0;
     if (button) {
+      button.classList.toggle('is-selected', selected);
+      button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      button.innerHTML = escapeHtml(roleName(role)) + (selected ? '<span aria-hidden="true">✓</span>' : '');
+    } else render();
+  }
+
+  function toggleConcerned(role, button) {
+    var event = state.editor;
+    if (!canEditEvent(event) || ['fondateur', 'rga', 'fallou'].indexOf(role) < 0) return;
+    var roles = Array.isArray(event.concernedRoles) ? event.concernedRoles.slice() : ['fondateur', 'gerant', 'rga', 'fallou'];
+    var index = roles.indexOf(role);
+    if (index >= 0) roles.splice(index, 1);
+    else roles.push(role);
+    event.concernedRoles = roles;
+    if (button) {
+      var selected = roles.indexOf(role) >= 0;
       button.classList.toggle('is-selected', selected);
       button.setAttribute('aria-pressed', selected ? 'true' : 'false');
       button.innerHTML = escapeHtml(roleName(role)) + (selected ? '<span aria-hidden="true">✓</span>' : '');
@@ -749,7 +799,7 @@
       payload.event = {
         title: event.title, date: event.date, start: event.start, end: event.end,
         category: event.category, recurrence: event.recurrence,
-        attendees: event.attendees || [], meetUrl: event.meetUrl || ''
+        attendees: event.attendees || [], concernedRoles: event.concernedRoles, meetUrl: event.meetUrl || ''
       };
     } else {
       payload.id = event.recurring && scope === 'occurrence' ? event.seriesId || event.id : event.seriesId || event.id;
@@ -759,7 +809,7 @@
       if (action === 'update') payload.event = {
         title: event.title, date: event.date, start: event.start, end: event.end,
         category: event.category, recurrence: event.recurrence,
-        attendees: event.attendees || [], meetUrl: event.meetUrl || ''
+        attendees: event.attendees || [], concernedRoles: event.concernedRoles, meetUrl: event.meetUrl || ''
       };
       if (confirmDelete) payload.confirmDelete = true;
       if (confirmExceptionsStay) payload.confirmExceptionsStay = true;
@@ -771,6 +821,7 @@
       state.busy = false;
       state.editor = null;
       state.scopeAction = '';
+      if (root.BoanReminders) root.BoanReminders.refresh(true);
       return load();
     }).catch(function(error) {
       state.busy = false;
@@ -880,7 +931,7 @@
 
   function slot(event, date) {
     var rect = event.currentTarget.getBoundingClientRect();
-    newAt(date, Math.min(20, 6 + Math.floor((event.clientY - rect.top) / 48)));
+    newAt(date, Math.min(23, 6 + Math.floor((event.clientY - rect.top) / 48)));
   }
 
   function resolve() {
@@ -916,6 +967,23 @@
     load();
   }
 
+  function openReminder(item) {
+    if (!item || !root.S || !root.USERS[root.S.user]
+      || root.USERS[root.S.user].tabs.indexOf('calendrier') < 0) return;
+    root.chTab('calendrier');
+    state.cursor = item.date;
+    state.view = 'Jour';
+    load().then(function() {
+      if (!root.S || root.S.tab !== 'calendrier') return;
+      var index = state.events.findIndex(function(event) {
+        return (event.seriesId || event.id) === (item.seriesId || item.id)
+          && (!event.recurring || event.occurrenceDate === item.occurrenceDate);
+      });
+      if (!state.error && index >= 0 && !eventIsCancelled(state.events[index])) open(index);
+      else { state.error = 'Événement indisponible ou modifié. Actualisez le calendrier.'; render(); }
+    });
+  }
+
   root.BoanCalendar = {
     applyScope: applyScope,
     cancelScope: function() { state.scopeAction = ''; render(); },
@@ -926,9 +994,11 @@
     isEditorOpen: function() { return !!state.editor; },
     filter: filter,
     load: load,
+    limitEndMinutes: limitEndMinutes,
     move: move,
     newAt: newAt,
     open: open,
+    openReminder: openReminder,
     openDay: openDay,
     resolve: resolve,
     save: save,
@@ -936,6 +1006,7 @@
     slot: slot,
     today: today,
     toggleAttendee: toggleAttendee,
+    toggleConcerned: toggleConcerned,
     updateDraft: updateDraft,
     respond: respond
   };

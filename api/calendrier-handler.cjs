@@ -5,8 +5,8 @@ const idempotency = require('./parcours-idempotency.cjs');
 const core = require('./calendrier-core.cjs');
 
 const SHEET = 'Calendrier';
-const RANGE = 'Calendrier!A:R';
 const LEGACY_HEADERS = core.HEADERS.slice(0, 15);
+const PREVIOUS_HEADERS = core.HEADERS.slice(0, 18);
 const LOCK_TTL_SECONDS = 120;
 
 function createHandler(dependencies) {
@@ -95,7 +95,7 @@ function createHandler(dependencies) {
     const token = await googleToken();
     const url = 'https://sheets.googleapis.com/v4/spreadsheets/'
       + encodeURIComponent(env.SID_FONDATEUR || '') + '/values/'
-      + encodeURIComponent(SHEET) + '!A:R?valueRenderOption=UNFORMATTED_VALUE';
+      + encodeURIComponent(SHEET) + '!A:S?valueRenderOption=UNFORMATTED_VALUE';
     let response = await request(url, { headers: { Authorization: 'Bearer ' + token } });
     let data = await response.json();
     if (initialize && !response.ok && response.status === 400) {
@@ -103,12 +103,20 @@ function createHandler(dependencies) {
       response = await request(url, { headers: { Authorization: 'Bearer ' + token } });
       data = await response.json();
     }
-    if (initialize && response.ok && data && Array.isArray(data.values) && data.values.length
-      && data.values[0].length === LEGACY_HEADERS.length
-      && LEGACY_HEADERS.every(function(header, index) { return data.values[0][index] === header; })) {
-      await googleWrite([{ range: SHEET + '!P1:R1', values: [core.HEADERS.slice(15)] }]);
-      response = await request(url, { headers: { Authorization: 'Bearer ' + token } });
-      data = await response.json();
+    if (initialize && response.ok && data && Array.isArray(data.values) && data.values.length) {
+      const first = data.values[0];
+      const legacyLength = [LEGACY_HEADERS, PREVIOUS_HEADERS].find(function(headers) {
+        return first.length === headers.length && headers.every(function(header, index) { return first[index] === header; });
+      });
+      if (legacyLength) {
+        if (data.values.slice(1).some(function(row) {
+          return row.slice(legacyLength.length).some(function(value) { return value !== '' && value != null; });
+        })) throw new Error('Colonnes Calendrier supplémentaires occupées : migration refusée.');
+        const start = legacyLength.length === 15 ? 'P' : 'S';
+        await googleWrite([{ range: SHEET + '!' + start + '1:S1', values: [core.HEADERS.slice(legacyLength.length)] }]);
+        response = await request(url, { headers: { Authorization: 'Bearer ' + token } });
+        data = await response.json();
+      }
     }
     if (!response.ok || !data || data.error || !Array.isArray(data.values) || !data.values.length
       || data.values[0].length < core.HEADERS.length
@@ -217,6 +225,7 @@ function createHandler(dependencies) {
       category: input.category,
       recurrence: input.recurrence || '',
       attendees: input.attendees || [],
+      concernedRoles: input.concernedRoles === undefined ? core.ROLES.slice() : input.concernedRoles,
       responses: {},
       meetUrl: input.meetUrl || '',
       cancelled: false,
@@ -229,7 +238,7 @@ function createHandler(dependencies) {
 
   function rowUpdate(rowNumber, record) {
     return {
-      range: SHEET + '!A' + rowNumber + ':R' + rowNumber,
+      range: SHEET + '!A' + rowNumber + ':S' + rowNumber,
       values: [record ? core.recordToRow(record) : Array(core.HEADERS.length).fill('')]
     };
   }
@@ -564,6 +573,7 @@ function createHandler(dependencies) {
       if (action === 'update') {
         const parsed = core.validateEvent(body.event);
         if (!parsed.ok) return { status: 400, error: parsed.error };
+        if (body.event.concernedRoles === undefined) parsed.event.concernedRoles = current.concernedRoles;
         if (parsed.event.attendees.indexOf(selected.creatorRole) >= 0) {
           return { status: 400, error: 'L’organisateur ne peut pas être invité à sa propre réunion.' };
         }
@@ -571,6 +581,7 @@ function createHandler(dependencies) {
           const related = entries.map(recordFor).filter(function(record) {
             return record && record.kind === 'exception' && record.seriesId === selected.id && !record.deleted;
           });
+          const concernedChanged = JSON.stringify(parsed.event.concernedRoles) !== JSON.stringify(selected.concernedRoles);
           const attendanceChanged = JSON.stringify(parsed.event.attendees) !== JSON.stringify(selected.attendees || [])
             || parsed.event.meetUrl !== (selected.meetUrl || '');
           if (!parsed.event.recurrence && related.length) {
@@ -589,14 +600,15 @@ function createHandler(dependencies) {
           });
           updates.push(rowUpdate(target.rowNumber, next));
           expected[selected.id] = next;
-          if (attendanceChanged) {
+          if (attendanceChanged || concernedChanged) {
             entries.forEach(function(entry) {
               const record = recordFor(entry);
               if (!record || record.kind !== 'exception' || record.seriesId !== selected.id || record.deleted) return;
               const nextException = Object.assign({}, record, {
-                attendees: parsed.event.attendees,
-                responses: keepResponses(parsed.event.attendees, record.responses),
-                meetUrl: parsed.event.meetUrl,
+                attendees: attendanceChanged ? parsed.event.attendees : record.attendees,
+                concernedRoles: concernedChanged ? parsed.event.concernedRoles : record.concernedRoles,
+                responses: attendanceChanged ? keepResponses(parsed.event.attendees, record.responses) : record.responses,
+                meetUrl: attendanceChanged ? parsed.event.meetUrl : record.meetUrl,
                 version: record.version + 1,
                 modifiedAt: timestamp
               });
@@ -725,12 +737,18 @@ function createHandler(dependencies) {
     }
     const sid = String(env.SID_FONDATEUR || '');
     if (!sid) return errorResponse(res, 503, 'Classeur calendrier non configuré.');
-    if (body.action === 'list') {
+    if (body.action === 'list' || body.action === 'reminders') {
       if (!core.validateRange(body.from, body.to)) return errorResponse(res, 400, 'Période invalide.');
       try {
         const entries = await googleRead(true);
         const records = entries.map(recordFor);
         const events = core.expandEvents(records, body.from, body.to);
+        if (body.action === 'reminders') {
+          return res.status(200).json({ ok: true, events: events.filter(function(event) {
+            return !event.cancelled && !event.seriesCancelled && !event.deleted
+              && event.concernedRoles.indexOf(session.role) >= 0;
+          }), timeZone: 'Africa/Dakar' });
+        }
         let writeBlocked = false;
         let warning = '';
         let uncertain = null;

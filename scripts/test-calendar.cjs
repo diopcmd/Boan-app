@@ -109,12 +109,17 @@ async function fakeFetch(url, options) {
     const apply = partialNextWrite ? updates.slice(0, 1) : updates;
     partialNextWrite = false;
     apply.forEach(function(update) {
-      if (update.range === 'Calendrier!P1:R1') {
+      if (update.range === 'Calendrier!P1:S1') {
         assert.deepEqual(update.values[0], core.HEADERS.slice(15), 'legacy migration only appends the new header fields');
         rows[0] = rows[0].slice(0, 15).concat(update.values[0]);
         return;
       }
-      const match = update.range.match(/Calendrier!A(\d+):R(\d+)/);
+      if (update.range === 'Calendrier!S1:S1') {
+        assert.deepEqual(update.values[0], core.HEADERS.slice(18));
+        rows[0] = rows[0].slice(0, 18).concat(update.values[0]);
+        return;
+      }
+      const match = update.range.match(/Calendrier!A(\d+):S(\d+)/);
       assert.ok(match, 'Calendar writes target only the dedicated sheet');
       const rowNumber = Number(match[1]);
       rows[rowNumber - 1] = update.values[0].slice();
@@ -128,7 +133,7 @@ async function fakeFetch(url, options) {
     if (!sheetExists) return response({ error: 'sheet missing' }, 400);
     const values = rows.map(function(row) { return row.slice(); });
     while (values.length > 1 && values[values.length - 1].every(function(cell) { return !cell; })) values.pop();
-    return response({ range: 'Calendrier!A1:R' + values.length, values: values });
+    return response({ range: 'Calendrier!A1:S' + values.length, values: values });
   }
   throw new Error('Unexpected test Sheets endpoint: ' + url);
 }
@@ -245,17 +250,32 @@ async function run() {
   assert.equal(migrated.status, 200, migrated.data && migrated.data.error);
   assert.deepEqual(rows[0], core.HEADERS, 'the legacy calendar header is safely extended in place');
   assert.equal(createCount, 3, 'schema migration does not recreate the sheet');
+  rows[0] = core.HEADERS.slice(0, 18);
+  rows.push(Array(18).fill('').concat('données non liées'));
+  assert.equal((await call('fondateur', range)).status, 503, 'occupied new column is never overwritten');
+  assert.equal(rows[1][18], 'données non liées');
+  rows.pop();
+  assert.equal((await call('fondateur', range)).status, 200);
+  assert.deepEqual(rows[0], core.HEADERS);
+  const legacyRecord = core.recordToRow({
+    id:'legacy',kind:'event',title:'Ancien',date:'2026-03-23',start:'09:00',end:'10:00',
+    category:'Réunion',creatorRole:'fondateur'
+  }).slice(0, 18);
+  assert.deepEqual(core.rowToRecord(legacyRecord).concernedRoles, core.ROLES);
 
   assert.equal(core.validateEvent(event('OK', '2026-03-29')).ok, true);
   assert.equal(core.validateEvent(Object.assign(event('Trop tôt', '2026-03-29'), { start: '05:59' })).ok, false);
-  assert.equal(core.validateEvent(Object.assign(event('Trop tard', '2026-03-29'), { end: '21:01' })).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('Après minuit', '2026-03-29'), { start: '23:00', end: '00:01' })).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('Début avant ouverture', '2026-03-29'), { start: '00:00', end: '01:00' })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Fin avant début', '2026-03-29'), { end: '08:59' })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Mauvais jour', '2026-02-30'), {})).ok, false);
-  assert.equal(core.validateEvent(Object.assign(event('Limites', '2026-03-29'), { start: '06:00', end: '21:00' })).ok, true);
+  assert.equal(core.validateEvent(Object.assign(event('Limites', '2026-03-29'), { start: '06:00', end: '00:00' })).ok, true);
+  assert.equal(core.validateEvent(Object.assign(event('Dernière minute', '2026-03-29'), { start: '23:59', end: '00:00' })).ok, true);
   assert.equal(core.validateEvent(Object.assign(event('', '2026-03-29'), {})).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Catégorie invalide', '2026-03-29'), { category: 'Autre' })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Répétition invalide', '2026-03-29'), { recurrence: 'daily' })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Invités invalides', '2026-03-29'), { attendees: ['gerant'] })).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('Rôles invalides', '2026-03-29'), { concernedRoles: ['inconnu'] })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Meet invalide', '2026-03-29'), { meetUrl: 'https://example.com/meet' })).ok, false);
   const normalizedInvite = core.validateEvent(Object.assign(event('Réunion invitée', '2026-03-29'), {
     attendees: ['commerciale', 'rga'], meetUrl: 'https://meet.google.com/abc-defg-hij'
@@ -317,6 +337,57 @@ async function run() {
   })).status, 200, 'the selected role can remove its own event');
   assert.equal((await call('fondateur', Object.assign({}, range, { actorRole: 'commerciale' }))).data.role, 'fallou');
   assert.equal((await call('fondateur', Object.assign({}, range, { actorRole: 'gerant' }))).status, 403);
+  const targeted = await call('fondateur', {
+    action:'create',event:Object.assign(event('Rappel réservé', '2026-03-23'), {concernedRoles:['rga']})
+  });
+  assert.equal(targeted.status, 200);
+  const rgaReminders = await call('rga', Object.assign({}, range, {action:'reminders'}));
+  assert.ok(rgaReminders.data.events.some(function(item) { return item.id === targeted.data.event.id; }));
+  const founderReminders = await call('fondateur', Object.assign({}, range, {action:'reminders',actorRole:'rga'}));
+  assert.ok(!founderReminders.data.events.some(function(item) { return item.id === targeted.data.event.id; }),
+    'reminders use the authenticated role rather than the selected view');
+  assert.equal((await call('gerant', Object.assign({}, range, {action:'reminders'}))).status, 403);
+  assert.equal((await call('fondateur', {
+    action:'delete',scope:'occurrence',id:targeted.data.event.id,expectedVersion:1
+  })).status, 200);
+  const targetedSeries = await call('fondateur', {
+    action:'create',event:Object.assign(event('Série ciblée', '2026-03-23', 'weekly'), {concernedRoles:['fondateur']})
+  });
+  const targetedSeriesId = targetedSeries.data.event.id;
+  const movedTarget = await call('fondateur', {
+    action:'update',scope:'occurrence',id:targetedSeriesId,occurrenceDate:'2026-03-30',expectedVersion:1,
+    event:Object.assign(event('Occurrence ciblée', '2026-03-31'), {concernedRoles:['rga'],attendees:['rga']})
+  });
+  assert.equal(movedTarget.status, 200);
+  const movedReminders = await call('rga', {action:'reminders',from:'2026-03-31',to:'2026-03-31'});
+  assert.ok(movedReminders.data.events.some(function(item) {
+    return item.seriesId === targetedSeriesId && item.occurrenceDate === '2026-03-30';
+  }), 'moved exceptions retain their own target roles');
+  const oldClientEdit = await call('fondateur', {
+    action:'update',scope:'occurrence',id:targetedSeriesId,occurrenceDate:'2026-03-30',expectedVersion:2,
+    event:Object.assign(event('Ancien client', '2026-03-31'), {attendees:['rga']})
+  });
+  assert.equal(oldClientEdit.status, 200);
+  assert.deepEqual(oldClientEdit.data.event.concernedRoles, ['rga'], 'older clients do not reset target roles');
+  const changedTargets = await call('fondateur', {
+    action:'update',scope:'series',id:targetedSeriesId,expectedVersion:1,
+    event:Object.assign(event('Série ciblée', '2026-03-23', 'weekly'), {concernedRoles:['fallou']})
+  });
+  assert.equal(changedTargets.status, 200);
+  const revised = await call('fallou', {action:'reminders',from:'2026-03-31',to:'2026-03-31'});
+  assert.ok(revised.data.events.some(function(item) { return item.seriesId === targetedSeriesId; }),
+    'a series-wide target change reaches existing exceptions');
+  assert.deepEqual(revised.data.events.find(function(item) { return item.seriesId === targetedSeriesId; }).attendees, ['rga'],
+    'changing reminder roles does not overwrite exception invitations');
+  assert.equal((await call('fondateur', {
+    action:'cancel',scope:'series',id:targetedSeriesId,expectedVersion:2
+  })).status, 200);
+  const cancelledReminder = await call('fallou', {action:'reminders',from:'2026-03-31',to:'2026-03-31'});
+  assert.ok(!cancelledReminder.data.events.some(function(item) { return item.seriesId === targetedSeriesId; }),
+    'cancelled series do not produce reminders for their exceptions');
+  assert.equal((await call('fondateur', {
+    action:'delete',scope:'series',id:targetedSeriesId,expectedVersion:3,confirmDelete:true
+  })).status, 200);
   for (const viewer of creatorRoles) {
     const listing = await call(viewer, { action: 'list', from: '2026-03-23', to: '2026-03-23' });
     assert.equal(listing.status, 200);
@@ -896,6 +967,35 @@ async function run() {
   assert.equal(createdRequest.event.end, '15:30');
   assert.deepEqual(createdRequest.event.attendees, ['fallou']);
   assert.equal(createdRequest.event.meetUrl, 'https://meet.google.com/abc-defg-hij');
+  browser.window.BoanCalendar.newAt('2026-12-23', 23);
+  assert.match(mount.innerHTML, /value="23" selected/, 'a late slot starts at 23:00');
+  assert.match(mount.innerHTML, /value="00" selected>00<\/option><\/select>/, 'the late slot ends at midnight');
+  const endMinutesControl = { value: '30', options: [{ value: '00' }, { value: '30' }] };
+  browser.window.BoanCalendar.limitEndMinutes({ value: '00', form: { elements: { endMinute: endMinutesControl } } });
+  assert.equal(endMinutesControl.value, '00');
+  assert.equal(endMinutesControl.options[1].disabled, true, 'midnight cannot be followed by minutes');
+  browser.window.BoanCalendar.limitEndMinutes({ value: '23', form: { elements: { endMinute: endMinutesControl } } });
+  assert.equal(endMinutesControl.options[1].disabled, false);
+  const lateDraft = { title: 'Fin de journée', date: '2026-12-23', startHour: '23', startMinute: '30',
+    endHour: '00', endMinute: '00', category: 'Réunion' };
+  browser.window.BoanCalendar.save({ preventDefault: function() {}, currentTarget: lateDraft });
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  const lateRequest = requests.filter(function(item) { return item.action === 'create'; }).pop();
+  assert.equal(lateRequest.event.end, '00:00', 'midnight is submitted as the end of the selected day');
+  fixtureExtraEvents = [
+    { id:'late', title:'Soir', date:'2027-01-01', start:'23:00', end:'00:00',
+      category:'Réunion', creatorRole:'rga', version:1 },
+    { id:'last', title:'Dernière minute', date:'2027-01-01', start:'23:59', end:'00:00',
+      category:'Réunion', creatorRole:'rga', version:1 }
+  ];
+  browser.window.BoanCalendar.setView('Jour');
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.match(mount.innerHTML, /calendar-hour-end">00:00/, 'the day grid ends at midnight');
+  assert.match(mount.innerHTML, /top:816px;height:48px[^"]*"[^>]*>23:00–00:00/,
+    'a midnight-ending event occupies its full duration in the grid');
+  assert.match(mount.innerHTML, /top:842px;height:22px[^"]*"[^>]*>23:59–00:00/,
+    'short late events remain clickable without extending beyond midnight');
+  fixtureExtraEvents = [];
   browser.window.BoanCalendar.newAt('2026-12-23', 9);
   var escapedDialog = false;
   browser.window.BoanCalendar.dialogKey({

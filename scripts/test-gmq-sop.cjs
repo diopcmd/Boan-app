@@ -397,10 +397,10 @@ for (const name of [
   '_offlineCycleScoped', '_offlineCycleKey', '_offlineWritesForMutation', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', '_sendOfflineTableWrite', 'appendRow',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
-  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_stockPageSync', '_stockPageGo', '_stockPageRestore', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
+  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_dashboardStockCoverage', '_stockPageSync', '_stockPageGo', '_stockPageRestore', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_marketCyclePrices', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
-  '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', '_commercialHistoryNotice', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe',
+  '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', '_commercialHistoryNotice', 'viewLiv', '_dashboardGmqStatus', '_kpiFinalProjection', '_kpiRevenueProjection', 'exportKpiPDF', 'exportPDF', 'getSaisieSubtabs', 'initSwipe',
   '_feedPlanEditorBase', '_nextFeedPlanDate', '_feedPlanEditorValidationError', 'openFeedPlanEditor', 'saveFeedPlanVersion',
   '_parcoursCreateId', '_deathReportDraftKey', '_deathReportOpen', '_deathReportInput', '_deathReportSave',
   '_parcoursDeathReportFlush', '_deathReportHtml',
@@ -456,7 +456,7 @@ for (const name of [
     _feedStockStatus:()=>({heads:4}), _feedStockSource:()=>({}), _feedActiveHeads:()=>4,
     _dashboardStockSummary:()=>[], _stockPageType:'', parseISO:value=>new Date(value+'T00:00:00Z')
   });
-  for (const name of ['_peseeDateValue','normalizeCycleDate','_treasuryDashboardCard','_founderDashboardInputs','_dashboardStockPanel','viewDash']) {
+  for (const name of ['_peseeDateValue','normalizeCycleDate','_treasuryDashboardCard','_founderDashboardInputs','_dashboardStockPanel','_dashboardGmqStatus','viewDash']) {
     let source='';
     for (const line of html.slice(html.indexOf('function '+name+'(')).split('\n')) {
       source+=line+'\n';
@@ -3540,7 +3540,7 @@ function checkKpiFinalProjection() {
     _commercialHistoryNotice:()=> '',
     fmt:value=>String(Math.round(Number(value)))
   });
-  for (const name of ['normalizeCycleDate','_gmqSummary','_kpiFinalProjection','viewLiv']) {
+  for (const name of ['normalizeCycleDate','_gmqSummary','_kpiFinalProjection','_kpiRevenueProjection','viewLiv']) {
     const start=html.indexOf('function '+name+'(');
     assert.ok(start>=0,name+' must exist');
     let source='';
@@ -3801,20 +3801,21 @@ function checkDashboardStockSummary() {
   context.document=previousDocument;
 }
 
-function checkKpiPdfUsesDashboardStockRows() {
+async function checkKpiPdfUsesDashboardStockRows() {
   const drawn=[];
   const doc={
     internal:{getNumberOfPages:()=>1},
-    setFillColor:()=>{},rect:()=>{},setTextColor:()=>{},setFontSize:()=>{},setFont:()=>{},
+    setFillColor:()=>{},rect:()=>{},roundedRect:()=>{},setTextColor:()=>{},setFontSize:()=>{},setFont:()=>{},
+    splitTextToSize:value=>[value],
     text:value=>drawn.push(String(value)),addPage:()=>{},setPage:()=>{},save:()=>{}
   };
-  const status={heads:3,items:[
+  const status={heads:3,weeks:5,limit:{days:15},items:[
     {type:'Ripas',kg:94.2,consumed:6.5,inventoryKg:100.5,inventoryDate:'2026-10-27',days:15,runout:'2026-11-12',inPlan:true},
     {type:'Ruminant',kg:25.7,consumed:5.2,inventoryKg:null,inventoryDate:null,days:null,runout:null,inPlan:false}
   ]};
   context.CYCLE={dateDebut:'2026-10-01',numCycle:7,nbBetes:3,betes:[],race:'Gobra',foirail:'Thies',poidsDepart:270,dureeMois:8,capital:1000000,objectifPrix:2000,gmqCible:1,gmqWarn:0.8,tauxMortMax:3,commission:2,stockLines:[{type:'Ruminant',kg:30.9}]};
   context.MOCK={betes:3,gmq:1.1,treso:800000};
-  context.LIVE={sold:[],deceased:[]};
+  context.LIVE={loaded:true,pesees:[],sold:[],deceased:[]};
   context.STOCK_MVTS=[
     {type:'Ripas',mode:'ajouter',kg:20.4},
     {type:'Ruminant',mode:'ajouter',kg:30.8},
@@ -3834,7 +3835,11 @@ function checkKpiPdfUsesDashboardStockRows() {
   context._gmqLabel=()=> 'GMQ moyen';
   context.isoToFr=date=>date==='2026-11-12'?'12/11/2026':'27/10/2026';
   context.fmt=value=>String(Math.round(Number(value)||0));
-  context.S={msg:''};
+  context.S={msg:'',user:'fondateur'};
+  context.HISTORY=[{type:'fiche',date:'27/10/2026',time:'09:00',label:'Saisie du jour'}];
+  context._treasuryCycleSnapshot=()=>({value:{balance:123456}});
+  context._pendingDeathIdsForHerd=()=>[];
+  context._kpiFinalProjection=()=>({daysRemaining:12,currentWeight:310,finalWeight:400});
   context.r=()=>{};
   context.window=context;
   context.jspdf={jsPDF:function(){return doc;}};
@@ -3844,22 +3849,76 @@ function checkKpiPdfUsesDashboardStockRows() {
   assert.equal(rows[1].added,30.8);
   context.exportKpiPDF();
   const pdfText=drawn.join(' | ');
-  assert.ok(pdfText.includes('Synthese Stock du Cycle'));
+  assert.ok(pdfText.includes('Synthèse du stock'));
+  assert.ok(pdfText.includes('123456 FCFA'),'the PDF uses the dashboard cycle flow, not the legacy cash balance');
+  assert.ok(!pdfText.includes('800000 FCFA'),'the legacy simulated treasury is not exported');
+  assert.ok(pdfText.includes('Aucune pesée exploitable'),'missing GMQ is not reported as a real value');
+  assert.ok(pdfText.includes('2400000 FCFA'),'the PDF includes the KPI revenue projection');
+  assert.ok(pdfText.includes('Estimations indicatives, non garanties.'));
+  assert.ok(pdfText.includes('Saisie du jour'),'the KPI-page export retains recent activity');
   var kgLabel=value=>String(Math.round((Number(value)||0)*10)/10).replace(/\.0$/,'');
   rows.forEach(function(item){
-    var coverage=!item.inPlan?'Hors ration':item.days===null?'>365 j':item.days+' j'+(item.runout?' · rupture '+context.isoToFr(item.runout):'');
+    var coverage=context._dashboardStockCoverage(item).replace('≥','>=');
     var reference=item.inventoryDate
       ? '100.5 kg · '+context.isoToFr(item.inventoryDate)
-      : item.reference==='Stock initial'?'Initial : 30.9 kg':'—';
-    [item.type,kgLabel(item.remaining)+' kg',coverage,'-'+kgLabel(item.consumed)+' kg',kgLabel(item.perDay)+' kg/j',reference,'+'+kgLabel(item.added)+' kg']
+      : item.reference==='Stock initial'?'30.9 kg':'Non renseignée';
+    [item.type,kgLabel(item.remaining)+' kg',coverage,kgLabel(item.consumed)+' kg',kgLabel(item.perDay)+' kg/j',reference,'+'+kgLabel(item.added)+' kg']
       .forEach(function(value){assert.ok(pdfText.includes(value),'KPI PDF must include Dashboard stock value: '+value);});
   });
   var totalRemaining=rows.reduce(function(sum,item){return sum+(Number(item.remaining)||0);},0);
   var totalConsumed=rows.reduce(function(sum,item){return sum+(Number(item.consumed)||0);},0);
   var totalPerDay=rows.reduce(function(sum,item){return sum+(Number(item.perDay)||0);},0);
   var totalAdded=rows.reduce(function(sum,item){return sum+(Number(item.added)||0);},0);
-  ['TOTAL',kgLabel(totalRemaining)+' kg','-'+kgLabel(totalConsumed)+' kg',kgLabel(totalPerDay)+' kg/j','+'+kgLabel(totalAdded)+' kg']
+  ['TOTAL',kgLabel(totalRemaining)+' kg',kgLabel(totalConsumed)+' kg',kgLabel(totalPerDay)+' kg/j','+'+kgLabel(totalAdded)+' kg']
     .forEach(function(value){assert.ok(pdfText.includes(value),'KPI PDF total must match Dashboard stock total: '+value);});
+  drawn.length=0;
+  context._treasuryCycleSnapshot=()=>({error:'Lecture des ventes non confirmée'});
+  context.exportKpiPDF();
+  assert.match(drawn.join(' | '),/Lecture des ventes non confirmée/,'an unavailable cycle flow remains explicitly unknown');
+  assert.doesNotMatch(drawn.join(' | '),/800000 FCFA/);
+  assert.equal(context._dashboardStockCoverage({inPlan:true,days:null}),'Indisponible');
+  assert.equal(context._dashboardStockCoverage({inPlan:true,days:365}),'≥ 365 j');
+  drawn.length=0;
+  context.LIVE.loaded=false;
+  context.CYCLE.nbBetes=0;
+  status.limit=null;
+  context.exportKpiPDF();
+  const unavailableText=drawn.join(' | ');
+  assert.match(unavailableText,/0 têtes/,'a zero initial herd is not replaced by a default');
+  assert.match(unavailableText,/Couverture non calculable/);
+  assert.doesNotMatch(unavailableText,/1\.1 kg\/j|800000 FCFA/,
+    'unconfirmed GMQ and legacy cash are not presented as measured values');
+
+  let page=1, pages=1;
+  const boxes=[];
+  doc.internal.getNumberOfPages=()=>pages;
+  doc.addPage=()=>{page=++pages;};
+  doc.setPage=n=>{page=n;};
+  doc.roundedRect=(x,y,w,h)=>boxes.push({page,y,h});
+  doc.splitTextToSize=value=>String(value).match(/.{1,30}/g)||[''];
+  context.CYCLE.race='A'.repeat(5000);
+  context.exportKpiPDF();
+  assert.ok(pages>1,'long content is paginated');
+  assert.ok(boxes.every(box=>box.y>=0&&box.y+box.h<=278),'PDF rows stay inside page bounds');
+
+  let saved=0, shared=null;
+  doc.save=()=>{saved++;};
+  doc.output=()=> 'pdf';
+  context.haptic=()=>{};
+  context.confirm=()=>false;
+  context.navigator={};
+  context.exportPDF();
+  assert.equal(saved,1,'the KPI-page button downloads the shared report when native sharing is unavailable');
+  context.File=class File { constructor(parts,name,options) { this.name=name; this.type=options.type; } };
+  context.navigator={canShare:()=>true,share:data=>{shared=data;return Promise.resolve();}};
+  context.exportPDF();
+  await Promise.resolve();
+  assert.equal(saved,1,'native sharing does not also download the report');
+  assert.equal(shared.files[0].name,'BOANR_KPI_2026-10-27.pdf');
+  context.navigator.share=()=>Promise.reject(new Error('partage indisponible'));
+  context.exportPDF();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(saved,2,'a rejected native share falls back to downloading');
 }
 
 function checkGerantKeepsAliments() {

@@ -56,7 +56,7 @@ async function main() {
     return sheet.properties && sheet.properties.title === 'Calendrier';
   });
   let writeHeader = true;
-  let extendHeader = false;
+  let extendHeader = 0;
 
   if (!exists) {
     const createResponse = await fetch(root + ':batchUpdate', {
@@ -69,7 +69,7 @@ async function main() {
       throw new Error('Création de la feuille Calendrier impossible.');
     }
   } else {
-    const headerResponse = await fetch(root + '/values/Calendrier!A:R?valueRenderOption=UNFORMATTED_VALUE', {
+    const headerResponse = await fetch(root + '/values/Calendrier!A:S?valueRenderOption=UNFORMATTED_VALUE', {
       headers: headers
     });
     const headerData = await headerResponse.json();
@@ -82,10 +82,13 @@ async function main() {
       if (hasHeader) {
         if (core.HEADERS.every(function(value, index) { return firstRow[index] === value; })) {
           writeHeader = false;
-        } else if (firstRow.length === 15 && core.HEADERS.slice(0, 15)
+        } else if ([15, 18].indexOf(firstRow.length) >= 0 && core.HEADERS.slice(0, firstRow.length)
           .every(function(value, index) { return firstRow[index] === value; })) {
+          if (headerData.values.slice(1).some(function(row) {
+            return row.slice(firstRow.length).some(function(value) { return value !== '' && value != null; });
+          })) throw new Error('Colonnes Calendrier supplémentaires occupées; aucune cellule n’a été modifiée.');
           writeHeader = false;
-          extendHeader = true;
+          extendHeader = firstRow.length;
         } else {
           throw new Error('La feuille Calendrier existe avec un en-tête différent; aucune cellule n’a été modifiée.');
         }
@@ -103,7 +106,7 @@ async function main() {
       headers: headers,
       body: JSON.stringify({
         valueInputOption: 'RAW',
-        data: [{ range: 'Calendrier!A1:R1', values: [core.HEADERS] }]
+        data: [{ range: 'Calendrier!A1:S1', values: [core.HEADERS] }]
       })
     });
     const written = await writeResponse.json();
@@ -117,7 +120,7 @@ async function main() {
       headers: headers,
       body: JSON.stringify({
         valueInputOption: 'RAW',
-        data: [{ range: 'Calendrier!P1:R1', values: [core.HEADERS.slice(15)] }]
+        data: [{ range: 'Calendrier!' + (extendHeader === 15 ? 'P' : 'S') + '1:S1', values: [core.HEADERS.slice(extendHeader)] }]
       })
     });
     const written = await writeResponse.json();

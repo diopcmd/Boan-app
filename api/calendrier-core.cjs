@@ -11,7 +11,8 @@ const ATTENDEE_ROLES = ['fondateur', 'rga', 'fallou'];
 const HEADERS = [
   'ID', 'Type', 'ID série', 'Date occurrence d’origine', 'Titre', 'Date',
   'Début', 'Fin', 'Catégorie', 'Répétition', 'Annulé', 'Rôle créateur',
-  'Modifié le', 'Version', 'Supprimé', 'Participants', 'Réponses', 'Lien Google Meet'
+  'Modifié le', 'Version', 'Supprimé', 'Participants', 'Réponses', 'Lien Google Meet',
+  'Rôles concernés'
 ];
 
 function utcDate(year, month, day) {
@@ -47,6 +48,17 @@ function normalizeAttendees(value) {
     selected.add(role);
   }
   return ATTENDEE_ROLES.filter(function(role) { return selected.has(role); });
+}
+
+function normalizeConcernedRoles(value) {
+  if (!Array.isArray(value) || value.length > ROLES.length) return null;
+  const selected = new Set();
+  for (const candidate of value) {
+    const role = typeof candidate === 'string' ? normalizeRole(candidate) : '';
+    if (ROLES.indexOf(role) < 0 || selected.has(role)) return null;
+    selected.add(role);
+  }
+  return ROLES.filter(function(role) { return selected.has(role); });
 }
 
 function validateMeetUrl(value) {
@@ -96,10 +108,9 @@ function validateEvent(input) {
   }
   if (!isDate(input.date)) return { ok: false, error: 'Date invalide' };
   if (!isTime(input.start) || !isTime(input.end)
-    || input.start < '06:00' || input.start >= '21:00'
-    || input.end <= '06:00' || input.end > '21:00'
-    || input.end <= input.start) {
-    return { ok: false, error: 'Les horaires doivent être entre 06:00 et 21:00, avec une fin après le début' };
+    || input.start < '06:00'
+    || (input.end !== '00:00' && (input.end <= '06:00' || input.end <= input.start))) {
+    return { ok: false, error: 'Les horaires doivent être entre 06:00 et 00:00, avec une fin après le début' };
   }
   if (!Object.prototype.hasOwnProperty.call(CATEGORIES, input.category)) {
     return { ok: false, error: 'Catégorie invalide' };
@@ -109,6 +120,8 @@ function validateEvent(input) {
   }
   const attendees = normalizeAttendees(input.attendees === undefined ? [] : input.attendees);
   if (!attendees) return { ok: false, error: 'La liste des participants est invalide.' };
+  const concernedRoles = normalizeConcernedRoles(input.concernedRoles === undefined ? ROLES : input.concernedRoles);
+  if (!concernedRoles) return { ok: false, error: 'La liste des rôles concernés est invalide.' };
   const meetUrl = validateMeetUrl(input.meetUrl);
   if (!meetUrl.ok) return { ok: false, error: meetUrl.error };
   return {
@@ -121,6 +134,7 @@ function validateEvent(input) {
       category: input.category,
       recurrence: input.recurrence,
       attendees: attendees,
+      concernedRoles: concernedRoles,
       meetUrl: meetUrl.value
     }
   };
@@ -144,6 +158,8 @@ function rowToRecord(row) {
   if (!responses) throw new Error('Réponses des participants invalides dans la feuille Calendrier.');
   const meetUrl = validateMeetUrl(row[17] || '');
   if (!meetUrl.ok) throw new Error(meetUrl.error);
+  const concernedRoles = normalizeConcernedRoles(readJsonCell(row[18], ROLES, 'rôles concernés'));
+  if (!concernedRoles) throw new Error('Liste des rôles concernés invalide dans la feuille Calendrier.');
   return {
     id: String(row[0]),
     kind: String(row[1] || ''),
@@ -161,6 +177,7 @@ function rowToRecord(row) {
     version: Number(row[13]) || 1,
     deleted: String(row[14]).toLowerCase() === 'true',
     attendees: attendees,
+    concernedRoles: concernedRoles,
     responses: responses,
     meetUrl: meetUrl.value
   };
@@ -172,7 +189,8 @@ function recordToRow(record) {
     record.date, record.start, record.end, record.category, record.recurrence,
     record.cancelled ? 'TRUE' : 'FALSE', record.creatorRole, record.modifiedAt,
     String(record.version), record.deleted ? 'TRUE' : 'FALSE',
-    JSON.stringify(record.attendees || []), JSON.stringify(record.responses || {}), record.meetUrl || ''
+    JSON.stringify(record.attendees || []), JSON.stringify(record.responses || {}), record.meetUrl || '',
+    JSON.stringify(record.concernedRoles === undefined ? ROLES : record.concernedRoles)
   ];
 }
 

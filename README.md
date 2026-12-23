@@ -20,9 +20,14 @@ node scripts/test-commercial-routing.cjs
 node scripts/test-change-password.cjs
 node scripts/test-treasury-assignments.cjs
 node scripts/test-calendar.cjs
+node scripts/test-calendar-reminders.cjs
 ```
 
 Ces simulations ne remplacent pas les validations autorisées sur appareils, services ou classeurs réels.
+
+## Rapport KPI
+
+Les boutons PDF du tableau de bord et de l’onglet KPI exportent le même rapport : indicateurs du cycle, projections indicatives, informations configurées, synthèse de stock et activité récente disponible. Le flux du cycle provient des ventes encaissées moins les dépenses, comme sur le tableau de bord ; une donnée non confirmée est indiquée comme indisponible. Les projections, couvertures et consommations de stock sont des estimations. Ce rapport KPI ne remplace pas un P&L mensuel.
 
 ## Prix et évolution annuelle
 
@@ -42,7 +47,13 @@ Sur téléphone, les vues mensuelle et hebdomadaires tiennent sur la largeur de 
 
 Les nouveaux événements invitent par défaut les autres acteurs ayant accès au calendrier : Direction, RGA et Commerciale (le Gérant n’y a pas accès). Le créateur peut modifier cette sélection ; les invitations existantes ne changent pas. Les invités répondent « Disponible », « Peut-être » ou « Indisponible » dans la fiche, qui se ferme après confirmation de l’enregistrement ; ils peuvent rouvrir l’événement pour modifier leur réponse. En cas d’échec, la fiche reste ouverte et affiche l’erreur. Pour une série, la réponse est propre à chaque occurrence. Le lien Meet est facultatif et saisi par le créateur : aucune réunion Google n’est générée automatiquement.
 
-Les événements et exceptions sont stockés dans la feuille `Calendrier` du classeur Fondateur. Si son absence est confirmée, l’API crée automatiquement l’onglet et son en-tête en une seule opération, puis les vérifie. Une feuille existante, vide ou avec un en-tête différent n’est jamais écrasée ; une erreur de lecture ou un échec de création est signalé. Les dates/heures sont en heure de Dakar (`Africa/Dakar`) ; les répétitions hebdomadaires gardent le même jour et la même heure. Les séries et exceptions utilisent des identifiants stables, une version optimiste et un verrou Redis partagé. Une occurrence déplacée conserve la version de sa série, même affichée hors de sa semaine d’origine. Si une écriture Sheets a un résultat incertain, le verrou reste actif sans expiration : la Direction doit vérifier les identifiants dans la feuille avant de le débloquer. Les suppressions de séries incluent leurs exceptions en une seule mise à jour ; une exception orpheline n’est pas affichée.
+Après connexion, le calendrier est ouvert pour les rôles qui y ont accès ; le parcours du Gérant reste prioritaire et ne reçoit pas de rappels de calendrier. Les rôles concernés par les rappels sont distincts des invitations. Les événements existants sont considérés comme concernant tous les rôles, sans modifier les droits d’accès. Les rappels correspondent au rôle authentifié, même lorsque la Direction consulte une autre vue.
+
+Lorsque l’application est ouverte, une pastille indique les événements à venir dans les 24 heures. Une carte temporaire résume l’événement le plus proche ; à plus de 30 minutes, elle disparaît six secondes après l’ouverture de l’application, hors pauses par interaction. À 15 minutes du début, un rappel reste affiché jusqu’à sa fermeture. Les rappels simultanés sont affichés un par un. Le clic ouvre directement Google Meet si un lien est renseigné, sinon il ouvre l’événement dans le calendrier. Les données sont actualisées au plus toutes les cinq minutes en usage normal, au retour au premier plan si elles sont anciennes, et après une modification locale. Les changements effectués ailleurs peuvent donc être visibles avec ce délai. Aucune carte ne s’affiche en cas d’erreur de chargement ; les rappels ne sont pas des notifications système et ne fonctionnent pas lorsque l’application est fermée.
+
+Les événements et exceptions sont stockés dans la feuille `Calendrier` du classeur Fondateur, avec une colonne pour les rôles concernés. Si son absence est confirmée, l’API crée automatiquement l’onglet et son en-tête en une seule opération, puis les vérifie. Une feuille existante, vide ou avec un en-tête différent n’est jamais écrasée ; une erreur de lecture ou un échec de création est signalé. Une ancienne version reconnue de l’en-tête est étendue seulement si les colonnes ajoutées sont vides ; sinon la migration est refusée. Les dates/heures sont en heure de Dakar (`Africa/Dakar`) ; les répétitions hebdomadaires gardent le même jour et la même heure. Les séries et exceptions utilisent des identifiants stables, une version optimiste et un verrou Redis partagé. Une occurrence déplacée conserve la version de sa série, même affichée hors de sa semaine d’origine. Si une écriture Sheets a un résultat incertain, le verrou reste actif sans expiration : la Direction doit vérifier les identifiants dans la feuille avant de le débloquer. Les suppressions de séries incluent leurs exceptions en une seule mise à jour ; une exception orpheline n’est pas affichée.
+
+Les événements peuvent commencer à partir de 06:00 et se terminer jusqu’à 00:00, minuit à la fin de la date choisie ; ils ne peuvent pas se prolonger après minuit.
 
 **Préparer au besoin un classeur d’essai isolé de la production :**
 
