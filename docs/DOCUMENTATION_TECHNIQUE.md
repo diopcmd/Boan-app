@@ -59,6 +59,8 @@ Pour une revue visuelle, utiliser des données fictives et neutraliser les API ;
 
 Ces onglets ne constituent pas une autorisation serveur. Les restrictions effectives sont dans les handlers, notamment `api/sheets.js` et `api/calendrier-handler.cjs` ; vérifier les SID, actions et plages pour chaque rôle. La Direction peut choisir une vue d'acteur sans changer l'identité de sa session.
 
+À chaque connexion, la Direction, la RGA et la Commerciale arrivent sur le calendrier, même si un autre onglet était mémorisé. Le Gérant conserve son parcours guidé ; le changement volontaire d'onglet reste libre pendant la session.
+
 `api/auth.js` renvoie un jeton de session signé, transmis aux API dans `X-Session-Token`. Le navigateur ne reçoit pas de jeton Google ; `api/token.js` renvoie `410`. Les mots de passe modifiés sont confirmés après relecture ; les sessions existantes ne sont pas révoquées. Le compteur d'échecs actuel n'empêche pas une connexion correcte : sa politique reste à définir dans l'audit.
 
 `api/_security.js` centralise les origines autorisées. Une origine absente ne remplace jamais l'authentification. La configuration, les secrets et la procédure de diagnostic des notifications sont décrits dans le [runbook](NOTIFICATIONS_RUNBOOK.md). Ne jamais placer de secrets dans le dépôt, les journaux ou les tickets.

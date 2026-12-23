@@ -379,7 +379,7 @@ const context = vm.createContext({
 for (const name of [
   'lsGet', 'lsSet', 'normalizeCycleDate', '_validCalendarDay', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
   '_sopEntryMatchesEvent', '_sopCreateId', '_sopFallbackId', '_normalizeSopProtocol', '_sopSave', '_sopDel', '_sopReset', '_syncSopProtocol',
-  '_notifySopProjection', 'chSub',
+  '_notifySopProjection', 'chSub', 'doLogin', '_defaultSubForTab', '_getSubtabsForTab', '_normalizeSubForTab', 'pageApp',
   '_gmqLabel', '_mergeGmqPesees', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
   'addHistory', '_historyEntryKey', '_liveIncidentsFromRows', '_sopActiveBeteIds', '_sopDoneBeteIds', '_sopScheduleSummary',
   '_sopInlineSave', '_sopValider', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
@@ -8363,7 +8363,40 @@ function checkCycleAndAccessPresentation() {
 }
 checkCycleAndAccessPresentation();
 
-checkPersistence().then(checkDeviceSync).then(checkWeighingMethodConfiguration).then(checkMarketObservationLoading).then(checkProtectedSopProjection).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkIncidentDraftRecovery).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkAiContextAndInterface).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+async function checkLoginLandingPage() {
+  const usersSource=html.match(/var USERS = \{[\s\S]*?\n\};/);
+  assert.ok(usersSource,'The application role navigation must be available');
+  for (const role of ['fondateur','rga','commerciale','gerant']) {
+    const renders=[], timers=[];
+    let calendarEntries=0;
+    const calendar={enter:()=>{calendarEntries++;}};
+    const login=vm.createContext({
+      S:{lid:'acteur-fictif',lpw:'mot-de-passe-fictif',page:'login'},SID:{},
+      window:{BoanCalendar:calendar},BoanCalendar:calendar,
+      fetch:async()=>({json:async()=>({ok:true,user:{role},sessionToken:'session-fictive',sid:{}})}),
+      _ensureNavSchema:()=>{},_restoreNavState:()=>({tab:'dashboard',sub:''}),_saveNavState:()=>{},
+      _newTreasuryLedgerState:()=>({}),_flushOfflineWrites:async()=>({}),loadLiveData:async()=>({}),
+      loadPrix:()=>{},loadAlimPrix:()=>{},rebuildAlimList:()=>{},_loadTreasuryLedger:()=>{},
+      getSaisieSubtabs:()=>[['fiche']],setTimeout:fn=>{timers.push(fn);},
+      r:()=>{if(login.S.page==='app') renders.push(login.S.tab);},
+      GERANT_PARCOURS_ENABLED:true,_parcoursScreenPage:()=> 'parcours-gérant'
+    });
+    vm.runInContext(usersSource[0],login);
+    for (const name of ['doLogin','_defaultSubForTab','_getSubtabsForTab','_normalizeSubForTab','pageApp']) {
+      new vm.Script(context[name].toString()).runInContext(login);
+    }
+    login.doLogin();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(login.S.page,'app');
+    assert.equal(renders[0],role==='gerant'?'dashboard':'calendrier',
+      role+' must see the intended first tab even with a saved dashboard');
+    for (const timer of timers) timer();
+    assert.equal(calendarEntries,role==='gerant'?0:1,role+' opens the calendar only when appropriate');
+    if (role==='gerant') assert.equal(login.pageApp(),'parcours-gérant','The manager keeps the guided screen');
+  }
+}
+
+checkPersistence().then(checkDeviceSync).then(checkWeighingMethodConfiguration).then(checkMarketObservationLoading).then(checkProtectedSopProjection).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkIncidentDraftRecovery).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkLoginLandingPage).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkAiContextAndInterface).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');
