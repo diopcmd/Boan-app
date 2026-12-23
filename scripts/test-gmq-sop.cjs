@@ -396,7 +396,7 @@ for (const name of [
   '_offlineCycleScoped', '_offlineCycleKey', '_offlineWritesForMutation', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', '_sendOfflineTableWrite', 'appendRow',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
-  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
+  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_stockPageSync', '_stockPageGo', '_stockPageRestore', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_marketCyclePrices', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
   '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', '_commercialHistoryNotice', 'viewLiv', 'exportKpiPDF', 'getSaisieSubtabs', 'initSwipe',
@@ -453,7 +453,7 @@ for (const name of [
     _escHtml:value=>String(value), setTimeout:()=>{}, animateCounters:()=>{},
     _getVenteCnaasPendingTasks:()=>[], _isPendingDeathIncident:()=>false,
     _feedStockStatus:()=>({heads:4}), _feedStockSource:()=>({}), _feedActiveHeads:()=>4,
-    _dashboardStockSummary:()=>[], parseISO:value=>new Date(value+'T00:00:00Z')
+    _dashboardStockSummary:()=>[], _stockPageType:'', parseISO:value=>new Date(value+'T00:00:00Z')
   });
   for (const name of ['_peseeDateValue','normalizeCycleDate','_treasuryDashboardCard','_founderDashboardInputs','_dashboardStockPanel','viewDash']) {
     let source='';
@@ -3285,6 +3285,67 @@ function checkSidebarNavigation() {
 }
 function checkSidebarIndicators() {
   checkSidebarNavigation();
+  const sidebar=vm.createContext({
+    LIVE:{loaded:true,pesees:[],_prixConfirmed:false,prixHistory:[]},
+    CYCLE:{dateDebut:'2026-10-01',peseeFreq:30},
+    normalizeCycleDate:context.normalizeCycleDate,
+    _peseeDateValue:context._peseeDateValue,
+    _gmqSummary:context._gmqSummary,
+    _dashboardDaysSince:()=>0,
+    _sidebarPeseeStatus:context._sidebarPeseeStatus,
+    todayISO:()=> '2026-10-27',
+    _treasuryCycleSnapshot:()=>({error:'Journal indisponible'}),
+    _treasuryMoney:value=>value+' FCFA',
+    _escHtml:value=>String(value).replace(/</g,'&lt;')
+  });
+  for(const name of ['_sidebarGmq','_sidebarFinanceRows','_sidebarWeighing','_sidebarMarketPrice']) {
+    const start=html.indexOf('function '+name+'(');
+    let source='',script;
+    for(const line of html.slice(start).split('\n')) {
+      source+=line+'\n';
+      try { script=new vm.Script(source); break; } catch {}
+    }
+    assert.ok(script,name+' must parse');
+    script.runInContext(sidebar);
+  }
+  assert.equal(sidebar._sidebarGmq(),'—');
+  sidebar.LIVE.pesees=[{date:'01/10/2026',gmqDays:10,gain:0}];
+  assert.equal(sidebar._sidebarGmq(),'0 kg/j','A measured zero gain is not missing');
+  sidebar.LIVE.pesees=[{date:'30/09/2026',gmqDays:10,gain:5}];
+  assert.equal(sidebar._sidebarGmq(),'—','A previous-cycle gain is excluded');
+  assert.match(sidebar._sidebarFinanceRows(),/Journal indisponible/);
+  sidebar._treasuryCycleSnapshot=()=>({value:{sales:0,expenses:0,balance:0}});
+  assert.match(sidebar._sidebarFinanceRows(),/0 FCFA/,'A confirmed zero remains visible');
+  assert.equal(sidebar._sidebarWeighing(),'il y a 0j ✓','A weighing today is not treated as missing');
+  sidebar.LIVE.prixHistory=[{date:'01/12/2025',moy:900,foi:'A'},{date:'01/01/2026',moy:1000,foi:'B'}];
+  assert.equal(sidebar._sidebarMarketPrice(),null,'Unconfirmed prices are not presented as current');
+  sidebar.LIVE._prixConfirmed=true;
+  assert.equal(sidebar._sidebarMarketPrice().price,1000,'The latest price survives a cycle change');
+  Object.assign(sidebar,{
+    S:{user:'fondateur'},SB:{tab:'today'},USERS:{fondateur:{name:'Direction'},rga:{name:'RGA — Gestion Admin'},commerciale:{name:'Commerciale'}},
+    document:{body:{classList:{contains:()=>false}}},calcSemaine:()=>1,_sbAnimClass:()=>'',ONLINE:true,LIGHT_MODE:false,
+    HISTORY:[],MOCK:{betes:0},today:()=> '27/10/2026',_nowDakar:()=>({year:2026,month:10,day:27}),
+    _sopCurrentStatus:()=>null,_sopStatusLabel:()=> 'À vérifier',bilanDejaFaitCetteSemaine:()=>false,
+    calcStockLocal:()=>0,_hasStockData:()=>false,_sidebarStockStatus:()=> 'inconnu',
+    _getVenteCnaasPendingTasks:()=>[],fmt:value=>String(value),isoToFr:context.isoToFr,
+    _findContactByType:()=>null
+  });
+  const sidebarStart=html.indexOf('function buildSidebar(){');
+  const sidebarEnd=html.indexOf('function animateCounters()',sidebarStart);
+  new vm.Script(html.slice(sidebarStart,sidebarEnd)).runInContext(sidebar);
+  const founder=sidebar.buildSidebar();
+  for(const sub of ['fiche','sop','bilan','stock']) {
+    assert.ok(founder.includes('onclick="chTab(\'saisie\');chSub(\''+sub+'\');closeSB()"'),
+      'Founder shortcut '+sub+' must be a valid HTML attribute');
+  }
+  sidebar.SB.tab='cycle';
+  assert.doesNotMatch(sidebar.buildSidebar(),/1.?450.?000|ROI projeté/,'Cycle view must not invent capital or ROI');
+  sidebar.S.user='rga'; sidebar.SB.tab='today'; sidebar.LIVE._salesError='non confirmé';
+  assert.match(sidebar.buildSidebar(),/Ventes CNAAS[\s\S]*à vérifier/,'Unconfirmed CNAAS status is not shown as clear');
+  assert.doesNotMatch(sidebar.buildSidebar(),/>Semaine<\/button>|>Mois<\/button>/,'RGA does not offer duplicated periods');
+  sidebar.S.user='commerciale'; sidebar.SB.tab='today';
+  assert.match(sidebar.buildSidebar(),/Prix ratio/);
+  assert.doesNotMatch(sidebar.buildSidebar(),/Commission estimée/);
   assert.equal(context._weighingBannerText(999,0,7),'','A new cycle does not show a fictitious 999-day delay');
   assert.equal(context._weighingBannerText(999,7,7),'','The first weighing is not overdue on its due day');
   assert.match(context._weighingBannerText(999,8,7),/Aucune pesée enregistrée/);
@@ -3305,6 +3366,7 @@ function checkSidebarIndicators() {
 }
 
 function checkDashboardStockSummary() {
+  context._stockPageType='';
   context.todayISO=()=> '2026-10-27';
   context.CYCLE={stockLines:[]};
   context.STOCK_MVTS=[];
@@ -3338,7 +3400,37 @@ function checkDashboardStockSummary() {
   assert.match(panel,/Hors ration/);
   assert.match(panel,/&lt;Son&gt;/);
   assert.doesNotMatch(panel,/<Son>/);
+  assert.equal((panel.match(/class="stock-page-dot"/g)||[]).length,2,'Each food has a navigation dot');
+  assert.match(panel,/aria-label="Afficher &lt;Son&gt; \(2 sur 2\)"/);
+  assert.equal((panel.match(/aria-current="true"/g)||[]).length,1);
+  context._stockPageType='<Son>';
+  const selected=context._dashboardStockPanel({heads:3,items:[
+    {type:'Ripas',kg:94.2,consumed:6.5,inventoryKg:100.5,inventoryDate:'2026-10-27',days:15,inPlan:true},
+    {type:'<Son>',kg:25.7,consumed:0,inventoryKg:null,inventoryDate:null,days:null,inPlan:false}
+  ]});
+  assert.match(selected,/aria-label="Afficher &lt;Son&gt; \(2 sur 2\)" aria-controls="stock-overview-list" aria-current="true"/);
   assert.match(context._dashboardStockPanel({heads:0,items:[]}),/Aucun aliment à afficher/);
+  const single=context._dashboardStockPanel({heads:3,items:[
+    {type:'Ripas',kg:74,consumed:6,inventoryKg:null,inventoryDate:null,days:15,inPlan:true}
+  ]});
+  assert.doesNotMatch(single,/stock-page-dot/,'A single item needs no pagination');
+  const dots=[0,1].map(()=>({current:false,setAttribute(){this.current=true;},removeAttribute(){this.current=false;}}));
+  const slides=['Ripas','Maïs pilé'].map(type=>({getAttribute:()=>type}));
+  const list={isConnected:true,clientWidth:300,scrollLeft:300,children:slides,style:{},
+    parentElement:{querySelectorAll:()=>dots},scrollTo(options){this.scrollLeft=options.left;}};
+  context._stockPageSync(list);
+  assert.equal(context._stockPageType,'Maïs pilé');
+  assert.deepEqual(dots.map(dot=>dot.current),[false,true]);
+  list.scrollLeft=0;
+  const previousDocument=context.document;
+  context.document={querySelector:()=>list};
+  context._stockPageRestore();
+  assert.equal(list.scrollLeft,300,'The selected food survives a dashboard rerender');
+  context._stockPageGo({closest:()=>({querySelector:()=>list})},0);
+  assert.equal(list.scrollLeft,0,'A dot moves to its corresponding food');
+  context._stockPageSync(list);
+  assert.equal(context._stockPageType,'Ripas');
+  context.document=previousDocument;
 }
 
 function checkKpiPdfUsesDashboardStockRows() {
@@ -3426,6 +3518,11 @@ function checkSwipeIgnoresHorizontalScroller() {
   listeners.touchstart({target:cell,touches:[{clientX:300,clientY:100}]});
   listeners.touchend({touches:[],changedTouches:[{clientX:180,clientY:104}]});
   assert.equal(swipes.length,0,'Horizontal table scrolling must not swipe the app tab');
+  const singleStock={overflowX:'auto',scrollWidth:400,clientWidth:400,parentElement:wrap,
+    classList:{contains:name=>name==='stock-overview-list'}};
+  listeners.touchstart({target:{parentElement:singleStock},touches:[{clientX:300,clientY:100}]});
+  listeners.touchend({touches:[],changedTouches:[{clientX:180,clientY:104}]});
+  assert.equal(swipes.length,0,'Swiping a single stock card must not change the app tab');
   listeners.touchstart({target:outside,touches:[{clientX:300,clientY:100}]});
   listeners.touchend({touches:[],changedTouches:[{clientX:180,clientY:104}]});
   assert.deepEqual(swipes,[{tab:'saisie',direction:'left'}],'Horizontal swipe outside a scroller must still change tabs');
@@ -5117,7 +5214,7 @@ async function checkOfflineCycleReplay() {
   const app={innerHTML:''};
   const render=vm.createContext({
     S:{page:'app'},SB:{open:false},MODAL:{open:false},CONFIRM:{open:false},
-    _renderInProgress:false,_renderQueued:false,_setBodyScrollLock:()=>{},
+    _renderInProgress:false,_renderQueued:false,_setBodyScrollLock:()=>{},_stockPageRestore:()=>{},
     _offlineWrites:()=>guarded._offlineWrites(),OFFLINE_WRITES_ERROR:guarded.OFFLINE_WRITES_ERROR,
     document:{activeElement:null,getElementById:()=>app},pageApp:()=>'<main>Application</main>'
   });

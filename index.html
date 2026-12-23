@@ -239,7 +239,7 @@ button,.tab,.stab,.rb,.ddi,.sb-shortcut{transition:transform .14s ease,backgroun
 .sim-badge{font-size:11px;padding:2px 8px;border-radius:10px;font-weight:600}
 .sim-row:last-child{border-bottom:none}
 .reco-card{background:#1a2e1a;border-radius:10px;padding:13px;margin-bottom:10px;border:1px solid #2a4a2a}
-.sb-card{background:#1a2e1a;border-radius:10px;padding:10px;margin-bottom:10px;border:1px solid #2a4a2a}
+.sb-card{background:#1a2e1a;border-radius:14px;padding:12px 14px;margin-bottom:12px;border:1px solid #2a4a2a}
 body.light .sb-card{background:#fff;border-color:#c8dcc8;color:#1a2e1a}
 body.light .sb-card *{color:#1a2e1a}
 body.light .sb-card .sb-lbl{color:#557755}
@@ -256,14 +256,26 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
 .hbg-badge{position:absolute;top:2px;right:2px;min-width:8px;height:8px;border-radius:10px;background:#f44336;animation:pulse 1.2s infinite;font-size:9px;font-weight:700;color:#fff;display:flex;align-items:center;justify-content:center;padding:0 2px;line-height:1}
 .sb-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:200;opacity:0;animation:fadeIn .2s ease forwards}
 @keyframes fadeIn{to{opacity:1}}
-.sb{position:fixed;top:0;right:0;bottom:0;width:300px;max-width:88vw;background:#0f1a0f;border-left:1px solid #2a4a2a;z-index:201;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;transform:translateX(100%);animation:slideIn .25s cubic-bezier(.2,.8,.3,1) forwards}
+.sb{position:fixed;top:0;right:0;bottom:0;width:340px;max-width:90vw;background:#0f1a0f;border-left:1px solid #2a4a2a;box-shadow:-18px 0 48px rgba(0,0,0,.24);z-index:201;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;transform:translateX(100%);animation:slideIn .25s cubic-bezier(.2,.8,.3,1) forwards}
 @keyframes slideIn{to{transform:translateX(0)}}
 .sb.closing{animation:slideOut .2s ease forwards}
 @keyframes slideOut{to{transform:translateX(100%)}}
 .sb-head{padding:calc(env(safe-area-inset-top) + 12px) 16px 12px 16px;border-bottom:1px solid #1a3a1a}
 .sb-avatar{width:44px;height:44px;border-radius:50%;background:#2d6a2d;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;flex-shrink:0}
+.sb-identity{display:flex;align-items:center;gap:12px}
+.sb-eyebrow{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#9ebc9e}
+.sb-close{width:38px;height:38px;padding:0;border:1px solid #345234;border-radius:12px;background:#1a2e1a;color:#d4e5d4;font-size:18px;cursor:pointer}
+.sb-cycle{margin-top:16px;padding:12px 14px;border:1px solid #345234;border-radius:14px;background:linear-gradient(135deg,#203820,#172a1b)}
+.sb-cycle-label{display:flex;justify-content:space-between;gap:8px;align-items:center;color:#b8d2b8;font-size:11px}
+.sb-cycle-track{height:5px;margin-top:10px;border-radius:5px;background:#385039;overflow:hidden}
+.sb-cycle-track span{display:block;height:100%;border-radius:inherit;background:#a7cd91}
+body.light .sb-close{background:#fff;border-color:#c8dcc8;color:#28432b}
+body.light .sb-cycle{background:linear-gradient(135deg,#edf5e9,#f8fbf6);border-color:#d0dfcc}
+body.light .sb-cycle-label,body.light .sb-eyebrow{color:#56755a}
+body.light .sb-cycle-track{background:#d5e3d1}
+body.light .sb-cycle-track span{background:#598e5e}
 .sb-tabs{display:flex;gap:4px;padding:10px 16px;border-bottom:1px solid #1a3a1a}
-.sb-tab{flex:1;padding:6px 4px;border-radius:8px;font-size:11px;font-weight:500;color:#88aa88;cursor:pointer;text-align:center;border:1px solid transparent;transition:background .42s cubic-bezier(.16,.84,.22,1),color .42s cubic-bezier(.16,.84,.22,1),border-color .42s cubic-bezier(.16,.84,.22,1),box-shadow .42s cubic-bezier(.16,.84,.22,1),transform .36s cubic-bezier(.16,.84,.22,1)}
+.sb-tab{flex:1;padding:8px 4px;border-radius:8px;background:transparent;box-shadow:none;font-size:11px;font-weight:500;color:#a6c1a6;cursor:pointer;text-align:center;border:1px solid transparent;transition:background .42s cubic-bezier(.16,.84,.22,1),color .42s cubic-bezier(.16,.84,.22,1),border-color .42s cubic-bezier(.16,.84,.22,1),box-shadow .42s cubic-bezier(.16,.84,.22,1),transform .36s cubic-bezier(.16,.84,.22,1)}
 .sb-tab.on{background:#1a3a1a;color:#fff;border-color:#2a4a2a;transform:translateY(-1px);box-shadow:0 6px 14px rgba(0,0,0,.2),inset 0 1px 0 rgba(200,240,200,.09)}
 .sb-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 16px;overscroll-behavior:contain}
 .sb-body::-webkit-scrollbar{display:none}
@@ -279,6 +291,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
   .sb-tab,.sb-body,.sb-body.sb-swap-out,.sb-body.sb-swap-in,.sb-body.sb-swap-fade{animation:none !important;transition:none !important}
 }
 .sb-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #0f1f0f;font-size:13px}
+.sb-row .sb-lbl,.sb-row .sb-val{min-width:0}
+.sb-row .sb-val{text-align:right;overflow-wrap:anywhere}
+.sb-row-action{width:100%;border:0;border-bottom:1px solid #0f1f0f;border-radius:0;background:transparent;box-shadow:none;text-align:left;cursor:pointer}
+.sb-row-action:focus-visible,.sb-tab:focus-visible,.sb-close:focus-visible{outline:2px solid #a7cd91;outline-offset:2px}
 .sb-row:last-child{border-bottom:none}
 .stock-item{display:flex;align-items:center;padding:10px 12px;border-radius:8px;border:1px solid #2a4a2a;margin-bottom:6px;background:#1a2e1a}
 .sb-lbl{color:#88aa88;font-size:12px}
@@ -1113,8 +1129,16 @@ body.light .calendar-heading{background:#edf5ee;border-color:#d3e2d5}
 .stock-overview-label{display:block;color:#abc1ab;font-size:10px;line-height:1.4}
 .stock-overview-total strong{display:block;margin-top:4px;color:#edf3e9;font-size:14px;overflow-wrap:anywhere}
 .stock-overview-total:first-child strong{color:#f0d1a3}
-.stock-overview-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.stock-item-card{min-width:0;padding:13px;border:1px solid #304a35;border-radius:11px;background:#14281a}
+.stock-overview-list{display:flex;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-behavior:smooth;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.stock-overview-list::-webkit-scrollbar{display:none}
+.stock-item-card{flex:0 0 100%;min-width:0;padding:13px;border:1px solid #304a35;border-radius:11px;background:#14281a;scroll-snap-align:start;scroll-snap-stop:always}
+.stock-page-dots{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;margin:3px 0 0}
+.stock-overview button.stock-page-dot{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;box-shadow:none;transform:none}
+.stock-overview button.stock-page-dot::before{display:none}
+.stock-overview button.stock-page-dot::after{content:'';width:7px;height:7px;border-radius:50%;background:#68866d;transition:background .18s ease,transform .18s ease}
+.stock-overview button.stock-page-dot[aria-current="true"]::after{background:#d3ae79;transform:scale(1.3)}
+.stock-overview button.stock-page-dot:focus-visible{outline:2px solid #d3ae79;outline-offset:-3px}
+.stock-page-hint{text-align:center;color:#abc1ab;font-size:10px}
 .stock-item-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .stock-item-top>div{min-width:0}
 .stock-item-name{margin:0;color:#edf3e9;font-size:13px;overflow-wrap:anywhere}
@@ -1140,11 +1164,14 @@ body.light .stock-coverage{background:#dceede;color:#34743d}
 body.light .stock-coverage.is-warning{background:#f7ecd9;color:#865511}
 body.light .stock-coverage.is-critical{background:#f8e6e3;color:#a2352e}
 body.light .stock-coverage.is-muted{background:#e2ebe3;color:#527158}
+body.light .stock-overview button.stock-page-dot::after{background:#a9c0ad}
+body.light .stock-overview button.stock-page-dot[aria-current="true"]::after{background:#86602f}
+body.light .stock-page-hint{color:#527158}
 @media(max-width:600px){
   .stock-overview{padding:14px}
   .stock-overview-totals{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .stock-overview-list{grid-template-columns:minmax(0,1fr)}
 }
+@media(prefers-reduced-motion:reduce){.stock-overview-list{scroll-behavior:auto}.stock-overview button.stock-page-dot::after{transition:none}}
 </style>
 </head>
 <body>
@@ -1947,17 +1974,47 @@ function _dashboardStockSummary(status) {
     };
   });
 }
+var _stockPageType='';
+function _stockPageSync(list) {
+  if (!list.isConnected || !list.clientWidth || !list.children.length) return;
+  var index=Math.max(0,Math.min(list.children.length-1,Math.round(list.scrollLeft/list.clientWidth)));
+  _stockPageType=list.children[index].getAttribute('data-stock-type');
+  var dots=list.parentElement.querySelectorAll('.stock-page-dot');
+  for(var i=0;i<dots.length;i++) {
+    if(i===index) dots[i].setAttribute('aria-current','true');
+    else dots[i].removeAttribute('aria-current');
+  }
+}
+function _stockPageGo(button,index) {
+  var list=button.closest('.stock-overview').querySelector('.stock-overview-list');
+  if (!list || index<0 || index>=list.children.length) return;
+  list.scrollTo({left:index*list.clientWidth,behavior:'auto'});
+}
+function _stockPageRestore() {
+  var list=document.querySelector('.stock-overview-list');
+  if (!list || !list.children.length) return;
+  var index=0;
+  for(var i=0;i<list.children.length;i++) {
+    if(list.children[i].getAttribute('data-stock-type')===_stockPageType) { index=i; break; }
+  }
+  list.style.scrollBehavior='auto';
+  list.scrollLeft=index*list.clientWidth;
+  list.style.scrollBehavior='';
+  _stockPageSync(list);
+}
 function _dashboardStockPanel(status) {
   var rows=_dashboardStockSummary(status);
   function kgLabel(value){return String(Math.round((Number(value)||0)*10)/10).replace(/\.0$/,'');}
   var totals={remaining:0,consumed:0,perDay:0,added:0};
-  var cards=rows.map(function(item){
+  var selected=rows.findIndex(function(item){return item.type===_stockPageType;});
+  if(selected<0) selected=0;
+  var cards=rows.map(function(item,index){
     totals.remaining+=item.remaining; totals.consumed+=item.consumed; totals.perDay+=item.perDay; totals.added+=item.added;
     var coverage=!item.inPlan?'Hors ration':item.days===null?'>365 j':item.days+' j';
     var coverageClass=!item.inPlan||item.days===null?'is-muted':item.days<14?'is-critical':item.days<28?'is-warning':'';
     var reference=item.inventoryDate?kgLabel(item.inventoryKg)+' kg · '+isoToFr(item.inventoryDate)
       :item.reference==='Stock initial'?kgLabel(item.inventoryKg)+' kg':'—';
-    return '<article class="stock-item-card"><div class="stock-item-top"><div><h3 class="stock-item-name">'+_escHtml(item.type)+'</h3>'
+    return '<article class="stock-item-card" role="group" aria-roledescription="diapositive" aria-label="'+_escHtml(item.type)+', '+(index+1)+' sur '+rows.length+'" data-stock-type="'+_escHtml(item.type)+'"><div class="stock-item-top"><div><h3 class="stock-item-name">'+_escHtml(item.type)+'</h3>'
       +'<strong class="stock-item-remaining">'+kgLabel(item.remaining)+' kg</strong><span class="stock-overview-label">restants</span></div>'
       +'<span class="stock-coverage '+coverageClass+'">'+(item.inPlan?'Couverture · ':'')+coverage+'</span></div>'
       +'<dl class="stock-item-details"><div><dt>Consommé</dt><dd>'+kgLabel(item.consumed)+' kg<small>'+item.consumedSince+'</small></dd></div>'
@@ -1965,6 +2022,10 @@ function _dashboardStockPanel(status) {
       +'<div><dt>'+_escHtml(item.reference==='—'?'Référence':item.reference)+'</dt><dd>'+_escHtml(reference)+'</dd></div>'
       +'<div><dt>Ajouté au cycle</dt><dd>+'+kgLabel(item.added)+' kg</dd></div></dl></article>';
   }).join('');
+  var dots=rows.length>1?'<div class="stock-page-dots" aria-label="Choisir un aliment">'
+    +rows.map(function(item,index){return '<button type="button" class="stock-page-dot" aria-label="Afficher '+_escHtml(item.type)+' ('+(index+1)+' sur '+rows.length+')" aria-controls="stock-overview-list"'
+      +(index===selected?' aria-current="true"':'')+' onclick="_stockPageGo(this,'+index+')"></button>';}).join('')+'</div>'
+    +'<div class="stock-page-hint">Glissez ou choisissez un point</div>':'';
   return '<section class="stock-overview" aria-labelledby="stock-overview-title">'
     +'<div class="stock-overview-head"><div><h2 id="stock-overview-title">Synthèse du stock</h2>'
     +'<p>Ration déduite et consommation estimée depuis le dernier inventaire ou le début du cycle.</p></div>'
@@ -1974,7 +2035,7 @@ function _dashboardStockPanel(status) {
     +'<div class="stock-overview-total"><span class="stock-overview-label">Prévu par jour</span><strong>'+kgLabel(totals.perDay)+' kg/j</strong></div>'
     +'<div class="stock-overview-total"><span class="stock-overview-label">Consommé</span><strong>'+kgLabel(totals.consumed)+' kg</strong></div>'
     +'<div class="stock-overview-total"><span class="stock-overview-label">Ajouté au cycle</span><strong>+'+kgLabel(totals.added)+' kg</strong></div></div>'
-    +(cards?'<div class="stock-overview-list">'+cards+'</div>':'<p class="stock-overview-empty">Aucun aliment à afficher.</p>')
+    +(cards?'<div id="stock-overview-list" class="stock-overview-list" role="region" aria-label="Aliments"'+(rows.length>1?' tabindex="0" onscroll="_stockPageSync(this)"':'')+'>'+cards+'</div>'+dots:'<p class="stock-overview-empty">Aucun aliment à afficher.</p>')
     +'<p class="stock-overview-note">La consommation totale additionne les périodes propres à chaque aliment. La couverture suit le plan de ration.</p></section>';
 }
 function _feedStockLine(item) {
@@ -3652,6 +3713,7 @@ function _renderNow() {
     }
   }
   el.innerHTML = html;
+  _stockPageRestore();
   if (_calendarMount) {
     var _newCalendarMount = document.getElementById('calendar-content');
     if (_newCalendarMount) _newCalendarMount.parentNode.replaceChild(_calendarMount, _newCalendarMount);
@@ -9398,6 +9460,7 @@ function initSwipe() {
     if (e.touches.length!==1 || (window.visualViewport && window.visualViewport.scale>1.01)) return;
     var target = e.target;
     while (target && target !== el) {
+      if (target.classList && target.classList.contains('stock-overview-list')) return;
       var style = window.getComputedStyle ? window.getComputedStyle(target) : null;
       var overflowX = style && style.overflowX;
       if ((overflowX === 'auto' || overflowX === 'scroll') && target.scrollWidth > target.clientWidth + 1) return;
@@ -13076,24 +13139,53 @@ function pageApp(){
     +'</div>';
 }
 
+function _sidebarGmq() {
+  if(!LIVE.loaded || !CYCLE.dateDebut) return '—';
+  var start=_peseeDateValue(CYCLE.dateDebut);
+  if(!start) return '—';
+  var summary=_gmqSummary((LIVE.pesees||[]).filter(function(p){
+    var date=_peseeDateValue(p.date);
+    return date && date>=start;
+  }));
+  return summary.days ? summary.value+' kg/j' : '—';
+}
+function _sidebarFinanceRows() {
+  var snapshot=_treasuryCycleSnapshot(), value=snapshot.value;
+  if(!value) return '<div class="sb-row"><span class="sb-lbl">Flux du cycle</span><span class="sb-val">Indisponible</span></div>'
+    +'<div class="sb-sub" role="status">'+_escHtml(snapshot.error)+'</div>';
+  return '<div class="sb-row"><span class="sb-lbl">Ventes encaissées · cycle</span><span class="sb-val">'+_treasuryMoney(value.sales)+'</span></div>'
+    +'<div class="sb-row"><span class="sb-lbl">Dépenses · cycle</span><span class="sb-val">'+_treasuryMoney(value.expenses)+'</span></div>'
+    +'<div class="sb-row"><span class="sb-lbl">Flux du cycle</span><span class="sb-val">'+_treasuryMoney(value.balance)+'</span></div>';
+}
+function _sidebarWeighing() {
+  var start=normalizeCycleDate(CYCLE.dateDebut), current=normalizeCycleDate(todayISO());
+  if(!start||!current) return 'À vérifier';
+  var age=Math.max(0,Math.round((Date.parse(current)-Date.parse(start))/86400000));
+  return _sidebarPeseeStatus(_dashboardDaysSince('pesee'),CYCLE.peseeFreq||30,age).label;
+}
+function _sidebarMarketPrice() {
+  if(!LIVE._prixConfirmed) return null;
+  return (LIVE.prixHistory||[]).reduce(function(latest,entry){
+    var date=normalizeCycleDate(entry.date), price=Number(entry.moy)||Number(entry.bas);
+    if(!date||!Number.isFinite(price)||price<=0) return latest;
+    if(!latest||date>latest.date||(date===latest.date&&price>latest.price)) {
+      return {date:date,price:price,foi:entry.foi};
+    }
+    return latest;
+  },null);
+}
 function buildSidebar(){
   var u = S.user;
-  var initials = USERS[u].name.split(' ').map(function(w){return w[0];}).join('').slice(0,2).toUpperCase();
-  var pct = Math.round((calcSemaine()/Math.round((CYCLE.dureeMois||8)*4.33))*100);
-
-  // Jauge circulaire SVG
-  var r2=26, circ=2*Math.PI*r2, dash=circ*(pct/100), gap=circ-dash;
-  var circSvg='<svg width="64" height="64" viewBox="0 0 64 64">'
-    +'<circle cx="32" cy="32" r="'+r2+'" fill="none" stroke="#1a3a1a" stroke-width="5"/>'
-    +'<circle cx="32" cy="32" r="'+r2+'" fill="none" stroke="#C8A06A" stroke-width="5"'
-    +' stroke-dasharray="'+dash+' '+gap+'" stroke-dashoffset="'+circ*0.25+'" stroke-linecap="round"/>'
-    +'<text x="32" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#C8A06A">'+pct+'%</text>'
-    +'</svg>';
+  var initials = u==='rga'?'RGA':USERS[u].name.split(' ').map(function(w){return w[0];}).join('').slice(0,2).toUpperCase();
+  var pct = Math.max(0,Math.min(100,Math.round((calcSemaine()/Math.round((CYCLE.dureeMois||8)*4.33))*100)));
 
   // Tabs sidebar
-  var tabs=[['today',"Auj."],['week','Semaine'],['month','Mois'],['cycle','Cycle']];
+  var tabs=(u==='rga'||u==='commerciale')
+    ? [['today',u==='rga'?'Actions':'Marché'],['cycle',u==='rga'?'Suivi cycle':'Historique']]
+    : [['today',"Auj."],['week','Semaine'],['month','Mois'],['cycle','Cycle']];
+  if(!tabs.some(function(t){return t[0]===SB.tab;})) SB.tab='today';
   var tabsHtml=tabs.map(function(t){
-    return'<div class="sb-tab'+(SB.tab===t[0]?' on':'')+'" onclick="sbSetTab(\''+t[0]+'\')">'+t[1]+'</div>';
+    return'<button type="button" class="sb-tab'+(SB.tab===t[0]?' on':'')+'" aria-pressed="'+(SB.tab===t[0])+'" onclick="sbSetTab(\''+t[0]+'\')">'+t[1]+'</button>';
   }).join('');
 
   var body = '';
@@ -13391,9 +13483,9 @@ function buildSidebar(){
   } else if(u==='fondateur'){
     if(SB.tab==='today'){
       body='<div class="sb-card">'
-        +'<div class="sb-row"><span class="sb-lbl">Trésorerie</span><span class="sb-val '+(MOCK.treso>=_treasuryFloor()?'kval-ok':'kval-crit')+'">'+Math.round(MOCK.treso/1000)+'k FCFA</span></div>'
-        +'<div class="sb-row"><span class="sb-lbl">Bêtes actives</span><span class="sb-val '+(MOCK.betes>=(CYCLE.nbBetes||4)?'kval-ok':MOCK.betes>0?'kval-warn':'kval-crit')+'">'+MOCK.betes+' / '+(CYCLE.nbBetes||4)+'</span></div>'
-        +'<div class="sb-row"><span class="sb-lbl">GMQ</span><span class="sb-val '+(MOCK.gmq>=(CYCLE.gmqCible||1)?'kval-ok':MOCK.gmq>0?'kval-warn':'kval-warn')+'">'+(MOCK.gmq>0?MOCK.gmq:'—')+' kg/j</span></div>'
+        +_sidebarFinanceRows()
+        +'<div class="sb-row"><span class="sb-lbl">Bêtes actives</span><span class="sb-val">'+(LIVE.loaded?MOCK.betes:'—')+'</span></div>'
+        +'<div class="sb-row"><span class="sb-lbl">GMQ du cycle</span><span class="sb-val">'+_sidebarGmq()+'</span></div>'
         +(function(){
           var td2=today();
           // fOk : vérifie HISTORY (Vague 2) OU Config_App.lastFicheDate (step1, instantané)
@@ -13405,18 +13497,18 @@ function buildSidebar(){
           var mort2    = (LIVE.deceased||[]).length; // décès uniquement, pas les vendues
           return ''
             +'<div class="sb-section-title">Saisies gérant</div>'
-            +'<div class="sb-row" onclick=\'chTab(\'saisie\');chSub(\'fiche\');closeSB()\' style="cursor:pointer">'
+            +'<button type="button" class="sb-row sb-row-action" onclick="chTab(\'saisie\');chSub(\'fiche\');closeSB()">'
             +'<span class="sb-lbl">📋 Fiche du jour</span>'
-            +'<span class="sb-val '+(fOk?'sb-ok':'sb-ko')+'">'+(fOk?'reçue ✓':'auj. ✗')+'</span></div>'
-            +'<div class="sb-row" onclick=\'chTab(\'saisie\');chSub(\'sop\');closeSB()\' style="cursor:pointer">'
+            +'<span class="sb-val '+(fOk?'sb-ok':'sb-ko')+'">'+(fOk?'reçue ✓':'auj. ✗')+'</span></button>'
+            +'<button type="button" class="sb-row sb-row-action" onclick="chTab(\'saisie\');chSub(\'sop\');closeSB()">'
             +'<span class="sb-lbl">✅ SOP</span>'
-            +'<span class="sb-val '+(sopOk2b?'sb-ok':'sb-ko')+'">'+_sopStatusLabel(sopStatus2)+'</span></div>'
-            +'<div class="sb-row" onclick=\'chTab(\'saisie\');chSub(\'bilan\');closeSB()\' style="cursor:pointer">'
+            +'<span class="sb-val '+(sopOk2b?'sb-ok':'sb-ko')+'">'+_sopStatusLabel(sopStatus2)+'</span></button>'
+            +'<button type="button" class="sb-row sb-row-action" onclick="chTab(\'saisie\');chSub(\'bilan\');closeSB()">'
             +'<span class="sb-lbl">📊 Bilan sem.</span>'
-            +'<span class="sb-val '+(bilOk2?'sb-ok':'sb-ko')+'">'+(bilOk2?'sem. '+calcSemaine()+' ✓':'sem. '+calcSemaine()+' ✗')+'</span></div>'
-            +'<div class="sb-row" onclick=\'chTab(\'saisie\');chSub(\'stock\');closeSB()\' style="cursor:pointer">'
+            +'<span class="sb-val '+(bilOk2?'sb-ok':'sb-ko')+'">'+(bilOk2?'sem. '+calcSemaine()+' ✓':'sem. '+calcSemaine()+' ✗')+'</span></button>'
+            +'<button type="button" class="sb-row sb-row-action" onclick="chTab(\'saisie\');chSub(\'stock\');closeSB()">'
             +'<span class="sb-lbl">🌾 Stock</span>'
-            +'<span class="sb-val '+(!_hasStockData()?'sb-ko':_stkSb2>=4?'sb-ok':_stkSb2>=2?'sb-warn':'sb-ko')+'">'+_sidebarStockStatus(_stkSb2,_hasStockData())+'</span></div>'
+            +'<span class="sb-val '+(!_hasStockData()?'sb-ko':_stkSb2>=4?'sb-ok':_stkSb2>=2?'sb-warn':'sb-ko')+'">'+_sidebarStockStatus(_stkSb2,_hasStockData())+'</span></button>'
             +(incNb2>0?'<div class="sb-row" onclick="chTab(\'livrables\');chSub(\'incidents\');closeSB()" style="cursor:pointer"><span class="sb-lbl">⚠️ Incidents</span><span class="sb-val sb-ko">'+incNb2+' ouvert(s) →</span></div>':'')
             +(mort2>0?'<div class="sb-row"><span class="sb-lbl">💊 Santé</span><span class="sb-val sb-ko">'+mort2+' mort(s)</span></div>':'');
         })()
@@ -13453,51 +13545,41 @@ function buildSidebar(){
           }).length;
           return '<div class="sb-row"><span class="sb-lbl">Incidents cette semaine</span><span class="sb-val '+(nbInc>0?'kval-crit':'kval-ok')+'">'+nbInc+'</span></div>';
         })()
-        +'<div class="sb-row"><span class="sb-lbl">'+_gmqLabel()+' semaine</span><span class="sb-val '+(MOCK.gmq>=(CYCLE.gmqCible||1)?'kval-ok':MOCK.gmq>0?'kval-warn':'kval-warn')+'">'+(MOCK.gmq>0?MOCK.gmq:'—')+' kg/j</span></div>'
-        +(function(){var _pFw=CYCLE.peseeFreq||30;var _pJw=joursSince('pesee');var _pClw=_pJw>=999?'kval-crit':_pJw>_pFw?'kval-crit':_pJw>_pFw-3?'kval-warn':'kval-ok';var _remw=_pFw-_pJw;var _pTxw=_pJw>=999?'\u2717 Aucune':_pJw>_pFw?'\u2717 Retard '+(_pJw-_pFw)+'j':_pJw>_pFw-3?(_remw===0?'\u26a0 Aujourd\'hui !':_remw===1?'\u26a0 Demain !':'\u26a0 Dans '+_remw+'j'):'\u2713 '+_pJw+'j / '+_pFw+'j';return '<div class="sb-row"><span class="sb-lbl">Pes\u00e9e (/'+_pFw+'j)</span><span class="sb-val '+_pClw+'">'+_pTxw+'</span></div>';})()
+        +'<div class="sb-row"><span class="sb-lbl">GMQ du cycle</span><span class="sb-val">'+_sidebarGmq()+'</span></div>'
+        +'<div class="sb-row"><span class="sb-lbl">Pesée</span><span class="sb-val">'+_sidebarWeighing()+'</span></div>'
         +(function(){
           var _n3=_nowDakar();
           var _wd3=_n3.weekday;
           var _mOff3=(_wd3===0)?-6:1-_wd3;
           var _mon3=new Date(_n3.year,_n3.month-1,_n3.day+_mOff3);
-          var _sat3=new Date(_mon3.getTime()+5*86400000);
+          var _sun3=new Date(_mon3.getTime()+6*86400000);
           var _fOk3=HISTORY.filter(function(h){
             if(h.type!=='fiche') return false;
             var p=h.date.split('/'); if(p.length!==3) return false;
             var hd=new Date(p[2],p[1]-1,p[0]);
-            return hd>=_mon3 && hd<=_sat3;
+            return hd>=_mon3 && hd<=_sun3;
           }).length;
           var _saOk3=HISTORY.filter(function(h){
             if(h.type!=='sante') return false;
             var p=h.date.split('/'); if(p.length!==3) return false;
             var hd=new Date(p[2],p[1]-1,p[0]);
-            return hd>=_mon3 && hd<=_sat3;
+            return hd>=_mon3 && hd<=_sun3;
           }).length;
-          var _fCl3=_fOk3>=5?'kval-ok':_fOk3>=3?'kval-warn':'kval-crit';
-          return '<div class="sb-row"><span class="sb-lbl">Fiches reçues</span><span class="sb-val '+_fCl3+'">'+_fOk3+'/6</span></div>'
+          return '<div class="sb-row"><span class="sb-lbl">Fiches reçues</span><span class="sb-val">'+_fOk3+'</span></div>'
             +'<div class="sb-row"><span class="sb-lbl">Visites santé</span><span style="font-size:12px;color:'+_sbData+'">'+_saOk3+' cette sem.</span></div>';
         })()
         +'</div>'
     } else if(SB.tab==='month'){
       body='<div class="sb-card">'
-        +(function(){
-          var _sd=_calcDepSim();
-          var _vtCA=((LIVE.ventes||[]).reduce(function(s,v){return s+(v.total||0);},0));
-          var _baseCap=(CYCLE.capital||0)+_vtCA;
-          var _hasReal=CYCLE.capital>0&&Math.max(0,MOCK.treso)<_baseCap*0.98;
-          var dep=_hasReal?Math.round((_baseCap-MOCK.treso)/1000):Math.round(_sd.dep/1000);
-          var src=_hasReal?' (réel)':' (sim.)';
-          return '<div class="sb-row"><span class="sb-lbl">Dépenses cumulées<span style="font-size:10px;color:#7a9a7a">'+src+'</span></span><span style="font-size:12px;color:#f44336">-'+dep+'k FCFA</span></div>';
-        })()
-        +'<div class="sb-row"><span class="sb-lbl">Solde actuel</span><span class="sb-val '+(MOCK.treso>=_treasuryFloor()?'kval-ok':'kval-crit')+'">'+Math.round(MOCK.treso/1000)+'k FCFA</span></div>'
-        +(function(){ var gmqL=MOCK.gmq; var sem=calcSemaine(); var totalSem=Math.round((CYCLE.dureeMois||8)*4.33); var joursR=(totalSem-sem)*7; var poidsF=Math.round((CYCLE.poidsDepart||270)+gmqL*sem*7+gmqL*joursR); var _vtCA2=(LIVE.ventes||[]).reduce(function(s,v){return s+(v.total||0);},0); var caProj=Math.round((_vtCA2+(MOCK.betes||1)*poidsF*(CYCLE.objectifPrix||2000))/1000000*10)/10; return '<div class="sb-row"><span class="sb-lbl">Projection vente</span><span style="font-size:12px;color:#C8A06A">~'+caProj+'M FCFA</span></div>'; })()
+        +_sidebarFinanceRows()
         +(function(){
           var _ndM2=_nowDakar();
           var _moisDeb2=new Date(_ndM2.year,_ndM2.month-1,1);
           var _nbIncMois=HISTORY.filter(function(h){
             if(h.type!=='inc') return false;
             var p=h.date.split('/'); if(p.length!==3) return false;
-            return new Date(p[2],p[1]-1,p[0]) >= _moisDeb2;
+            var date=new Date(p[2],p[1]-1,p[0]);
+            return date >= _moisDeb2 && date < new Date(_ndM2.year,_ndM2.month,1);
           }).length;
           var _mort=(LIVE.deceased||[]).length; // décès réels uniquement
           var _incCl=_nbIncMois===0?'kval-ok':_nbIncMois<=2?'kval-warn':'kval-crit';
@@ -13517,8 +13599,7 @@ function buildSidebar(){
         : '<div style="color:#7a9a7a;font-size:12px;padding:8px 0">Aucune saisie récente</div>';
       body='<div class="sb-card">'
         +'<div class="sb-row"><span class="sb-lbl">Avancement</span><span class="sb-val gold">Sem. '+calcSemaine()+'/'+Math.round((CYCLE.dureeMois||8)*4.33)+'</span></div>'
-        +'<div class="sb-row"><span class="sb-lbl">Capital investi</span><span style="font-size:12px;color:'+_sbData+'">'+fmt(CYCLE.capital||1450000)+' FCFA</span></div>'+'<div class="sb-row"><span class="sb-lbl">Rappel pesée</span><span style="font-size:12px;color:'+_sbSub+'">Tous les '+(CYCLE.peseeFreq||30)+' jours</span></div>'
-        +(function(){          var sem=calcSemaine();          var totalSem=Math.round((CYCLE.dureeMois||8)*4.33);          var gmqL=MOCK.gmq;          var poidsF=Math.round((CYCLE.poidsDepart||270)+gmqL*totalSem*7);          var caProj=(LIVE.ventes||[]).reduce(function(s,v){return s+(v.total||0);},0)+(MOCK.betes||1)*poidsF*(CYCLE.objectifPrix||2000);          var roiCalc=CYCLE.capital>0?Math.round((caProj-CYCLE.capital)/CYCLE.capital*100):0;          return '<div class="sb-row"><span class="sb-lbl">ROI projeté</span><span style="font-size:12px;color:#C8A06A">'+roiCalc+'%</span></div>';        })()
+        +'<div class="sb-row"><span class="sb-lbl">Rappel pesée</span><span style="font-size:12px;color:'+_sbSub+'">Tous les '+(CYCLE.peseeFreq||30)+' jours</span></div>'
         +'</div>'
         +'<div class="sb-section-title">Activité récente</div>'
         +(function(){
@@ -13539,9 +13620,9 @@ function buildSidebar(){
     if(SB.tab==='today'){
       body='<div class="sb-card">'
         +(function(){ var td2=today(); var _nd48h=_nowDakar();var _y48h=new Date(_nd48h.year,_nd48h.month-1,_nd48h.day-1);var _yest48=(_y48h.getDate()<10?'0':'')+_y48h.getDate()+'/'+((_y48h.getMonth()+1)<10?'0':'')+(_y48h.getMonth()+1)+'/'+_y48h.getFullYear(); var ok=HISTORY.some(function(h){return (h.type==='fiche'||h.type==='pesee'||h.type==='sante'||h.type==='inc')&&(h.date===td2||h.date===_yest48);}); return '<div class="sb-row"><span class="sb-lbl">Données reçues</span><span class="'+(ok?'sb-ok':'sb-ko')+'">'+(ok?'reçues ✓':'en attente ✗')+'</span></div>'; })()
-        +(function(){ var gmqOk=MOCK.gmq>=(CYCLE.gmqCible||1); var stkOk=_hasStockData()&&calcStockLocal()>=4; var ok=gmqOk&&stkOk; return '<div class="sb-row"><span class="sb-lbl">KPI cycle</span><span class="sb-val '+(ok?'kval-ok':'kval-crit')+'">'+(ok?'conforme ✓':'à revoir ✗')+'</span></div>'; })()
+        +'<div class="sb-row"><span class="sb-lbl">Stock</span><span class="sb-val">'+_sidebarStockStatus(calcStockLocal(),_hasStockData())+'</span></div>'
         +(function(){ var _incRga=(LIVE.incidents||[]).filter(function(i){return i.clos!=='OUI';}).length; return _incRga>0?'<div class="sb-row" onclick="chTab(\'livrables\');chSub(\'incidents\');closeSB()" style="cursor:pointer"><span class="sb-lbl">⚠️ Incidents ouverts</span><span class="sb-val sb-ko">'+_incRga+' à traiter →</span></div>':''; })()
-        +(function(){ var _pv=_getVenteCnaasPendingTasks().length; return '<div class="sb-row" onclick="chTab(\'livrables\');chSub(\'ventes\');closeSB()" style="cursor:pointer"><span class="sb-lbl">📞 Ventes CNAAS</span><span class="sb-val '+(_pv>0?'sb-ko':'sb-ok')+'">'+(_pv>0?_pv+' à traiter →':'aucune ✓')+'</span></div>'; })()
+        +(function(){ var _pv=_getVenteCnaasPendingTasks().length; var known=LIVE.loaded&&!LIVE._salesError&&Array.isArray(LIVE._readWarnings)&&LIVE._readWarnings.indexOf('Ventes_CNAAS!A4:I')<0; return '<div class="sb-row" onclick="chTab(\'livrables\');chSub(\'ventes\');closeSB()" style="cursor:pointer"><span class="sb-lbl">📞 Ventes CNAAS</span><span class="sb-val '+(_pv>0?'sb-ko':known?'sb-ok':'')+'">'+(_pv>0?_pv+' à traiter →':known?'aucune ✓':'à vérifier')+'</span></div>'; })()
         +'</div>'
         +'<div class="sb-shortcut" onclick="chTab(\'livrables\');chSub(\'kpi\');closeSB()">'
         +'<div class="sb-shortcut-ico" style="background:#1a3a1a">📊</div>'
@@ -13553,23 +13634,28 @@ function buildSidebar(){
         +'</div>';
     } else {
       body='<div class="sb-card">'
-        +'<div class="sb-row"><span class="sb-lbl">'+_gmqLabel()+'</span><span class="sb-val '+(MOCK.gmq>=(CYCLE.gmqCible||1)?'kval-ok':MOCK.gmq>0?'kval-warn':'kval-warn')+'">'+(MOCK.gmq>0?MOCK.gmq:'—')+' kg/j</span></div>'
-        +(function(){ var mort=CYCLE.nbBetes>0?Math.round((LIVE.deceased||[]).length/(CYCLE.nbBetes||4)*100):0; var _tmRga=CYCLE.tauxMortMax||3; return '<div class="sb-row"><span class="sb-lbl">Mortalité</span><span class="sb-val '+(mort===0?'kval-ok':mort<=_tmRga?'kval-warn':'kval-crit')+'">'+mort+'%</span></div>'; })()
-        +(function(){ var nbSop=HISTORY.filter(function(h){return h.type==='sop';}).length; var sem=calcSemaine(); var joursTotal=Math.max(sem*7,1); var pct=Math.min(100,Math.round(nbSop/joursTotal*100*7)); return '<div class="sb-row"><span class="sb-lbl">Conformité SOP</span><span class="sb-val '+(pct>=80?'kval-ok':pct>=50?'kval-warn':'kval-crit')+'">'+pct+'%</span></div>'; })()+(function(){ var freq=CYCLE.peseeFreq||30; var _dernP=0; var hp=HISTORY.filter(function(h){return h.type==='pesee';}); if(hp.length){var p=hp[0].date.split('/');if(p.length===3)_dernP=(function(){var _nd=_nowDakar();return Math.round((new Date(_nd.year,_nd.month-1,_nd.day)-new Date(p[2],p[1]-1,p[0]))/86400000);})();} var pesOk=_dernP<=freq; return '<div class="sb-row"><span class="sb-lbl">Dernière pesée</span><span class="sb-val '+(pesOk?'kval-ok':'kval-crit')+'">'+(_dernP===0?'Aucune':_dernP+' jours')+'</span></div>'; })()
+        +'<div class="sb-row"><span class="sb-lbl">GMQ du cycle</span><span class="sb-val">'+_sidebarGmq()+'</span></div>'
+        +'<div class="sb-row"><span class="sb-lbl">Décès du cycle</span><span class="sb-val">'+(LIVE.loaded?(LIVE.deceased||[]).length:'—')+'</span></div>'
+        +'<div class="sb-row"><span class="sb-lbl">Échéance SOP</span><span class="sb-val">'+_sopStatusLabel(_sopCurrentStatus())+'</span></div>'
+        +'<div class="sb-row"><span class="sb-lbl">Pesée</span><span class="sb-val">'+_sidebarWeighing()+'</span></div>'
+        +'</div>';
     }
 
   // ── COMMERCIALE ──
   } else if(u==='commerciale'){
-    var lastPrix = _livePrixMax();
-    var prixAff  = lastPrix ? fmt(lastPrix.moy)+' FCFA/kg' : 'Aucune saisie';
-    var foirailAff = lastPrix ? lastPrix.foi : (CYCLE.foirail||'Thiès');
-    var commAff  = lastPrix ? fmt(Math.round((CYCLE.nbBetes||4)*(lastPrix.moy||0)*(CYCLE.objectifPrix||2000)/100*(CYCLE.commission||2)))+' FCFA' : '—';
+    var lastPrix = _sidebarMarketPrice();
+    var prixAff = lastPrix ? fmt(lastPrix.price)+' FCFA/kg' : LIVE._prixConfirmed?'Aucune saisie':'Indisponible';
     if(SB.tab==='today'){
       body='<div class="sb-card">'
-        +'<div class="sb-row"><span class="sb-lbl">Dernier prix ('+foirailAff+')</span><span class="sb-val">'+prixAff+'</span></div>'
-        +'<div class="sb-row"><span class="sb-lbl">Foirail cible</span><span style="font-size:12px;color:#88aa88">'+(CYCLE.foirail||'Thiès')+'</span></div>'
-        +'<div class="sb-row"><span class="sb-lbl">Commission ('+( CYCLE.commission||2)+'%)</span><span style="font-size:12px;color:#C8A06A">'+(CYCLE.commission||2)+'% du CA</span></div>'
+        +'<div class="sb-row"><span class="sb-lbl">Prix du kg de viande</span><span class="sb-val">'+prixAff+'</span></div>'
+        +(lastPrix?'<div class="sb-row"><span class="sb-lbl">Dernier relevé</span><span class="sb-val">'+_escHtml(isoToFr(lastPrix.date))+' · '+_escHtml(lastPrix.foi||'Lieu non renseigné')+'</span></div>':'')
         +'</div>'
+        +'<div class="sb-shortcut" onclick="chTab(\'marche\');chSub(\'prix\');closeSB()">'
+        +'<div class="sb-shortcut-ico" style="background:#1a3a1a">🥩</div>'
+        +'<div><div style="font-size:13px;font-weight:600">Prix du kg de viande</div><div class="sb-sub">Relevés et évolution</div></div></div>'
+        +'<div class="sb-shortcut" onclick="chTab(\'marche\');chSub(\'alim\');closeSB()">'
+        +'<div class="sb-shortcut-ico" style="background:#2a2a1a">🌾</div>'
+        +'<div><div style="font-size:13px;font-weight:600">Prix ratio</div><div class="sb-sub">Relevés des aliments</div></div></div>'
         +'<div class="sb-shortcut" onclick="chTab(\'marche\');chSub(\'sim\');closeSB()">'
         +'<div class="sb-shortcut-ico" style="background:#2a1f0a">📈</div>'
         +'<div><div style="font-size:13px;font-weight:600">Simulateur</div><div style="font-size:11px;color:#88aa88">Calcul bénéfice</div></div>'
@@ -13577,31 +13663,28 @@ function buildSidebar(){
     } else {
       body='<div class="sb-card">'
         +'<div class="sb-row"><span class="sb-lbl">Dernier prix observé</span><span class="sb-val">'+prixAff+'</span></div>'
-        +'<div class="sb-row"><span class="sb-lbl">Commission estimée</span><span style="font-size:12px;color:#C8A06A">'+commAff+'</span></div>'
-        +'</div>';
+        +'<div class="sb-row"><span class="sb-lbl">Historique des relevés</span><span class="sb-val">'+(LIVE._prixConfirmed?(LIVE.prixHistory||[]).length:'—')+'</span></div>'
+        +'<div class="sb-sub">Historique conservé entre les cycles.</div></div>'
+        +'<div class="sb-shortcut" onclick="chTab(\'marche\');chSub(\'prix\');closeSB()"><div class="sb-shortcut-ico">📈</div><div><div style="font-size:13px;font-weight:600">Voir l’évolution annuelle</div><div class="sb-sub">Prix du kg de viande</div></div></div>';
     }
   }
 
   return '<div class="sb-head">'
-    +'<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">'
-    +'<div style="display:flex;align-items:center;gap:10px">'
+    +'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">'
+    +'<div class="sb-identity">'
     +'<div class="sb-avatar">'+initials+'</div>'
-    +'<div><div style="font-weight:700;font-size:15px">'+USERS[u].name+'</div>'
-    +'<div style="font-size:11px;color:#88aa88;margin-top:2px">'+USERS[u].tabs.join(' · ')+'</div></div>'
+    +'<div><div class="sb-eyebrow">Espace personnel</div><div style="font-weight:700;font-size:16px;margin-top:3px">'+USERS[u].name+'</div></div>'
     +'</div>'
-    +'<button onclick="closeSB()" style="background:none;border:none;color:#88aa88;font-size:20px;width:auto;padding:4px 8px;cursor:pointer">✕</button>'
+    +'<button type="button" class="sb-close" aria-label="Fermer le panneau" onclick="closeSB()">✕</button>'
     +'</div>'
-    +'<div style="display:flex;align-items:center;justify-content:space-between">'
-    +circSvg
-    +'<div style="flex:1;padding-left:14px">'
-    +'<div style="font-size:12px;color:#88bb88">Avancement cycle</div>'
-    +'<div style="font-size:20px;font-weight:700;color:#C8A06A;margin-top:2px">Sem. '+calcSemaine()+' / '+Math.round((CYCLE.dureeMois||8)*4.33)+'</div>'
-    +'<div style="font-size:11px;color:#a08a60;margin-top:2px">Mois '+(Math.ceil(calcSemaine()/4.33)|0)+' / '+(CYCLE.dureeMois||8)+'</div>'
-    +'</div></div>'
+    +'<div class="sb-cycle"><div class="sb-cycle-label"><span>Avancement du cycle</span><strong>'+(CYCLE.dateDebut?pct+' %':'Non démarré')+'</strong></div>'
+    +(CYCLE.dateDebut?'<div style="font-size:14px;font-weight:700;margin-top:5px">Semaine '+calcSemaine()+' / '+Math.round((CYCLE.dureeMois||8)*4.33)+'</div>'
+      +'<div class="sb-cycle-track" role="progressbar" aria-label="Avancement du cycle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><span style="width:'+pct+'%"></span></div>':'')
+    +'</div>'
     +'</div>'
     +'<div class="sb-tabs">'+tabsHtml+'</div>'
     +'<div class="sb-body'+(_sbAnimClass()?' '+_sbAnimClass():'')+'">'+body
-    +'<div style="margin-top:14px;padding-top:12px;border-top:1px solid #1a3a1a">'
+    +(u==='fondateur'?'<div style="margin-top:14px;padding-top:12px;border-top:1px solid #1a3a1a">':'')
     +(u==='fondateur'
       ? '<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 0 8px">'
         +'<span style="font-size:11px;color:#88aa88">\u23f1 Dur\u00e9e cycle</span>'
@@ -13618,7 +13701,7 @@ function buildSidebar(){
         +[7,14,21,30].map(function(v){ var sel=(CYCLE.peseeFreq||30)===v; return '<button onclick="event.stopPropagation();updatePeseeFreq('+v+')" style="padding:3px 7px;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;border:1px solid '+(sel?'#2d6a2d':'#2a4a2a')+';background:'+(sel?'#2d6a2d':'transparent')+';color:'+(sel?'#fff':'#88aa88')+'">'+v+'j</button>'; }).join('')
         +'</div></div>'
       : '')
-    +'</div>'
+    +(u==='fondateur'?'</div>':'')
     +'</div>'
     +'<div class="sb-foot">'
     +'<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">'
