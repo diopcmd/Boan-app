@@ -75,7 +75,7 @@ Les tests du calendrier utilisent de faux services en mémoire, sans accès exte
 
 ## Documents maintenus
 
-- [Documentation technique](docs/DOCUMENTATION_TECHNIQUE.md) — architecture, règles métier, données, API et maintenance.
+- [Documentation technique](docs/DOCUMENTATION_TECHNIQUE.md) — architecture, règles métier, données, API et maintenance, dont l'[identité visuelle](docs/DOCUMENTATION_TECHNIQUE.md#identité-visuelle-et-interface).
 - [Audit général](docs/AUDIT_GENERAL.md) — constats, décisions, améliorations et validations encore ouvertes.
 - [Runbook notifications](docs/NOTIFICATIONS_RUNBOOK.md) — variables Vercel, contrôles et diagnostic CNAAS.
 - Les [guides par rôle](guides/) sont des documents opérationnels imprimables. Ils ne remplacent ni les procédures validées, ni le contrat d'assurance, ni l'avis vétérinaire.

@@ -11,6 +11,41 @@ Référence de maintenance du code présent dans le dépôt. Les règles exactes
 - `sw.js` met en cache des ressources statiques pour une consultation hors ligne limitée ; les appels API ne sont pas mis en cache. Tester le renouvellement du cache lors d'une modification des ressources.
 - `guides/` contient quatre guides HTML imprimables. `simulation-parcours.html` est une maquette locale isolée du questionnaire quotidien, pas une simulation complète des services.
 
+## Identité visuelle et interface
+
+L'interface privilégie une esthétique sobre, végétale et lisible sur téléphone : verts profonds, sauge claire, touches sable et cartes arrondies. La dernière harmonisation des espaces de travail, du calendrier, des panneaux latéraux et de la trésorerie est dans `4f9f31d` ; ce repère ne prétend pas que chaque écran ou état a été vérifié sur tous les appareils. Pour connaître le commit réellement présent, utiliser `git log -1 --oneline` : il peut être plus récent que ce repère.
+
+### Palette de référence
+
+Ces couleurs correspondent aux composants harmonisés dans `index.html`, pas à des variables CSS globales imposées à tous les écrans.
+
+| Usage | Sombre | Clair |
+|---|---|---|
+| Carte de travail | `#192d1e` | `#f8fbf8` |
+| Surface intérieure et champs | `#14281a` | `#edf5ee` |
+| Bordure de carte | `#304a35` | `#d3e2d5` |
+| Texte principal | `#edf3e9` | `#1c3822` |
+| Texte secondaire | `#b1c6b1` | `#527158` |
+| Onglet ou choix actif | `#315c3a`, texte blanc | `#315c3a`, texte blanc |
+
+Les en-têtes utilisent des dégradés discrets de vert et l'accent sable `#d3ae79` souligne notamment la navigation sombre. Le panneau latéral clair conserve volontairement un fond sauge `#d1dfd0`, distinct du fond des pages. Les catégories du calendrier et les états positifs, d'avertissement ou critiques gardent leurs couleurs fonctionnelles : ne pas les rendre identiques à la décoration ni supprimer leur libellé.
+
+### Composants et déclinaisons
+
+- Police : Inter, chargée depuis Google Fonts, avec `system-ui` et `sans-serif` en repli.
+- Navigation principale et sous-onglets : `.tabs`, `.tab`, `.subtabs`, `.stab` ; l'état actif doit rester immédiatement identifiable. Le menu Direction (`.dd`, `.ddi`) et les panneaux latéraux (`.sb-*`) suivent la même famille de verts.
+- Espaces Saisie, Livrables et Marché : `.workspace-page`, `.workspace-intro`, `.card`, `.stitle` et `.tw`. Les cartes principales utilisent en général des rayons autour de 13 à 16 px, des bordures discrètes et peu d'ombres. Réutiliser ces styles pour les nouveaux écrans plutôt que recréer une ancienne palette.
+- Contacts, SOP Véto, cycles, Go/No-Go, trésorerie et simulateur conservent leurs structures et leurs indications métier tout en reprenant les surfaces communes. Le calendrier possède ses variables `--cal-*` dans `.calendar-app` ; sa pastille et sa carte de rappel restent compactes.
+- La connexion (`.lbg`, `.lcard`, `.login-*`), le parcours guidé du Gérant (`.manager-flow-card`) et les dialogues de cycle ou de mot de passe reprennent les mêmes principes, avec des espacements adaptés à leur usage.
+
+La feuille contient aussi des styles historiques et des couleurs en ligne : la cascade, les règles `body.light` et certains `!important` influencent le résultat. Avant de modifier un composant, vérifier ses styles effectifs dans les deux thèmes ; ne pas supposer que la dernière règle générale l'emporte. Préserver la distinction entre actions principales, secondaires et destructives ainsi que les messages d'erreur et d'attente.
+
+### Contrôles de présentation
+
+Vérifier sur téléphone et ordinateur les titres, champs, boutons, sous-onglets, panneaux ouverts, textes longs et états vides ou en erreur. Sur mobile, les tableaux peuvent défiler dans leur conteneur sans faire déborder toute la page ; garder les actions faciles à toucher et la navigation visible. Contrôler aussi les contrastes, le focus clavier, les libellés accessibles et les animations réduites : certaines transitions de la sidebar et des rappels respectent déjà `prefers-reduced-motion`, ce qui ne certifie pas tous les écrans.
+
+Pour une revue visuelle, utiliser des données fictives et neutraliser les API ; ne jamais soumettre de formulaire dans les classeurs réels pour simuler une vue. Les contrôles locaux ne remplacent pas une validation sur téléphone réel ni un audit d'accessibilité. Après modification des ressources statiques, actualiser la version du cache dans `sw.js` et vérifier la mise à jour de l'application installée.
+
 ## Rôles et session
 
 | Rôle | Navigation principale |
