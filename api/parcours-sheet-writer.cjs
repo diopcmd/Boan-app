@@ -1,13 +1,14 @@
 'use strict';
 
 const {normalizeSheetDay}=require('./parcours-projection.cjs');
+const cycleSales=require('../services/cycle-sales.js');
 
 const BOUNDS={
   Fiche_Quotidienne:{start:5,end:9999,lastColumn:'G'},
   Hebdomadaire:{start:4,end:200,lastColumn:'H'},
   SOP_Check:{start:4,end:200,lastColumn:'D'},
   Stock_Nourriture:{start:5,end:500,lastColumn:'G'},
-  Incidents:{start:5,end:200,lastColumn:'G'}
+  Incidents:{start:5,end:200,lastColumn:'G',storageColumn:'H'}
 };
 
 function sameRow(left,right,sheet) {
@@ -51,6 +52,16 @@ async function writeProjections(options) {
   for (var index=0;index<projections.length;index++) {
     var projection=projections[index],bounds=projection&&BOUNDS[projection.sheet];
     if (!bounds||!Array.isArray(projection.values)||!projection.values.length) return {ok:false,status:400,error:'Projection de fiche invalide'};
+    var incident=projection.sheet==='Incidents',storageColumn=bounds.storageColumn||bounds.lastColumn;
+    var storedValues=incident?projection.values.concat([cycle]):projection.values;
+    if (incident) {
+      try {cycleSales.parseIdentity(cycle);} catch (error) {
+        return {ok:false,status:409,error:'Cycle de l’incident invalide'};
+      }
+      if (typeof options.prepareIncidentStorage!=='function') return {ok:false,status:503,error:'Protection des incidents indisponible'};
+      var prepared=await options.prepareIncidentStorage(sid);
+      if (!prepared||!prepared.ok) return prepared||{ok:false,status:503,error:'Colonne de cycle des incidents indisponible'};
+    }
     var rowRange=projection.sheet+'!A'+bounds.start+':'+bounds.lastColumn+bounds.start;
     var allowed=authorize(rowRange,projection.values);
     if (!allowed||!allowed.ok) return {ok:false,status:403,error:allowed&&allowed.err||'Projection non autorisée'};
@@ -66,7 +77,7 @@ async function writeProjections(options) {
     recovering=reservation.state==='pending';
     if (reservation.state!=='reserved'&&!recovering) return {ok:false,status:409,error:'Cette fiche est déjà en cours de transfert; vérification requise'};
 
-    var readRange=projection.sheet+'!A'+bounds.start+':'+bounds.lastColumn+bounds.end;
+    var readRange=projection.sheet+'!A'+bounds.start+':'+storageColumn+bounds.end;
     var readUrl='https://sheets.googleapis.com/v4/spreadsheets/'+sid+'/values/'+encodeRange(projection.sheet,readRange)
       +'?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING';
     var readResponse,readData;
@@ -80,7 +91,7 @@ async function writeProjections(options) {
         ||readData.range.replace(/^'([^']+)'!/,'$1!')!==readRange))
       ||(readData.values!==undefined&&(!Array.isArray(readData.values)
         ||readData.values.length>bounds.end-bounds.start+1
-        ||readData.values.some(function(row){return !Array.isArray(row)||row.length>bounds.lastColumn.charCodeAt(0)-64
+        ||readData.values.some(function(row){return !Array.isArray(row)||row.length>storageColumn.charCodeAt(0)-64
           ||row.some(function(cell){return cell!==null&&['string','number','boolean'].indexOf(typeof cell)<0;});})))) {
       return {ok:false,status:502,error:'Lecture de la fiche existante invalide; projection refusée'};
     }
@@ -90,6 +101,8 @@ async function writeProjections(options) {
     var existingIndex=-1,identityCount=0;
     for (var rowIndex=0;rowIndex<rows.length;rowIndex++) {
       if (sameIdentity(projection.sheet,rows[rowIndex],projection.values)) {
+        if (incident&&!rows[rowIndex][7]) return {ok:false,status:409,error:'Incident existant sans cycle confirmé; vérification nécessaire'};
+        if (incident&&rows[rowIndex][7]!==cycle) continue;
         existingIndex=rowIndex;
         identityCount++;
         if (!deathReport&&['Fiche_Quotidienne','Hebdomadaire','Stock_Nourriture'].indexOf(projection.sheet)<0) break;
@@ -108,7 +121,7 @@ async function writeProjections(options) {
         weeklyValues[3]=existing[3];
         weeklyValues[6]=weeklyAlert(existing[3],weeklyValues[4]);
       }
-      if (!sameRow(existing,weeklyValues||projection.values,projection.sheet) && !closedIncident) {
+      if (!sameRow(existing,weeklyValues||storedValues,projection.sheet) && !closedIncident) {
         if (weeklyMerge) {
           var weeklyRow=bounds.start+existingIndex;
           var weeklyRange=projection.sheet+'!A'+weeklyRow+':H'+weeklyRow;
@@ -163,14 +176,14 @@ async function writeProjections(options) {
     }
     if (freeIndex<0) return {ok:false,status:409,error:'Tableau '+projection.sheet+' complet; aucune nouvelle ligne ajoutée'};
     var newRow=bounds.start+freeIndex;
-    var newRange=projection.sheet+'!A'+newRow+':'+bounds.lastColumn+newRow;
-    var newAllowed=authorize(newRange,projection.values,'write');
+    var newRange=projection.sheet+'!A'+newRow+':'+storageColumn+newRow;
+    var newAllowed=authorize(projection.sheet+'!A'+newRow+':'+bounds.lastColumn+newRow,projection.values,'write');
     if (!newAllowed||!newAllowed.ok) return {ok:false,status:403,error:newAllowed&&newAllowed.err||'Écriture de fiche non autorisée'};
     var newUrl='https://sheets.googleapis.com/v4/spreadsheets/'+sid+'/values/'+encodeRange(projection.sheet,newRange)
       +'?valueInputOption=RAW';
     var newResponse,newData;
     try {
-      newResponse=await fetcher(newUrl,{method:'PUT',headers:headers,body:JSON.stringify({values:[projection.values]})});
+      newResponse=await fetcher(newUrl,{method:'PUT',headers:headers,body:JSON.stringify({values:[storedValues]})});
       newData=await newResponse.json();
     } catch (error) { return {ok:false,status:502,error:'Envoi de la fiche à vérifier'}; }
     if (!newResponse.ok||!newData||newData.error||newData.updatedRows!==1) {

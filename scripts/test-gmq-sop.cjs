@@ -367,6 +367,7 @@ const context = vm.createContext({
   _nowDakar: () => ({year:2026,month:12,day:13,hour:12,minute:0,weekday:0}),
   todayISO: () => '2026-12-13',
   BoanWeightEstimation: weightEstimation, BoanSopProtocol:sopProtocolDefault, BoanGerantParcours:gerantParcours,
+  BoanCycleSales:require('../services/cycle-sales.js'),
   GERANT_LOCAL_DEATH_CACHE:{controller:null,raw:null,cycle:'',reports:[]},
   GERANT_LOCAL_DEATH_ERROR:'',
   GERANT_DEATH_REPORT_UI:{open:false,form:null,error:'',saved:false},
@@ -374,18 +375,20 @@ const context = vm.createContext({
   FONDATEUR_QUARANTINE:null,
   GERANT_RATION_SYNC: {loading:false,error:'',versions:null,key:''},
   GERANT_PARCOURS_INVENTORY: {open:false},
+  _storeSoldCache:()=>{},
+  _storeDeathCache:()=>{},_readDeathCache:()=>({error:''}),_herdCacheWarning:()=> 'Mortalités non confirmées',
   _offlineWrites:()=>[]
 });
 for (const name of [
   'lsGet', 'lsSet', 'normalizeCycleDate', '_validCalendarDay', 'parseISO', '_peseeDateValue', '_sopEntryAfterReset', '_hasStockData',
   '_sopEntryMatchesEvent', '_sopCreateId', '_sopFallbackId', '_normalizeSopProtocol', '_sopSave', '_sopDel', '_sopReset', '_syncSopProtocol',
   '_notifySopProjection', 'chSub', 'doLogin', '_defaultSubForTab', '_getSubtabsForTab', '_normalizeSubForTab', 'pageApp',
-  '_gmqLabel', '_mergeGmqPesees', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
-  'addHistory', '_historyEntryKey', '_liveIncidentsFromRows', '_sopActiveBeteIds', '_sopDoneBeteIds', '_sopScheduleSummary',
+  '_gmqLabel', '_scopeLegacyWeighings', '_scopeTypedWeighings', '_scopeHealthRows', '_setHealthCycleError', '_scopeIncidentRows', '_setIncidentCycleError', '_setWeighingError', '_mergeGmqPesees', '_peseeReference', '_applyGmqToPesees', '_gmqSummary',
+  'addHistory', '_historyEntryKey', '_liveIncidentsFromRows', '_sopActiveBeteIds', '_sopDoneBeteIds', '_sopScheduleSummary', '_fallbackCycleConflict',
   '_sopInlineSave', '_sopValider', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
   'loadLiveData', 'loadPesees', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
   'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError', '_cycleIndividualGain', '_archiveCycle', '_cycleArchiveId',
-  '_ouvrirModalInit', 'saveCycle', '_hasConfirmedCycleRevenue', '_cycleSaveValidationError',
+  '_ouvrirModalInit', 'saveCycle', '_syncPendingCycleSetup', '_hasConfirmedCycleRevenue', '_cycleSaveValidationError',
   '_configAppRows', '_configAppBaselineRead', '_configAppHasLocalChanges', '_configAppBaselineSave', '_configAppPinTransitionBaseline',
   '_syncConfigObjectives', '_syncConfigAppOnce', '_syncCycle', 'saveObjectifs',
   '_openCycleInitModal', 'addModalStock', 'removeModalStock', '_ficheValidationError',
@@ -394,24 +397,24 @@ for (const name of [
   '_appendTypedWeighingRow', 'saveBalanceWeighing', 'saveTapeEstimate', 'loadTypedWeighingHistory',
   '_taskToRowVals', '_venteCnaasTaskKey', '_venteCnaasMatches', '_taskBelongsToCurrentCycle', '_cloneVenteCnaasTask', '_mergeVenteCnaasTasks', '_getVenteCnaasTasks', '_getVenteCnaasPendingTasks', '_queueVenteCnaasTask', '_resolveVenteCnaasTaskRowIndex', '_updateVenteCnaasTaskInSheet', '_markVenteCnaasDone',
   'ensureTypedWeighingSheet',
-  '_offlineCycleScoped', '_offlineCycleKey', '_offlineWritesForMutation', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', '_sendOfflineTableWrite', 'appendRow',
+  '_offlineCycleScoped', '_offlineCycleKey', '_pendingWriteMatchesCycle', '_offlineWritesForMutation', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', '_sendOfflineTableWrite', 'appendRow',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
   '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_dashboardStockCoverage', '_stockPageSync', '_stockPageGo', '_stockPageRestore', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_marketCyclePrices', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
-  '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', '_commercialHistoryNotice', 'viewLiv', '_dashboardGmqStatus', '_kpiFinalProjection', '_kpiRevenueProjection', 'exportKpiPDF', 'exportPDF', 'getSaisieSubtabs', 'initSwipe',
+  '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', '_commercialHistoryNotice', '_subtabIcon', 'viewLiv', '_dashboardGmqStatus', '_kpiFinalProjection', '_kpiRevenueProjection', 'exportKpiPDF', 'exportPDF', 'getSaisieSubtabs', 'initSwipe',
   '_feedPlanEditorBase', '_nextFeedPlanDate', '_feedPlanEditorValidationError', 'openFeedPlanEditor', 'saveFeedPlanVersion',
   '_parcoursCreateId', '_deathReportDraftKey', '_deathReportOpen', '_deathReportInput', '_deathReportSave',
   '_parcoursDeathReportFlush', '_deathReportHtml',
-  '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
+  '_themeToggleButton', '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
   '_parcoursQuarantineSync', '_parcoursQuarantinePage', '_parcoursQuarantineRecordHtml', '_parcoursQuarantineHtml',
   '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds', '_parcoursRefusalMatches', '_pendingDeathIdsForHerd',
-  '_contactPhoneForSheet', '_contactToRowVals', '_cloneContactRef', '_contactDefault', '_contactsNowLabel', '_parseContactTs', '_rgaDialNumber', '_rgaQuickContactsHtml', '_openRgaContactSettings', 'pageResetPwd',
+  '_contactPhoneForSheet', '_contactToRowVals', '_cloneContactRef', '_contactDefault', '_contactsNowLabel', '_parseContactTs', '_rgaDialNumber', '_rgaQuickContactsHtml', '_openRgaContactSettings', 'pageResetPwd', 'pageClotureCycle',
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
-  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryParseAssignments', '_treasuryCycleOpening', '_treasurySetOpeningCycle', '_treasuryCycleExpenses', '_treasuryCycleBalance', '_treasuryPeriodSnapshot', '_treasuryCycleSnapshot', '_treasuryDashboardCard', '_loadTreasuryLedger', '_treasuryPendingKey', '_treasuryReadPending', '_treasurySavePending', '_treasuryClearPending', '_treasuryEventMatches', '_treasuryRetryPending', '_treasuryAppend', 'sheetsProxy',
+  '_treasuryId', '_treasuryCurrentMonth', '_treasuryMoney', '_treasuryRender', '_treasuryConfirmReversal', '_treasurySavingsAction', '_treasuryError', '_treasuryParseAssignments', '_treasuryCycleOpening', '_treasurySetOpeningCycle', '_treasuryCycleExpenses', '_treasuryCycleBalance', '_treasuryPeriodSnapshot', '_treasuryCycleSnapshot', '_treasuryHistoricalExpenseActions', '_treasuryDashboardCard', '_loadTreasuryLedger', '_treasuryPendingKey', '_treasuryReadPending', '_treasurySavePending', '_treasuryClearPending', '_treasuryEventMatches', '_treasuryRetryPending', '_treasuryAppend', 'sheetsProxy',
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
@@ -440,6 +443,28 @@ for (const name of [
   }
   assert.ok(script, name + ' must parse');
   script.runInContext(context);
+}
+{
+  const keys=['S','CYCLE','LIVE','MOCK','_pendingDeathIdsForHerd'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  try {
+    Object.assign(context,{
+      S:{user:'fondateur',_clotureOpen:true,_clotureData:{}},
+      CYCLE:{dateDebut:'2026-11-24',nbBetes:2,betes:[{id:'B01'},{id:'B02'}]},
+      LIVE:{loaded:true,beteIds:[],sold:['B01','B02'],deceased:[],pesees:[
+        {date:'24/12/2026',gmqDays:30,gain:30},{date:'24/12/2026',gmqDays:30,gain:45}
+      ]},
+      MOCK:{betes:0,gmq:1.25,treso:1450000},
+      _pendingDeathIdsForHerd:()=>[]
+    });
+    let closure=context.pageClotureCycle();
+    assert.match(closure,/>0<\/div><div[^>]*>bêtes<\/div>/,'Zero remaining animals must not revert to the opening herd');
+    assert.match(closure,/>1\.25<\/div><div[^>]*>kg\/j GMQ<\/div>/);
+    assert.doesNotMatch(closure,/bénéf\. estim\./,'Treasury minus capital is not the archived profit');
+    context.LIVE.pesees=[];
+    closure=context.pageClotureCycle();
+    assert.match(closure,/>—<\/div><div[^>]*>kg\/j GMQ<\/div>/,'A missing weighing interval is not a zero GMQ');
+  } finally { Object.assign(context,saved); }
 }
 {
   const keys=['S','CYCLE','LIVE','_findContactByType','_getSopProtocol','_sopActiveBeteIds','_sopDoneBeteIds'];
@@ -611,18 +636,74 @@ assert.equal(context._gmqLabel(), 'GMQ moyen');
 context.CYCLE.dateDebut='2026-10-01';
 context.CYCLE.betes=[{id:'B01',poidsEntree:240,dateIntro:'2026-10-01'}];
 const mergedReadings=context._mergeGmqPesees([
-  ['11/10/2026','B01','Gobra',265],
-  ['15/10/2026','B01','Gobra',280]
+  ['11/10/2026','B01','Gobra',265,'','','','','','2026-10-01#1'],
+  ['15/10/2026','B01','Gobra',280,'','','','','','2026-10-01#1']
 ],[
-  ['13/10/2026','','B01','ESTIMÉE',275,150,120,'','2026-10-01'],
-  ['15/10/2026','','B01','ESTIMÉE',290,151,121,'','2026-10-01'],
-  ['15/10/2026','10:00','B01','RÉELLE',285,'','','','2026-10-01'],
+  ['13/10/2026','','B01','ESTIMÉE',275,150,120,'','2026-10-01','2026-10-01#1'],
+  ['15/10/2026','','B01','ESTIMÉE',290,151,121,'','2026-10-01','2026-10-01#1'],
+  ['15/10/2026','10:00','B01','RÉELLE',285,'','','','2026-10-01','2026-10-01#1'],
   ['18/10/2026','','B01','ESTIMÉE',300,152,122,'','2026-09-01']
 ]);
 context._applyGmqToPesees(mergedReadings);
 assert.deepEqual(JSON.parse(JSON.stringify(mergedReadings.map(function(p){return p.method;}))),['INCONNUE','ESTIMÉE','RÉELLE']);
 assert.equal(mergedReadings[2].poids,285,'real weigh-in wins over a tape estimate on the same day');
 assert.equal(context._gmqSummary(mergedReadings).value,3.21,'the cycle GMQ includes valid tape estimates');
+{
+  const savedCycle=context.CYCLE, savedOffline=context._offlineWrites, savedSid=context.SID;
+  try {
+    context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:2,betes:[{id:'B01'}]};
+    context.SID={fondateur:'SIM-F',gerant:'SIM-G'};
+    const row=['15/10/2026','10:00','B01','RÉELLE',285,'','','','2026-10-01'];
+    const pending=cycle=>({sid:'SIM-F',range:'Pesees_Suivi!A:I',cycle:cycle,vals:row});
+    assert.equal(context._scopeTypedWeighings([row.concat('2026-10-01#1')]).length,0,
+      'a persisted weighing from the previous same-day cycle is excluded');
+    assert.equal(context._scopeTypedWeighings([row.concat('2026-10-01#2')]).length,1);
+    assert.throws(()=>context._scopeTypedWeighings([row]),/pesée.*cycle/i,
+      'a historical weighing without an identity is explicitly uncertain');
+    assert.throws(()=>context._scopeTypedWeighings([row.concat('invalid')]),/pesée.*cycle/i);
+    const legacy=['15/10/2026','B01','Gobra',285,'','','','',''];
+    assert.equal(context._scopeLegacyWeighings([legacy.concat('2026-10-01#1')]).length,0);
+    assert.equal(context._scopeLegacyWeighings([legacy.concat('2026-10-01#2')]).length,1);
+    assert.throws(()=>context._scopeLegacyWeighings([legacy]),/pesée.*cycle/i);
+    const health=['01/10/2026','B01','Soin','','','','OUI','','','',''];
+    assert.equal(context._scopeHealthRows([health.concat('2026-10-01#1')]).length,0,
+      'A prior cycle death on the shared day does not affect the current herd');
+    assert.equal(context._scopeHealthRows([health.concat('2026-10-01#2')]).length,1);
+    assert.throws(()=>context._scopeHealthRows([health]),/santé.*sans cycle identifié/i);
+    context._offlineWrites=()=>[];
+    const persisted=context._mergeGmqPesees([],[
+      row.concat('2026-10-01#1'),
+      ['16/10/2026','10:00','B01','RÉELLE',300,'','','','2026-10-01','2026-10-01#2']
+    ]);
+    assert.equal(persisted.length,1);
+    assert.equal(persisted[0].poids,300,'only the current cycle contributes to the merged GMQ readings');
+    assert.equal(persisted[0].cycle,'2026-10-01#2','the cycle identity survives the merge and cache');
+    assert.throws(()=>context._mergeGmqPesees([],[row]),/pesée.*cycle/i);
+    const queuedLegacy=cycle=>({sid:'SIM-F',range:'Pesees!A:I',cycle:cycle,vals:legacy});
+    context._offlineWrites=()=>[queuedLegacy('2026-10-01#1')];
+    assert.equal(context._mergeGmqPesees([],[]).length,0);
+    context._offlineWrites=()=>[queuedLegacy('2026-10-01#2')];
+    assert.equal(context._mergeGmqPesees([],[])[0].cycle,'2026-10-01#2');
+    context._offlineWrites=()=>[queuedLegacy('')];
+    assert.throws(()=>context._mergeGmqPesees([],[]),/pesée.*cycle/i);
+    context._offlineWrites=()=>[pending('2026-10-01#1')];
+    assert.equal(context._mergeGmqPesees([],[]).length,0,'a queued weighing from the previous same-day cycle is not included');
+    context._offlineWrites=()=>[{...pending('2026-10-01#2'),sid:'OLD-WORKBOOK'}];
+    assert.equal(context._mergeGmqPesees([],[]).length,0,'a queued weighing from another workbook is not included');
+    context._offlineWrites=()=>[pending('2026-10-01#2')];
+    const sourceRows=[];
+    assert.equal(context._mergeGmqPesees([],sourceRows)[0].poids,285,'a queued weighing for the current cycle remains visible');
+    assert.equal(sourceRows.length,0,'merging queued records does not mutate the source rows');
+    context._offlineWrites=()=>[pending('')];
+    assert.throws(()=>context._mergeGmqPesees([],[]),/pesée.*cycle/i,'a pending weighing without an identity requires review');
+    context._offlineWrites=()=>[pending('not-a-cycle')];
+    assert.throws(()=>context._mergeGmqPesees([],[]),/pesée.*cycle/i,'an invalid queued identity requires review');
+  } finally {
+    context.CYCLE=savedCycle;
+    context._offlineWrites=savedOffline;
+    context.SID=savedSid;
+  }
+}
 context.CYCLE.betes=[];
 assert.equal(context._stockCoverageStatus(0,false),'unknown');
 assert.equal(context._stockCoverageStatus(0,true),'crit');
@@ -1229,7 +1310,7 @@ async function checkDeviceSync() {
   context.sheetsProxy=async (action,sid,range)=>{
     assert.equal(action,'readCommercialHistory');
     assert.equal(sid,'canonical');
-    assert.equal(range,'Ventes_Betes!A4:K');
+    assert.equal(range,'Ventes_Betes!A4:L');
     return centralAvailable?{ok:true,values:[]}:{ok:false,error:'Classeur Fondateur : Ventes_Betes indisponible'};
   };
   context.S = {user:'fondateur',page:'login',_parcoursMethodError:'Connexion et synchronisation du cycle et des pesées requises. Réessaie.'};
@@ -1266,10 +1347,10 @@ async function checkDeviceSync() {
     if (range==='Config_App!A:B') return centralApp;
     if (range==='Ventes_CNAAS!A4:I') return Array.from({length:498},(_,index)=>index===497
       ? ['02/10/2026','SIM-501','','',0,'PENDING','','','2026-10-01'] : []);
-    if (range==='Incidents!A5:G200') return [
+    if (range==='Incidents!A5:H200') return [
       ['20/09/2026','SIM01','Incident ancien ouvert','2','','','NON'],
       ['21/09/2026','SIM02','Incident ancien clos','1','','','OUI'],
-      ['02/10/2026','SIM01','Incident du cycle','1','','','NON']
+      ['02/10/2026','SIM01','Incident du cycle','1','','','NON','2026-10-01#2']
     ];
     return [];
   };
@@ -1310,6 +1391,50 @@ async function checkDeviceSync() {
   assert.equal(context.LIVE.venteCnaas[0].id,'SIM-501','The dashboard loads tasks beyond row 500');
   assert.ok(first.reads.includes('Ventes_CNAAS!A4:I'));
   assert.equal(context.S._parcoursMethodError,'','A confirmed cycle method clears a stale synchronization warning');
+  context.S._cycleSaveInProgress=true;
+  const readsDuringTransition=reads.length;
+  assert.equal((await context.loadLiveData()).ok,false,'A refresh cannot start during a cycle transition');
+  assert.equal(reads.length,readsDuringTransition);
+  context.S._cycleSaveInProgress=false;
+  {
+    const savedOffline=context._offlineWrites, savedStatus=context.setStatusMsg;
+    try {
+      const weighing={sid:'canonical',range:'Pesees_Suivi!A:I',cycle:'2026-10-01#1',
+        vals:['02/10/2026','10:00','B01','RÉELLE',285,'','','','2026-10-01']};
+      const death={sid:'canonical',range:'Sante_Mortalite!A:K',cycle:'2026-10-01#1',
+        vals:['02/10/2026','B01','','','','','OUI','','','','']};
+      context._offlineWrites=()=>[weighing,death];
+      await context.loadLiveData();
+      assert.equal(context.LIVE.pesees.length,0,'The general refresh excludes queued weighings from a previous same-day cycle');
+      assert.equal(context.LIVE.deceased.length,0,'The general refresh excludes queued deaths from a previous same-day cycle');
+      context._offlineWrites=()=>[{...weighing,cycle:'2026-10-01#2'},{...death,cycle:'2026-10-01#2'}];
+      await context.loadLiveData();
+      assert.equal(context.LIVE.pesees.length,1,'Current-cycle queued weighings still enter the general refresh');
+      assert.deepEqual(Array.from(context.LIVE.deceased),['B01'],'Current-cycle queued deaths remain visible');
+      context._offlineWrites=()=>[{...death,cycle:''}];
+      context.setStatusMsg=message=>{context.S.msg=message;};
+      await context.loadLiveData();
+      assert.equal(context.LIVE.source,'cache','An unidentified pending health write cannot yield a confirmed refresh');
+      assert.match(context.S.msg,/saisie.*cycle/i,'An unidentified health write is visible to the user');
+    } finally {
+      context._offlineWrites=savedOffline;
+      context.setStatusMsg=savedStatus;
+    }
+    await phone('2026-10-25',99,999);
+  }
+  {
+    const savedOffline=context._offlineWrites, savedStatus=context.setStatusMsg;
+    try {
+      context._offlineWrites=()=>[{sid:'canonical',range:'Pesees_Suivi!A:I',vals:['02/10/2026','','B01','RÉELLE',285]}];
+      context.setStatusMsg=message=>{context.S.msg=message;};
+      await context.loadLiveData();
+      assert.equal(context.LIVE.source,'cache','a refresh with an unidentified queued weighing is not confirmed');
+      assert.match(context.S.msg,/pesée.*cycle/i,'refresh exposes the unidentified queued weighing to the user');
+    } finally {
+      context._offlineWrites=savedOffline;
+      context.setStatusMsg=savedStatus;
+    }
+  }
   const originalStatus=context.setStatusMsg,originalRefreshRead=context.readSheet,
     originalResume=context._resumePendingCycleSetup;
   try {
@@ -1408,8 +1533,8 @@ async function checkDeviceSync() {
     context._getSopProtocol=()=>[{id:'acte_A',type:'sante',label:'Soin A',j:1}];
     context.readSheet=async (sid,range,options)=>{
       if (range===failedRange) return null;
-      if (sid==='canonical'&&range==='Sante_Mortalite!A5:K200')
-        return [['02/10/2026','B01','','','','','','','','Soin A','acte_A']];
+      if (sid==='canonical'&&range==='Sante_Mortalite!A5:L200')
+        return [['02/10/2026','B01','','','','','','','','Soin A','acte_A','2026-10-01#2']];
       return originalReadSheet(sid,range,options);
     };
     await context.loadLiveData();
@@ -1420,12 +1545,12 @@ async function checkDeviceSync() {
     context._offlineWrites=()=>[{range:'Sante_Mortalite!A:K',vals:[]}];
     assert.equal(context._parcoursScreenContext('2026-10-02').protocols,null,'A newly queued care write invalidates the snapshot immediately');
     context._offlineWrites=()=>[];
-    failedRange='Sante_Mortalite!A5:K200';
+    failedRange='Sante_Mortalite!A5:L200';
     await context.loadLiveData();
     taskContext=context._parcoursScreenContext('2026-10-02');
     assert.equal(taskContext.weighings,null,'An unconfirmed herd or health source must not permit completion');
     assert.equal(taskContext.protocols,null);
-    failedRange='Pesees_Suivi!A4:I500';
+    failedRange='Pesees_Suivi!A4:J500';
     await context.loadLiveData();
     taskContext=context._parcoursScreenContext('2026-10-02');
     assert.equal(taskContext.weighings,null,'A missing typed-weighing read must not be treated as an empty sheet');
@@ -1436,20 +1561,20 @@ async function checkDeviceSync() {
     assert.equal(taskContext.protocols,null,'Pending relevant writes must not be treated as confirmed');
     context._offlineWrites=()=>[];
     context.S.user='rga';
-    let deathRows=[['02/10/2026','SIM01','Décès à confirmer','3','Signalement fictif','','NON']];
+    let deathRows=[['02/10/2026','SIM01','Décès à confirmer','3','Signalement fictif','','NON','2026-10-01#2']];
     context.readSheet=async (sid,range,options)=>{
       if (range===failedRange) return null;
-      if (sid==='canonical'&&range==='Incidents!A5:G200') return deathRows;
+      if (sid==='canonical'&&range==='Incidents!A5:H200') return deathRows;
       return originalReadSheet(sid,range,options);
     };
     context.LIVE.incidents=[];
     await context.loadLiveData();
     assert.equal(context.LIVE.source,'partial');
     assert.equal(context.LIVE.incidents[0].id,'SIM01','A stock failure must not hide a confirmed death report from the RGA');
-    deathRows=[['02/10/2026','SIM01','Décès à confirmer','3','Signalement fictif','Décès non confirmé le 02/10/2026 par la RGA','OUI']];
+    deathRows=[['02/10/2026','SIM01','Décès à confirmer','3','Signalement fictif','Décès non confirmé le 02/10/2026 par la RGA','OUI','2026-10-01#2']];
     await context.loadLiveData();
     assert.equal(context.LIVE.incidents[0].clos,'OUI','A confirmed refusal can update the incident despite an unrelated failure');
-    failedRange='Incidents!A5:G200';deathRows=[];
+    failedRange='Incidents!A5:H200';deathRows=[];
     await context.loadLiveData();
     assert.equal(context.LIVE.incidents[0].clos,'OUI','An unconfirmed incident read must not erase the last known decision');
     failedRange='Stock_Nourriture!A5:G500';
@@ -1727,6 +1852,25 @@ function checkResetEntry() {
   context._openCycleInitModal = () => { context.MODAL.open=true; context.S._clotureOpen=false; };
   context.r = () => {};
   const initialCycle = JSON.stringify(context.CYCLE);
+  const previousLive=context.LIVE;
+  context._LIVE_LOADING=true;
+  context.LIVE={};
+  context.saveCycle();
+  assert.match(context.S.msg,/actualisation.*cours/i,'A cycle transition waits for an ongoing refresh');
+  assert.equal(JSON.stringify(context.CYCLE),initialCycle);
+  context._LIVE_LOADING=false;
+  for (const warning of [{_cycleIdentityError:'Cycle non confirmé'}, {_salesAmbiguous:true,_salesError:'Ventes non confirmées'},
+    {_salesError:'Ventes non confirmées'}, {_deathCacheError:'Mortalités non confirmées'},
+    {_weighingError:'Pesées non confirmées'},
+    {_healthCycleError:'Santé non confirmée'}, {_incidentCycleError:'Incidents non confirmés'},
+    {_readWarnings:['Sante_Mortalite!A5:L200']}]) {
+    context.LIVE=warning;
+    context.S.msg='';
+    context.saveCycle();
+    assert.match(context.S.msg,/non confirm/,'An unconfirmed herd cannot be archived');
+    assert.equal(JSON.stringify(context.CYCLE),initialCycle);
+  }
+  context.LIVE=Object.assign({},previousLive||{},{_healthCycleError:'',_incidentCycleError:''});
   context._ouvrirModalInit();
   assert.equal(context.MODAL.open,false,'Empty receipt must block the next form');
   assert.ok(context.S._clotureError);
@@ -1966,7 +2110,7 @@ async function checkFieldBounds() {
 async function checkTypedWeighing() {
   const previous={
     cycle:context.CYCLE,live:context.LIVE,todayISO:context.todayISO,nowDakar:context._nowDakar,
-    sid:context.SID,user:context.S,mock:context.MOCK,spark:context.SPARK,offline:context._offlineWrites,ui:context.WEIGHING_UI,appendRow:context.appendRow,
+    sid:context.SID,user:context.S,mock:context.MOCK,spark:context.SPARK,offline:context._offlineWrites,ui:context.WEIGHING_UI,appendRow:context.appendRow,status:context.setStatusMsg,
     screen:context.GERANT_PARCOURS_SCREEN,
     loadHistory:context.loadTypedWeighingHistory,readShared:context._readSharedRows,render:context.r,
     readSheet:context.readSheet,batchUpdate:context.sheetsProxyBatchUpdateSpreadsheet,
@@ -1978,7 +2122,7 @@ async function checkTypedWeighing() {
   };
   const writes=[];
   try {
-    context.CYCLE={dateDebut:'2026-10-01',nbBetes:1,poidsDepart:270,betes:[
+    context.CYCLE={initialized:true,dateDebut:'2026-10-01',numCycle:1,nbBetes:1,poidsDepart:270,betes:[
       {id:'B01',dateIntro:'2026-10-01',poidsEntree:270,race:'Gobra'}
     ]};
     context.LIVE={beteIds:['B01'],deceased:[],sold:[],loaded:false};
@@ -2005,15 +2149,17 @@ async function checkTypedWeighing() {
     }
 
     const comparable=[
-      {id:'B01',date:'11/10/2026',time:'10:00',type:'RÉELLE',weight:280,cycleStart:'2026-10-01'},
-      {id:'B01',date:'12/10/2026',time:'10:00',type:'RÉELLE',weight:291,cycleStart:'2026-10-01'},
-      {id:'B01',date:'11/10/2026',time:'',type:'ESTIMÉE',weight:250,cycleStart:'2026-10-01'},
-      {id:'B01',date:'13/10/2026',time:'',type:'ESTIMÉE',weight:270,cycleStart:'2026-10-01'},
+      {id:'B01',date:'11/10/2026',time:'10:00',type:'RÉELLE',weight:280,cycleStart:'2026-10-01',cycle:'2026-10-01#1'},
+      {id:'B01',date:'12/10/2026',time:'10:00',type:'RÉELLE',weight:291,cycleStart:'2026-10-01',cycle:'2026-10-01#1'},
+      {id:'B01',date:'11/10/2026',time:'',type:'ESTIMÉE',weight:250,cycleStart:'2026-10-01',cycle:'2026-10-01#1'},
+      {id:'B01',date:'13/10/2026',time:'',type:'ESTIMÉE',weight:270,cycleStart:'2026-10-01',cycle:'2026-10-01#1'},
       {id:'B01',date:'10/10/2026',type:'INCONNUE',weight:275,cycleStart:''}
     ];
     assert.equal(context._typedWeighingGain(comparable[1],comparable),11);
     assert.equal(context._typedWeighingGain(comparable[3],comparable),20);
     assert.equal(context._typedWeighingGain(comparable[4],comparable),null);
+    assert.equal(context._typedWeighingGain({...comparable[1],cycle:'2026-10-01#2'},comparable),null);
+    assert.equal(context._typedWeighingGain({...comparable[1],cycle:''},comparable),null);
 
     context.SID={gerant:'SIM-G',fondateur:'SIM-F'};
     context.SID={gerant:'SIM-G',fondateur:'SIM-F'};
@@ -2021,7 +2167,7 @@ async function checkTypedWeighing() {
     context.MOCK={gmq:0,betes:1};
     context.SPARK={gmq:[]};
     context.r=()=>{};
-    context._readSharedRows=async range=>({confirmed:true,rows:range.indexOf('Pesees!')===0?[]:writes.filter(write=>write.range==='Pesees_Suivi!A:I').map(write=>write.values)});
+    context._readSharedRows=async range=>({confirmed:true,rows:range.indexOf('Pesees!')===0?[]:writes.filter(write=>write.range==='Pesees_Suivi!A:I').map(write=>write.values.concat(['2026-10-01#1']))});
     context.loadTypedWeighingHistory=()=>Promise.resolve([]);
     context.appendRow=async(sid,range,values)=>{writes.push({sid:sid,range:range,values:JSON.parse(JSON.stringify(values))});return{ok:true};};
     context.WEIGHING_UI={
@@ -2076,18 +2222,32 @@ async function checkTypedWeighing() {
       context._appendTypedWeighingRow=savedAppend;
       context.loadTypedWeighingHistory=savedHistory;
     }
-    context.LIVE.pesees=[{date:'13/10/2026',id:'B01',poids:290,method:'ESTIMÉE',gain:20,gmqDays:12,gmq:1.67}];
+    context.LIVE.pesees=[{date:'13/10/2026',id:'B01',poids:290,method:'ESTIMÉE',cycleStart:'2026-10-01',cycle:'2026-10-01#1',gain:20,gmqDays:12,gmq:1.67}];
     context._refreshGmqFromPesees(context.LIVE.pesees);
     assert.equal(context._gmqLabel(),'GMQ estimé');
-    context.LIVE.pesees.push({date:'12/10/2026',id:'B01',poids:280,method:'INCONNUE',gain:10,gmqDays:11,gmq:0.91});
+    context.LIVE.pesees.push({date:'12/10/2026',id:'B01',poids:280,method:'INCONNUE',cycle:'2026-10-01#1',gain:10,gmqDays:11,gmq:0.91});
     context._refreshGmqFromPesees(context.LIVE.pesees);
     assert.equal(context._gmqLabel(),'GMQ mixte');
     assert.equal(context._gmqLabel(),'GMQ mixte');
-    context._offlineWrites=()=>[{range:'Pesees_Suivi!A:I',sid:'SIM-G',vals:writes[2].values}];
+    context._offlineWrites=()=>[{range:'Pesees_Suivi!A:I',sid:'SIM-G',cycle:'2026-10-01#1',vals:writes[2].values}];
     context._readSharedRows=async()=>({confirmed:false,rows:null});
     await context.loadPesees();
     assert.equal(context.LIVE.pesees.length,2,'offline typed rows remain in the merged series without duplication');
     assert.equal(context.MOCK.gmq,1.67);
+    context._offlineWrites=()=>[{range:'Pesees_Suivi!A:I',sid:'SIM-G',vals:writes[2].values}];
+    context.setStatusMsg=message=>{context.S.msg=message;};
+    const unconfirmedWeighing=await context.loadPesees();
+    assert.equal(unconfirmedWeighing.ok,false,'unidentified pending weighings must not be reported as loaded');
+    assert.match(unconfirmedWeighing.error,/pesée.*cycle/i);
+    assert.match(context.S.msg,/pesée.*cycle/i,'the weighing error is shown to the user');
+    assert.match(context.LIVE._weighingError,/pesée.*cycle/i,'an ambiguous weighing blocks dependent calculations and closure');
+    context._offlineWrites=()=>[];
+    context.S.msg='';
+    const unavailableWeighings=await context.loadPesees();
+    assert.equal(unavailableWeighings.ok,false,'unavailable weighing sources are not reported as a successful refresh');
+    assert.match(context.S.msg,/pesées.*indisponibles/i,'an unavailable weighing refresh is visible to the user');
+    assert.match(context.LIVE._weighingError,/pesée.*cycle/i,'an unavailable refresh cannot clear the ambiguity');
+    context.setStatusMsg=previous.status;
     assert.ok(html.includes("writeAll([SID.gerant,SID.fondateur],'Pesees!A:I'"),'The original weighing writer must remain intact');
     context.LIVE.source='live';
     context._offlineWrites=()=>[];
@@ -2097,22 +2257,32 @@ async function checkTypedWeighing() {
 
     context.LIVE._parcoursData={pesees:[],schedulePesees:[]};
     context._readSharedRows=async range=>({confirmed:true,rows:range.indexOf('Pesees!')===0
-      ? [['10/10/2026','B01','Gobra',275,'','','','Pesée prévue','event_1']]
-      : [['13/10/2026','','B01','ESTIMÉE',270,151,121,'','2026-10-01']]});
+      ? [['10/10/2026','B01','Gobra',275,'','','','Pesée prévue','event_1','2026-10-01#1']]
+      : [['13/10/2026','','B01','ESTIMÉE',270,151,121,'','2026-10-01','2026-10-01#1']]});
     await context.loadPesees();
     assert.equal(context.LIVE._parcoursData.schedulePesees.length,2,'A weighing refresh updates both sources used for scheduled questions');
+    assert.match(context.LIVE._weighingError,/pesée.*cycle/i,'a standalone weighing refresh cannot clear the warning without confirming the cycle');
     assert.equal(context.LIVE._parcoursData.schedulePesees[0].sopId,'event_1');
     assert.equal(context.LIVE._parcoursData.schedulePesees[1].cycleStart,'2026-10-01');
     assert.equal(context.LIVE._parcoursData.schedulePesees[1].method,'ESTIMÉE');
     assert.equal(context.LIVE._parcoursData.schedulePesees[1].tp,151);
     assert.equal(context.LIVE._parcoursData.schedulePesees[1].length,121);
-    context.LIVE._parcoursData.schedulePesees.push({date:'25/09/2026',id:'B02',method:'ESTIMÉE',tp:160,length:130,cycleStart:'2026-09-01'});
+    context.LIVE._parcoursData.previousPesees.push({date:'25/09/2026',id:'B02',method:'ESTIMÉE',tp:160,length:130,cycleStart:'2026-09-01'});
     assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursPreviousTapeValues('B02','2026-10-27'))),{tp:'160',length:'130'},
       'previous tape values remain available across cycles');
-    context.LIVE._parcoursData.schedulePesees.pop();
+    context.LIVE._parcoursData.previousPesees.pop();
 
     const extraScreen={animals:['B01','B02'],day:'2026-10-27',cycle:'cycle-test',weighingMethod:'ruban',
       extraForm:'pesee',extraWeighingDate:'2026-10-27',extraWeighedDate:'2026-10-27',extraWeighed:['B02']};
+    context._offlineWrites=()=>[{sid:'SIM-G',range:'Pesees_Suivi!A:I',cycle:'2026-10-01#2',
+      vals:['27/10/2026','','B01','ESTIMÉE',270,151,121,'','2026-10-01']}];
+    assert.deepEqual(Array.from(context._parcoursExtraPendingAnimals(extraScreen)),[],
+      'a pending weighing from another same-day cycle cannot complete the current questionnaire');
+    context._offlineWrites=()=>[{sid:'SIM-G',range:'Pesees_Suivi!A:I',
+      vals:['27/10/2026','','B01','ESTIMÉE',270,151,121,'','2026-10-01']}];
+    assert.equal(context._parcoursExtraPendingAnimals(extraScreen),null);
+    assert.match(extraScreen._pendingWeighingError,/pesée.*cycle/i);
+    context._offlineWrites=()=>[];
     context.LIVE._parcoursData.schedulePesees.push({date:'27/10/2026',id:'B01',method:'ESTIMÉE',tp:151,length:121,poids:''});
     assert.deepEqual(JSON.parse(JSON.stringify(context._parcoursExtraCompletedAnimals({
       animals:['B01'],extraWeighingDate:'2026-10-27',extraWeighedDate:'2026-10-27',extraWeighed:[]
@@ -2144,7 +2314,7 @@ async function checkTypedWeighing() {
       extraHtml=context._parcoursExtraHtml(extraScreen);
       assert.ok(extraHtml.includes('Dernière estimation pour B01'));
       assert.ok(extraHtml.includes('Toutes les bêtes actives ont une pesée saisie aujourd’hui.'));
-      context._offlineWrites=()=>[{sid:'SIM-F',range:'Pesees_Suivi!A:I',vals:['27/10/2026','','B01','ESTIMÉE',250]}];
+      context._offlineWrites=()=>[{sid:'SIM-F',range:'Pesees_Suivi!A:I',cycle:'2026-10-01#1',vals:['27/10/2026','','B01','ESTIMÉE',250]}];
       assert.match(context._parcoursExtraHtml(extraScreen),/Synchronisation en attente pour : B01/);
       context._offlineWrites=()=>[];
       assert.doesNotMatch(context._parcoursExtraHtml(extraScreen),/Synchronisation en attente pour : B01/);
@@ -2165,10 +2335,10 @@ async function checkTypedWeighing() {
     context._readSharedRows=async range=>({confirmed:true,rows:range.indexOf('Pesees!')===0
       ? [['10/10/2026','B01','Gobra',275,'','','OK','','']]
       : [
-        ['11/10/2026','10:00','B01','RÉELLE',280,'','','','2026-10-01'],
-        ['12/10/2026','10:00','B01','RÉELLE',291,'','','','2026-10-01'],
-        ['11/10/2026','','B01','ESTIMÉE',250,150,120,'','2026-10-01'],
-        ['13/10/2026','','B01','ESTIMÉE',270,151,121,'','2026-10-01']
+        ['11/10/2026','10:00','B01','RÉELLE',280,'','','','2026-10-01','2026-10-01#1'],
+        ['12/10/2026','10:00','B01','RÉELLE',291,'','','','2026-10-01','2026-10-01#1'],
+        ['11/10/2026','','B01','ESTIMÉE',250,150,120,'','2026-10-01','2026-10-01#1'],
+        ['13/10/2026','','B01','ESTIMÉE',270,151,121,'','2026-10-01','2026-10-01#1']
       ]});
     context.loadTypedWeighingHistory=previous.loadHistory;
     const history=await context.loadTypedWeighingHistory('B01');
@@ -2176,6 +2346,13 @@ async function checkTypedWeighing() {
     assert.equal(history.filter(record=>record.type==='RÉELLE')[1].gain,11);
     assert.equal(history.filter(record=>record.type==='ESTIMÉE')[1].gain,20);
     assert.equal(history[0].gain,null);
+    context._readSharedRows=async range=>({confirmed:true,rows:range.indexOf('Pesees!')===0?[]:[
+      ['11/10/2026','10:00','B01','RÉELLE',280,'','','','2026-10-01','invalid'],
+      ['12/10/2026','10:00','B01','RÉELLE',291,'','','','2026-10-01','invalid']
+    ]});
+    const invalidHistory=await context.loadTypedWeighingHistory('B01');
+    assert.ok(invalidHistory.every(record=>record.gain===null));
+    assert.match(context.WEIGHING_UI.history.error,/cycle non confirmé/i);
 
     const sheetActions=[];
     context._typedWeighingSheetReady={};
@@ -2217,6 +2394,7 @@ async function checkTypedWeighing() {
     context.MOCK=previous.mock;
     context.SPARK=previous.spark;
     context._offlineWrites=previous.offline;
+    context.setStatusMsg=previous.status;
     context.WEIGHING_UI=previous.ui;
     context.GERANT_PARCOURS_SCREEN=previous.screen;
     context.appendRow=previous.appendRow;
@@ -2407,12 +2585,13 @@ async function checkCycleGainArchive() {
     'TREASURY_LEDGER_STATE','_treasuryPeriodSnapshot','_treasuryMoney','fmt'];
   const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
   try {
-    let written=null, archiveCells=[['Snapshot cycle JSON']], appendCount=0;
+    let written=null, archiveCells=[['Snapshot cycle JSON']], appendCount=0, gridExtra;
     Object.assign(context,{
       SID:{fondateur:'SIM_F'},CYCLE:{prixAlim:0},LIVE:{alimPrix:[]},STOCK_MVTS:[],
       _feedCostFromMovements:()=>0,
-      sheetsProxy:async(action,sid,range,row)=> {
+      sheetsProxy:async(action,sid,range,row,extra)=> {
         if(action==='read') return {ok:true,values:archiveCells};
+        if(action==='ensureHistoryGrid') gridExtra=extra;
         if(action==='appendTableRow') {written=row;appendCount++;return {ok:true};}
         return {ok:true};
       },
@@ -2424,6 +2603,9 @@ async function checkCycleGainArchive() {
     assert.equal((await context._archiveCycle(snapshot)).ok,true);
     assert.equal(written[12],85,'The archive stores the individual total rather than the remaining-herd average');
     assert.equal(JSON.parse(written[28]).snapshot.gainIndividuel.total,85);
+    assert.equal((await context._archiveCycle(snapshot,'fixture-transition')).ok,true);
+    assert.equal(gridExtra.cycleTransitionId,'fixture-transition',
+      'Preparing the archive grid must carry the active transition identity');
     Object.assign(context,{
       S:{user:'fondateur',sub:'cycles',_cycleExpanded:{0:true}},LIGHT_MODE:false,
       TREASURY_LEDGER_STATE:{loaded:true},LIVE:{_histCycles:[written]},
@@ -2671,6 +2853,7 @@ function checkCycleResetClearsSubmissions() {
   assert.ok(!setupSource.includes("'Incidents!A5:Z200'"),'A new cycle must not clear the incidents sheet');
   const resetRanges=setupSource.slice(setupSource.indexOf('var dataRanges=['),setupSource.indexOf('var clearTasks=[]'));
   assert.doesNotMatch(resetRanges,/Suivi_Marche|Suivi_Aliments/,'Cycle setup must not clear price history');
+  assert.doesNotMatch(resetRanges,/Pesees!|Sante_Mortalite!/,'Cycle setup must preserve weighing and health history');
   assert.doesNotMatch(saveSource,/lsSet\('alimPrix',\s*\[\]\)|LIVE\.alimPrix\s*=\s*\[\]/,
     'Closing a cycle must not erase the cached feed history');
   assert.ok(setupSource.indexOf("var beginTransition=setupStage==='config'?sheetsProxy('beginCycleTransition'")>=0
@@ -2683,6 +2866,42 @@ function checkCycleResetClearsSubmissions() {
   assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')>=0,'saveCycle must clear activity markers');
   assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')<saveSource.indexOf("lsSet('_cycleConfigPending', {cycle:CYCLE,stage:'config'"),
     'Markers must be cleared before the Config_Cycle/Config_App setup stage is replayed');
+}
+
+async function checkArchiveRecovery() {
+  const keys=['S','SID','CYCLE','lsGet','lsSet','sheetsProxy','_parcoursArchiveCycleScore','_archiveCycle','_cycleConfigRow','_sessionReady'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const snapshot={dateDebut:'2026-10-01',numCycle:1};
+  const pending={cycle:{dateDebut:'2026-11-01',numCycle:2},stage:'archive',transitionId:'fixture-transition',archives:[snapshot]};
+  const store={_cycleConfigPending:pending,_cycleTransitionPending:pending};
+  let archiveCalls=0,failArchive=true;
+  try {
+    Object.assign(context,{
+      S:{user:'fondateur'},SID:{fondateur:'F'},CYCLE:{},
+      lsGet:key=>store[key]||null,lsSet:(key,value)=>{store[key]=value;},
+      _cycleConfigRow:()=>[],_sessionReady:async()=>true,
+      sheetsProxy:async(action)=>action==='beginCycleTransition'&&store._cycleConfigPending.stage==='archive'
+        ?{ok:true}:{ok:false,error:'Arrêt fictif après archive'},
+      _parcoursArchiveCycleScore:async()=>({ok:true}),
+      _archiveCycle:async()=>{archiveCalls++;return failArchive?{ok:false,err:'Panne fictive'}:{ok:true};}
+    });
+    await assert.rejects(context._syncPendingCycleSetup(),/Panne fictive/);
+    assert.equal(store._cycleConfigPending.archives[0],snapshot,'A failed retry must preserve its snapshot');
+    failArchive=false;
+    await assert.rejects(context._syncPendingCycleSetup(),/Arrêt fictif après archive/);
+    assert.equal(archiveCalls,2,'A retry must archive the retained snapshot before changing the cycle');
+    store._cycleConfigPending={...pending,archives:undefined};
+    store._cycleTransitionPending=pending;
+    failArchive=true;
+    await assert.rejects(context._syncPendingCycleSetup(),/Panne fictive/);
+    assert.equal(store._cycleConfigPending.archives[0],snapshot,'The matching transition can recover a lost local list');
+    store._cycleConfigPending={...pending,archives:undefined};
+    store._cycleTransitionPending=null;
+    await assert.rejects(context._syncPendingCycleSetup(),/Archive du cycle manquante/);
+    assert.equal(archiveCalls,3,'A missing snapshot must not silently advance the transition');
+  } finally {
+    keys.forEach(key=>{context[key]=previous[key];});
+  }
 }
 
 function checkSimulatorDefaults() {
@@ -2981,6 +3200,36 @@ async function checkTreasuryLedger() {
   const assignmentHeaders=['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le'];
   const assignmentRow=['assignment-test-00001','assign',entries[2].id,'2026-12-01',1,'2026-12-18T12:00:00.000Z'];
   const assignments=context._treasuryParseAssignments([assignmentHeaders,assignmentRow],entries);
+  const boundaryExpense=event('expense-boundary-test','expense','2026-12-01','salaries',1000);
+  assert.throws(()=>context._treasuryCycleExpenses([boundaryExpense],'2026-12-01','2026-12-18',[],2),
+    /dépense.*cycle/i,'A same-day expense cannot silently migrate into another cycle');
+  const resolvedBoundary={openingId:boundaryExpense.id,cycleStart:'2026-12-01',cycleNumber:2};
+  assert.equal(context._treasuryCycleExpenses([boundaryExpense],'2026-12-01','2026-12-18',[resolvedBoundary],2),1000);
+  assert.equal(context._treasuryCycleExpenses([boundaryExpense],'2026-12-01','2026-12-18',[{...resolvedBoundary,excluded:true}],2),0);
+  assert.equal(context._treasuryCycleExpenses([boundaryExpense],'2026-12-01','2026-12-18',[resolvedBoundary],1),0,
+    'An expense explicitly assigned to another same-day cycle is excluded');
+  assert.throws(()=>context._treasuryCycleExpenses([boundaryExpense],'2026-11-01','2026-12-01',[],1),/dépense.*cycle/i,
+    'A closed cycle cannot assume an expense on its closing day belongs to it');
+  const excludedRow=['expense-decision-00001','exclude',boundaryExpense.id,'2026-12-01',2,'2026-12-18T12:00:00.000Z'];
+  const exclusion=context._treasuryParseAssignments([assignmentHeaders,excludedRow],entries.concat([boundaryExpense]));
+  assert.equal(exclusion[0].excluded,true);
+  assert.equal(context._treasuryCycleExpenses([boundaryExpense],'2026-12-01','2026-12-18',exclusion,2),0);
+  const unexcludedRow=['expense-decision-00002','unexclude',boundaryExpense.id,'2026-12-01',2,'2026-12-18T12:01:00.000Z'];
+  assert.equal(context._treasuryParseAssignments([assignmentHeaders,excludedRow,unexcludedRow],entries.concat([boundaryExpense])).length,0);
+  assert.throws(()=>context._treasuryParseAssignments([assignmentHeaders,excludedRow,excludedRow],entries.concat([boundaryExpense])),/invalide/);
+  context.CYCLE.numCycle=2;
+  context.TREASURY_LEDGER_STATE.events=entries.concat([boundaryExpense]);
+  context.S.user='fondateur';
+  const ambiguousExpenseHtml=context._treasuryRender();
+  assert.match(ambiguousExpenseHtml,/Dépense du .* sans cycle confirmé/);
+  assert.match(ambiguousExpenseHtml,/Cette dépense concerne ce cycle/);
+  assert.match(ambiguousExpenseHtml,/Elle ne concerne pas ce cycle/);
+  context.S.user='rga';
+  assert.doesNotMatch(context._treasuryRender(),/Cette dépense concerne ce cycle/,
+    'Only the Founder can resolve ambiguous expense attribution');
+  context.CYCLE.numCycle=1;
+  context.TREASURY_LEDGER_STATE.events=entries;
+  context.S.user='rga';
   context.TREASURY_LEDGER_STATE.assignments=assignments;
   assert.match(context._treasuryRender(),/Dépenses enregistrées · cycle<\/div><div[^>]*>120000 FCFA/,
     'An explicitly assigned opening is counted once in cycle expenses');
@@ -3029,10 +3278,11 @@ async function checkTreasuryLedger() {
   assert.ok(expandedEnvelopes.includes('TREASURY_LEDGER_STATE.envelopesOpen=this.open" open>'));
   assert.ok(!expandedEnvelopes.includes('TREASURY_LEDGER_STATE.journalOpen=this.open" open>'),
     'Envelope and journal disclosures keep independent state');
-  const sale=(date,amount,mode)=>[date,'B01','','','',amount,'','',mode];
+  const sale=(date,amount,mode)=>[date,'B01','','','',amount,'','',mode,'','',
+    date==='30/11/2026'?'2026-11-01#1':'2026-12-01#1'];
   const salesRows=[sale('30/11/2026',900000,'CASH'),sale('01/12/2026',200000,'CASH'),
     sale('17/12/2026',40000,'MOBILE_MONEY'),sale('17/12/2026',90000,'CREDIT'),sale('19/12/2026',50000,'CASH')];
-  let flow=context._treasuryCycleBalance(entries,salesRows,'2026-12-01','2026-12-18');
+  let flow=context._treasuryCycleBalance(entries,salesRows,'2026-12-01','2026-12-18',[]);
   assert.equal(flow.sales,240000,'Only current-cycle cash and mobile sales are receipts');
   assert.equal(flow.expenses,110000,'Only dated actual expenses are deducted, not allocations or opening consumption');
   assert.equal(flow.balance,130000);
@@ -3052,14 +3302,15 @@ async function checkTreasuryLedger() {
   assert.doesNotMatch(context._treasuryDashboardCard(),/130000|Ventes encaissées/,'Commerciale cannot see the financial balance');
   context.S={user:'fondateur'};
   context.TREASURY_LEDGER_STATE.salesRows=[];
-  flow=context._treasuryCycleBalance(entries.concat(reversal),salesRows,'2026-12-01','2026-12-18');
+  flow=context._treasuryCycleBalance(entries.concat(reversal),salesRows,'2026-12-01','2026-12-18',[]);
   assert.equal(flow.balance,240000,'Reversal restores the cancelled expense once');
-  assert.equal(context._treasuryCycleBalance(entries,salesRows,'2026-12-18','2026-12-18').balance,0,
+  assert.equal(context._treasuryCycleBalance(entries,salesRows,'2026-12-18','2026-12-18',[]).balance,0,
     'A new cycle starts at zero without older movements');
-  assert.equal(context._treasuryCycleBalance(entries,[],'2026-12-01','2026-12-18').balance,-110000,
+  assert.equal(context._treasuryCycleBalance(entries,[],'2026-12-01','2026-12-18',[]).balance,-110000,
     'A deficit is not clamped to zero');
-  assert.throws(()=>context._treasuryCycleBalance(entries,[sale('17/12/2026',100,'')],'2026-12-01','2026-12-18'),/Mode de paiement/);
-  assert.throws(()=>context._treasuryCycleBalance(entries,null,'2026-12-01','2026-12-18'),/non confirmée/);
+  assert.throws(()=>context._treasuryCycleBalance(entries,[sale('17/12/2026',100,'')],'2026-12-01','2026-12-18',[]),/Mode de paiement/);
+  assert.throws(()=>context._treasuryCycleBalance(entries,null,'2026-12-01','2026-12-18',[]),/non confirmée/);
+  assert.throws(()=>context._treasuryCycleBalance(entries,[],'2026-12-01','2026-12-18',null),/Rattachements.*indisponibles/);
   context.TREASURY_LEDGER_STATE.salesConfirmed=false;
   assert.match(context._treasuryRender(),/Lecture des ventes non confirmée/,'Missing sales cannot masquerade as zero');
   assert.match(context._treasuryRender(),/Dépenses enregistrées · cycle<\/div><div[^>]*>110000 FCFA/,
@@ -3088,6 +3339,17 @@ async function checkTreasuryLedger() {
   assert.match(context._treasuryRender(),/Dépenses enregistrées · cycle<\/div><div[^>]*>—<\/div>[^]*?Dates du cycle/,
     'An invalid start date does not produce a false zero');
   context.CYCLE.dateDebut='2026-12-01';
+  const boundary=event('historical-expense-001','expense','2026-12-18','food',5000);
+  context.TREASURY_LEDGER_STATE.events=[boundary];
+  context.TREASURY_LEDGER_STATE.assignments=[];
+  let actions=context._treasuryHistoricalExpenseActions('2026-11-15','2026-12-18',1);
+  assert.ok(actions.includes("_treasurySetOpeningCycle(['"+boundary.id+"'],'assign','2026-11-15',1)"));
+  assert.match(actions,/Elle ne concerne pas ce cycle/);
+  context.TREASURY_LEDGER_STATE.assignments=[{openingId:boundary.id,cycleStart:'2026-11-15',cycleNumber:1,excluded:true}];
+  assert.match(context._treasuryHistoricalExpenseActions('2026-11-15','2026-12-18',1),/Annuler l’exclusion/);
+  context.S={user:'rga'};
+  assert.equal(context._treasuryHistoricalExpenseActions('2026-11-15','2026-12-18',1),'');
+  context.S={user:'fondateur'};
   const previousDocument=context.document,previousWindow=context.window,previousAppend=context._treasuryAppend;
   var reversalInput=null;
   context.document={getElementById:()=>({value:'Correction de saisie'})};
@@ -3227,7 +3489,7 @@ async function checkTreasuryCycleLoading() {
         return {ok:true};
       },
       _readCommercialHistory:async()=>confirmed
-        ?{confirmed:true,rows:[['18/12/2026','B01','','','',50000,'','','CASH']]}
+        ?{confirmed:true,rows:[['18/12/2026','B01','','','',50000,'','','CASH','','','2026-12-01#1']]}
         :{confirmed:false,rows:null,error:'Ventes indisponibles'}
     });
     await context._loadTreasuryLedger(true);
@@ -3238,10 +3500,10 @@ async function checkTreasuryCycleLoading() {
     assert.match(context._treasuryDashboardCard(),/Ventes indisponibles/);
     confirmed=true;
     await context._loadTreasuryLedger(true);
-    assert.equal(context._treasuryCycleBalance(state.events,state.salesRows,'2026-12-01','2026-12-18').balance,50000);
+    assert.equal(context._treasuryCycleBalance(state.events,state.salesRows,'2026-12-01','2026-12-18',[]).balance,50000);
     await context._treasuryAppend({id:'expense-test-00000001',kind:'expense',date:'2026-12-18',
       month:'2026-12',category:'food',amount:12000,label:'Aliment'});
-    assert.equal(context._treasuryCycleBalance(state.events,state.salesRows,'2026-12-01','2026-12-18').balance,38000,
+    assert.equal(context._treasuryCycleBalance(state.events,state.salesRows,'2026-12-01','2026-12-18',[]).balance,38000,
       'A confirmed new expense immediately changes the cycle balance');
     assert.match(context._treasuryDashboardCard(),/38000 FCFA/,'Dashboard updates with the confirmed expense');
     let rendered=context._treasuryRender();
@@ -3525,8 +3787,13 @@ function checkSidebarIndicators() {
   });
   const sidebarStart=html.indexOf('function buildSidebar(){');
   const sidebarEnd=html.indexOf('function animateCounters()',sidebarStart);
+  new vm.Script(context._themeToggleButton.toString()).runInContext(sidebar);
   new vm.Script(html.slice(sidebarStart,sidebarEnd)).runInContext(sidebar);
   const founder=sidebar.buildSidebar();
+  assert.match(founder, /class="manager-theme-toggle" aria-label="Passer au thème clair"/);
+  sidebar.LIGHT_MODE=true;
+  assert.match(sidebar.buildSidebar(), /class="manager-theme-toggle" aria-label="Passer au thème sombre"/);
+  sidebar.LIGHT_MODE=false;
   for(const sub of ['fiche','sop','bilan','stock']) {
     assert.ok(founder.includes('onclick="chTab(\'saisie\');chSub(\''+sub+'\');closeSB()"'),
       'Founder shortcut '+sub+' must be a valid HTML attribute');
@@ -3573,6 +3840,7 @@ function checkSidebarIndicators() {
     _isContactSectionOpen:type=>type==='VETERINAIRE',_contactReferenceLabel:()=> 'Référence',
     _contactTypeLabel:type=>type,_escHtml:quick._escHtml,_commercialHistoryNotice:()=> ''
   });
+  new vm.Script(context._subtabIcon.toString()).runInContext(cards);
   new vm.Script(context.viewLiv.toString()).runInContext(cards);
   const cardsHtml=cards.viewLiv();
   assert.match(cardsHtml,/aria-expanded="true" aria-controls="contact-section-VETERINAIRE"/);
@@ -3618,7 +3886,7 @@ function checkKpiFinalProjection() {
     _commercialHistoryNotice:()=> '',
     fmt:value=>String(Math.round(Number(value)))
   });
-  for (const name of ['normalizeCycleDate','_gmqSummary','_kpiFinalProjection','_kpiRevenueProjection','viewLiv']) {
+  for (const name of ['normalizeCycleDate','_gmqSummary','_kpiFinalProjection','_kpiRevenueProjection','_subtabIcon','viewLiv']) {
     const start=html.indexOf('function '+name+'(');
     assert.ok(start>=0,name+' must exist');
     let source='';
@@ -3633,6 +3901,7 @@ function checkKpiFinalProjection() {
   assert.equal(projected.finalWeight,445);
   assert.equal(projected.activeGain,370);
   const rendered=kpi.viewLiv();
+  assert.match(rendered,/200% de l.obj\./,'The label shows the actual percentage rather than the bar limit');
   assert.match(rendered,/~445 kg\/bête/);
   assert.match(rendered,/2420000 FCFA/,'Revenue includes the recorded sale exactly once');
   assert.match(rendered,/2400000 FCFA/,'The objective retains the full initial herd');
@@ -3673,6 +3942,12 @@ function checkKpiFinalProjection() {
   const overdue=kpi._kpiFinalProjection(kpi.CYCLE,{...kpi.LIVE,pesees:[{id:'A',date:'11/01/2026',poids:300,gain:20,gmqDays:10}],sold:['C']},2,'2026-05-01',[]);
   assert.equal(overdue.daysRemaining,0);
   assert.equal(overdue.overdue,true);
+  Object.assign(kpi,{SID:{fondateur:'test'},LIGHT_MODE:false,isoToFr:context.isoToFr,TREASURY_LEDGER_STATE:{loaded:true}});
+  kpi.S.sub='cycles';
+  kpi.LIVE._histCycles=[];
+  assert.match(kpi.viewLiv(),/>0\/3<\/div><div[^>]*>Bêtes actives/,'A fully sold herd remains zero in cycle history');
+  kpi.LIVE.loaded=false;
+  assert.match(kpi.viewLiv(),/>—\/3<\/div><div[^>]*>Bêtes actives/,'Unloaded head count is not presented as confirmed');
 }
 
 checkKpiFinalProjection();
@@ -3701,7 +3976,7 @@ function checkCommercialDecisionViews() {
   });
   for (const name of ['normalizeCycleDate','isoToFr','_escHtml','_gmqSummary','_kpiFinalProjection',
     '_validCalendarDay','_commercialMarketObservations','_commercialMarketSummary','_commercialMarketCard',
-    '_commercialRecommendations','viewMarche']) {
+    '_commercialRecommendations','_subtabIcon','viewMarche']) {
     const start=html.indexOf('function '+name+'(');
     assert.ok(start>=0,name+' must exist');
     let source='';
@@ -3775,7 +4050,7 @@ function checkSopViewStates() {
     formProgress:()=>'',countFilled:()=>0,calBadge:()=>'',_sopCurrentStatus:()=>null,
     _sopStatusLabel:()=>'',fl:()=>'',yn:()=>'',msgHtml:()=>'',r:()=>{}
   });
-  for (const name of ['normalizeCycleDate','parseISO','_escHtml','_sopActiveBeteIds','getSaisieSubtabs','viewSaisie','_sopValider']) {
+  for (const name of ['normalizeCycleDate','parseISO','_escHtml','_sopActiveBeteIds','_subtabIcon','getSaisieSubtabs','viewSaisie','_sopValider']) {
     const start=html.indexOf('function '+name+'(');
     assert.ok(start>=0,name+' must exist');
     let source='';
@@ -4159,7 +4434,14 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('gerant','F','Pesees_Suivi!A4','write',{values:['09/11/2026','','SIM-B01','INCONNUE',290,150,120,'','2026-10-01']}).ok,false);
   assert.equal(authorize('gerant','F','Pesees_Suivi!A1','write',{values:['Date','Heure','Bete ID','Type','Poids kg','TP cm','LC cm','Observation','Cycle debut']}).ok,true);
   assert.equal(authorize('gerant','F','Pesees_Suivi!A1','write',{values:['arbitrary header']}).ok,false);
-  assert.equal(authorize('commerciale','F','Pesees_Suivi!A4:I500','read').ok,true,'Commerciale can read the typed weights needed for shared GMQ');
+  assert.equal(authorize('commerciale','F','Pesees_Suivi!A4:J500','read').ok,true,'Commerciale can read the typed weights needed for shared GMQ');
+  for (const role of ['fondateur','gerant','rga','commerciale']) {
+    for (const range of ['Pesees_Suivi!A4:I500','Pesees!A4:I200']) {
+      const obsoleteRead=authorize(role,'F',range,'read');
+      assert.equal(obsoleteRead.ok,false,'An old client cannot read weights without their cycle identity');
+      assert.match(obsoleteRead.err,/ancienne.*actualise/i);
+    }
+  }
   assert.equal(authorize('commerciale','F','Pesees_Suivi!A4','append',{values:['09/11/2026','13:30','SIM-B01','ESTIMÉE',290,150,120,'Simulation','2026-10-01']}).ok,false);
   assert.equal(authorize('commerciale','F','Pesees_Suivi!A4','append',{values:['09/11/2026','13:30','SIM-B01','ESTIMÉE',290,150,120,'Simulation','2026-10-01']}).ok,false);
   assert.equal(authorize('fondateur','F','KPI_Mensuels!A4:K50','read').ok,true);
@@ -4248,13 +4530,13 @@ function checkSheetsAuthorization() {
   assert.equal(authorize('commerciale','F','', 'batchUpdateValues',{data:[{range:'Ventes_CNAAS!A3',values:[['headers']]}]}).ok,true);
   assert.equal(authorize('commerciale','F','', 'batchUpdateValues',{data:[{range:'Contacts_Refs!A3',values:[['headers']]}]}).ok,false);
   const commercialHealth=JSON.parse(JSON.stringify(policy.projectReadValues('commerciale','Sante_Mortalite',[
-    ['01/10/2026','SIM-B01','Secret symptom','Secret treatment',50000,'Secret result','OUI','BCS','muqueuse','SOP label','SOP ID']
+    ['01/10/2026','SIM-B01','Secret symptom','Secret treatment',50000,'Secret result','OUI','BCS','muqueuse','SOP label','SOP ID','2026-10-01#1']
   ])));
-  assert.deepEqual(commercialHealth,[['01/10/2026','SIM-B01','','','','','OUI']]);
+  assert.deepEqual(commercialHealth,[['01/10/2026','SIM-B01','','','','','OUI','','','','','2026-10-01#1']]);
   const commercialTypedWeight=JSON.parse(JSON.stringify(policy.projectReadValues('commerciale','Pesees_Suivi',[
-    ['09/11/2026','','SIM-B01','ESTIMÉE',290,150,120,'Private observation','2026-10-01']
+    ['09/11/2026','','SIM-B01','ESTIMÉE',290,150,120,'Private observation','2026-10-01','2026-10-01#1']
   ])));
-  assert.deepEqual(commercialTypedWeight,[['09/11/2026','','SIM-B01','ESTIMÉE',290,'','','','2026-10-01']],'Commerciale GMQ projection omits tape dimensions and observation but retains cycle start');
+  assert.deepEqual(commercialTypedWeight,[['09/11/2026','','SIM-B01','ESTIMÉE',290,'','','','2026-10-01','2026-10-01#1']],'Commerciale GMQ projection omits private details but retains the cycle identity');
   const gerantSales=JSON.parse(JSON.stringify(policy.projectReadValues('gerant','Ventes_Betes',[
     ['01/10/2026','SIM-B01','Gobra',390,2100,819000,'Buyer name','+221700000000']
   ])));
@@ -4336,9 +4618,11 @@ async function checkNotificationRoleGuard() {
     ['20/12/2026','SIM-B05','Bovin','260','800','208000','Cinquième acheteur','','CASH','DIRECT',''],
     ['30/09/2026','OLD-B01','Bovin','260','800','208000','Ancien acheteur','','CASH','DIRECT','']
   ];
+  sales.slice(0,5).forEach(row=>row.push('2026-10-01#1'));
   const redis=new Map(),expires=new Map(),sent=[];
   let now=0;
   let sendBehavior='success';
+  let malformedSalesColumnResponse=false;
   const source=notifyApi.replace(/^import .*;\r?\n/gm,'')
     .replace(/import \{[\s\S]*?\} from '\.\/\_notify\.js';\r?\n/,'')
     .replace('export default async function handler','async function notifyHandler')
@@ -4360,6 +4644,9 @@ async function checkNotificationRoleGuard() {
         return {ok:true,json:async()=>({access_token:'fixture-google-token',expires_in:3600})};
       }
       if (url.indexOf('sheets.googleapis.com')>=0) {
+        if (url.indexOf('/values/Ventes_Betes!L1:L3')>=0) return {ok:true,json:async()=>({
+          range:'Ventes_Betes!L1:L3',values:malformedSalesColumnResponse?{}:[]
+        })};
         return {ok:true,json:async()=>({values:url.indexOf('/values/Ventes_Betes!')>=0?sales:[cycle]})};
       }
       if (url.indexOf('redis.example.invalid')>=0) {
@@ -4418,6 +4705,10 @@ async function checkNotificationRoleGuard() {
   }
   assert.equal((await call('gerant')).status,403,'Gérant cannot trigger the sale notification endpoint');
   assert.equal((await call('rga')).status,403,'RGA cannot trigger the sale notification endpoint');
+  malformedSalesColumnResponse=true;
+  assert.equal((await call('fallou')).status,503,'Malformed column metadata must not permit a notification');
+  assert.equal(sent.length,0);
+  malformedSalesColumnResponse=false;
   const first=await call('fallou');
   assert.equal(first.status,200,'Commerciale can trigger the notification for a verified sale');
   assert.equal(sent.length,1);
@@ -4436,6 +4727,9 @@ async function checkNotificationRoleGuard() {
     'A notification cannot claim a different cycle');
   assert.equal((await call('fondateur','vente_bete',{id:'OLD-B01',dateVente:'30/09/2026'})).status,409,
     'A historical sale cannot be attributed to the current cycle');
+  sales.push(['21/12/2026','LEGACY','Bovin',300,1000,300000,'Acheteur','','CASH','DIRECT','']);
+  assert.equal((await call('fondateur','vente_bete',{id:'LEGACY',dateVente:'21/12/2026'})).status,409,
+    'An unscoped legacy sale cannot trigger a notification for an assumed cycle');
   sendBehavior='failure';
   assert.equal((await call('fondateur','vente_bete',{id:'SIM-B02',dateVente:'17/12/2026'})).status,502,
     'A confirmed provider rejection remains an error');
@@ -4904,7 +5198,8 @@ async function checkSheetsHandlerProjection() {
   const sessionToken = Buffer.from(payload).toString('base64') + '.'
     + require('node:crypto').createHmac('sha256', secret).update(payload).digest('hex');
   const sheetRows = [['2026-10-01', 'SIM-B01', 'Private symptom', 'Private treatment', 45000,
-    'Private result', 'OUI', 'Private BCS', 'Private mucosa', 'Private SOP', 'Private ID']];
+    'Private result', 'OUI', 'Private BCS', 'Private mucosa', 'Private SOP', 'Private ID','2026-10-01#1']];
+  let healthMarker=[['BOAN_CYCLE_ID']];
   let googleRead = { ok:true, json:async () => ({ values:sheetRows }) };
   const sheetsContext = vm.createContext({
     Buffer: Buffer,
@@ -4933,9 +5228,12 @@ async function checkSheetsHandlerProjection() {
     sheetWriterModule:{writeProjections:writeParcoursProjections},
     tableRowWriteModule:require('../api/table-row-write.cjs'),
     commercialHistory:require('../api/commercial-history.cjs'),
+    cycleSales:require('../services/cycle-sales.js'),
     fetch: async (url) => String(url).includes('oauth2.googleapis.com')
       ? { json: async () => ({ access_token: 'SIM-TOKEN', expires_in: 3600 }) }
-      : googleRead
+      : String(url).includes('Sante_Mortalite!L1:L4')
+        ? {ok:true,json:async()=>({range:'Sante_Mortalite!L1:L4',values:healthMarker})}
+        : googleRead
   });
   installSecurityHelpers(sheetsContext);
   new vm.Script(source).runInContext(sheetsContext);
@@ -4998,19 +5296,29 @@ async function checkSheetsHandlerProjection() {
     body: {
       action: 'read',
       sid: 'SIM-FOUNDER',
-      range: 'Sante_Mortalite!A5:K200'
+      range: 'Sante_Mortalite!A5:L200'
     }
   };
   await sheetsContext.sheetsHandler(request, response);
   assert.equal(status, 200);
   assert.deepEqual(JSON.parse(JSON.stringify(body.values)), [
-    ['2026-10-01', 'SIM-B01', '', '', '', '', 'OUI']
+    ['2026-10-01', 'SIM-B01', '', '', '', '', 'OUI', '', '', '', '', '2026-10-01#1']
   ]);
-  googleRead = { ok:true, json:async () => ({range:'Sante_Mortalite!A5:K200'}) };
+  healthMarker=[];
+  await sheetsContext.sheetsHandler(request,response);
+  assert.equal(status,409,'Cycle metadata without a reserved column is never trusted');
+  healthMarker=[['Unrelated column']];
+  await sheetsContext.sheetsHandler(request,response);
+  assert.equal(status,409,'An incompatible health header blocks the read');
+  healthMarker=[['BOAN_CYCLE_ID'],[],['=""']];
+  await sheetsContext.sheetsHandler(request,response);
+  assert.equal(status,409,'A formula in the reserved header area blocks the read');
+  healthMarker=[['BOAN_CYCLE_ID']];
+  googleRead = { ok:true, json:async () => ({range:'Sante_Mortalite!A5:L200'}) };
   await sheetsContext.sheetsHandler(request, response);
   assert.equal(status,200);
   assert.deepEqual(JSON.parse(JSON.stringify(body.values)),[],'A confirmed empty table remains empty');
-  for (const invalid of [{},{range:'Incidents!A5:G200'},{range:'Sante_Mortalite!A6:K200'},
+  for (const invalid of [{},{range:'Incidents!A5:G200'},{range:'Sante_Mortalite!A6:L200'},
     {values:{}},{values:[null]},{majorDimension:'COLUMNS',values:[['OUI']]}]) {
     googleRead={ok:true,json:async()=>invalid};
     await sheetsContext.sheetsHandler(request,response);
@@ -5164,7 +5472,7 @@ async function checkSheetsHandlerProjection() {
   assert.equal(incidentReads,beforeDuplicateReads+4,'Existing-row and protected-incident checks run before duplicate ranges are rejected');
   assert.equal(incidentWrites,1);
   const typedRequest={...request,headers:{...request.headers,'x-session-token':gerantToken},
-    body:{action:'read',sid:'SIM-FOUNDER',range:'Pesees_Suivi!A4:I500'}};
+    body:{action:'read',sid:'SIM-FOUNDER',range:'Pesees_Suivi!A4:J500'}};
   sheetsContext.fetch=async()=>({ok:false,json:async()=>({error:{message:"Unable to parse range: 'Pesees_Suivi'!A4:I500"}})});
   await sheetsContext.sheetsHandler(typedRequest,response);
   assert.equal(status,200);
@@ -5238,11 +5546,16 @@ async function checkSheetsHandlerProjection() {
   const scoreCycleRow=Array(19).fill('');
   scoreCycleRow[0]='2026-10-01';scoreCycleRow[1]='1';scoreCycleRow[13]=JSON.stringify([{id:'SIM01'}]);scoreCycleRow[18]='1';
   projectedSheetRows.Incidents=[['14/12/2026','SIM01','Décès à confirmer','3','Signalement fictif',
-    'Décès non confirmé le 15/12/2026 par le Fondateur; bête réintégrée','OUI']];
+    'Décès non confirmé le 15/12/2026 par le Fondateur; bête réintégrée','OUI','2026-12-13#1']];
   const scoreSourceReads=[],scoreTypedReadUrls=[];
+  const incidentMarkers={founder:'',manager:''};
   sheetsContext.fetch=async (url,options)=>{
     const manager=String(url).includes('/spreadsheets/SIM-GERANT/');
     const activeRows=manager?managerSheetRows:projectedSheetRows;
+    const markerKey=manager?'manager':'founder';
+    if(String(url).includes('?fields=sheets(properties(')) return {ok:true,json:async()=>({sheets:[
+      {properties:{sheetId:1,title:'Incidents',gridProperties:{rowCount:1000,columnCount:8}}}
+    ]})};
     if (manager && failManagerRead) {failManagerRead=false;return {ok:false,json:async()=>({error:{message:'Simulated manager read failure'}})};}
     if(String(url).includes('redis.example.invalid')) {
       const command=JSON.parse(options.body),name=command[0];
@@ -5276,7 +5589,7 @@ async function checkSheetsHandlerProjection() {
     var match=String(url).match(/\/values\/([^?]+)/);
     var range=match?decodeURIComponent(match[1]):'';
     scoreSourceReads.push(range);
-    if(scoreDatesTyped && ['Config_Cycle!A1:S1','Incidents!A5:G200','Sante_Mortalite!A5:K200'].includes(range)) scoreTypedReadUrls.push(String(url));
+    if(scoreDatesTyped && ['Config_Cycle!A1:S1','Incidents!A5:H200','Sante_Mortalite!A5:L200'].includes(range)) scoreTypedReadUrls.push(String(url));
     if(range==='Parcours_Gerant!A1:E50000') return {ok:true,json:async()=>({values:journalRows.slice()})};
     const formattedDates=String(url).includes('dateTimeRenderOption=FORMATTED_STRING');
     if(range==='Config_Cycle!A1:S1') {
@@ -5285,15 +5598,26 @@ async function checkSheetsHandlerProjection() {
       if(scoreDatesTyped&&(!formattedDates||simulateLegacyScore)) row[0]=46376;
       return {ok:true,json:async()=>({values:[row]})};
     }
-    if(range==='Incidents!A5:G200') {
+    if(range==='Incidents!H1'&&options&&options.method==='PUT') {
+      incidentMarkers[markerKey]=JSON.parse(options.body).values[0][0];
+      return {ok:true,json:async()=>({updatedRows:1})};
+    }
+    if(range==='Incidents!H1:H4') return {ok:true,json:async()=>({range:range,values:[['BOAN_CYCLE_ID']]})};
+    if(range==='Incidents!H1:H1000') {
+      const values=[[incidentMarkers[markerKey]],[],[],[]].concat((activeRows.Incidents||[]).map(row=>row&&row[7]?[row[7]]:[]));
+      return {ok:true,json:async()=>({range:range,values:values})};
+    }
+    if(range==='Incidents!A5:H200') {
       const rows=activeRows.Incidents||[];
       if(scoreDatesTyped&&!formattedDates) return {ok:true,json:async()=>({values:rows.map(row=>[46376,...row.slice(1)])})};
       return {ok:true,json:async()=>({values:rows})};
     }
-    if(range==='Sante_Mortalite!A5:K200') {
+    if(range==='Sante_Mortalite!L1:L4') return {ok:true,json:async()=>({range:range,values:[['BOAN_CYCLE_ID']]})};
+    if(range==='Sante_Mortalite!A5:L200') {
       return {ok:true,json:async()=>({values:[]})};
     }
-    if(range==='Ventes_Betes!A4:K') return {ok:true,json:async()=>({values:[]})};
+    if(range==='Ventes_Betes!L1:L3') return {ok:true,json:async()=>({range:range,values:[]})};
+    if(range==='Ventes_Betes!A4:L') return {ok:true,json:async()=>({values:[]})};
     var sheet=range.split('!')[0];
     if(options && options.method==='PUT') {
       const match=/^(Fiche_Quotidienne|Hebdomadaire|SOP_Check|Incidents|Stock_Nourriture)!A(\d+):[DGH]\2$/.exec(range);
@@ -5486,7 +5810,8 @@ async function checkSheetsHandlerProjection() {
   assert.equal((await sendJournal(scoreSeed)).status,200);
   const scoreLate=['fixture_score_late_00001','2026-12-13#1','2026-12-15','termine',JSON.stringify({answers:dailyAnswers,
     reward:{status:'complete_late',points:2,cycleTotal:6,scoreExemptRanges:[{start:'2026-12-14',end:'2026-12-14'}]}})];
-  assert.equal((await sendJournal(scoreLate)).status,200,'A late completion stores the server-recomputed cumulative total');
+  const scoreLateResult=await sendJournal(scoreLate);
+  assert.equal(scoreLateResult.status,200,'A late completion stores the server-recomputed cumulative total: '+JSON.stringify(scoreLateResult));
   const scoreWithExemption=['fixture_score_exempt_0001','2026-12-13#1','2026-12-16','termine',JSON.stringify({answers:dailyAnswers,
     reward:{status:'complete',points:4,cycleTotal:10,scoreExemptRanges:[{start:'2026-12-14',end:'2026-12-14'}]}})];
   const scoreExemptResult=await sendJournal(scoreWithExemption);
@@ -5535,7 +5860,8 @@ async function checkSheetsHandlerProjection() {
   assert.equal(projectedSheetRows.Incidents.length,1);
   projectedSheetRows.Incidents[0][5]='Soigné';
   projectedSheetRows.Incidents[0][6]='OUI';
-  assert.equal((await sendJournal(incidentFinal)).status,200,'Retrying a closed incident must acknowledge its original projection');
+  const closedIncidentRetry=await sendJournal(incidentFinal);
+  assert.equal(closedIncidentRetry.status,200,'Retrying a closed incident must acknowledge its original projection: '+JSON.stringify({closedIncidentRetry,managerIncidents:managerSheetRows.Incidents}));
   assert.equal(projectedSheetRows.Incidents.length,1,'Retrying must not duplicate a closed incident');
   assert.equal(projectedSheetRows.Incidents[0][6],'OUI','Retrying must not reopen an incident');
   projectedSheetRows.Incidents[0][4]='Description modifiée';
@@ -5572,7 +5898,7 @@ async function checkSheetsHandlerProjection() {
   assert.equal((await deathQueue.flush(pendingDeathDraft[1])).sent,1,'A matching cycle allows the original declaration to be sent');
   assert.equal(deathQueue.read().length,0);
   assert.equal(projectedSheetRows.Incidents.length,2);
-  assert.deepEqual(projectedSheetRows.Incidents[1],['05/10/2026','SIM02','Décès à confirmer','3','Bête morte','','NON']);
+  assert.deepEqual(projectedSheetRows.Incidents[1],['05/10/2026','SIM02','Décès à confirmer','3','Bête morte','','NON','2026-10-01#1']);
   const finalDeath=['fixture_pending_death_finish_01','2026-10-01#1','2026-10-05','termine',JSON.stringify({answers:pendingDeathAnswers,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(finalDeath)).status,200,'Completing the day acknowledges the pending-death projection');
   assert.equal(projectedSheetRows.Incidents.length,2,'A death declared in a draft is not duplicated on finalization');
@@ -5595,7 +5921,7 @@ async function checkSheetsHandlerProjection() {
     assert.equal(queue.read().length,0);
     for (const rows of [managerSheetRows,projectedSheetRows]) {
       assert.deepEqual(rows.Incidents.filter(row=>row[0]===day+'/10/2026'),[
-        [day+'/10/2026','','Eau','2','Abreuvoir vide','','NON']
+        [day+'/10/2026','','Eau','2','Abreuvoir vide','','NON','2026-10-01#1']
       ],'The incident must reach both workbooks once, with the expected columns');
       assert.deepEqual(rows.Fiche_Quotidienne.filter(row=>row[0]===day+'/10/2026'),[
         gerantParcours.dailyFicheRow(entry[2],JSON.parse(entry[4]).answers)
@@ -6350,7 +6676,8 @@ async function checkParcoursSheetWriter() {
   };
   const idempotency=createIdempotencyStore({url:'https://redis.example.invalid',token:'SIM',fetch:fetchFake});
   const projection={sheet:'Fiche_Quotidienne',range:'Fiche_Quotidienne!A:G',key:'2026-10-03',values:['03/10/2026','3','OUI','OUI','OUI','NON','']};
-  const options={sid:'SIM-FOUNDER',cycle:'2026-10-01#1',projections:[projection],fetch:fetchFake,idempotency,headers:{},authorize:()=>({ok:true})};
+  const options={sid:'SIM-FOUNDER',cycle:'2026-10-01#1',projections:[projection],fetch:fetchFake,idempotency,headers:{},authorize:()=>({ok:true}),
+    prepareIncidentStorage:async()=>({ok:true})};
   assert.equal((await writeParcoursProjections(options)).status,503,'An ambiguous Redis acknowledgement stays pending');
   assert.ok(reservationCommands.every(command=>!command.includes('EX')),'An ambiguous projection must not become eligible for an automatic duplicate write after a timeout');
   assert.deepEqual(sheets.Fiche_Quotidienne,[projection.values]);
@@ -6367,7 +6694,7 @@ async function checkParcoursSheetWriter() {
   assert.equal((await writeParcoursProjections(singleOptions)).ok,true,'An existing identical row can be retried');
   assert.equal(calls.length,2,'A retry must not append a second identical row');
   assert.equal((await writeParcoursProjections({...singleOptions,projections:[{...singleDevice,values:['04/10/2026','2','NON','OUI','OUI','NON','']}]})).status,409);
-  const fullIncidentRows=Array.from({length:196},(_,index)=>['01/10/2026','SIM'+index,'Autre','1','Incident','','NON']);
+  const fullIncidentRows=Array.from({length:196},(_,index)=>['01/10/2026','SIM'+index,'Autre','1','Incident','','NON','2026-10-01#1']);
   const incidentProjection={sheet:'Incidents',range:'Incidents!A:G',key:'new',values:['03/10/2026','SIM-NEW','Autre','1','Incident','','NON']};
   let fullWrites=0;
   const fullOptions={...singleOptions,projections:[incidentProjection],fetch:async(url,request)=>{
@@ -6376,11 +6703,11 @@ async function checkParcoursSheetWriter() {
   }};
   assert.equal((await writeParcoursProjections(fullOptions)).status,409,'A full incident table must reject a new row');
   assert.equal(fullWrites,0);
-  assert.equal((await writeParcoursProjections({...fullOptions,projections:[{...incidentProjection,values:fullIncidentRows[195]}]})).ok,true,
+  assert.equal((await writeParcoursProjections({...fullOptions,projections:[{...incidentProjection,values:fullIncidentRows[195].slice(0,7)}]})).ok,true,
     'An existing row can still be acknowledged when the table is full');
   const deathProjection={...incidentProjection,key:'death',values:['03/10/2026','SIM01','Décès à confirmer','3','Signalement','','NON']};
   for (const invalid of [{},{range:'Incidents!A6:G200'},{values:{}},{values:[null]},
-    {majorDimension:'COLUMNS',values:[['Décès à confirmer']]},{values:[['','','','','','','',1]]}]) {
+    {majorDimension:'COLUMNS',values:[['Décès à confirmer']]},{values:[['','','','','','','','',1]]}]) {
     let writes=0;
     const result=await writeParcoursProjections({...singleOptions,projections:[deathProjection],fetch:async(url,request)=>{
       if(request.method==='PUT') {writes++;return {ok:true,json:async()=>({updatedRows:1})};}
@@ -6392,18 +6719,38 @@ async function checkParcoursSheetWriter() {
   let duplicateWrites=0;
   const duplicateDeath=await writeParcoursProjections({...singleOptions,projections:[deathProjection],fetch:async(url,request)=>{
     if(request.method==='PUT') {duplicateWrites++;return {ok:true,json:async()=>({updatedRows:1})};}
-    return {ok:true,json:async()=>({values:[deathProjection.values,deathProjection.values]})};
+    return {ok:true,json:async()=>({values:[deathProjection.values.concat('2026-10-01#1'),deathProjection.values.concat('2026-10-01#1')]})};
   }});
   assert.equal(duplicateDeath.status,409,'Duplicate death reports require review instead of acknowledging the first');
   assert.equal(duplicateWrites,0);
   let emptyWrites=0;
   const emptyDeath=await writeParcoursProjections({...singleOptions,projections:[deathProjection],fetch:async(url,request)=>{
     if(request.method==='PUT') {emptyWrites++;return {ok:true,json:async()=>({updatedRows:1})};}
-    return {ok:true,json:async()=>({range:'Incidents!A5:G200',majorDimension:'ROWS'})};
+    return {ok:true,json:async()=>({range:'Incidents!A5:H200',majorDimension:'ROWS'})};
   }});
   assert.equal(emptyDeath.ok,true,'A valid Google response without values represents an empty table');
   assert.equal(emptyWrites,1);
-  for (const [sheet,start,lastColumn] of [['Fiche_Quotidienne',5,'G'],['Incidents',5,'G'],['Hebdomadaire',4,'H'],['SOP_Check',4,'D']]) {
+  const priorIncident=incidentProjection.values.concat('2026-10-01#1');
+  const sameDayRows=[priorIncident.slice()];
+  const sameDayResult=await writeParcoursProjections({...singleOptions,cycle:'2026-10-01#2',projections:[incidentProjection],
+    fetch:async(url,request)=>{
+      if(request.method==='PUT') {
+        sameDayRows.push(JSON.parse(request.body).values[0]);
+        return {ok:true,json:async()=>({updatedRows:1})};
+      }
+      return {ok:true,json:async()=>({values:sameDayRows})};
+    }});
+  assert.equal(sameDayResult.ok,true,'An identical incident from another same-day cycle is not reused');
+  assert.deepEqual(sameDayRows,[priorIncident,incidentProjection.values.concat('2026-10-01#2')]);
+  let ambiguousWrites=0;
+  const ambiguousIncident=await writeParcoursProjections({...singleOptions,cycle:'2026-10-01#2',projections:[incidentProjection],
+    fetch:async(url,request)=>{
+      if(request.method==='PUT') ambiguousWrites++;
+      return {ok:true,json:async()=>({values:[incidentProjection.values]})};
+    }});
+  assert.equal(ambiguousIncident.status,409,'An identical incident without cycle identity requires review');
+  assert.equal(ambiguousWrites,0);
+  for (const [sheet,start,lastColumn] of [['Fiche_Quotidienne',5,'G'],['Incidents',5,'H'],['Hebdomadaire',4,'H'],['SOP_Check',4,'D']]) {
     const values=sheet==='Hebdomadaire'?['Semaine 3','3','OUI','','NON','OUI','','']
       :sheet==='Incidents'?incidentProjection.values
       :sheet==='SOP_Check'?['03/10/2026','OUI','NON','OUI']:projection.values;
@@ -6421,14 +6768,14 @@ async function checkParcoursSheetWriter() {
         return {ok:true,json:async()=>({updatedRows:1})};
       }});
     assert.equal(result.ok,true,JSON.stringify(result));
-    assert.deepEqual(writes,[{range:sheet+'!A'+(start+2)+':'+lastColumn+(start+2),values:[values]}],
+    assert.deepEqual(writes,[{range:sheet+'!A'+(start+2)+':'+lastColumn+(start+2),values:[sheet==='Incidents'?values.concat('2026-10-01#1'):values]}],
       'Use the first fully empty row; preserve partial rows and later entries');
     assert.equal(JSON.stringify(rows),before);
   }
   for (const sheet of ['Fiche_Quotidienne','Incidents','SOP_Check']) {
     const values=sheet==='Incidents'?incidentProjection.values
       :sheet==='SOP_Check'?['03/10/2026','OUI','NON','OUI']:projection.values;
-    const existing=['2026-10-03',...values.slice(1)];
+    const existing=['2026-10-03',...values.slice(1),...(sheet==='Incidents'?['2026-10-01#1']:[])];
     let written=0;
     const result=await writeParcoursProjections({...singleOptions,projections:[{sheet,key:'typed-date',values}],
       fetch:async(url,request)=>{
@@ -6548,9 +6895,11 @@ async function checkGerantParcoursScreen() {
     context.lsSet=(key,value)=>{saved[key]=value;};
     assert.ok(context._parcoursScreenPage().includes('class="hdr hdr-gerant"'),'The manager header must use its safe-area layout');
     assert.ok(context._parcoursScreenPage().includes('aria-label="Passer au thème clair"'));
+    assert.match(context._parcoursScreenPage(), /class="manager-theme-toggle"[\s\S]*<span>Clair<\/span><\/button>/);
     context.S.authRole='gerant';
     context.S.tab='dashboard';
-    assert.match(context._parcoursScreenPage(), /Mes invitations/, 'The guided flow offers access to invitations');
+    assert.doesNotMatch(context._parcoursScreenPage(), /Mes invitations/, 'The guided flow does not display an invitations button');
+    assert.match(context._parcoursScreenPage(), /Urgence RGA/, 'Removing the button preserves the emergency screen');
     context.S.tab='calendrier';
     assert.match(context._parcoursScreenPage(), /id="calendar-content"/, 'The invitation view mounts the calendar');
     assert.match(context._parcoursScreenPage(), /Retour au suivi/);
@@ -6559,6 +6908,7 @@ async function checkGerantParcoursScreen() {
     assert.equal(saved.light_mode,true,'The existing theme preference must be persisted');
     assert.equal(saved.appliedTheme,true);
     assert.ok(context._parcoursScreenPage().includes('aria-label="Passer au thème sombre"'));
+    assert.match(context._parcoursScreenPage(), /class="manager-theme-toggle"[\s\S]*<span>Sombre<\/span><\/button>/);
     assert.equal(context.GERANT_PARCOURS_SCREEN.answers.headcount,'2','Changing theme must keep the draft');
     context.toggleLight();
     assert.equal(saved.light_mode,false);
@@ -6997,9 +7347,9 @@ async function checkIncidentClosure() {
     write:context.sheetsProxyWriteMatrix,ready:context._sessionReady,pending:context._cycleSetupPending,
     clear:context._clearSheetReadCache,status:context.setStatusMsg,render:context.r};
   try {
-    const incident={date:'15/12/2026',id:'',type:'Eau',grav:'2',desc:'Problème fictif',act:'',clos:'NON'};
-    const row=[incident.date,incident.id,incident.type,incident.grav,incident.desc,'','NON'];
-    const unrelated=['14/12/2026','','Autre','1','À conserver','','NON'];
+    const incident={date:'15/12/2026',id:'',type:'Eau',grav:'2',desc:'Problème fictif',act:'',clos:'NON',cycle:'2026-10-01#1'};
+    const row=[incident.date,incident.id,incident.type,incident.grav,incident.desc,'','NON',incident.cycle];
+    const unrelated=['14/12/2026','','Autre','1','À conserver','','NON',incident.cycle];
     const tabs={SIM_F:[row.slice()],SIM_G:[unrelated.slice(),row.slice()]};
     let failedRead='',failedWrite='',writes=[];
     context.S={user:'fondateur',sending:false,msg:'',_closeInc:{idx:0,act:'Action fictive'}};
@@ -7007,14 +7357,15 @@ async function checkIncidentClosure() {
     context._cycleSetupPending=()=>false;context._sessionReady=async()=>true;
     context._clearSheetReadCache=()=>{};context.setStatusMsg=message=>{context.S.msg=message;};context.r=()=>{};
     context.readSheet=async(sid,range,opts)=>{
-      assert.equal(range,'Incidents!A5:G500');assert.equal(opts.force,true);
+      assert.equal(range,'Incidents!A5:H500');assert.equal(opts.force,true);
       return sid===failedRead?null:tabs[sid].map(item=>item.slice());
     };
     context.sheetsProxyWriteMatrix=async(sid,range,matrix)=>{
       writes.push([sid,range]);
       if (sid===failedWrite) return {ok:false,error:'Écriture refusée'};
       const match=/^Incidents!A(\d+):G\d+$/.exec(range);assert.ok(match);
-      tabs[sid][Number(match[1])-5]=Array.from(matrix[0]);return {ok:true};
+      const index=Number(match[1])-5;
+      tabs[sid][index]=Array.from(matrix[0]).concat(tabs[sid][index].slice(7));return {ok:true};
     };
     assert.equal((await context.submitCloseInc()).partial,false);
     assert.deepEqual(writes,[['SIM_F','Incidents!A5:G5'],['SIM_G','Incidents!A6:G6']]);
@@ -7072,7 +7423,7 @@ async function checkParcoursWeighingSetup() {
     context.loadLiveData=async()=>{};context.setStatusMsg=()=>{};context._parcoursMonitorReload=()=>{};
     const cycleRow=Array(19).fill('');cycleRow[0]='2026-10-01';cycleRow[18]=1;
     let rows={'Config_Cycle!A1:S1':[cycleRow],'Config_App!A:B':[['other','"preserved"']],
-      'Pesees!A4:I200':[],'Pesees_Suivi!A4:I500':[]};
+      'Pesees!A4:J200':[],'Pesees_Suivi!A4:J500':[]};
     let writes=0,failWrite=false;
     context.readSheet=async(sid,range)=>rows[range];
     context.sheetsProxyWriteMatrix=async(sid,range,values)=>{
@@ -7093,11 +7444,11 @@ async function checkParcoursWeighingSetup() {
     assert.equal(writes,1);
     assert.deepEqual(rows['Config_App!A:B'][0],['other','"preserved"'],'Only the method row changes');
     rows['Config_App!A:B']=[['other','"preserved"']];context.CYCLE.peseeMethode='';
-    rows['Pesees!A4:I200']=[['02/10/2026','SIM01']];
+    rows['Pesees!A4:J200']=[['02/10/2026','SIM01','','','','','','','','2026-10-01#1']];
     assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'Existing cycle weighings require Founder review first');
-    rows['Pesees!A4:I200']=[];rows['Pesees_Suivi!A4:I500']=null;
+    rows['Pesees!A4:J200']=[];rows['Pesees_Suivi!A4:J500']=null;
     assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'An unavailable weighing source blocks selection');
-    rows['Pesees_Suivi!A4:I500']=[];context._offlineWrites=()=>[{range:'Pesees!A4:I4'}];
+    rows['Pesees_Suivi!A4:J500']=[];context._offlineWrites=()=>[{range:'Pesees!A4:I4'}];
     assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'Pending weighing writes block selection');
     context._offlineWrites=()=>[];failWrite=true;
     assert.equal((await context._parcoursSetCurrentWeighingMethod('balance')).ok,false,'A failed write is not confirmed');
@@ -7270,8 +7621,8 @@ function checkParcoursCycleScore() {
     const clientRanges=context._parcoursNoHerdExemptRanges('2026-12-18');
     const serverConfig=Array(19).fill('');serverConfig[0]='2026-12-01';serverConfig[1]='1';serverConfig[13]=JSON.stringify([{id:'SIM01'}]);
     const serverRanges=serverNoHerdExemptRanges({cycleStart:'2026-12-01',endDay:'2026-12-18',cycleRow:serverConfig,
-      incidentRows:[['13/12/2026','SIM01','Décès à confirmer','3','','Décès non confirmé le 15/12/2026 par le Fondateur; bête réintégrée','OUI'],
-        ['17/12/2026','SIM01','Décès à confirmer','3','','','NON']],healthRows:[],saleRows:[]});
+      incidentRows:[['13/12/2026','SIM01','Décès à confirmer','3','','Décès non confirmé le 15/12/2026 par le Fondateur; bête réintégrée','OUI','2026-12-01#1'],
+        ['17/12/2026','SIM01','Décès à confirmer','3','','','NON','2026-12-01#1']],healthRows:[],saleRows:[]});
     assert.deepEqual(JSON.parse(JSON.stringify(clientRanges)),JSON.parse(JSON.stringify(serverRanges)),
       'Client and server derive the same disjoint exemption ranges for repeated reports of one animal');
     context.CYCLE={dateDebut:'2026-12-01',nbBetes:1,betes:[{id:'SIM01'}]};
@@ -8442,7 +8793,7 @@ async function checkLoginLandingPage() {
   }
 }
 
-checkPersistence().then(checkDeviceSync).then(checkWeighingMethodConfiguration).then(checkMarketObservationLoading).then(checkProtectedSopProjection).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkIncidentDraftRecovery).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkLoginLandingPage).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkAiContextAndInterface).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
+checkPersistence().then(checkDeviceSync).then(checkWeighingMethodConfiguration).then(checkMarketObservationLoading).then(checkProtectedSopProjection).then(checkCnaasAcrossCycles).then(checkCnaasCompletionReliability).then(checkResetEntry).then(checkCycleGainArchive).then(checkPendingArchiveBeforeReplacement).then(checkFiche).then(checkIncidentDescriptionRequired).then(checkIncidentDraftRecovery).then(checkFieldBounds).then(checkSopRouting).then(checkSopDashboardBoundary).then(checkDashboardFreshnessMarkers).then(checkDashboardStockKnowledge).then(checkCommercialValidation).then(checkRgaProjectionConfidence).then(checkTreasurySourceConsistency).then(checkTreasuryLedger).then(checkFinancialLock).then(checkCycleResetClearsSubmissions).then(checkArchiveRecovery).then(checkSimulatorDefaults).then(checkInsuranceAndMortality).then(checkManualOffPlanConsumption).then(checkTreasuryProjectionAccuracy).then(checkSidebarIndicators).then(checkFounderSheetsAccess).then(checkSheetsAuthorization).then(checkCycleFicheGridHelper).then(checkSecurityPolicies).then(checkNotificationRoleGuard).then(checkCronQuerySecretRejected).then(checkTokenEndpointRetired).then(checkPasswordHash).then(checkAuthPasswordIntegration).then(checkLoginLandingPage).then(checkSheetsHandlerProjection).then(checkStandaloneDeathScreen).then(checkGerantParcoursQueue).then(checkGerantParcoursController).then(checkParcoursIdempotencyStore).then(checkParcoursSheetWriter).then(checkGerantParcoursAdapter).then(checkGerantParcoursScreen).then(checkGerantRgaContact).then(checkGerantFacilityEmergency).then(checkGerantIncompleteDisplay).then(checkGerantPreviousDraft).then(checkGerantMonitor).then(checkFarmWeather).then(checkParcoursWeather).then(checkScheduledWeighingContext).then(checkGerantPreview).then(checkAiFounderRoleGuard).then(checkAiContextAndInterface).then(checkLivrablesBeteEmptyState).then(checkKpiPdfUsesDashboardStockRows).then(checkGerantKeepsAliments).then(checkSwipeIgnoresHorizontalScroller).then(require('./test-commercial-routing.cjs')).then(() => {
   console.log('PASS: inline script syntax');
   console.log('PASS: GMQ baseline, real intervals, previous cycle, late arrival, losses, zero-day interval');
   console.log('PASS: SOP identity, cycle, reset, active herd and partial completion');

@@ -27,6 +27,8 @@ node scripts/test-calendar-push.cjs
 
 Ces simulations ne remplacent pas les validations autorisées sur appareils, services ou classeurs réels.
 
+À la clôture, le récapitulatif reprend le nombre de bêtes actives et affiche le GMQ seulement si un intervalle de pesée est disponible. La recette doit être renseignée, même si elle est nulle. Le bénéfice archivé est une estimation, pas un solde bancaire ni un P&L complet.
+
 ## Rapport KPI
 
 Les boutons PDF du tableau de bord et de l’onglet KPI exportent le même rapport : indicateurs du cycle, projections indicatives, informations configurées, synthèse de stock et activité récente disponible. Le flux du cycle provient des ventes encaissées moins les dépenses, comme sur le tableau de bord ; une donnée non confirmée est indiquée comme indisponible. Les projections, couvertures et consommations de stock sont des estimations. Ce rapport KPI ne remplace pas un P&L mensuel.
@@ -39,7 +41,7 @@ Les historiques restent dans les feuilles `Suivi_Marche` et `Suivi_Aliments` du 
 
 ## Calendrier
 
-Le calendrier est accessible à la Direction, à la RGA et à la Commerciale. Le Gérant peut ouvrir « Mes invitations », consulter uniquement les événements auxquels il est invité et y répondre, sans pouvoir en créer ou modifier. L’API vérifie le rôle de la session signée : la Direction conserve les droits de gestion, et la RGA ou la Commerciale ne peuvent modifier, annuler ou supprimer que les événements de leur rôle. Dans l’interface, chaque acteur ne peut modifier que ses propres événements ; ceux des autres s’ouvrent dans une fiche compacte.
+Le calendrier est accessible à la Direction, à la RGA et à la Commerciale. L’espace Gérant ne propose pas de bouton d’accès aux invitations ; l’API conserve ses droits limités aux événements auxquels il est invité, sans création ni modification. L’API vérifie le rôle de la session signée : la Direction conserve les droits de gestion, et la RGA ou la Commerciale ne peuvent modifier, annuler ou supprimer que les événements de leur rôle. Dans l’interface, chaque acteur ne peut modifier que ses propres événements ; ceux des autres s’ouvrent dans une fiche compacte.
 
 Quand la Direction sélectionne la vue RGA ou Commerciale, les actions du calendrier sont limitées à ce rôle et les créations lui sont attribuées. Ce choix limite les actions de la vue, mais ne change pas l’identité de la session Direction : celle-ci conserve la possibilité de reprendre sa propre vue et ses droits. Une session RGA ou Commerciale ne peut pas demander les droits d’un autre rôle. Une ancienne version de l’application doit être actualisée pour envoyer le rôle de la vue.
 

@@ -1,6 +1,7 @@
 'use strict';
 
 const parcours=require('../services/gerant-parcours.js');
+const cycleSales=require('../services/cycle-sales.js');
 
 function parseEntry(entry) {
   if (!Array.isArray(entry)||entry.length!==5||entry[3]!=='termine') return [];
@@ -55,10 +56,33 @@ function noHerdExemptRanges(options) {
       var id=String(animal&&animal.id||'').trim();if(id&&animals.indexOf(id)<0)animals.push(id);
     });
   } catch (error) { throw new RangeError('Registre du cycle illisible'); }
-  var count=Math.max(0,parseInt(config[1],10)||animals.length),incidents=options.incidentRows||[],health=options.healthRows||[],sales=options.saleRows||[];
+  var count=Math.max(0,parseInt(config[1],10)||animals.length),
+    incidents=cycleSales.scopeIncidents((options.incidentRows||[]).filter(function(row){
+      return row&&row.some(function(value){return value!==''&&value!==null&&value!==undefined;});
+    }),cycleStart,config[18]||1,end),
+    health=cycleSales.scopeHealth((options.healthRows||[]).filter(function(row){
+      return row&&row.some(function(value){return value!==''&&value!==null&&value!==undefined;});
+    }),cycleStart,config[18]||1,end),
+    sales=cycleSales.scope(options.saleRows||[],cycleStart,config[18]||1,end);
   function addId(id) {id=String(id||'').trim();if(id&&animals.indexOf(id)<0)animals.push(id);}
-  incidents.forEach(function(row){if(row&&String(row[2]||'').trim().toLowerCase()==='décès à confirmer')addId(row[1]);});
-  health.forEach(function(row){if(row&&String(row[6]||'').trim().toUpperCase()==='OUI')addId(row[1]);});
+  function relevantIncident(row) {
+    if (!row||String(row[2]||'').trim().toLowerCase()!=='décès à confirmer') return null;
+    var id=String(row[1]||'').trim(),start=normalizedDay(row[0]);if(!id||!start||start>end)return null;
+    var action=String(row[5]||''),decisionText=/\b(\d{2}\/\d{2}\/\d{4})\b/.exec(action)||/\b(\d{4}-\d{2}-\d{2})\b/.exec(action);
+    var decision=decisionText?normalizedDay(decisionText[1]):'';
+    var closed=String(row[6]||'').trim().toUpperCase()==='OUI';
+    if (start<cycleStart) {
+      if (closed&&(!/non confirmé/i.test(action)||decision&&decision<=cycleStart)) return null;
+      start=cycleStart;
+    }
+    return {id:id,start:start,action:action,decision:decision,closed:closed};
+  }
+  incidents.forEach(function(row){var incident=relevantIncident(row);if(incident)addId(incident.id);});
+  health.forEach(function(row){
+    if(!row||String(row[6]||'').trim().toUpperCase()!=='OUI') return;
+    var day=normalizedDay(row[0]);
+    if(day&&day>=cycleStart&&day<=end) addId(row[1]);
+  });
   sales.forEach(function(row){
     var day=normalizedDay(row&&row[0]);
     if(day&&day>=cycleStart&&day<=end)addId(row[1]);
@@ -74,15 +98,8 @@ function noHerdExemptRanges(options) {
     var id=String(row&&row[1]||'').trim(),day=normalizedDay(row&&row[0]);if(id&&day&&day>=cycleStart)sold[id]=!sold[id]||day<sold[id]?day:sold[id];
   });
   incidents.forEach(function(row){
-    if (!row||String(row[2]||'').trim().toLowerCase()!=='décès à confirmer') return;
-    var id=String(row[1]||'').trim(),start=normalizedDay(row[0]);if(!id||!start)return;
-    var action=String(row[5]||''),decisionText=/\b(\d{2}\/\d{2}\/\d{4})\b/.exec(action)||/\b(\d{4}-\d{2}-\d{2})\b/.exec(action);
-    var decision=decisionText?normalizedDay(decisionText[1]):'';
-    var closed=String(row[6]||'').trim().toUpperCase()==='OUI';
-    if (start<cycleStart) {
-      if (closed&&(!/non confirmé/i.test(action)||decision&&decision<=cycleStart)) return;
-      start=cycleStart;
-    }
+    var incident=relevantIncident(row);if(!incident)return;
+    var id=incident.id,start=incident.start,action=incident.action,decision=incident.decision,closed=incident.closed;
     if (/décès confirmé/i.test(action)) {
       if (!deaths[id]) deaths[id]=decision||start;
     } else if (!closed||/non confirmé/i.test(action)) {

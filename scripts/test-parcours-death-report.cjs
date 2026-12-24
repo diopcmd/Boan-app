@@ -13,6 +13,7 @@ const sheetWriter=require('../api/parcours-sheet-writer.cjs');
 const financialLock=require('../api/financial-lock.cjs');
 const commercialHistory=require('../api/commercial-history.cjs');
 const treasuryLedger=require('../services/treasury-ledger.js');
+const cycleSales=require('../services/cycle-sales.js');
 
 async function checkDeathReport() {
   const report={id:'fixture_death_report_0001',cycle:'2026-11-01#2',day:'2026-11-03',animalId:'SIM01',
@@ -31,6 +32,13 @@ async function checkDeathReport() {
   const config={2026:'2026-11-01'};
   let incidentWrites=0,mortalityWrites=0,failManagerWrite=false,loseNextResponse=false;
   function sheetRows(sid,sheet,range) {
+    if (range==='Ventes_Betes!L1:L3') return [];
+    if (range==='Sante_Mortalite!L1:L200'||range==='Incidents!H1:H200') {
+      const column=sheet==='Incidents'?7:11;
+      const values=Array.from(rows[sid][sheet],row=>row&&row[column]!==undefined?[row[column]]:[]);
+      while(values.length&&!values[values.length-1].length) values.pop();
+      return values;
+    }
     if (sheet==='Config_Cycle') {
       const values=Array(19).fill('');
       values[0]=config[sid]||'2026-11-01';values[13]=JSON.stringify([{id:'SIM01'},{id:'SIM02'}]);values[18]=2;
@@ -50,7 +58,7 @@ async function checkDeathReport() {
     Buffer,createHmac:crypto.createHmac,timingSafeEqual:crypto.timingSafeEqual,randomUUID:crypto.randomUUID,
     createSign:()=>({update(){},sign:()=> 'fixture-signature'}),process:{env},isAllowedOrigin:()=>true,
     quarantineModule:quarantine,deathReportModule:deathReport,projectionModule:projection,sheetWriterModule:sheetWriter,
-    idempotencyModule:idempotency,financialLockModule:financialLock,commercialHistory:commercialHistory,treasuryLedger:treasuryLedger,
+    idempotencyModule:idempotency,financialLockModule:financialLock,commercialHistory:commercialHistory,treasuryLedger:treasuryLedger,cycleSales:cycleSales,
     fetch:async(url,request={})=>{
       if (url.includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'fixture-token',expires_in:3600})};
       if (url.includes('redis.example.invalid')) {
@@ -69,10 +77,19 @@ async function checkDeathReport() {
         }
         return {ok:true,json:async()=>({result:value})};
       }
+      if (url.includes('?fields=sheets(properties(')) {
+        return {ok:true,json:async()=>({sheets:[{properties:{sheetId:1,title:'Sante_Mortalite',
+          gridProperties:{rowCount:200,columnCount:12}}},{properties:{sheetId:2,title:'Incidents',
+          gridProperties:{rowCount:200,columnCount:8}}}]})};
+      }
       const sidMatch=/spreadsheets\/([^/]+)\/values\/([^?]+)/.exec(url);
       if (!sidMatch) throw new Error('Unexpected fixture URL: '+url);
       const sid=decodeURIComponent(sidMatch[1]),range=decodeURIComponent(sidMatch[2]),sheet=range.split('!')[0];
       if (request.method==='PUT') {
+        if (range==='Sante_Mortalite!L1'||range==='Incidents!H1') {
+          rows[sid][sheet][0]=Array(sheet==='Incidents'?7:11).fill('').concat(JSON.parse(request.body).values[0]);
+          return {ok:true,json:async()=>({updatedRows:1})};
+        }
         if (failManagerWrite&&sid==='G') throw new Error('simulated manager write outage');
         const match=/!A(\d+):([A-Z]+)(\d+)$/.exec(range);
         assert.ok(match,'Only explicit row writes occur');
@@ -100,11 +117,27 @@ async function checkDeathReport() {
   const unauthorized=await call('rga','saveStandaloneDeathReport',report);
   assert.equal(unauthorized.status,403);
   assert.equal(incidentWrites,0);
+  rows.F.Ventes_Betes[3]=['01/11/2026','SIM01','Gobra',300,1000,300000,'','','CASH','DIRECT',''];
+  const ambiguous=await call('gerant','saveStandaloneDeathReport',report);
+  assert.equal(ambiguous.status,409);
+  assert.match(ambiguous.body.error,/sans cycle identifié/);
+  assert.equal(incidentWrites,0,'An ambiguous sale cannot lead to a confirmed death report');
+  rows.F.Ventes_Betes[3].push('2026-10-01#1');
+  const historicalDeath=['03/11/2026','SIM01','Décès confirmé','','','','OUI','','','',''];
+  rows.F.Sante_Mortalite[4]=historicalDeath.slice();
+  const ambiguousHealth=await call('gerant','saveStandaloneDeathReport',report);
+  assert.equal(ambiguousHealth.status,409);
+  assert.match(ambiguousHealth.body.error,/santé.*sans cycle identifié/i);
+  rows.F.Sante_Mortalite[4].push('2026-10-01#1');
+  rows.G.Sante_Mortalite[0]=Array(11).fill('').concat('BOAN_CYCLE_ID');
+  rows.G.Sante_Mortalite[4]=rows.F.Sante_Mortalite[4].slice();
   const accepted=await call('gerant','saveStandaloneDeathReport',report);
   assert.equal(accepted.status,200,JSON.stringify(accepted.body));
+  rows.F.Ventes_Betes=[];
   assert.equal(accepted.body.confirmed,true);
   assert.equal(incidentWrites,2,'A protected signal is written to both workbooks');
   assert.match(rows.F.Incidents[4][4],/Antibiotique/);
+  assert.equal(rows.F.Incidents[4][7],report.cycle,'The incident records its exact cycle');
   const duplicate=await call('gerant','saveStandaloneDeathReport',report);
   assert.equal(duplicate.body.duplicate,true);
   assert.equal(incidentWrites,2,'Retries do not duplicate either incident row');
@@ -116,7 +149,10 @@ async function checkDeathReport() {
   assert.equal(confirmed.status,200,JSON.stringify(confirmed.body));
   assert.equal(confirmed.body.confirmed,true);
   assert.equal(mortalityWrites,2,'RGA confirmation writes mortality in both workbooks');
+  assert.equal(rows.F.Sante_Mortalite[5][11],report.cycle,'The confirmed death records its exact cycle');
+  assert.equal(rows.F.Sante_Mortalite[4][11],'2026-10-01#1','The prior cycle death is preserved');
   assert.equal(rows.F.Incidents[4][6],'OUI');
+  assert.equal(rows.F.Incidents[4][7],report.cycle,'Confirmation preserves the incident cycle');
   assert.match(rows.F.Incidents[4][5],/Décès confirmé/);
   const duplicateDecision=await call('rga','decideParcoursDeath',{...decision,decisionDate:'2026-11-05'});
   assert.equal(duplicateDecision.body.confirmed,true,'A same-choice retry is idempotent');

@@ -182,7 +182,8 @@ async function readVerifiedSale(payload) {
 
   var row=sales.find(function(candidate){
     return String(candidate[1]||'').trim()===id
-      &&projectionModule.normalizeSheetDay(candidate[0])===dateKey;
+      &&projectionModule.normalizeSheetDay(candidate[0])===dateKey
+      &&candidate[11]===cycleDebut+'#'+cycleNumber;
   });
   if (!row) return null;
   var total=Number(row[5]);
@@ -207,8 +208,14 @@ async function readSheetRows(sid,range,token) {
       headers:{Authorization:'Bearer '+token}
     });
   var data=await response.json();
-  if (!response.ok||!data||data.error) throw new Error('Lecture Sheets impossible');
-  return Array.isArray(data.values)?data.values:[];
+  if (!response.ok||!data||data.error
+    ||(range==='Ventes_Betes!L1:L3'&&(!/^'?Ventes_Betes'?!L1:L3$/.test(String(data.range||''))
+      ||(data.majorDimension!==undefined&&data.majorDimension!=='ROWS')))
+    ||(data.values===undefined&&(typeof data.range!=='string'||!data.range))
+    ||(data.values!==undefined&&(!Array.isArray(data.values)||data.values.some(function(row){return !Array.isArray(row);})))) {
+    throw new Error('Lecture Sheets impossible');
+  }
+  return data.values||[];
 }
 
 var _tokenCache={token:null,exp:0};

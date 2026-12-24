@@ -5,6 +5,7 @@ Ce document décrit les flux CNAAS et les rappels du calendrier. Une réponse si
 ## Flux
 
 - Après une vente, `index.html` appelle `api/notify-immediate.js`. Le serveur vérifie la session, le rôle, la vente et le cycle, puis déduplique l'envoi dans Redis avant SendGrid.
+- Dans la correction locale non publiée, la notification immédiate exige en plus l'identité de cycle inscrite sur la ligne de vente. Une ancienne vente sans identité ne déclenche pas d'envoi ; elle doit être vérifiée sans relance automatique.
 - `api/cron.js`, planifié quotidiennement par `vercel.json`, lit toute la grille `Ventes_CNAAS`. L'âge est calculé à partir de minuit UTC à la date de vente, pas de son heure effective.
 - La consultation CNAAS de l'application couvre également toute la grille. Sous verrou Redis, l'allocation ajoute 100 lignes lorsque la grille est pleine, puis vérifie son extension. La Commerciale ne peut lire que la colonne A.
 - Les lectures vérifient les dimensions de la grille avant et après ; une modification concurrente, une réponse tronquée ou malformée est une erreur, pas une liste vide. Les modifications directes dans Sheets contournent les verrous de l'application.
@@ -66,7 +67,7 @@ Une réponse réseau perdue, un timeout ou une erreur fournisseur `408`/`5xx` ne
 
 ## Rappels push du calendrier
 
-Ces rappels sont distincts des courriels CNAAS. Ils exigent une configuration explicite, un déploiement, puis une activation par appareil. Les rôles Direction, RGA et Commerciale peuvent activer les rappels dans le calendrier et les reçoivent selon chaque événement ; le Gérant peut consulter ses invitations mais ne reçoit pas de rappel d'événement. CNAAS, Véto et Autre sont des mentions sans notification. Sur iPhone, utiliser iOS 16.4 ou ultérieur et ouvrir l'application ajoutée à l'écran d'accueil avant d'autoriser les notifications.
+Ces rappels sont distincts des courriels CNAAS. Ils exigent une configuration explicite, un déploiement, puis une activation par appareil. Les rôles Direction, RGA et Commerciale peuvent activer les rappels dans le calendrier et les reçoivent selon chaque événement ; le parcours du Gérant ne propose plus de bouton d'accès aux invitations et le Gérant ne reçoit pas de rappel d'événement. CNAAS, Véto et Autre sont des mentions sans notification. Sur iPhone, utiliser iOS 16.4 ou ultérieur et ouvrir l'application ajoutée à l'écran d'accueil avant d'autoriser les notifications.
 
 Le Gérant reçoit un rappel distinct à partir de 18 h Dakar afin de répondre aux questions du jour. À chaque connexion, le Gérant, la RGA et la Commerciale voient une invitation si les notifications ne sont pas actives sur l'appareil. Ils peuvent continuer sans les activer ; un bandeau de rappel reste visible sans bloquer l'accès, y compris en cas de refus, d'incompatibilité ou d'indisponibilité du service. L'activation exige une action de l'utilisateur.
 

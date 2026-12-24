@@ -1,6 +1,7 @@
 'use strict';
 
 const {createHmac,randomUUID}=require('node:crypto');
+const cycleSales=require('../services/cycle-sales.js');
 const SHEET='Incidents';
 const FIRST_ROW=5;
 const LAST_ROW=500;
@@ -123,8 +124,8 @@ async function save(options,report) {
   const leaseKey='boanr:parcours-death:lease:'+encodeURIComponent(report.animalId);
   const cycleLeaseKey='boanr:parcours-death:cycle:'+encodeURIComponent(options.founderSid);
   const eventKey='boanr:parcours-death:event:'+encodeURIComponent(report.id);
-  const expected=rowFor(report),marker=expected[5];
-  const fingerprint=createHmac('sha256',options.fingerprintKey).update(JSON.stringify([report.cycle,expected])).digest('hex');
+  const expected=rowFor(report).concat([report.cycle]),marker=expected[5];
+  const fingerprint=createHmac('sha256',options.fingerprintKey).update(JSON.stringify([report.cycle,expected.slice(0,7)])).digest('hex');
   try {
     cycleLease=await options.store.reserve(cycleLeaseKey,{status:'pending',eventId:randomUUID(),row:'cycle'},120);
     if (!cycleLease||cycleLease.state!=='reserved') return {ok:false,status:409,error:'Une décision ou un changement de cycle est en cours; réessaie'};
@@ -147,20 +148,27 @@ async function save(options,report) {
     if (!Array.isArray(sales)||sales.some(function(row){
       return !Array.isArray(row);
     })) return {ok:false,status:502,error:'Historique des ventes invalide; signalement conservé sur le téléphone'};
+    try {sales=cycleSales.scope(sales,cycleParts[1],Number(cycleParts[2]));}
+    catch (error) {return {ok:false,status:409,error:error.message+'; signalement conservé sur le téléphone'};}
     if (sales.some(function(row){
       const soldDay=normalizeDay(row[0]);
       return String(row[1]||'').trim()===report.animalId&&soldDay&&soldDay>=cycleParts[1];
     })) return {ok:false,status:409,error:'Cette bête est déjà vendue dans le cycle'};
 
+    if (typeof options.prepareIncidentStorage!=='function') return {ok:false,status:503,error:'Protection des incidents indisponible'};
+    for (const sid of sids) {
+      const prepared=await options.prepareIncidentStorage(sid);
+      if (!prepared||!prepared.ok) return prepared||{ok:false,status:503,error:'Colonne de cycle des incidents indisponible'};
+    }
     let reservation=await options.store.reserve(eventKey,{status:'pending',eventId:'death:'+report.id,row:fingerprint},0);
     if (!reservation||reservation.state==='conflict') {
       return {ok:false,status:409,error:'Identifiant de signalement déjà utilisé ou copie à vérifier'};
     }
     if (reservation.state==='complete') {
-      const checks=await Promise.all(sids.map(function(sid){return read(options,sid,SHEET+'!A'+FIRST_ROW+':G'+LAST_ROW,LAST_ROW-FIRST_ROW+1,7);}));
+      const checks=await Promise.all(sids.map(function(sid){return read(options,sid,SHEET+'!A'+FIRST_ROW+':H'+LAST_ROW,LAST_ROW-FIRST_ROW+1,8);}));
       const present=checks.every(function(rows){
         return rows.filter(function(row){return row&&row[1]===expected[1]&&row[2]===expected[2]
-          &&row[3]===expected[3]&&String(row[5]||'').indexOf(report.id)>=0;}).length===1;
+          &&row[3]===expected[3]&&row[7]===report.cycle&&String(row[5]||'').indexOf(report.id)>=0;}).length===1;
       });
       if (present) return {ok:true,confirmed:true,duplicate:true};
       return {ok:false,status:409,error:'Signalement déjà transmis mais ligne modifiée; vérification nécessaire'};
@@ -172,16 +180,27 @@ async function save(options,report) {
     keepOperationLock=reservation.state==='pending';
     const targets=pending.targets&&typeof pending.targets==='object'?pending.targets:{};
     for (const sid of sids) {
-      const rows=await read(options,sid,SHEET+'!A'+FIRST_ROW+':G'+LAST_ROW,LAST_ROW-FIRST_ROW+1,7);
+      const rows=await read(options,sid,SHEET+'!A'+FIRST_ROW+':H'+LAST_ROW,LAST_ROW-FIRST_ROW+1,8);
+      let cycleIncidents;
+      try {cycleIncidents=cycleSales.scopeIncidents(rows.filter(function(row){return row&&row.some(function(value){return value!==''&&value!==null&&value!==undefined;});}),
+        cycleParts[1],Number(cycleParts[2]));}
+      catch (error) {return {ok:false,status:409,error:'Incidents non confirmés : '+error.message};}
       const marked=rows.map(function(row,index){return {row:row,index:index};}).filter(function(item){return item.row&&item.row[5]===marker;});
       if (marked.length>1) return {ok:false,status:409,error:'Signalement présent plusieurs fois; vérification manuelle requise'};
-      const competing=rows.some(function(row){
+      const competing=cycleIncidents.some(function(row){
         return row&&String(row[1]||'').trim()===report.animalId
           &&String(row[2]||'').trim().toLowerCase()==='décès à confirmer'
           &&String(row[6]||'').trim().toUpperCase()!=='OUI'&&row[5]!==marker;
       });
       if (competing) return {ok:false,status:409,error:'Un autre décès attend déjà une décision pour cette bête'};
-      const mortality=await read(options,sid,'Sante_Mortalite!A5:K200',196,11);
+      if (typeof options.prepareHealthStorage!=='function') return {ok:false,status:503,error:'Protection du cycle de santé indisponible'};
+      const prepared=await options.prepareHealthStorage(sid);
+      if (!prepared||!prepared.ok) return prepared||{ok:false,status:503,error:'Colonne de cycle de santé indisponible'};
+      const healthRows=await read(options,sid,'Sante_Mortalite!A5:L200',196,12);
+      let mortality;
+      try {mortality=cycleSales.scopeHealth(healthRows.filter(function(row){return row&&row.some(function(value){return value!==''&&value!==null&&value!==undefined;});}),
+        cycleParts[1],Number(cycleParts[2]));}
+      catch (error) {return {ok:false,status:409,error:'Santé non confirmée : '+error.message};}
       const alreadyDead=mortality.some(function(row){
         if (!row||String(row[1]||'').trim()!==report.animalId||String(row[6]||'').trim().toUpperCase()!=='OUI') return false;
         const deathDay=normalizeDay(row[0]);
@@ -219,8 +238,8 @@ async function save(options,report) {
       }
       if (!marked.length) {
         try {
-          await writeRange(options,sid,SHEET+'!A'+rowNumber+':G'+rowNumber,expected);
-          const verified=await read(options,sid,SHEET+'!A'+rowNumber+':G'+rowNumber,1,7);
+          await writeRange(options,sid,SHEET+'!A'+rowNumber+':H'+rowNumber,expected);
+          const verified=await read(options,sid,SHEET+'!A'+rowNumber+':H'+rowNumber,1,8);
           if (!verified.length||JSON.stringify(verified[0])!==JSON.stringify(expected)) throw new Error('Écriture non confirmée');
         } catch (error) {
           keepOperationLock=true;
@@ -298,12 +317,29 @@ async function decide(options,decision) {
     const dateFr=decisionDate.split('-').reverse().join('/');
     const prefix=decision.confirmed?'Décès confirmé le ':'Décès non confirmé le ';
     const proposed=prefix+dateFr+' par la RGA';
+    if (typeof options.prepareHealthStorage!=='function'||typeof options.prepareIncidentStorage!=='function') {
+      return {ok:false,status:503,error:'Protection des cycles de santé et d’incident indisponible'};
+    }
+    for (const sid of sids) {
+      const prepared=await options.prepareHealthStorage(sid);
+      if (!prepared||!prepared.ok) return prepared||{ok:false,status:503,error:'Colonne de cycle de santé indisponible'};
+      const preparedIncident=await options.prepareIncidentStorage(sid);
+      if (!preparedIncident||!preparedIncident.ok) return preparedIncident||{ok:false,status:503,error:'Colonne de cycle des incidents indisponible'};
+    }
     const incidentInputs=await Promise.all(sids.map(function(sid){
       return Promise.all([
-        read(options,sid,SHEET+'!A'+FIRST_ROW+':G'+LAST_ROW,LAST_ROW-FIRST_ROW+1,7),
-        read(options,sid,'Sante_Mortalite!A5:K200',196,11)
+        read(options,sid,SHEET+'!A'+FIRST_ROW+':H'+LAST_ROW,LAST_ROW-FIRST_ROW+1,8),
+        read(options,sid,'Sante_Mortalite!A5:L200',196,12)
       ]);
     }));
+    const scopedHealth=[];
+    for (const inputs of incidentInputs) {
+      try {scopedHealth.push(cycleSales.scopeHealth(inputs[1].filter(function(row){return row&&row.some(function(value){return value!==''&&value!==null&&value!==undefined;});}),
+        cycleStart,Number(decision.cycle.split('#')[1])));
+        cycleSales.scopeIncidents(inputs[0].filter(function(row){return row&&row.some(function(value){return value!==''&&value!==null&&value!==undefined;});}),
+          cycleStart,Number(decision.cycle.split('#')[1]));}
+      catch (error) {return {ok:false,status:409,error:'Données du cycle non confirmées : '+error.message};}
+    }
     const matchesBySid=[];
     let autonomousId='';
     for (let index=0;index<sids.length;index++) {
@@ -311,7 +347,8 @@ async function decide(options,decision) {
       incidents.forEach(function(row,rowIndex){
         if (row&&normalizeDay(row[0])===day&&String(row[1]||'').trim()===decision.animalId
           &&String(row[2]||'').trim()==='Décès à confirmer'
-          &&String(row[3]||'').trim()===decision.gravity&&String(row[4]||'').trim()===decision.description.trim()) {
+          &&String(row[3]||'').trim()===decision.gravity&&String(row[4]||'').trim()===decision.description.trim()
+          &&row[7]===decision.cycle) {
           matches.push({row:row,index:rowIndex});
         }
       });
@@ -327,7 +364,7 @@ async function decide(options,decision) {
         autonomousId=marker[1];
       }
       matchesBySid.push(match);
-      const mortality=incidentInputs[index][1].filter(function(row){
+      const mortality=scopedHealth[index].filter(function(row){
         if (!row||String(row[1]||'').trim()!==decision.animalId||String(row[6]||'').trim().toUpperCase()!=='OUI') return false;
         const deathDay=normalizeDay(row[0]);
         if (!deathDay) throw new Error('Date de mortalité illisible');
@@ -339,7 +376,7 @@ async function decide(options,decision) {
       if (!decision.confirmed&&mortality.length) return {ok:false,status:409,error:'Un décès confirmé ne peut pas être refusé'};
     }
     const action=proposed+(autonomousId?'; Signalement autonome '+autonomousId:'');
-    const deathRow=[day.split('-').reverse().join('/'),decision.animalId,'Décès confirmé',action,'',action,'OUI','','','',''];
+    const deathRow=[day.split('-').reverse().join('/'),decision.animalId,'Décès confirmé',action,'',action,'OUI','','','','',decision.cycle];
     const mortalityTargets=Object.assign({},pending.mortalityTargets||{});
     if (decision.confirmed) {
       for (let index=0;index<sids.length;index++) {
@@ -347,7 +384,7 @@ async function decide(options,decision) {
         const existing=mortality.map(function(row,rowIndex){return {row:row,index:rowIndex};}).filter(function(item){
           const row=item.row;
           return row&&String(row[1]||'').trim()===decision.animalId
-            &&String(row[6]||'').trim().toUpperCase()==='OUI'&&normalizeDay(row[0])===day;
+            &&String(row[6]||'').trim().toUpperCase()==='OUI'&&normalizeDay(row[0])===day&&row[11]===decision.cycle;
         });
         if (existing.length>1) return {ok:false,status:409,error:'Décès en double; vérification nécessaire'};
         let target=mortalityTargets[sid];
@@ -381,8 +418,8 @@ async function decide(options,decision) {
         }
         const targetRow=mortality[target-5]||[];
         if (JSON.stringify(targetRow)!==JSON.stringify(deathRow)) {
-          await writeRange(options,sid,'Sante_Mortalite!A'+target+':K'+target,deathRow);
-          const verified=await read(options,sid,'Sante_Mortalite!A'+target+':K'+target,1,11);
+          await writeRange(options,sid,'Sante_Mortalite!A'+target+':L'+target,deathRow);
+          const verified=await read(options,sid,'Sante_Mortalite!A'+target+':L'+target,1,12);
           if (!verified.length||JSON.stringify(verified[0])!==JSON.stringify(deathRow)) throw new Error('Décès à vérifier');
         }
       }
@@ -405,9 +442,9 @@ async function decide(options,decision) {
         operation=saved.value;pending=saved.pending;keepOperationLock=true;incidentTargets[sid]=target;
       }
       const row=[day.split('-').reverse().join('/'),decision.animalId,'Décès à confirmer',decision.gravity,
-        decision.description,action,'OUI'];
-      await writeRange(options,sid,SHEET+'!A'+target+':G'+target,row);
-      const verified=await read(options,sid,SHEET+'!A'+target+':G'+target,1,7);
+        decision.description,action,'OUI',decision.cycle];
+      await writeRange(options,sid,SHEET+'!A'+target+':H'+target,row);
+      const verified=await read(options,sid,SHEET+'!A'+target+':H'+target,1,8);
       if (!verified.length||JSON.stringify(verified[0])!==JSON.stringify(row)) throw new Error('Clôture du décès à vérifier');
     }
     const complete=await options.store.replace(eventKey,operation,Object.assign({},pending,{

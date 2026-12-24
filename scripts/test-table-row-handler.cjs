@@ -44,6 +44,7 @@ async function main() {
     createHmac:crypto.createHmac,timingSafeEqual:crypto.timingSafeEqual,randomUUID:crypto.randomUUID,
     setTimeout:setTimeout,
     isAllowedOrigin:()=>true,process:{env},projectionModule:projection,commercialHistory:commercialHistory,
+    cycleSales:require('../services/cycle-sales.js'),
     idempotencyModule:idempotency,financialLockModule:financialLock,quarantineModule:quarantine,
     deathReportModule:deathReport,tableRowWriteModule:tableRowWrite,sheetWriterModule:sheetWriter,
     treasuryLedger:treasuryLedger,sopProtocolDefault:sopProtocolDefault,
@@ -106,7 +107,11 @@ async function main() {
         return {ok:true,json:async()=>({result:result})};
       }
       if (String(url).includes('?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))')) {
-        return {ok:true,json:async()=>({sheets:[{properties:{sheetId:42,title:'Ventes_CNAAS',
+        return {ok:true,json:async()=>({sheets:[{properties:{sheetId:45,title:'Pesees',
+          gridProperties:{rowCount:1000,columnCount:26}}},{properties:{sheetId:44,title:'Pesees_Suivi',
+          gridProperties:{rowCount:1000,columnCount:26}}},{properties:{sheetId:47,title:'Incidents',
+          gridProperties:{rowCount:1000,columnCount:26}}},{properties:{sheetId:46,title:'Sante_Mortalite',
+          gridProperties:{rowCount:1000,columnCount:26}}},{properties:{sheetId:42,title:'Ventes_CNAAS',
           gridProperties:{rowCount:cnaasRowCount,columnCount:9}}},{properties:{sheetId:43,title:'Suivi_Marche',
           gridProperties:{rowCount:marketRowCount,columnCount:5}}}]})};
       }
@@ -190,6 +195,36 @@ async function main() {
       if (sheet==='Config_Cycle') return {ok:true,json:async()=>({range:range,values:[cycles[sid]]})};
       const table=sheets[sid][sheet]||(sheets[sid][sheet]=[]);
       if (range==='Config_App!A:B') return {ok:true,json:async()=>({range:range,values:table})};
+      if (range==='Incidents!H1'&&request.method==='PUT') {
+        table[0]=table[0]||[];table[0][7]=JSON.parse(request.body).values[0][0];
+        return {ok:true,json:async()=>({updatedRows:1})};
+      }
+      if (range==='Incidents!H1:H1000'||range==='Incidents!H1:H4') {
+        const limit=range.endsWith('H4')?4:1000;
+        const values=Array.from(table.slice(0,limit),row=>row&&row[7]!==undefined?[row[7]]:[]);
+        while (values.length&&!values[values.length-1].length) values.pop();
+        return {ok:true,json:async()=>({range:range,majorDimension:'ROWS',values:values})};
+      }
+      if (range==='Sante_Mortalite!L1'&&request.method==='PUT') {
+        table[0]=table[0]||[];table[0][11]=JSON.parse(request.body).values[0][0];
+        return {ok:true,json:async()=>({updatedRows:1})};
+      }
+      if (range==='Sante_Mortalite!L1:L1000'||range==='Sante_Mortalite!L1:L4') {
+        const limit=range.endsWith('L4')?4:1000;
+        const values=Array.from(table.slice(0,limit),row=>row&&row[11]!==undefined?[row[11]]:[]);
+        while (values.length&&!values[values.length-1].length) values.pop();
+        return {ok:true,json:async()=>({range:range,majorDimension:'ROWS',values:values})};
+      }
+      if (/^Pesees(?:_Suivi)?!J1$/.test(range)&&request.method==='PUT') {
+        table[0]=table[0]||[];
+        table[0][9]=JSON.parse(request.body).values[0][0];
+        return {ok:true,json:async()=>({updatedRows:1})};
+      }
+      if (/^Pesees(?:_Suivi)?!J1:J1000$/.test(range)) {
+        const values=table.map(row=>row&&row[9]!==undefined?[row[9]]:[]);
+        while (values.length&&!values[values.length-1].length) values.pop();
+        return {ok:true,json:async()=>({range:range,majorDimension:'ROWS',values:values})};
+      }
       const matchRange=range.match(/!A(\d+)(?::[A-Z]+(\d+)?)?$/);
       assert.ok(matchRange,'Unexpected simulated range: '+range);
       const start=Number(matchRange[1]),end=Number(matchRange[2]||(range.endsWith(':E')?table.length:start));
@@ -199,7 +234,9 @@ async function main() {
         if (loseNextResponse) {loseNextResponse=false;throw new Error('simulated lost response');}
         return {ok:true,json:async()=>({updatedRows:1})};
       }
-      const values=table.slice(start-1,end).map(row=>row||[]);
+      const lastColumn=/!A\d+:([A-Z]+)/.exec(range);
+      const width=lastColumn?lastColumn[1].split('').reduce((sum,letter)=>sum*26+letter.charCodeAt(0)-64,0):null;
+      const values=table.slice(start-1,end).map(row=>row?(width?row.slice(0,width):row):[]);
       if (sheet==='Ventes_CNAAS'&&start===4&&end>500) {
         if (changeCnaasGridOnRead) {changeCnaasGridOnRead=false;cnaasRowCount++;}
         if (truncateCnaasRead) {truncateCnaasRead=false;return {ok:true,json:async()=>({range:'Ventes_CNAAS!A4:I500',values:[]})};}
@@ -228,6 +265,14 @@ async function main() {
   const duplicate=await call('gerant','Incidents!A:G',incident,'fixture-incident-write-01','2026-10-01#1');
   assert.equal(duplicate.body.duplicate,true);
   assert.equal(writes,1,'A repeated operation ID does not write again');
+  cycles.F[18]=cycles.G[18]='2';
+  const reused=await call('gerant','Incidents!A:G',incident,'fixture-incident-write-01','2026-10-01#2');
+  assert.equal(reused.status,409,'An operation from a previous same-day cycle is not confirmed as a new-cycle write');
+  assert.equal(reused.body.requiresReview,true);
+  cycles.F[18]=cycles.G[18]='1';
+  assert.equal((await call('gerant','Incidents!A:G',incident,'fixture-incident-write-01','2026-10-01#1')).body.duplicate,true,
+    'The original reservation survives the rejected attempt');
+  assert.equal(writes,1);
   const mismatch=await call('gerant','Incidents!A:G',incident,'fixture-incident-write-02','2026-11-01#1');
   assert.equal(mismatch.status,409,'An old-cycle entry is rejected at the server boundary');
   assert.equal(writes,1);
@@ -240,6 +285,43 @@ async function main() {
   const writesAfterLoss=writes;
   assert.equal((await call('gerant','Incidents!A:G',lose,'fixture-incident-write-04','2026-10-01#1')).body.duplicate,true);
   assert.equal(writes,writesAfterLoss,'A lost acknowledgement is recovered without a second write');
+
+  const typed=['01/10/2026','10:00','SIM01','RÉELLE',300,'','','','2026-10-01'];
+  sheets.F.Pesees_Suivi=Array.from({length:600},()=>[]);
+  sheets.F.Pesees_Suivi[599][9]='Autre usage';
+  const typedRejected=await call('gerant','Pesees_Suivi!A:I',typed,'fixture-typed-weighing-01','2026-10-01#1');
+  assert.equal(typedRejected.status,409,'A conflicting cell anywhere in column J prevents reserving it');
+  assert.equal(sheets.F.Pesees_Suivi[0][9],undefined,'An incompatible column is not overwritten');
+  for (const occupied of [0,false,'=""']) {
+    sheets.F.Pesees_Suivi[599][9]=occupied;
+    assert.equal((await call('gerant','Pesees_Suivi!A:I',typed,'fixture-typed-weighing-01','2026-10-01#1')).status,409,
+      'Even a zero, false or blank-result formula makes the column unavailable');
+  }
+  sheets.F.Pesees_Suivi[599]=[];
+  const typedAccepted=await call('gerant','Pesees_Suivi!A:I',typed,'fixture-typed-weighing-01','2026-10-01#1');
+  assert.equal(typedAccepted.status,200,JSON.stringify(typedAccepted.body));
+  assert.equal(sheets.F.Pesees_Suivi[0][9],'BOAN_CYCLE_ID');
+  assert.equal(sheets.F.Pesees_Suivi[3][9],'2026-10-01#1');
+  assert.equal((await call('gerant','Pesees_Suivi!A:I',typed,'fixture-typed-weighing-01','2026-10-01#1')).body.duplicate,true);
+
+  const legacyWeighing=['01/10/2026','SIM01','Gobra',300,'','','','',''];
+  for (const sid of ['F','G']) {
+    sheets[sid].Pesees=Array.from({length:600},()=>[]);
+    sheets[sid].Pesees[599][9]='=""';
+    assert.equal((await call('gerant','Pesees!A:I',legacyWeighing,'fixture-legacy-'+sid,'2026-10-01#1',sid)).status,409);
+    sheets[sid].Pesees[599]=[];
+    if (sid==='F') {
+      loseNextResponse=true;
+      assert.equal((await call('gerant','Pesees!A:I',legacyWeighing,'fixture-legacy-'+sid,'2026-10-01#1',sid)).status,502);
+      assert.equal((await call('gerant','Pesees!A:I',legacyWeighing,'fixture-legacy-'+sid,'2026-10-01#1',sid)).body.duplicate,true,
+        'A lost response is recovered without writing the same weighing twice');
+    } else {
+      assert.equal((await call('gerant','Pesees!A:I',legacyWeighing,'fixture-legacy-'+sid,'2026-10-01#1',sid)).status,200);
+    }
+    assert.equal(sheets[sid].Pesees[0][9],'BOAN_CYCLE_ID');
+    assert.equal(sheets[sid].Pesees[3][9],'2026-10-01#1');
+    assert.equal((await call('gerant','Pesees!A:I',legacyWeighing,'fixture-legacy-'+sid,'2026-10-01#1',sid)).body.duplicate,true);
+  }
 
   const contacts=(id)=>[id,'Direction','','Fixture','','+221770000000','','','','','','','',''];
   const parallel=await Promise.all([
@@ -255,7 +337,7 @@ async function main() {
   assert.equal((await call('fondateur','Contacts_Refs!A:N',secondValues,secondId)).status,200,
     'Retry after the lock is released allocates a different row');
   assert.equal(sheets.F.Contacts_Refs.filter(Boolean).length,2);
-  assert.equal(writes,4);
+  assert.equal(writes,writesAfterLoss+5);
 
   async function callAction(role,body) {
     let status,bodyResult;
@@ -264,6 +346,35 @@ async function main() {
       body:Object.assign({sid:'F'},body)},response);
     return {status:status,body:bodyResult};
   }
+  const care=['01/10/2026','SIM01','Soin','','','','','','','',''];
+  for (const sid of ['F','G']) {
+    sheets[sid].Sante_Mortalite=Array.from({length:600},()=>[]);
+    sheets[sid].Sante_Mortalite[599][11]='=""';
+    assert.equal((await call('gerant','Sante_Mortalite!A:K',care,'fixture-care-'+sid,'2026-10-01#1',sid)).status,409);
+    sheets[sid].Sante_Mortalite[599]=[];
+    const saved=await call('gerant','Sante_Mortalite!A:K',care,'fixture-care-'+sid,'2026-10-01#1',sid);
+    assert.equal(saved.status,200,JSON.stringify(saved.body));
+    assert.equal(sheets[sid].Sante_Mortalite[0][11],'BOAN_CYCLE_ID');
+    assert.equal(sheets[sid].Sante_Mortalite[4][11],'2026-10-01#1');
+    assert.equal((await call('gerant','Sante_Mortalite!A:K',care,'fixture-care-'+sid,'2026-10-01#1',sid)).body.duplicate,true);
+  }
+  assert.equal((await callAction('fondateur',{action:'write',range:'Sante_Mortalite!A5:K5',values:care})).status,403);
+  assert.equal((await callAction('fondateur',{action:'read',range:'Sante_Mortalite!A5:K200'})).status,403);
+  const savedIncidents=sheets.F.Incidents;
+  sheets.F.Incidents=Array.from({length:600},()=>[]);
+  sheets.F.Incidents[599][7]='=""';
+  const incidentCycleRow=['01/10/2026','SIM01','Blessure','2','','','NON'];
+  assert.equal((await call('gerant','Incidents!A:G',incidentCycleRow,'fixture-incident-cycle','2026-10-01#1')).status,409);
+  sheets.F.Incidents[599]=[];
+  assert.equal((await call('gerant','Incidents!A:G',incidentCycleRow,'fixture-incident-cycle','2026-10-01#1')).status,200);
+  assert.equal(sheets.F.Incidents[0][7],'BOAN_CYCLE_ID');
+  assert.equal(sheets.F.Incidents[4][7],'2026-10-01#1');
+  assert.equal((await call('gerant','Incidents!A:G',incidentCycleRow,'fixture-incident-cycle','2026-10-01#1')).body.duplicate,true);
+  sheets.F.Incidents=savedIncidents;
+  assert.equal((await callAction('fondateur',{action:'write',range:'Pesees!A1',values:[legacyWeighing]})).status,403,
+    'Direct writes cannot bypass the cycle-aware weighing allocator');
+  assert.equal((await callAction('fondateur',{action:'read',range:'Pesees!A4:I200'})).status,403,
+    'Old clients cannot read the weighing table without its cycle identity');
   sheets.F.Suivi_Marche=Array.from({length:200},(_,index)=>index<3?[]:['01/01/2026','Thiès',1000+index,1200+index,'']);
   const marketEntry=['01/12/2026','Thiès',1800,2000,2200];
   const marketWrite=await call('fallou','Suivi_Marche!A:E',marketEntry,'fixture-market-201');
@@ -606,7 +717,7 @@ async function main() {
     cycleTransitionId:transitionId,values:configAppValues,baselineConfigApp:transitionBaseline,
     baselineLocalConfigApp:[],expectedConfigApp:sheets.F.Config_App.map(row=>row.slice())});
   assert.equal(configWrite.status,200,JSON.stringify(configWrite.body));
-  assert.equal((await call('fondateur','Incidents!A:G',incident,'fixture-transition-released','2026-10-05#1')).status,200,
+  assert.equal((await call('fondateur','Incidents!A:G',['05/10/2026',...incident.slice(1)],'fixture-transition-released','2026-10-05#1')).status,200,
     'The final Config_App write releases the transition lock');
 }
 

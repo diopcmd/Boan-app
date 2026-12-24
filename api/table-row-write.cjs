@@ -1,15 +1,16 @@
 'use strict';
 
 const {createHmac,randomUUID}=require('node:crypto');
+const cycleSales=require('../services/cycle-sales.js');
 
 const TABLES={
   Fiche_Quotidienne:{start:5,end:9999,lastColumn:'G',cycleScoped:true},
   SOP_Check:{start:4,end:200,lastColumn:'D',cycleScoped:true},
   Stock_Nourriture:{start:5,end:500,lastColumn:'G',cycleScoped:true},
-  Incidents:{start:5,end:200,lastColumn:'G',cycleScoped:true},
-  Pesees:{start:4,end:200,lastColumn:'I',cycleScoped:true},
-  Pesees_Suivi:{start:4,end:500,lastColumn:'I',cycleScoped:true},
-  Sante_Mortalite:{start:5,end:200,lastColumn:'K',cycleScoped:true},
+  Incidents:{start:5,end:200,lastColumn:'G',storageColumn:'H',cycleScoped:true},
+  Pesees:{start:4,end:200,lastColumn:'I',storageColumn:'J',cycleScoped:true},
+  Pesees_Suivi:{start:4,end:500,lastColumn:'I',storageColumn:'J',cycleScoped:true},
+  Sante_Mortalite:{start:5,end:200,lastColumn:'K',storageColumn:'L',cycleScoped:true},
   Hebdomadaire:{start:4,end:200,lastColumn:'H',cycleScoped:true},
   KPI_Mensuels:{start:4,end:50,lastColumn:'K',cycleScoped:true},
   KPI_Hebdo:{start:4,end:50,lastColumn:'J',cycleScoped:true},
@@ -49,7 +50,7 @@ function sameRow(row,values,width) {
 function validRows(rows,table,end) {
   return Array.isArray(rows)&&rows.length<=end-table.start+1
     &&rows.every(function(row){
-      return Array.isArray(row)&&row.length<=columnNumber(table.lastColumn)
+      return Array.isArray(row)&&row.length<=columnNumber(table.storageColumn||table.lastColumn)
         &&row.every(function(value){return value===null||['string','number','boolean'].indexOf(typeof value)>=0;});
     });
 }
@@ -71,6 +72,24 @@ async function append(options,input) {
     return {ok:false,status:400,error:'Ajout de ligne invalide'};
   }
   const start=table.start;
+  const typedWeighing=parsed.sheet==='Pesees_Suivi';
+  const cycleWeighing=typedWeighing||parsed.sheet==='Pesees';
+  const cycleHealth=parsed.sheet==='Sante_Mortalite';
+  const cycleIncident=parsed.sheet==='Incidents';
+  const cycleTracked=cycleWeighing||cycleHealth||cycleIncident;
+  const storageColumn=table.storageColumn||table.lastColumn;
+  if (cycleTracked) {
+    try {cycleSales.parseIdentity(input.cycle);}
+    catch (error) {return {ok:false,status:409,requiresReview:true,error:'Cycle de la saisie invalide; saisie conservée'};}
+    if (input.values.length!==(cycleHealth?11:cycleIncident?7:9)||typeof options.prepareStorage!=='function') {
+      return {ok:false,status:400,error:'Enregistrement invalide'};
+    }
+    if ((typedWeighing&&input.values[8]!==input.cycle.slice(0,10))||!cycleSales.day(input.values[0])
+      ||cycleSales.day(input.values[0])<input.cycle.slice(0,10)) {
+      return {ok:false,status:409,requiresReview:true,error:'Date de saisie ou cycle incohérent; saisie conservée'};
+    }
+  }
+  const storedValues=cycleTracked?input.values.concat([input.cycle]):input.values;
   if (input.targetLine!==undefined&&input.targetLine!==null
     &&(!Number.isSafeInteger(input.targetLine)||input.targetLine<start
       ||(!table.dynamicCapacity&&input.targetLine>table.end))) {
@@ -82,18 +101,27 @@ async function append(options,input) {
     +':'+encodeURIComponent(input.operationId);
   const tableLockKey='boanr:table-row:lease:'+encodeURIComponent(input.sid)+':'+encodeURIComponent(parsed.sheet);
   const requested={status:'pending',eventId:input.operationId,row:rowFingerprint};
+  if (table.cycleScoped&&input.cycle) requested.cycle=input.cycle;
   let lease,operation,keepOperation=false;
   try {
     lease=await options.store.reserve(tableLockKey,{status:'pending',eventId:'table:'+randomUUID(),row:parsed.sheet},120);
     if (!lease||lease.state!=='reserved') return {ok:false,status:409,retryable:true,error:'Une écriture concurrente est en cours; réessaie'};
+    if (cycleTracked) {
+      const prepared=await options.prepareStorage(input.sid,parsed.sheet);
+      if (!prepared||!prepared.ok) return prepared||{ok:false,status:503,error:'Colonne de cycle indisponible'};
+    }
     const operationReservation=await options.store.reserve(operationKey,requested,0);
     if (!operationReservation||operationReservation.state==='conflict') {
       return {ok:false,status:409,requiresReview:true,error:'Identifiant de saisie réutilisé avec un contenu différent'};
     }
     operation=operationReservation;
+    keepOperation=operation.state!=='reserved';
     let record;
     try {record=JSON.parse(operation.value);}
     catch (error) {return {ok:false,status:409,error:'Reprise de saisie à vérifier'};}
+    if (table.cycleScoped&&input.cycle&&record.cycle!==input.cycle) {
+      return {ok:false,status:409,requiresReview:true,error:'Cycle de la saisie non confirmé; vérification nécessaire'};
+    }
     if (record.targetLine!==undefined&&input.targetLine!==undefined&&record.targetLine!==input.targetLine) {
       return {ok:false,status:409,requiresReview:true,error:'La ligne réservée a changé; vérification nécessaire'};
     }
@@ -101,9 +129,9 @@ async function append(options,input) {
     if (operation.state==='complete') {
       keepOperation=true;
       if (!targetLine) return {ok:false,status:409,error:'Ligne d’une saisie confirmée introuvable'};
-      const completedRow=await options.readRow(input.sid,parsed.sheet,targetLine,table.lastColumn);
+      const completedRow=await options.readRow(input.sid,parsed.sheet,targetLine,storageColumn);
       if (!Array.isArray(completedRow)) throw new Error('Lecture de ligne invalide');
-      return sameRow(completedRow,input.values,columnNumber(table.lastColumn))
+      return sameRow(completedRow,storedValues,columnNumber(storageColumn))
         ? {ok:true,duplicate:true,row:targetLine}
         : {ok:false,status:409,requiresReview:true,error:'Ligne d’une saisie confirmée modifiée; vérification nécessaire'};
     }
@@ -115,7 +143,7 @@ async function append(options,input) {
         end=capacity&&capacity.rowCount;
         if (!Number.isSafeInteger(end)||end<1) throw new Error('Capacité du tableau invalide');
       }
-      let rows=end>=start?await options.readRows(input.sid,parsed.sheet,start,end,table.lastColumn):[];
+      let rows=end>=start?await options.readRows(input.sid,parsed.sheet,start,end,storageColumn):[];
       if (!validRows(rows,table,Math.max(end,start-1))) throw new Error('Lecture du tableau invalide');
       let freeIndex=-1;
       for (let index=0;index<end-start+1;index++) {
@@ -125,7 +153,7 @@ async function append(options,input) {
         const grown=await options.growCapacity(input.sid,capacity);
         const newEnd=grown&&grown.rowCount;
         if (!Number.isSafeInteger(newEnd)||newEnd<=end||newEnd<start) throw new Error('Agrandissement du tableau non confirmé');
-        rows=await options.readRows(input.sid,parsed.sheet,start,newEnd,table.lastColumn);
+        rows=await options.readRows(input.sid,parsed.sheet,start,newEnd,storageColumn);
         if (!validRows(rows,table,newEnd)) throw new Error('Lecture du tableau invalide');
         end=newEnd;
         for (let index=0;index<end-start+1;index++) {
@@ -149,14 +177,14 @@ async function append(options,input) {
     }
     keepOperation=true;
 
-    let current=await options.readRow(input.sid,parsed.sheet,targetLine,table.lastColumn);
+    let current=await options.readRow(input.sid,parsed.sheet,targetLine,storageColumn);
     if (!Array.isArray(current)) throw new Error('Lecture de ligne invalide');
     const targetRange=parsed.sheet+'!A'+targetLine+':'+table.lastColumn+targetLine;
     const authorization=await options.authorize(targetRange,input.values);
     if (!authorization||!authorization.ok) {
       return {ok:false,status:authorization&&authorization.status||403,error:authorization&&authorization.error||'Écriture non autorisée'};
     }
-    if (sameRow(current,input.values,columnNumber(table.lastColumn))) {
+    if (sameRow(current,storedValues,columnNumber(storageColumn))) {
       const confirmed=await options.store.complete(operationKey,operation.value,record);
       if (!confirmed) return {ok:false,status:503,error:'Confirmation de ligne à vérifier'};
       return {ok:true,duplicate:true,row:targetLine};
@@ -165,9 +193,9 @@ async function append(options,input) {
       return {ok:false,status:409,requiresReview:true,error:'La ligne réservée est occupée par une autre saisie; vérification nécessaire'};
     }
 
-    await options.writeRow(input.sid,parsed.sheet,targetLine,table.lastColumn,input.values);
-    current=await options.readRow(input.sid,parsed.sheet,targetLine,table.lastColumn);
-    if (!Array.isArray(current)||!sameRow(current,input.values,columnNumber(table.lastColumn))) {
+    await options.writeRow(input.sid,parsed.sheet,targetLine,storageColumn,storedValues);
+    current=await options.readRow(input.sid,parsed.sheet,targetLine,storageColumn);
+    if (!Array.isArray(current)||!sameRow(current,storedValues,columnNumber(storageColumn))) {
       return {ok:false,status:502,error:'Écriture de ligne non confirmée; réessaie sans changer la saisie'};
     }
     const confirmed=await options.store.complete(operationKey,operation.value,record);

@@ -6,6 +6,7 @@ import { isAllowedOrigin } from './_security.js';
 import projectionModule from './parcours-projection.cjs';
 import sheetWriterModule from './parcours-sheet-writer.cjs';
 import commercialHistory from './commercial-history.cjs';
+import cycleSales from '../services/cycle-sales.js';
 import treasuryLedger from '../services/treasury-ledger.js';
 import idempotencyModule from './parcours-idempotency.cjs';
 import financialLockModule from './financial-lock.cjs';
@@ -31,8 +32,14 @@ async function readInternalSheetRows(sid, range, headers) {
   const encoded=encodeURIComponent(parts[0])+'!'+parts[1];
   const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${encoded}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`,{headers:headers});
   const result=await response.json();
-  if (!response.ok||!result||result.error) throw new Error('Lecture interne impossible');
-  return Array.isArray(result.values)?result.values:[];
+  if (!response.ok||!result||result.error
+    ||(range==='Ventes_Betes!L1:L3'&&(!/^'?Ventes_Betes'?!L1:L3$/.test(String(result.range||''))
+      ||(result.majorDimension!==undefined&&result.majorDimension!=='ROWS')))
+    ||(result.values===undefined&&(typeof result.range!=='string'||!result.range))
+    ||(result.values!==undefined&&(!Array.isArray(result.values)||result.values.some(row=>!Array.isArray(row))))) {
+    throw new Error('Lecture interne impossible');
+  }
+  return result.values||[];
 }
 
 function normalizeConfigAppRows(rows) {
@@ -152,6 +159,80 @@ async function readTrackedGrid(sid,headers,title,minColumns) {
     ||!Number.isSafeInteger(grid.rowCount)||grid.rowCount<1
     ||!Number.isSafeInteger(grid.columnCount)||grid.columnCount<minColumns) throw new Error('Dimensions du tableau invalides');
   return {sheetId:properties.sheetId,rowCount:grid.rowCount,columnCount:grid.columnCount};
+}
+
+async function prepareCycleStorageColumn(sid,headers,sheet) {
+  const health=sheet==='Sante_Mortalite',incident=sheet==='Incidents';
+  if (!health&&!incident&&['Pesees','Pesees_Suivi'].indexOf(sheet)<0) throw new Error('Feuille de cycle invalide');
+  const column=health?'L':incident?'H':'J',firstRow=health||incident?5:4;
+  const marker='BOAN_CYCLE_ID';
+  const grid=await readTrackedGrid(sid,headers,sheet,health?12:incident?8:10);
+  if (grid.rowCount>10000) return {ok:false,status:409,error:'Colonne de cycle trop grande à vérifier'};
+  const range=sheet+'!'+column+'1:'+column+grid.rowCount;
+  const url='https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sid)+'/values/'+range;
+  async function readColumn() {
+    const response=await fetch(url+'?valueRenderOption=FORMULA',{headers:headers});
+    const data=await response.json();
+    if (!response.ok||!data||data.error||typeof data.range!=='string'
+      ||data.range.replace(/^'([^']+)'!/,'$1!')!==range
+      ||(data.majorDimension!==undefined&&data.majorDimension!=='ROWS')
+      ||(data.values!==undefined&&(!Array.isArray(data.values)||data.values.length>grid.rowCount
+        ||data.values.some(row=>!Array.isArray(row)||row.length>1
+          ||row.some(value=>value!==null&&['string','number','boolean'].indexOf(typeof value)<0))))) throw new Error('Lecture de la colonne de cycle invalide');
+    return data.values||[];
+  }
+  function cell(rows,index) {
+    const value=rows[index]&&rows[index][0];
+    return value===undefined||value===null?'':value;
+  }
+  let rows=await readColumn();
+  const header=cell(rows,0);
+  const incompatible='Colonne '+column+' de '+sheet+' déjà utilisée; vérification nécessaire';
+  if (header!==''&&header!==marker) return {ok:false,status:409,requiresReview:true,error:incompatible};
+  for (let index=1;index<firstRow-1;index++) {
+    if (cell(rows,index)!=='') return {ok:false,status:409,requiresReview:true,error:incompatible};
+  }
+  for (let index=firstRow-1;index<rows.length;index++) {
+    const value=cell(rows,index);
+    if (value==='') continue;
+    if (!header) return {ok:false,status:409,requiresReview:true,error:incompatible};
+    try {cycleSales.parseIdentity(value);}
+    catch (error) {return {ok:false,status:409,requiresReview:true,error:'Identité de cycle invalide en colonne '+column+'; vérification nécessaire'};}
+  }
+  if (!header) {
+    const response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sid)
+      +'/values/'+sheet+'!'+column+'1?valueInputOption=RAW',{
+      method:'PUT',headers:headers,body:JSON.stringify({values:[[marker]]})
+    });
+    const data=await response.json();
+    if (!response.ok||!data||data.error||data.updatedRows!==1) throw new Error('Réservation de colonne non confirmée');
+    rows=await readColumn();
+    if (cell(rows,0)!==marker||rows.slice(1).some((row,index)=>cell(rows,index+1)!=='')) throw new Error('Réservation de colonne non confirmée');
+  }
+  return {ok:true};
+}
+
+async function readCycleColumnMarker(sid,headers,sheet,column) {
+  const range=sheet+'!'+column+'1:'+column+'4';
+  const url='https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sid)+'/values/'+range+'?valueRenderOption=FORMULA';
+  const response=await fetch(url,{headers:headers}),data=await response.json();
+  if (!response.ok||!data||data.error||typeof data.range!=='string'
+    ||data.range.replace(/^'([^']+)'!/,'$1!')!==range
+    ||(data.majorDimension!==undefined&&data.majorDimension!=='ROWS')
+    ||(data.values!==undefined&&(!Array.isArray(data.values)||data.values.length>4
+      ||data.values.some(row=>!Array.isArray(row)||row.length>1
+        ||row.some(value=>value!==null&&['string','number','boolean'].indexOf(typeof value)<0))))) {
+    throw new Error('En-tête de cycle illisible');
+  }
+  const rows=data.values||[],header=rows[0]&&rows[0][0];
+  if ((header!==undefined&&header!==null&&header!==''&&header!=='BOAN_CYCLE_ID')
+    ||rows.slice(1).some(row=>row[0]!==undefined&&row[0]!==null&&row[0]!=='')) {
+    throw new Error('Colonne de cycle incompatible');
+  }
+  return header==='BOAN_CYCLE_ID';
+}
+function cycleMarkerMatches(rows,marked,column) {
+  return marked||!(rows||[]).some(row=>row&&row[column]!==undefined&&row[column]!==null&&row[column]!=='');
 }
 
 async function growTrackedGrid(sid,previous,headers,title,minColumns) {
@@ -359,7 +440,7 @@ function cycleTransitionMutationAllowed(action,sid,range,values,data,requests,bo
   if (action==='clear') {
     const allowed=[
       'Fiche_Quotidienne!A5:Z9999','SOP_Check!A4:Z200','Stock_Nourriture!A5:Z500',
-      'Pesees!A4:Z200','Sante_Mortalite!A5:Z200','Hebdomadaire!A4:Z200',
+      'Hebdomadaire!A4:Z200',
       'KPI_Mensuels!A4:Z50','KPI_Hebdo!A4:Z50','Config_App!A1:B200'
     ];
     return allowed.indexOf(range)>=0;
@@ -639,7 +720,7 @@ function validTreasuryAssignment(event) {
     &&Object.keys(event).length===5
     &&Object.keys(event).every(function(key){return ['id','action','openingId','cycleStart','cycleNumber'].indexOf(key)>=0;})
     &&typeof event.id==='string'&&/^[a-zA-Z0-9_-]{16,80}$/.test(event.id)
-    &&['assign','revoke'].indexOf(event.action)>=0
+    &&['assign','revoke','exclude','unexclude'].indexOf(event.action)>=0
     &&typeof event.openingId==='string'&&/^[a-zA-Z0-9_-]{16,80}$/.test(event.openingId)
     &&treasuryLedger.isDay(event.cycleStart)
     &&Number.isSafeInteger(event.cycleNumber)&&event.cycleNumber>0&&event.cycleNumber<=999999;
@@ -677,7 +758,7 @@ async function appendTreasuryAssignmentsUnlocked(sid,requested,headers) {
   let treasury;
   try { treasury=treasuryLedger.eventsFromRows(treasuryRows.slice(1)); }
   catch (error) { return {ok:false,status:409,error:'Journal de trésorerie invalide : '+error.message}; }
-  const history=new Map(),active=new Map();
+  const history=new Map(),active=new Map(),excluded=new Map();
   for (const row of assignmentRows.slice(1)) {
     if (Array.isArray(row)&&row.every(function(cell){return cell===''||cell===null||cell===undefined;})) continue;
     if (!Array.isArray(row)||row.length!==6
@@ -687,19 +768,34 @@ async function appendTreasuryAssignmentsUnlocked(sid,requested,headers) {
     }
     const event={id:row[0],action:row[1],openingId:row[2],cycleStart:row[3],cycleNumber:Number(row[4])};
     if (!validTreasuryAssignment(event)||history.has(event.id)) return {ok:false,status:409,error:'Journal des attributions invalide'};
+    const source=treasury.find(entry=>entry.id===event.openingId);
+    if (!source||!['opening','expense'].includes(source.kind)
+      ||(['exclude','unexclude'].includes(event.action)&&source.kind!=='expense')) {
+      return {ok:false,status:409,error:'Journal des attributions invalide'};
+    }
     const previous=active.get(event.openingId);
+    const exclusionKey=event.openingId+'|'+event.cycleStart+'#'+event.cycleNumber;
     if (event.action==='assign') {
-      if (previous) return {ok:false,status:409,error:'Journal des attributions contradictoire'};
+      if (previous||excluded.has(exclusionKey)) return {ok:false,status:409,error:'Journal des attributions contradictoire'};
       active.set(event.openingId,event);
-    } else {
+    } else if (event.action==='revoke') {
       if (!previous||previous.cycleStart!==event.cycleStart||previous.cycleNumber!==event.cycleNumber) {
         return {ok:false,status:409,error:'Journal des attributions contradictoire'};
       }
       active.delete(event.openingId);
+    } else if (event.action==='exclude') {
+      if (excluded.has(exclusionKey)||(previous&&previous.cycleStart===event.cycleStart&&previous.cycleNumber===event.cycleNumber)) {
+        return {ok:false,status:409,error:'Journal des attributions contradictoire'};
+      }
+      excluded.set(exclusionKey,event);
+    } else {
+      if (!excluded.has(exclusionKey)) return {ok:false,status:409,error:'Journal des attributions contradictoire'};
+      excluded.delete(exclusionKey);
     }
     history.set(event.id,event);
   }
   const staged=[];
+  let archivedCycles=null;
   for (const event of requested) {
     const previous=history.get(event.id);
     if (previous) {
@@ -708,24 +804,75 @@ async function appendTreasuryAssignmentsUnlocked(sid,requested,headers) {
     }
     const config=sources[2][0]||[];
     const configNumber=config[18]===''||config[18]===undefined||config[18]===null?1:Number(config[18]);
-    if (projectionModule.normalizeSheetDay(config[0])!==event.cycleStart
-      ||!Number.isSafeInteger(configNumber)||configNumber<1||configNumber>999999||configNumber!==event.cycleNumber) {
-      return {ok:false,status:409,error:'Configuration du cycle différente ou invalide'};
+    if (!projectionModule.normalizeSheetDay(config[0])||!Number.isSafeInteger(configNumber)||configNumber<1||configNumber>999999) {
+      return {ok:false,status:409,error:'Configuration du cycle invalide'};
     }
+    const currentCycle=projectionModule.normalizeSheetDay(config[0])===event.cycleStart&&configNumber===event.cycleNumber;
     const openings=treasury.filter(function(entry){return entry.id===event.openingId;});
-    if (openings.length!==1||openings[0].kind!=='opening'
-      ||treasury.some(function(entry){return entry.kind==='opening_reversal'&&entry.linkedId===event.openingId;})) {
-      return {ok:false,status:409,error:'Consommé d’ouverture absent ou annulé'};
+    if (openings.length!==1||!['opening','expense'].includes(openings[0].kind)
+      ||(['exclude','unexclude'].includes(event.action)&&openings[0].kind!=='expense')
+      ||treasury.some(function(entry){return ['opening_reversal','reversal'].includes(entry.kind)&&entry.linkedId===event.openingId;})) {
+      return {ok:false,status:409,error:'Écriture financière absente ou annulée'};
+    }
+    let cycleEnd=dakarToday();
+    if (!currentCycle) {
+      if (openings[0].kind!=='expense') return {ok:false,status:409,error:'Rattachement historique réservé aux dépenses'};
+      if (archivedCycles===null) {
+        try {archivedCycles=await readInternalSheetRows(sid,'Historique_Cycles!A2:AC',headers);}
+        catch (error) {return {ok:false,status:502,error:'Lecture des cycles archivés impossible'};}
+      }
+      const sameStart=archivedCycles.filter(function(row){return projectionModule.normalizeSheetDay(row&&row[0])===event.cycleStart;});
+      if (sameStart.some(function(row){const n=Number(row[27]);return !Number.isSafeInteger(n)||n<1||n>999999;})) {
+        return {ok:false,status:409,error:'Identité de cycle archivé invalide : vérification nécessaire'};
+      }
+      const candidates=sameStart.filter(function(row){return Number(row[27])===event.cycleNumber;});
+      if (candidates.length!==1||!projectionModule.normalizeSheetDay(candidates[0][1])
+        ||projectionModule.normalizeSheetDay(candidates[0][1])<event.cycleStart) {
+        return {ok:false,status:409,error:'Cycle archivé absent, dupliqué ou invalide'};
+      }
+      const archiveId=event.cycleStart+'|'+event.cycleNumber;
+      const snapshotMatches=archivedCycles.filter(function(row){
+        try {const saved=JSON.parse(row&&row[28]);return saved&&saved.id===archiveId;} catch (error) {return false;}
+      });
+      if (snapshotMatches.length!==1||snapshotMatches[0]!==candidates[0]) {
+        return {ok:false,status:409,error:'Identité du snapshot archivé absente ou dupliquée'};
+      }
+      cycleEnd=projectionModule.normalizeSheetDay(candidates[0][1]);
+      let snapshot;
+      try {snapshot=JSON.parse(candidates[0][28]);} catch (error) {
+        return {ok:false,status:409,error:'Snapshot du cycle archivé invalide'};
+      }
+      if (!snapshot||snapshot.id!==archiveId
+        ||!snapshot.snapshot||projectionModule.normalizeSheetDay(snapshot.snapshot.dateDebut)!==event.cycleStart
+        ||projectionModule.normalizeSheetDay(snapshot.snapshot.dateFin)!==cycleEnd
+        ||Number(snapshot.snapshot.numCycle||1)!==event.cycleNumber) {
+        return {ok:false,status:409,error:'Snapshot du cycle archivé incohérent'};
+      }
+    }
+    if (openings[0].kind==='expense'
+      && ((event.action==='assign'&&(openings[0].date<event.cycleStart||(!currentCycle&&openings[0].date>cycleEnd)))
+        || (['exclude','unexclude'].includes(event.action)&&openings[0].date!==event.cycleStart
+          &&(currentCycle||openings[0].date!==cycleEnd)))) {
+      return {ok:false,status:409,error:'Date de dépense incompatible avec ce cycle'};
     }
     const current=active.get(event.openingId);
+    const exclusionKey=event.openingId+'|'+event.cycleStart+'#'+event.cycleNumber;
     if (event.action==='assign') {
-      if (current) return {ok:false,status:409,error:'Consommé d’ouverture déjà affecté'};
+      if (current||excluded.has(exclusionKey)) return {ok:false,status:409,error:'Écriture déjà affectée ou exclue de ce cycle'};
       active.set(event.openingId,event);
-    } else {
+    } else if (event.action==='revoke') {
       if (!current||current.cycleStart!==event.cycleStart||current.cycleNumber!==event.cycleNumber) {
         return {ok:false,status:409,error:'Attribution active exacte introuvable'};
       }
       active.delete(event.openingId);
+    } else if (event.action==='exclude') {
+      if (excluded.has(exclusionKey)||(current&&current.cycleStart===event.cycleStart&&current.cycleNumber===event.cycleNumber)) {
+        return {ok:false,status:409,error:'Écriture déjà affectée ou exclue de ce cycle'};
+      }
+      excluded.set(exclusionKey,event);
+    } else {
+      if (!excluded.has(exclusionKey)) return {ok:false,status:409,error:'Exclusion active introuvable'};
+      excluded.delete(exclusionKey);
     }
     history.set(event.id,event);
     staged.push(event);
@@ -843,6 +990,16 @@ export default async function handler(req, res) {
     : authorizeSheetsAccess(sessionPayload, sid, range, action, { data: data, requests: requests, updates: updates, values: values, events: events });
   if (!auth.ok) {
     return res.status(403).json({ error: auth.err || 'Accès refusé' });
+  }
+  if (action==='write'&&['Pesees','Pesees_Suivi'].indexOf(String(range||'').split('!')[0])>=0
+    &&range!=='Pesees_Suivi!A1') {
+    return res.status(403).json({ok:false,error:'Les pesées passent par l’allocation serveur. Actualise l’application.'});
+  }
+  if (action==='clear'&&['Pesees','Pesees_Suivi'].indexOf(String(range||'').split('!')[0])>=0) {
+    return res.status(403).json({ok:false,error:'L’historique des pesées ne peut pas être effacé par une écriture générique'});
+  }
+  if (action==='write'&&String(range||'').split('!')[0]==='Sante_Mortalite') {
+    return res.status(403).json({ok:false,error:'Les soins passent par l’allocation serveur. Actualise l’application.'});
   }
   const appendTableSheet=action==='append'&&tableRowWriteModule.TABLES[String(range||'').split('!')[0]];
   if (appendTableSheet&&!(String(range)==='Stock_Nourriture!A:G'
@@ -1069,6 +1226,8 @@ export default async function handler(req, res) {
       }
       const result=await deathReportModule.save({
         founderSid:sid,managerSid:managerSid,store:store,fetch:fetch,headers:headers,fingerprintKey:process.env.SESSION_SECRET,
+        prepareHealthStorage:function(target){return prepareCycleStorageColumn(target,headers,'Sante_Mortalite');},
+        prepareIncidentStorage:function(target){return prepareCycleStorageColumn(target,headers,'Incidents');},
         readSales:function(){
           return commercialHistory.readHistory('Ventes_Betes',process.env,function(source,sourceRange){
             return readInternalSheetRows(source,sourceRange,headers);
@@ -1093,7 +1252,9 @@ export default async function handler(req, res) {
         return res.status(503).json({ok:false,error:'Protection indisponible; aucune décision effectuée'});
       }
       const result=await deathReportModule.decide({
-        founderSid:sid,managerSid:managerSid,store:store,fetch:fetch,headers:headers,fingerprintKey:process.env.SESSION_SECRET
+        founderSid:sid,managerSid:managerSid,store:store,fetch:fetch,headers:headers,fingerprintKey:process.env.SESSION_SECRET,
+        prepareHealthStorage:function(target){return prepareCycleStorageColumn(target,headers,'Sante_Mortalite');},
+        prepareIncidentStorage:function(target){return prepareCycleStorageColumn(target,headers,'Incidents');}
       },values);
       return res.status(result.status||200).json(result);
     }
@@ -1193,6 +1354,7 @@ export default async function handler(req, res) {
       const result=await tableRowWriteModule.append({
         store:store,
         fingerprintKey:process.env.SESSION_SECRET,
+        prepareStorage:function(target,sheet){return prepareCycleStorageColumn(target,headers,sheet);},
         readRows:function(target,sheet,start,end,lastColumn){
           return readTableRowsStrict(target,sheet,start,end,lastColumn,headers);
         },
@@ -1641,11 +1803,13 @@ export default async function handler(req, res) {
               try {
                 sources=await Promise.all([
                   readInternalSheetRows(sid,'Config_Cycle!A1:S1',headers),
-                  readInternalSheetRows(sid,'Incidents!A5:G200',headers),
-                  readInternalSheetRows(sid,'Sante_Mortalite!A5:K200',headers),
+                  readInternalSheetRows(sid,'Incidents!A5:H200',headers),
+                  readInternalSheetRows(sid,'Sante_Mortalite!A5:L200',headers),
                   commercialHistory.readHistory('Ventes_Betes',process.env,function(source,sourceRange){
                     return readInternalSheetRows(source,sourceRange,headers);
-                  })
+                  }),
+                  readCycleColumnMarker(sid,headers,'Sante_Mortalite','L'),
+                  readCycleColumnMarker(sid,headers,'Incidents','H')
                 ]);
               } catch (error) {return res.status(502).json({ok:false,error:'Données du troupeau indisponibles pour vérifier le score : '+error.message});}
               const cycleParts=/^(\d{4}-\d{2}-\d{2})#([1-9]\d{0,5})$/.exec(event[1]);
@@ -1653,8 +1817,15 @@ export default async function handler(req, res) {
               if (!cycleParts||!cycleRow||projectionModule.normalizeSheetDay(cycleRow[0])!==cycleParts[1]||Number(cycleRow[18]||1)!==Number(cycleParts[2])) {
                 return res.status(409).json({ok:false,error:'Configuration du cycle différente; score non confirmé'});
               }
-              authoritativeRanges=projectionModule.noHerdExemptRanges({cycleStart:cycleParts[1],endDay:event[2],cycleRow:cycleRow,
-                incidentRows:sources[1],healthRows:sources[2],saleRows:sources[3]});
+              if (!cycleMarkerMatches(sources[2],sources[4],11)||!cycleMarkerMatches(sources[1],sources[5],7)) {
+                return res.status(409).json({ok:false,error:'Colonne de cycle non réservée; score non confirmé'});
+              }
+              try {
+                authoritativeRanges=projectionModule.noHerdExemptRanges({cycleStart:cycleParts[1],endDay:event[2],cycleRow:cycleRow,
+                  incidentRows:sources[1],healthRows:sources[2],saleRows:sources[3]});
+              } catch (error) {
+                return res.status(409).json({ok:false,error:'Score non confirmé : '+error.message});
+              }
             }
             if (JSON.stringify(submittedRanges)!==JSON.stringify(authoritativeRanges)) {
               return res.status(409).json({ok:false,error:'Les exemptions de score ne correspondent pas aux feuilles du cycle'});
@@ -1673,6 +1844,7 @@ export default async function handler(req, res) {
             sid:target,cycle:event[1],projections:projections,fetch:fetch,headers:headers,
             replaceDailyFiche:event[3]==='termine',
             mergeWeeklyFiche:event[3]==='termine',
+            prepareIncidentStorage:function(targetSid){return prepareCycleStorageColumn(targetSid,headers,'Incidents');},
             authorize:function(range,rowValues,action){return authorizeSheetsAccess(sessionPayload,target,range,action||'append',{values:[rowValues]});}
           });
           if (!projectionResult.ok) return res.status(projectionResult.status||502).json({
@@ -1719,7 +1891,7 @@ export default async function handler(req, res) {
       responseData = await response.json();
       if (!response.ok || !responseData || responseData.error) {
         const missingTyped=responseData&&responseData.error&&typeof responseData.error.message==='string'
-          && range==='Pesees_Suivi!A4:I500' && /Unable to parse range:\s*'?Pesees_Suivi'?!/i.test(responseData.error.message);
+          && range==='Pesees_Suivi!A4:J500' && /Unable to parse range:\s*'?Pesees_Suivi'?!/i.test(responseData.error.message);
         if (missingTyped) return res.status(200).json({ok:true,values:[]});
         if (range==='Parcours_Gerant!A1:E50000'&&isMissingParcoursJournal(responseData,range)) {
           const setup=await ensureParcoursJournalSheet(sid,headers);
@@ -1737,6 +1909,14 @@ export default async function handler(req, res) {
           || (responseData.values!==undefined&&(!Array.isArray(responseData.values)
             ||responseData.values.some(function(row){return !Array.isArray(row);}))))) {
         return res.status(502).json({ok:false,error:'Lecture des incidents ou décès invalide'});
+      }
+      if (range==='Sante_Mortalite!A5:L200'||['Incidents!A5:H200','Incidents!A5:H500'].indexOf(range)>=0) {
+        try {
+          const health=parts[0]==='Sante_Mortalite',marked=await readCycleColumnMarker(sid,headers,parts[0],health?'L':'H');
+          if (!cycleMarkerMatches(responseData.values,marked,health?11:7)) throw new Error('Colonne de cycle non réservée');
+        } catch (error) {
+          return res.status(409).json({ok:false,error:'Identité des données du cycle non confirmée : '+error.message});
+        }
       }
       return res.status(200).json({
         ok: true,
@@ -1758,6 +1938,20 @@ export default async function handler(req, res) {
         if (!transitionState.ok) return res.status(transitionState.status).json({ok:false,error:transitionState.error});
         if (transitionState.active) {
           return res.status(409).json({ok:false,error:'Écriture commerciale différée pendant la transition du cycle'});
+        }
+        if (parts[0]==='Ventes_Betes') {
+          let cycleRows,expectedCycle;
+          try {
+            cycleRows=await readInternalSheetRows(process.env.SID_FONDATEUR,'Config_Cycle!A1:S1',headers);
+            const config=cycleRows[0]||[];
+            expectedCycle=cycleSales.identity(projectionModule.normalizeSheetDay(config[0]),config[18]||1);
+            cycleSales.parseIdentity(values[11]);
+          } catch (error) {
+            return res.status(409).json({ok:false,error:'Cycle de vente impossible à vérifier; aucune vente enregistrée'});
+          }
+          if (values[11]!==expectedCycle||!cycleSales.day(values[0])||cycleSales.day(values[0])<expectedCycle.slice(0,10)) {
+            return res.status(409).json({ok:false,error:'Cycle de vente différent ou date invalide; actualise avant de réessayer'});
+          }
         }
         let history;
         try {
@@ -2195,7 +2389,8 @@ function canReadSheet(role, sheet, range) {
   if (role === 'gerant' && sheet === 'KPI_Mensuels') return range === 'KPI_Mensuels!A4:A50';
   if (role === 'gerant' && sheet === 'KPI_Hebdo') return range === 'KPI_Hebdo!A4:A50';
   if (role === 'fallou' && sheet === 'Ventes_CNAAS') return range === 'Ventes_CNAAS!A4:A500';
-  if (role === 'fallou' && sheet === 'Sante_Mortalite') return range === 'Sante_Mortalite!A5:K200';
+  if (sheet === 'Sante_Mortalite') return range === 'Sante_Mortalite!A5:L200';
+  if (sheet === 'Incidents') return range === 'Incidents!A5:H200'||range === 'Incidents!A5:H500';
   if (role === 'gerant' && sheet === 'Ventes_Betes') return range === 'Ventes_Betes!A4:K200';
   return true;
 }
@@ -2204,19 +2399,22 @@ function projectReadValues(role, sheet, values) {
   if (role === 'fallou' && sheet === 'Sante_Mortalite') {
     return (values || []).map(function(row){
       row = row || [];
-      return [row[0] || '', row[1] || '', '', '', '', '', row[6] || ''];
+      return [row[0] || '', row[1] || '', '', '', '', '', row[6] || '', '', '', '', '', row[11] || ''];
     });
   }
   if (role === 'fallou' && sheet === 'Pesees_Suivi') {
     return (values || []).map(function(row){
       row = row || [];
-      return [row[0] || '', row[1] || '', row[2] || '', row[3] || '', row[4] || '', '', '', '', row[8] || ''];
+      return [row[0] || '', row[1] || '', row[2] || '', row[3] || '', row[4] || '', '', '', '', row[8] || '', row[9] || ''];
     });
   }
   if (role === 'gerant' && sheet === 'Ventes_Betes') {
     return (values || []).map(function(row){
       row = row || [];
-      return [row[0] || '', row[1] || ''];
+      if (!row[11]) return [row[0] || '', row[1] || ''];
+      var projected=Array(12).fill('');
+      projected[0]=row[0]||'';projected[1]=row[1]||'';projected[11]=row[11];
+      return projected;
     });
   }
   return values || [];
@@ -2393,7 +2591,10 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
 
   if (action === 'readCommercialHistory') {
     var historySheet=extractSheetName(range);
-    var permittedHistory=(historySheet==='Ventes_Betes'&&range==='Ventes_Betes!A4:K'
+    if (historySheet==='Ventes_Betes'&&range==='Ventes_Betes!A4:K') {
+      return {ok:false,err:'Version de l’application trop ancienne pour lire les ventes par cycle. Actualise l’application.'};
+    }
+    var permittedHistory=(historySheet==='Ventes_Betes'&&range==='Ventes_Betes!A4:L'
       && ['fondateur','rga','gerant','fallou'].indexOf(role)>=0)
       || (historySheet==='Suivi_Aliments'&&range==='Suivi_Aliments!A4:C'
         && ['fondateur','rga','fallou'].indexOf(role)>=0);
@@ -2544,6 +2745,7 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
       var sh = extractSheetName(rg);
       if (!sh || KNOWN_SHEETS.indexOf(sh) === -1) return { ok: false, err: 'Feuille non autorisée' };
       if (sh==='SOP_Protocol') return {ok:false,err:'Actualise l’application pour synchroniser le protocole SOP'};
+      if (sh==='Pesees'||sh==='Pesees_Suivi'||sh==='Sante_Mortalite') return {ok:false,err:'Ces écritures passent par l’allocation serveur'};
       if (sh==='Ventes_Betes'||sh==='Suivi_Aliments') return {ok:false,err:'Historique commercial protégé : ajout uniquement dans Fondateur'};
       if (sh === 'Parcours_Gerant') return { ok:false,err:'Journal du parcours en lecture seule' };
       var rgaProtocolRange = role === 'rga'
@@ -2580,8 +2782,11 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   }
 
   if ((sheet==='Ventes_Betes'||sheet==='Suivi_Aliments')&&action!=='read') {
-    var commercialRange=sheet==='Ventes_Betes'?'Ventes_Betes!A4:K':'Suivi_Aliments!A4:C';
-    var width=sheet==='Ventes_Betes'?11:3;
+    if (sheet==='Ventes_Betes'&&action==='append'&&range==='Ventes_Betes!A4:K') {
+      return {ok:false,err:'Version de l’application trop ancienne pour enregistrer une vente. Actualise l’application.'};
+    }
+    var commercialRange=sheet==='Ventes_Betes'?'Ventes_Betes!A4:L':'Suivi_Aliments!A4:C';
+    var width=sheet==='Ventes_Betes'?12:3;
     return action==='append'&&String(sid)===String(process.env.SID_FONDATEUR)
       && ['fondateur','fallou'].indexOf(role)>=0&&range===commercialRange
       && Array.isArray(extra.values)&&extra.values.length===width&&!extra.values.some(Array.isArray)
@@ -2592,6 +2797,10 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
     return action === 'read' && ['fondateur','gerant','rga'].indexOf(role) >= 0
       && String(sid) === String(process.env.SID_FONDATEUR) && range === 'Parcours_Gerant!A1:E50000'
       ? {ok:true} : {ok:false,err:'Accès au journal du parcours non autorisé'};
+  }
+
+  if (action==='read'&&['Pesees_Suivi!A4:I500','Pesees!A4:I200'].indexOf(range)>=0) {
+    return {ok:false,err:'Version de l’application trop ancienne pour lire les pesées par cycle. Actualise l’application.'};
   }
 
   if (action === 'read' && !canReadSheet(role, sheet, range)) {

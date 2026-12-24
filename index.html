@@ -1088,8 +1088,22 @@ body.light .calendar-day-choice span{color:#557755}
 .workspace-intro p{margin:0;color:#b1c6b1;font-size:12px;line-height:1.5}
 .subtabs{gap:7px;margin-bottom:18px}
 .stab{min-height:36px;display:inline-flex;align-items:center;padding:8px 13px;border:1px solid #304a35;border-radius:10px;background:#192d1e;color:#b1c6b1;font-weight:600;line-height:1.25;box-shadow:none}
+.stab svg{width:15px;height:15px;margin-right:6px;flex-shrink:0}
 .stab:hover{background:#203b27;border-color:#698b70;color:#edf3e9}
 .stab.on{background:#315c3a;border-color:#6b9473;color:#fff;box-shadow:none}
+.subtabs button.stab{width:auto;min-height:40px;font-size:12px;box-shadow:none;transform:none}
+.subtabs button.stab::before{display:none}
+.subtabs button.stab:focus-visible{outline:2px solid #d3ae79;outline-offset:2px;box-shadow:none}
+.workspace-saisie .card>.fg>label{color:#b1c6b1;font-weight:600}
+.workspace-saisie .rb{min-height:40px;display:inline-flex;align-items:center;padding:8px 16px;border-color:#405d45;border-radius:9px;background:#203b27;color:#b1c6b1;box-shadow:none}
+.workspace-saisie .rb:hover{border-color:#8db394;color:#edf3e9}
+.workspace-saisie .rb.on{background:#315c3a;border-color:#6b9473;color:#fff}
+.workspace-saisie .card>button[onclick^="doSubmit"]{min-height:44px;background:#315c3a;border:1px solid #6b9473;box-shadow:none}
+.workspace-saisie .card>button[onclick^="doSubmit"]:hover{background:#254b30;border-color:#8db394}
+.saisie-stock-modes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.workspace-saisie .saisie-stock-mode{flex:1 1 140px;width:auto;min-height:42px;padding:8px 10px;border:1px solid #405d45;border-radius:9px;background:#203b27;color:#b1c6b1;font-size:12px;box-shadow:none}
+.workspace-saisie .saisie-stock-mode.on{background:#315c3a;border-color:#6b9473;color:#fff}
+.workspace-saisie .saisie-stock-mode:hover{border-color:#8db394;color:#fff}
 .cnt .card,.cnt .reco-card,.cnt .mkt{border-color:#304a35;border-radius:14px;background:#192d1e}
 .cnt .card{padding:18px}
 .cnt .kcard:not(.kcard-warn):not(.kcard-crit){border-color:#304a35;border-radius:13px;background:#192d1e}
@@ -1116,6 +1130,11 @@ body.light .workspace-intro-kicker,body.light .workspace-intro p{color:#527158}
 body.light .subtabs .stab{background:#f8fbf8;border-color:#d3e2d5;color:#527158}
 body.light .subtabs .stab:hover{background:#edf6ed;border-color:#aac8ae;color:#294c32}
 body.light .subtabs .stab.on{background:#315c3a;border-color:#315c3a;color:#fff}
+body.light .subtabs button.stab:focus-visible{outline-color:#785021}
+body.light .workspace-saisie .card>.fg>label{color:#527158}
+body.light .workspace-saisie .rb,body.light .workspace-saisie .saisie-stock-mode{background:#edf5ee;border-color:#c5d9c8;color:#294c32}
+body.light .workspace-saisie .rb:hover,body.light .workspace-saisie .saisie-stock-mode:hover{background:#dcebdd;border-color:#aac8ae;color:#1c3822}
+body.light .workspace-saisie .rb.on,body.light .workspace-saisie .saisie-stock-mode.on{background:#315c3a;border-color:#315c3a;color:#fff}
 .workspace-page .workspace-action{min-height:44px;background:#315c3a;border:1px solid #6b9473;color:#fff;box-shadow:none}
 .workspace-page .workspace-action:hover{background:#254b30;border-color:#8db394;color:#fff}
 .workspace-page .workspace-action-secondary{background:#203b27;border-color:#426c49;color:#edf3e9}
@@ -1123,6 +1142,15 @@ body.light .workspace-page .workspace-action{background:#315c3a;border-color:#31
 body.light .workspace-page .workspace-action:hover{background:#254b30;border-color:#254b30;color:#fff}
 body.light .workspace-page .workspace-action-secondary{background:#edf5ee;border-color:#c5d9c8;color:#1c3822}
 body.light .workspace-page .workspace-action-secondary:hover{background:#dcebdd;border-color:#aac8ae;color:#1c3822}
+.hdr .manager-theme-toggle,.sb-foot .manager-theme-toggle{width:auto;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 12px;border:1px solid #426c49;border-radius:12px;background:#203b27;color:#edf3e9;font-size:12px;font-weight:600;line-height:1;box-shadow:none}
+.hdr .manager-theme-toggle:hover,.sb-foot .manager-theme-toggle:hover{background:#315c3a;border-color:#8db394;color:#fff;box-shadow:none;transform:none}
+.hdr .manager-theme-toggle::before,.sb-foot .manager-theme-toggle::before{display:none}
+.hdr .manager-theme-toggle svg,.sb-foot .manager-theme-toggle svg{width:18px;height:18px;flex-shrink:0;color:#d3ae79}
+.hdr .manager-theme-toggle:focus-visible,.sb-foot .manager-theme-toggle:focus-visible{outline:2px solid #d3ae79;outline-offset:2px;box-shadow:none}
+body.light .hdr .manager-theme-toggle,body.light .sb-foot .manager-theme-toggle{background:#f8fbf8;border-color:#b3c9af;color:#1c3822}
+body.light .hdr .manager-theme-toggle:hover,body.light .sb-foot .manager-theme-toggle:hover{background:#dcebdd;border-color:#8eae88;color:#1c3822}
+body.light .hdr .manager-theme-toggle svg,body.light .sb-foot .manager-theme-toggle svg{color:#527158}
+body.light .hdr .manager-theme-toggle:focus-visible,body.light .sb-foot .manager-theme-toggle:focus-visible{outline-color:#785021}
 .typed-weighing-tools{margin:12px 0}
 .typed-weighing-tools-title{font-size:14px;font-weight:700;color:#edf3e9}
 .typed-weighing-tools-text,.typed-weighing-tools-note{color:#b1c6b1}
@@ -1643,6 +1671,7 @@ window.addEventListener('error', function(event) {
 </script>
 <script src="services/weight-estimation.js"></script>
 <script src="services/gerant-parcours.js"></script>
+<script src="services/cycle-sales.js"></script>
 <script src="services/treasury-ledger.js"></script>
 <script src="services/sop-protocol.js"></script>
 <script src="services/calendrier.js"></script>
@@ -3505,9 +3534,10 @@ function _updateVenteCnaasTaskInSheet(task) {
 }
 function _queueVenteCnaasTask(data) {
   if (!data || !data.id) return;
+  var cycleDebut=data.cycleDebut||CYCLE.dateDebut||'';
   var tasks = lsGet('vente_cnaas_tasks') || [];
   var existing = tasks.filter(function(t){
-    return _venteCnaasMatches(t,data.id,data.dateVente,CYCLE.dateDebut||'');
+    return _venteCnaasMatches(t,data.id,data.dateVente,cycleDebut);
   })[0];
   if (existing) return;
   var task = _cloneVenteCnaasTask({
@@ -3516,7 +3546,7 @@ function _queueVenteCnaasTask(data) {
     race: data.race || '',
     acheteur: data.acheteur || '',
     total: data.total || 0,
-    cycleDebut: CYCLE.dateDebut || '',
+    cycleDebut: cycleDebut,
     createdAt: Date.now(),
     status: 'PENDING',
     cnaasCalledAt: '',
@@ -5280,7 +5310,7 @@ function _parcoursCheckCurrentWeighingMethod(method) {
   S._parcoursMethodBusy=true;S._parcoursMethodError='';_parcoursMethodRevision++;r();
   function run() {
     var ranges=['Config_Cycle!A1:S1','Config_App!A:B'];
-    if (method) ranges=ranges.concat(['Pesees!A4:I200','Pesees_Suivi!A4:I500']);
+    if (method) ranges=ranges.concat(['Pesees!A4:J200','Pesees_Suivi!A4:J500']);
     return Promise.all(ranges.map(function(range){return readSheet(sid,range,{force:true});})).then(function(results){
       if (!current() || _parcoursMethodPending()) throw new Error('Cycle ou synchronisation modifié. Réessaie.');
       var cycleRow=Array.isArray(results[0])&&results[0][0];
@@ -5289,7 +5319,7 @@ function _parcoursCheckCurrentWeighingMethod(method) {
       if (!method || config.method) return config.method;
       if (!Array.isArray(results[2])||!Array.isArray(results[3])) throw new Error('Historique des pesées indisponible. Réessaie.');
       if (results[2].length>=197 || results[3].length>=497) throw new Error('Historique des pesées complet. Vérifie les feuilles avant de choisir.');
-      var hasWeights=results[2].concat(results[3]).some(function(row){
+      var hasWeights=_scopeLegacyWeighings(results[2]).concat(_scopeTypedWeighings(results[3])).some(function(row){
         if (!row || !row.some(function(cell){return cell!==''&&cell!==null&&cell!==undefined;})) return false;
         var date=normalizeCycleDate(row[0]);
         if (!date) throw new Error('Date de pesée illisible. Vérifie les feuilles avant de choisir.');
@@ -5477,7 +5507,7 @@ function _parcoursWeighingRows(legacyRows, typedRows) {
     return {date:row[0],id:String(row[1]||'').trim(),poids:row[3],method:'INCONNUE',tp:'',length:'',sopLabel:row[7]||'',sopId:row[8]||''};
   }).concat((typedRows||[]).filter(function(row){return row&&row[0]&&['RÉELLE','ESTIMÉE'].indexOf(row[3])>=0;}).map(function(row){
     return {date:row[0],time:row[1]||'',id:String(row[2]||'').trim(),poids:row[4],method:row[3],tp:row[5]||'',length:row[6]||'',
-      cycleStart:row[8]?(normalizeCycleDate(row[8])||String(row[8])):''};
+      cycleStart:row[8]?(normalizeCycleDate(row[8])||String(row[8])):'',cycle:row[9]||''};
   }));
 }
 function _parcoursScreenContext(day) {
@@ -6343,20 +6373,27 @@ function _parcoursExtraCompletedAnimals(screen) {
 function _parcoursExtraPendingAnimals(screen) {
   var date=normalizeCycleDate(screen.extraWeighingDate||todayISO())||todayISO(), pending=[];
   var writes=_offlineWrites();
-  if (!writes) return null;
-  writes.forEach(function(item){
-    if (!item||[SID.fondateur,SID.gerant].indexOf(item.sid)<0||item.range!=='Pesees_Suivi!A:I'
-      ||!Array.isArray(item.vals)||normalizeCycleDate(item.vals[0])!==date) return;
-    if (item.vals[8]&&normalizeCycleDate(item.vals[8])!==normalizeCycleDate(CYCLE.dateDebut)) return;
-    var id=String(item.vals[2]||'').trim();
-    if (screen.animals.indexOf(id)>=0&&pending.indexOf(id)<0) pending.push(id);
-  });
+  screen._pendingWeighingError='';
+  if (!writes) {screen._pendingWeighingError=OFFLINE_WRITES_ERROR;return null;}
+  try {
+    writes.forEach(function(item){
+      if (!item||[SID.fondateur,SID.gerant].indexOf(item.sid)<0||item.range!=='Pesees_Suivi!A:I'
+        ||!Array.isArray(item.vals)||normalizeCycleDate(item.vals[0])!==date) return;
+      if (!_pendingWriteMatchesCycle(item)) return;
+      var id=String(item.vals[2]||'').trim();
+      if (screen.animals.indexOf(id)>=0&&pending.indexOf(id)<0) pending.push(id);
+    });
+  } catch (error) {
+    screen._pendingWeighingError=error.message;
+    return null;
+  }
   return pending;
 }
 function _parcoursPreviousTapeValues(id,date) {
   var target=normalizeCycleDate(date||todayISO())||todayISO();
   var readings=[];
-  if (LIVE._parcoursData&&Array.isArray(LIVE._parcoursData.schedulePesees)) readings=readings.concat(LIVE._parcoursData.schedulePesees);
+  if (LIVE._parcoursData&&Array.isArray(LIVE._parcoursData.previousPesees)) readings=readings.concat(LIVE._parcoursData.previousPesees);
+  else if (LIVE._parcoursData&&Array.isArray(LIVE._parcoursData.schedulePesees)) readings=readings.concat(LIVE._parcoursData.schedulePesees);
   if (Array.isArray(LIVE.pesees)) readings=readings.concat(LIVE.pesees);
   var latest=null,latestDate='',latestTime='';
   readings.forEach(function(reading){
@@ -6434,7 +6471,7 @@ function _parcoursExtraHtml(screen) {
     var tape=screen.weighingMethod==='ruban',name=tape?'tape':'balance',form=WEIGHING_UI[name];
     var completed=_parcoursExtraCompletedAnimals(screen);
     var pending=_parcoursExtraPendingAnimals(screen);
-    if (!completed || !pending) return html+'<div class="al al-r">'+OFFLINE_WRITES_ERROR+'</div>'
+    if (!completed || !pending) return html+'<div class="al al-r">'+_escHtml(screen._pendingWeighingError||OFFLINE_WRITES_ERROR)+'</div>'
       +'<button type="button" class="btn-sec" onclick="_parcoursCloseExtra()">Retour au questionnaire</button>';
     var message=WEIGHING_UI.message||'';
     if (!pending.length&&/synchronisation en attente/i.test(message)) message='';
@@ -6555,15 +6592,22 @@ function _parcoursRationHtml() {
     +rows
     +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(state.loading?'disabled ':'')+'onclick="_parcoursRationRefresh()">Actualiser la ration</button>';
 }
-function _parcoursScreenPage() {
+function _themeToggleButton() {
   var themeLabel = LIGHT_MODE ? 'Passer au thème sombre' : 'Passer au thème clair';
+  var themeIcon = LIGHT_MODE
+    ? '<path d="M20 14.3A8 8 0 0 1 9.7 4 8 8 0 1 0 20 14.3Z"/>'
+    : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>';
+  return '<button type="button" class="manager-theme-toggle" aria-label="'+themeLabel+'" title="'+themeLabel+'" onclick="toggleLight()">'
+    +'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+themeIcon+'</svg>'
+    +'<span>'+(LIGHT_MODE?'Sombre':'Clair')+'</span></button>';
+}
+function _parcoursScreenPage() {
   var header = '<div class="hdr hdr-gerant"><div class="logo"><div class="logo-b">B</div><div class="hdr-title">BOANR</div></div>'
-    +'<button type="button" class="btn-sec" aria-label="'+themeLabel+'" title="'+themeLabel+'" onclick="toggleLight()" style="width:44px;min-width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:20px"><span aria-hidden="true">'+(LIGHT_MODE?'&#9789;':'&#9728;')+'</span></button></div>';
+    +_themeToggleButton()+'</div>';
   if (S.authRole === 'gerant') {
     if (S.tab === 'calendrier') return header
       +'<div class="cnt"><button type="button" class="btn-sec" onclick="chTab(\'dashboard\')">‹ Retour au suivi</button></div>'
       +'<div class="calendar-full"><div id="calendar-content"></div></div>';
-    header+='<div class="cnt"><button type="button" class="btn-sec" onclick="chTab(\'calendrier\')">Mes invitations</button></div>';
   }
   var emergencyButton = '<button type="button" class="btn-sec manager-action" style="width:100%;margin-top:14px;min-height:54px" onclick="_parcoursEmergencyOpen()">Urgence · contacter la RGA</button>';
   if (GERANT_PARCOURS_EMERGENCY) {
@@ -6608,6 +6652,11 @@ function _parcoursScreenPage() {
     +_escHtml(GERANT_QUARANTINE.error)+' <button type="button" class="btn-sec" onclick="_parcoursQuarantineSync()">Réessayer</button></div></div>';
   if (GERANT_DEATH_REPORT_UI.open) {
     return header+'<main class="cnt"><div class="card manager-flow-card">'+_deathReportHtml()+'</div></main>';
+  }
+  if (LIVE._cycleIdentityError || LIVE._salesAmbiguous || LIVE._deathCacheError || LIVE._healthCycleError || LIVE._incidentCycleError || LIVE._weighingError) {
+    return header+'<main class="cnt"><div class="al al-o" role="alert">'
+      +_escHtml(LIVE._cycleIdentityError||LIVE._deathCacheError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._salesError||LIVE._weighingError)+' Contacte la direction pour vérifier les données.</div>'
+      +'<button type="button" class="btn-sec" onclick="loadLiveData()">Réessayer</button>'+emergencyButton+'</main>';
   }
   if (typeof GERANT_PARCOURS_RATION!=='undefined' && GERANT_PARCOURS_RATION) {
     return header+'<main class="cnt"><div class="card manager-flow-card">'+_parcoursRationHtml()
@@ -6903,6 +6952,20 @@ function _offlineCycleKey() {
   try { return BoanGerantParcours.cycleKey(normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle||1); }
   catch (error) { return ''; }
 }
+function _pendingWriteMatchesCycle(item) {
+  if (!_offlineCycleScoped(item.range)) return true;
+  var currentCycle=_offlineCycleKey();
+  try {
+    BoanCycleSales.parseIdentity(currentCycle);
+    BoanCycleSales.parseIdentity(item.cycle);
+  } catch (error) {
+    var label=['Pesees','Pesees_Suivi'].indexOf(item.range.split('!')[0])>=0?'Pesée':'Saisie';
+    var pendingError=new Error(label+' locale en attente sans cycle confirmé. Conservez les données de ce téléphone et contactez la direction.');
+    pendingError.code='PENDING_WRITE_CYCLE_UNCONFIRMED';
+    throw pendingError;
+  }
+  return item.cycle===currentCycle;
+}
 function _enqueueOfflineWrite(sid, range, vals, targetLine) {
   var writes;
   try { writes=_offlineWritesForMutation(); }
@@ -7024,7 +7087,7 @@ function appendRow(sid, range, vals) {
     if (!ONLINE) return Promise.resolve({ok:false,err:'Connexion requise pour vérifier et ajouter à l’historique commercial; saisie non envoyée'});
     return _sessionReady().then(function(ready){
       if (!ready) return {ok:false,err:'Session indisponible; saisie commerciale non envoyée'};
-      var dataRange=sheetName==='Ventes_Betes'?'Ventes_Betes!A4:K':'Suivi_Aliments!A4:C';
+      var dataRange=sheetName==='Ventes_Betes'?'Ventes_Betes!A4:L':'Suivi_Aliments!A4:C';
       return sheetsProxy('append',sid,dataRange,vals).then(function(result){
         if (!result||!result.ok) return {ok:false,err:result&&result.error||'Ajout commercial non confirmé'};
         _clearSheetReadCache();
@@ -7064,7 +7127,9 @@ function appendRow(sid, range, vals) {
       }).catch(function(){return {created:false};});
   }
   function allocateAndWrite(sheetCreated) {
-    var readRange = sheetName+'!A'+tr.start+':A'+tr.end;
+    var readRange = sheetName==='Sante_Mortalite'?'Sante_Mortalite!A5:L200'
+      :sheetName==='Incidents'?'Incidents!A5:H200'
+      :sheetName+'!A'+tr.start+':A'+tr.end;
     var preflight=sheetName==='Ventes_CNAAS'||sheetName==='Suivi_Marche'?Promise.resolve({ok:true}):sheetsProxy('read',sid,readRange);
     return preflight.then(function(readResult){
       if (!readResult.ok) {
@@ -7319,6 +7384,25 @@ function _mergeMirroredRows(rowSets) {
   return merged;
 }
 
+function _fallbackCycleConflict(config) {
+  var currentStart=BoanCycleSales.day(CYCLE.dateDebut),currentNumber=Number(CYCLE.numCycle||1);
+  for (var key of ['cycleDebut','numCycle']) {
+    if (!Object.prototype.hasOwnProperty.call(config,key)) continue;
+    var value;
+    try { value=JSON.parse(config[key]); }
+    catch (error) { return true; }
+    if (value===null||value==='') continue;
+    if (key==='cycleDebut') {
+      var start=BoanCycleSales.day(value);
+      if (!start||start!==currentStart) return true;
+    } else {
+      var number=Number(value);
+      if (!Number.isSafeInteger(number)||number<1||number>999999||number!==currentNumber) return true;
+    }
+  }
+  return false;
+}
+
 // Appelé au login — remplace MOCK{} par données réelles
 var _LIVE_LOADING = false; // guard anti-concurrence : bloque les appels parallèles
 function _readCommercialHistory(range) {
@@ -7356,6 +7440,7 @@ function _readSharedRows(range, mirrors) {
 
 function loadLiveData() {
   if (!S.user) return;
+  if (S._cycleSaveInProgress) return Promise.resolve({ok:false,error:'Synchronisation du cycle en cours'});
   if (_LIVE_LOADING) return; // évite 2 chargements Sheets simultanés (auto-refresh + submit)
   var pendingWrites=_offlineWrites();
   if (!pendingWrites) {
@@ -7414,6 +7499,7 @@ function loadLiveData() {
   var _canReadPrivateOps = ['fondateur','rga'].indexOf(S.user)!==-1;
   var _isCommerciale = S.user==='commerciale';
   var _parcoursCycleConfirmed = false;
+  var _noCycleConfirmed = false;
   var _parcoursTypedConfirmed = false;
 
   function _uniqSidsLocal(arr) {
@@ -7487,7 +7573,12 @@ function loadLiveData() {
           }
         });
         var rows = _bestRow ? [_bestRow] : null;
-        _parcoursCycleConfirmed = !!(_bestRow && normalizeCycleDate(_bestRow[0]));
+        var _confirmedCycleNum=_bestRow && (_bestRow[18]===''||_bestRow[18]===undefined||_bestRow[18]===null ? 1 : Number(_bestRow[18]));
+        _parcoursCycleConfirmed = !!(_bestRow && BoanCycleSales.day(normalizeCycleDate(_bestRow[0]))
+          && Number.isSafeInteger(_confirmedCycleNum) && _confirmedCycleNum>0 && _confirmedCycleNum<=999999);
+        if (!_parcoursCycleConfirmed && LIVE._readWarnings.indexOf('Config_Cycle!A1:S1')<0) {
+          LIVE._readWarnings.push('Config_Cycle!A1:S1');
+        }
 
         // Fusion Config_App multi-SID : cycleDebut = plus récente, autres clés = première valeur non vide
         var _appMap = {};
@@ -7508,6 +7599,24 @@ function loadLiveData() {
           });
         });
         var appRows = Object.keys(_appMap).map(function(k){ return [k, _appMap[k]]; });
+
+        _noCycleConfirmed = !!(_step1Sids.length && !CYCLE.initialized && !CYCLE.dateDebut && !_bestRow
+          && !LIVE._cycleIdentityError && rowsBySid.every(Array.isArray) && appRowsBySid.every(Array.isArray)
+          && ['cycleDebut','numCycle'].every(function(key){
+            var value=_appMap[key];
+            return value===undefined||value===null||value===''||value==='null'||value==='""';
+          }));
+        if (!_parcoursCycleConfirmed && (_bestRow || _fallbackCycleConflict(_appMap) || LIVE._cycleIdentityError)) {
+          LIVE._cycleIdentityError='Changement de cycle non confirmé : actualise lorsque la configuration est disponible.';
+          lsSet('cycle_identity_error',LIVE._cycleIdentityError);
+          var cycleError=new Error(LIVE._cycleIdentityError);
+          cycleError.code='CYCLE_IDENTITY_UNCONFIRMED';
+          throw cycleError;
+        }
+        if (_parcoursCycleConfirmed && LIVE._cycleIdentityError) {
+          LIVE._cycleIdentityError='';
+          lsSet('cycle_identity_error','');
+        }
 
         // ── Config_Cycle ──
         if (rows && rows[0] && rows[0][0]) {
@@ -7556,8 +7665,10 @@ function loadLiveData() {
             HISTORY = []; lsSet('history', []);
             lsSet('last_fiche', null); // effacer le marqueur fiche du jour
             LIVE.incidents = []; LIVE.pesees = []; LIVE.beteIds = []; LIVE.deceased = []; LIVE.sold = []; LIVE.ventes = [];
-            lsSet('deceased', []); lsSet('deceased_debut', CYCLE.dateDebut);
-            lsSet('sold', []); lsSet('sold_debut', CYCLE.dateDebut);
+            MOCK.betes = CYCLE.nbBetes || 0;
+            _storeDeathCache([],false);
+            LIVE._deathCacheError=_herdCacheWarning('Mortalités');
+            _storeSoldCache([],false);
             CYCLE._lastFicheDate=''; CYCLE._lastSopDate=''; CYCLE._lastStockDate='';
             CYCLE._lastPeseeDate=''; CYCLE._lastIncDate=''; CYCLE._lastSanteDate='';
             CYCLE._lastBilanSem=''; MOCK.incidents=0; MOCK.stock=0;
@@ -7628,8 +7739,10 @@ function loadLiveData() {
                 HISTORY = []; lsSet('history', []);
                 lsSet('last_fiche', null);
                 LIVE.incidents = []; LIVE.pesees = []; LIVE.beteIds = []; LIVE.deceased = []; LIVE.sold = []; LIVE.ventes = [];
-                lsSet('deceased', []); lsSet('deceased_debut', CYCLE.dateDebut);
-                lsSet('sold', []); lsSet('sold_debut', CYCLE.dateDebut);
+                MOCK.betes = CYCLE.nbBetes || 0;
+                _storeDeathCache([],false);
+                LIVE._deathCacheError=_herdCacheWarning('Mortalités');
+                _storeSoldCache([],false);
                 CYCLE._lastFicheDate=''; CYCLE._lastSopDate=''; CYCLE._lastStockDate='';
                 CYCLE._lastPeseeDate=''; CYCLE._lastIncDate=''; CYCLE._lastSanteDate='';
                 CYCLE._lastBilanSem=''; MOCK.incidents=0; MOCK.stock=0;
@@ -7665,7 +7778,8 @@ function loadLiveData() {
         }
         lsSet('cycle', CYCLE);
       }).catch(function(error) {
-        if (error&&error.message==='Réglages locaux non synchronisés') throw error;
+        if (!error||error.code!=='CYCLE_IDENTITY_UNCONFIRMED') console.error('[cycle] actualisation impossible',error);
+        throw error;
       });
 
   return step1.then(function() {
@@ -7678,14 +7792,16 @@ function loadLiveData() {
       (arr || []).forEach(function(s){ if (s && out.indexOf(s) === -1) out.push(s); });
       return out;
     }
-    function _includePendingWrites(rows, range) {
+    function _includePendingWrites(rows, range, sids) {
       var sheetName = range.split('!')[0];
       var bySid = {};
       var writes=_offlineWrites();
       if (!writes) throw new Error(OFFLINE_WRITES_ERROR);
       writes.forEach(function(item){
         if (!item || !item.range || item.range.split('!')[0]!==sheetName || !Array.isArray(item.vals)) return;
-        (bySid[item.sid] = bySid[item.sid] || []).push(item.vals);
+        if ((sids||[]).indexOf(item.sid)<0 || !_pendingWriteMatchesCycle(item)) return;
+        (bySid[item.sid] = bySid[item.sid] || []).push(
+          sheetName==='Pesees'||sheetName==='Sante_Mortalite'||sheetName==='Incidents'?item.vals.concat([item.cycle]):item.vals);
       });
       var rowSets = Array.isArray(rows) ? [rows] : [];
       Object.keys(bySid).forEach(function(sid){rowSets.push(bySid[sid]);});
@@ -7694,23 +7810,33 @@ function loadLiveData() {
     function _readFromAny(range, sids, needNonEmpty) {
       return _readSharedRows(range,sids).then(function(result){
         if (!result.confirmed) LIVE._readWarnings.push(range);
-        return _includePendingWrites(result.rows,range);
+        if (range==='Sante_Mortalite!A5:L200' && !result.confirmed && !LIVE._deathCacheError) {
+          LIVE._deathCacheError=_readDeathCache().error;
+        }
+        if (range==='Sante_Mortalite!A5:L200' && !result.confirmed) {
+          _setHealthCycleError('Santé du cycle non confirmée : lecture du classeur Fondateur indisponible.');
+        }
+        if (range==='Incidents!A5:H200' && !result.confirmed) {
+          _setIncidentCycleError('Incidents du cycle non confirmés : lecture du classeur Fondateur indisponible.');
+        }
+        return _includePendingWrites(result.rows,range,sids);
       });
     }
     function _readOptionalFromAny(range,sids) {
       return _readSharedRows(range,sids).then(function(result){
-        if (range==='Pesees_Suivi!A4:I500') _parcoursTypedConfirmed = result.confirmed;
-        return _includePendingWrites(result.rows,range);
+        if (range==='Pesees_Suivi!A4:J500') _parcoursTypedConfirmed = result.confirmed;
+        if (range==='Pesees_Suivi!A4:J500') return result.rows;
+        return _includePendingWrites(result.rows,range,sids);
       });
     }
     function _readDirect(sid, range) {
       if (!sid) {
         LIVE._readWarnings.push(range);
-        return Promise.resolve(_includePendingWrites(null,range));
+        return Promise.resolve(_includePendingWrites(null,range,[]));
       }
       return readSheet(sid, range).then(function(rows){
         if (rows === null) LIVE._readWarnings.push(range);
-        return _includePendingWrites(rows,range);
+        return _includePendingWrites(rows,range,[sid]);
       });
     }
     var _sidPesees = _uniqSids([SID.gerant, SID.fondateur]);
@@ -7723,12 +7849,25 @@ function loadLiveData() {
     
     return Promise.all([
       // ── Wave 1 : données critiques pour le dashboard ──
-      _readFromAny('Pesees!A4:I200', _sidPesees, false),
+      _readFromAny('Pesees!A4:J200', _sidPesees, false),
       _readFromAny('Stock_Nourriture!A5:G500', _sidStock, false),
       _canReadPrivateOps ? _readDirect(sidFondateur, 'KPI_Mensuels!A4:K50') : Promise.resolve(null),
-      _readFromAny('Sante_Mortalite!A5:K200', _sidSante, false),
-      _readCommercialHistory('Ventes_Betes!A4:K').then(function(result){
+      _readFromAny('Sante_Mortalite!A5:L200', _sidSante, false),
+      _readCommercialHistory('Ventes_Betes!A4:L').then(function(result){
         LIVE._salesError=result.error;
+        if (result.confirmed) {
+          try {
+            if (!_noCycleConfirmed || result.rows.length) {
+              result.rows=BoanCycleSales.scope(result.rows,CYCLE.dateDebut,CYCLE.numCycle||1);
+            }
+            LIVE._salesAmbiguous=false;
+          } catch (error) {
+            result.rows=null;
+            result.confirmed=false;
+            LIVE._salesAmbiguous=true;
+            LIVE._salesError=error.message||'Ventes du cycle non confirmées';
+          }
+        }
         if (!result.confirmed) LIVE._readWarnings.push('Ventes_Betes!A4:K200');
         return result.rows;
       }),
@@ -7736,22 +7875,26 @@ function loadLiveData() {
       _canReadPrivateOps ? _readDirect(sidFondateur, 'Contacts_Refs!A4:N500') : Promise.resolve(null),
       // ── Wave 2 : historique pour la sidebar (lancé en parallèle) ──
       _isCommerciale ? Promise.resolve([]) : _readFromAny('Fiche_Quotidienne!A5:G9999', _sidFiches, false),
-      _isCommerciale ? Promise.resolve([]) : _readFromAny('Incidents!A5:G200', _sidIncidents, false),
+      _isCommerciale ? Promise.resolve([]) : _readFromAny('Incidents!A5:H200', _sidIncidents, false),
       _isCommerciale ? Promise.resolve([]) : _readFromAny('Hebdomadaire!A4:H200', _sidHebdo, true),
       _isCommerciale ? Promise.resolve([]) : _readFromAny('SOP_Check!A4:D200', _sidSop, false),
-      _readOptionalFromAny('Pesees_Suivi!A4:I500',_sidPesees)
+      _readOptionalFromAny('Pesees_Suivi!A4:J500',_sidPesees)
     ]).then(function(results) {
-      var rowsPesees = results[0];
+      var rowsPesees = Array.isArray(results[0])?_scopeLegacyWeighings(results[0]):results[0];
       var rowsStock  = results[1];
       var rowsKpi    = results[2];
-      var rowsSante  = results[3];
+      var rowsSante  = Array.isArray(results[3])?_scopeHealthRows(results[3]):results[3];
+      if (_parcoursCycleConfirmed&&Array.isArray(rowsSante)&&LIVE._readWarnings.indexOf('Sante_Mortalite!A5:L200')<0) {
+        _setHealthCycleError('');
+      }
       var rowsVentes = results[4];
       var rowsVentesCnaas = results[5];
       var rowsContactsRefs = results[6];
       var fiches     = (results[7] || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
-      var incidents  = (results[8] || []).filter(function(r){
-        return r[0] && (apresDebut(r[0]) || String(r[6]||'').trim().toUpperCase()!=='OUI');
-      });
+      var incidents  = _scopeIncidentRows(results[8] || []);
+      if (!_isCommerciale&&_parcoursCycleConfirmed&&Array.isArray(results[8])&&LIVE._readWarnings.indexOf('Incidents!A5:H200')<0) {
+        _setIncidentCycleError('');
+      }
       var bilans     = (results[9] || []).filter(function(r){ return r[0]; });
       var sops       = (results[10] || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
       var rowsTypedPesees=results[11];
@@ -7764,13 +7907,16 @@ function loadLiveData() {
           .filter(function(r){ return r[6] && r[6].toString().toUpperCase()==='OUI'; })
           .map(function(r){ return (r[1]||'').toString().trim(); })
           .filter(Boolean);
-        if (LIVE._readWarnings.indexOf('Sante_Mortalite!A5:K200') !== -1) {
+        if (LIVE._readWarnings.indexOf('Sante_Mortalite!A5:L200') !== -1) {
           previousDeaths.forEach(function(id){
             if (LIVE.deceased.indexOf(id) === -1) LIVE.deceased.push(id);
           });
         }
         var deces = LIVE.deceased.length;
-        lsSet('deceased', LIVE.deceased); lsSet('deceased_debut', CYCLE.dateDebut);
+        if (LIVE._readWarnings.indexOf('Sante_Mortalite!A5:L200') === -1) {
+          _storeDeathCache(LIVE.deceased);
+          LIVE._deathCacheError='';
+        }
         var valBetes = Math.max(0, (CYCLE.nbBetes||4) - deces);
         if (!isNaN(valBetes)) {
           MOCK.betes = valBetes;
@@ -7818,7 +7964,7 @@ function loadLiveData() {
             if (LIVE.sold.indexOf(id)===-1) LIVE.sold.push(id);
           });
         }
-        lsSet('sold', LIVE.sold); lsSet('sold_debut', CYCLE.dateDebut); // persistance cache
+        _storeSoldCache(LIVE.sold);
         // Décrémenter MOCK.betes du nombre de bêtes vendues
         MOCK.betes = Math.max(0, MOCK.betes - LIVE.sold.length);
         // Créditer la trésorerie si elle n'est pas déjà lue depuis KPI_Mensuels
@@ -7875,6 +8021,8 @@ function loadLiveData() {
       if (rowsPesees !== null || rowsTypedPesees !== null) {
         // Construire LIVE.pesees avec GMQ réel par bête (disponible dès Vague 1)
         var _rawPv1 = _mergeGmqPesees(rowsPesees,rowsTypedPesees);
+        if (_parcoursCycleConfirmed && _parcoursTypedConfirmed && LIVE._readWarnings.indexOf('Pesees!A4:J200')<0
+          && Array.isArray(rowsPesees) && Array.isArray(rowsTypedPesees)) _setWeighingError('');
         _applyGmqToPesees(_rawPv1);
         LIVE.pesees = _rawPv1;
         _refreshGmqFromPesees(_rawPv1);
@@ -7893,8 +8041,8 @@ function loadLiveData() {
         LIVE.loaded = true;
       }
 
-          var _parcoursRequiredRanges=['Config_Cycle!A1:S1','Config_App!A:B','Pesees!A4:I200',
-            'Sante_Mortalite!A5:K200','Ventes_Betes!A4:K200','Incidents!A5:G200'];
+          var _parcoursRequiredRanges=['Config_Cycle!A1:S1','Config_App!A:B','Pesees!A4:J200',
+            'Sante_Mortalite!A5:L200','Ventes_Betes!A4:K200','Incidents!A5:H200'];
       if (S.user==='gerant' && typeof BoanGerantParcours!=='undefined' && _parcoursCycleConfirmed && _parcoursTypedConfirmed && !_parcoursHasPendingSourceWrites()
         && Number(CYCLE.numCycle)>=1 && Number(CYCLE.numCycle)<=999999 && Math.floor(Number(CYCLE.numCycle))===Number(CYCLE.numCycle)
         && !_parcoursRequiredRanges.some(function(range){return LIVE._readWarnings.indexOf(range)>=0;})
@@ -7902,7 +8050,8 @@ function loadLiveData() {
         LIVE._parcoursData={
           cycle:BoanGerantParcours.cycleKey(normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle),
           pesees:LIVE.pesees.slice(),
-          schedulePesees:_parcoursWeighingRows(rowsPesees,rowsTypedPesees),
+          schedulePesees:_parcoursWeighingRows(rowsPesees,_scopeTypedWeighings(rowsTypedPesees)),
+          previousPesees:_parcoursWeighingRows(rowsPesees,rowsTypedPesees),
           sops:Array.isArray(results[10]) && LIVE._readWarnings.indexOf('SOP_Check!A4:D200')<0
             ? results[10].filter(function(row){return row&&row[0];}).map(function(row){return row[0];}) : null,
           health:rowsSante.filter(function(row){return row&&row[0]&&apresDebut(row[0]);}).map(function(row){
@@ -7983,7 +8132,7 @@ function loadLiveData() {
         buildHistoryFromSheets(fiches, incidents, _isCommerciale?[]:rowsSante, bilans, rowsPesees, sops, stocks);
       } else if (!_isCommerciale && _parcoursCycleConfirmed
         && LIVE._readWarnings.indexOf('Config_Cycle!A1:S1')<0
-        && LIVE._readWarnings.indexOf('Incidents!A5:G200')<0
+        && LIVE._readWarnings.indexOf('Incidents!A5:H200')<0
         && (pendingWrites=_offlineWrites()) && !pendingWrites.some(function(item){return item&&typeof item.range==='string'&&item.range.split('!')[0]==='Incidents';})) {
         LIVE.incidents = _liveIncidentsFromRows(incidents);
       }
@@ -7996,6 +8145,11 @@ function loadLiveData() {
       _handleError('loadLiveData', e, false);
       LIVE.source = 'cache';
       _LIVE_LOADING = false;
+      if (e && (e.code==='TYPED_WEIGHING_CYCLE_UNCONFIRMED'
+        || (e.code==='PENDING_WRITE_CYCLE_UNCONFIRMED' && /pesée/i.test(e.message)))) _setWeighingError(e.message);
+      if (e && e.code==='HEALTH_CYCLE_UNCONFIRMED') _setHealthCycleError(e.message);
+      if (e && e.code==='INCIDENT_CYCLE_UNCONFIRMED') _setIncidentCycleError(e.message);
+      if (e && (e.code==='PENDING_WRITE_CYCLE_UNCONFIRMED'||e.code==='TYPED_WEIGHING_CYCLE_UNCONFIRMED'||e.code==='HEALTH_CYCLE_UNCONFIRMED'||e.code==='INCIDENT_CYCLE_UNCONFIRMED')) setStatusMsg('err:'+e.message);
       r(); // → badge Cache affiché
     });
 
@@ -8023,7 +8177,7 @@ function _historyEntryKey(entry) {
 
 function _liveIncidentsFromRows(rows) {
   return (rows||[]).filter(function(row){return row&&row[0];}).map(function(row){
-    return {date:row[0],id:row[1]||'',type:row[2]||'',grav:row[3]||'1',desc:row[4]||'',act:row[5]||'',clos:row[6]||''};
+    return {date:row[0],id:row[1]||'',type:row[2]||'',grav:row[3]||'1',desc:row[4]||'',act:row[5]||'',clos:row[6]||'',cycle:row[7]||''};
   });
 }
 
@@ -8283,17 +8437,19 @@ function _tapeEstimateValidationError(form) {
 
 function _typedWeighingGain(record, records) {
   if (!record || ['RÉELLE','ESTIMÉE'].indexOf(record.type)===-1) return null;
+  if (!record.cycle) return null;
+  try {BoanCycleSales.parseIdentity(record.cycle);} catch (error) {return null;}
   var date=normalizeCycleDate(record.date);
   var currentWeight=Number(record.weight);
-  if (!date||!isFinite(currentWeight)||currentWeight<=0) return null;
+  if (!date||record.cycleStart!==record.cycle.slice(0,10)||date<record.cycleStart||!isFinite(currentWeight)||currentWeight<=0) return null;
   var currentKey=date+'T'+(record.time||'00:00')+'|'+(record.cycleStart||'');
   var previous=null;
   var previousKey='';
   (records||[]).forEach(function(candidate){
-    if (candidate===record||candidate.id!==record.id||candidate.type!==record.type||candidate.cycleStart!==record.cycleStart) return;
+    if (candidate===record||candidate.id!==record.id||candidate.type!==record.type||candidate.cycle!==record.cycle) return;
     var candidateDate=normalizeCycleDate(candidate.date);
     var candidateWeight=Number(candidate.weight);
-    if (!candidateDate||!isFinite(candidateWeight)||candidateWeight<=0) return;
+    if (!candidateDate||candidate.cycleStart!==record.cycleStart||candidateDate<candidate.cycleStart||!isFinite(candidateWeight)||candidateWeight<=0) return;
     var candidateKey=candidateDate+'T'+(candidate.time||'00:00')+'|'+(candidate.cycleStart||'');
     if (candidateKey<currentKey&&candidateKey>previousKey) {
       previous=candidate;
@@ -8402,8 +8558,8 @@ function loadTypedWeighingHistory(id) {
   r();
   var sids=[SID.gerant,SID.fondateur].filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
   return Promise.all([
-    _readSharedRows('Pesees!A4:I200',sids),
-    _readSharedRows('Pesees_Suivi!A4:I500',sids)
+    _readSharedRows('Pesees!A4:J200',sids),
+    _readSharedRows('Pesees_Suivi!A4:J500',sids)
   ]).then(function(results){
     if (requestId!==WEIGHING_UI.history.requestId) return [];
     var legacyRows=results[0]&&results[0].rows||[];
@@ -8416,7 +8572,13 @@ function loadTypedWeighingHistory(id) {
     });
     typedRows.forEach(function(row){
       if (!row||row[2]!==id||!row[0]||['RÉELLE','ESTIMÉE'].indexOf(row[3])===-1||!(Number(row[4])>0)) return;
-      records.push({date:row[0],time:row[1]||'',id:id,type:row[3],weight:Number(row[4]),tp:row[5]||'',length:row[6]||'',observation:row[7]||'',cycleStart:normalizeCycleDate(row[8])||'',source:'typed'});
+      records.push({date:row[0],time:row[1]||'',id:id,type:row[3],weight:Number(row[4]),tp:row[5]||'',length:row[6]||'',observation:row[7]||'',cycleStart:normalizeCycleDate(row[8])||'',cycle:row[9]||'',source:'typed'});
+      try {
+        var historyCycle=BoanCycleSales.parseIdentity(row[9]);
+        if (normalizeCycleDate(row[8])!==historyCycle.slice(0,10)||BoanCycleSales.day(row[0])<historyCycle.slice(0,10)) throw new Error('Cycle incohérent');
+      } catch (error) {
+        WEIGHING_UI.history.error='Certaines pesées historiques ont un cycle non confirmé ; leurs gains ne sont pas calculés.';
+      }
     });
     records.sort(function(a,b){
       var da=normalizeCycleDate(a.date)||'', db=normalizeCycleDate(b.date)||'';
@@ -8620,6 +8782,11 @@ function _incidentKpiResult(incident, kpi) {
 }
 
 function _saleValidationError(form) {
+  if (LIVE._cycleIdentityError) return LIVE._cycleIdentityError;
+  if (LIVE._deathCacheError) return LIVE._deathCacheError;
+  if (LIVE._healthCycleError) return LIVE._healthCycleError;
+  if (LIVE._incidentCycleError) return LIVE._incidentCycleError;
+  if (LIVE._salesError) return 'Ventes du cycle non confirmées : vérifie l’historique avant une nouvelle vente';
   var date=normalizeCycleDate(form.date);
   if (!date) return 'Saisir une date de vente valide';
   if (date>todayISO()) return 'La date de vente ne peut pas être dans le futur';
@@ -9071,16 +9238,27 @@ function _submitActual(type) {
         var _b = (CYCLE.betes||[]).filter(function(b){ return b.id===f.id; })[0];
         return _b ? (_b.race||'') : '';
       })();
-      var _vRow = [td, f.id, _vRace, _vPoids, _vPxKg, _vTotal, f.acheteur, f.tel||'', f.mode||'CASH', f.ctx||'DIRECT', f.notes||''];
-      p = (SID.fondateur?writeAll([SID.fondateur], 'Ventes_Betes!A:K', _vRow)
+      var _vCycle='';
+      try { _vCycle=BoanCycleSales.identity(CYCLE.dateDebut,CYCLE.numCycle||1); }
+      catch (error) { saleError=error.message||'Cycle invalide'; }
+      var _vRow = [td, f.id, _vRace, _vPoids, _vPxKg, _vTotal, f.acheteur, f.tel||'', f.mode||'CASH', f.ctx||'DIRECT', f.notes||'', _vCycle];
+      p = (saleError?Promise.resolve({ok:false,err:saleError}):SID.fondateur?writeAll([SID.fondateur], 'Ventes_Betes!A:L', _vRow)
         :Promise.resolve({ok:false,err:'Classeur Fondateur non configuré; vente non envoyée'}))
         .then(function(res){
           if(res.ok){
+            var currentCycle='';
+            try {currentCycle=BoanCycleSales.identity(CYCLE.dateDebut,CYCLE.numCycle||1);}
+            catch (error) {console.warn('[vente] cycle actuel impossible à confirmer',error);}
+            if(currentCycle!==_vCycle) {
+              _queueVenteCnaasTask({id:f.id,dateVente:td,race:_vRace,acheteur:f.acheteur,total:_vTotal,
+                cycleDebut:_vCycle.slice(0,10)});
+              return {ok:true,stale:true,err:'Vente confirmée dans le cycle précédent ; notification CNAAS à vérifier'};
+            }
             if (LIVE.ventes.some(function(sale){return normalizeCycleDate(sale.date)===normalizeCycleDate(td)&&sale.id===f.id;})) return {ok:true};
             // Mise à jour optimiste en mémoire
             LIVE.ventes.push({date:td, id:f.id, race:_vRace, poids:_vPoids, prixKg:_vPxKg, total:_vTotal, acheteur:f.acheteur, tel:f.tel||'', mode:f.mode||'CASH', ctx:f.ctx||'DIRECT', notes:f.notes||''});
             if(LIVE.sold.indexOf(f.id)===-1) LIVE.sold.push(f.id);
-            lsSet('sold', LIVE.sold); lsSet('sold_debut', CYCLE.dateDebut); // persistance immédiate
+            _storeSoldCache(LIVE.sold);
             MOCK.betes = Math.max(0, MOCK.betes-1);
             MOCK.treso += _vTotal;
             _queueVenteCnaasTask({id:f.id, dateVente:td, race:_vRace, acheteur:f.acheteur, total:_vTotal});
@@ -9129,6 +9307,11 @@ function _submitActual(type) {
   return p.then(function(res){
     S.sending=false; S._sendCount=0; S._sendSheet='';
     if (res&&res.ok) {
+      if (res.stale) {
+        S.msg='ok:'+res.err;
+        r();
+        return res;
+      }
       S.msg=res.pending
         ? 'sync:\u2705 Saisie conserv\u00e9e; synchronisation Sheets en attente'+(res.err?' ('+res.err+')':'')
         : 'ok:\u2705 Envoy\u00e9 dans Sheets'+(res.err?' — '+res.err:'');
@@ -9602,12 +9785,57 @@ var SPARK = {
   betes:[4, 4, 4, 4, 4, 4, 4]
 };
 
+function _herdCacheWarning(label) {
+  return label+' en cache non attribuées au cycle actuel : actualise avant de continuer.';
+}
+function _readHerdCache(kind,label) {
+  var cached=lsGet(kind+'_scoped'),legacy=lsGet(kind);
+  var warning=_herdCacheWarning(label);
+  if (cached===null) return {ids:[],error:CYCLE.dateDebut||Array.isArray(legacy)&&legacy.length?warning:''};
+  if (typeof cached!=='object'||cached.confirmed!==true||!Array.isArray(cached.ids)
+    ||cached.ids.some(function(id){return typeof id!=='string'||!id;})
+    ||!Array.isArray(legacy)||JSON.stringify(legacy)!==JSON.stringify(cached.ids)) return {ids:[],error:warning};
+  try {
+    if (cached.cycle!==BoanCycleSales.identity(CYCLE.dateDebut,CYCLE.numCycle||1)) return {ids:[],error:warning};
+  } catch (error) {
+    return {ids:[],error:warning};
+  }
+  return {ids:cached.ids,error:''};
+}
+
+function _storeHerdCache(kind,ids,confirmed) {
+  var legacySaved=lsSet(kind,ids);
+  lsSet(kind+'_debut',CYCLE.dateDebut);
+  try {
+    var cycle=BoanCycleSales.identity(CYCLE.dateDebut,CYCLE.numCycle||1);
+    if (legacySaved&&lsSet(kind+'_scoped',{cycle:cycle,ids:ids.slice(),confirmed:confirmed!==false})) return;
+    console.warn('[troupeau] sauvegarde du cache non confirmée',kind);
+  } catch (error) {
+    console.warn('[troupeau] cache du cycle non enregistré',error);
+  }
+  try { localStorage.removeItem('boanr_'+kind+'_scoped'); }
+  catch (error) { console.error('[troupeau] cache périmé impossible à supprimer',error); }
+}
+function _readSoldCache() { return _readHerdCache('sold','Ventes'); }
+function _storeSoldCache(ids,confirmed) { _storeHerdCache('sold',ids,confirmed); }
+function _readDeathCache() { return _readHerdCache('deceased','Mortalités'); }
+function _storeDeathCache(ids,confirmed) { _storeHerdCache('deceased',ids,confirmed); }
+
+var _cachedSold=_readSoldCache();
+var _cachedDeaths=_readDeathCache();
 // Store des données live pour courbes de croissance + seuil de rentabilité
 var LIVE = {
   pesees:    [],
   beteIds:   [],
-  deceased:  (function(){ var _d=lsGet('deceased')||[]; if(!_d.length) return _d; var _dd=lsGet('deceased_debut'); if(_dd && CYCLE.dateDebut && _dd!==CYCLE.dateDebut) return []; return _d; })(),  // IDs des bêtes décédées ce cycle (invalidé si cycle changé)
-  sold:      (function(){ var _s=lsGet('sold')||[]; if(!_s.length) return _s; var _sd=lsGet('sold_debut'); if(_sd&&CYCLE.dateDebut&&_sd!==CYCLE.dateDebut) return []; return _s; })(),  // IDs vendues (persisté)
+  deceased:  _cachedDeaths.ids,
+  _deathCacheError: _cachedDeaths.error,
+  _healthCycleError: lsGet('health_cycle_error') || '',
+  _incidentCycleError: lsGet('incident_cycle_error') || '',
+  _cycleIdentityError: lsGet('cycle_identity_error') || '',
+  _weighingError: lsGet('weighing_cycle_error') || '',
+  sold:      _cachedSold.ids,
+  _salesAmbiguous: !!_cachedSold.error,
+  _salesError: _cachedSold.error,
   ventes:    [],   // [{date, id, race, poids, prixKg, total, acheteur, tel, mode, ctx, notes}]
   venteCnaas: [],  // [{dateVente,id,race,acheteur,total,status,cnaasCalledAt,cnaasAgent,cycleDebut,rowIndex}]
   contactsRefs: lsGet('contacts_refs') || [], // [{contactId,type,referenceCode,name,...}]
@@ -9656,22 +9884,111 @@ function _peseeReference(id, date, rows) {
   return reference;
 }
 
+function _scopeLegacyWeighings(rows) {
+  rows=(rows||[]).filter(function(row){return row&&row.some(function(value){return value!==''&&value!==null&&value!==undefined;});});
+  if (!rows.length) return [];
+  var current=BoanCycleSales.identity(CYCLE.dateDebut,CYCLE.numCycle||1),start=current.slice(0,10);
+  return rows.filter(function(row){
+    var day=BoanCycleSales.day(row[0]),recorded=String(row[9]||'');
+    function uncertain() {
+      var error=new Error('Pesée enregistrée sans cycle confirmé. Vérification par la direction nécessaire.');
+      error.code='TYPED_WEIGHING_CYCLE_UNCONFIRMED';
+      throw error;
+    }
+    if (!day) uncertain();
+    if (recorded) {
+      try {BoanCycleSales.parseIdentity(recorded);} catch (error) {uncertain();}
+      if (day<recorded.slice(0,10)) uncertain();
+      return recorded===current;
+    }
+    if (day>=start) uncertain();
+    return false;
+  });
+}
+
+function _scopeHealthRows(rows) {
+  rows=(rows||[]).filter(function(row){return row&&row.some(function(value){return value!==''&&value!==null&&value!==undefined;});});
+  if (!rows.length) return [];
+  try {return BoanCycleSales.scopeHealth(rows,CYCLE.dateDebut,CYCLE.numCycle||1);}
+  catch (error) {
+    var uncertain=new Error('Santé du cycle non confirmée : '+(error&&error.message||'vérification par la direction nécessaire.'));
+    uncertain.code='HEALTH_CYCLE_UNCONFIRMED';
+    throw uncertain;
+  }
+}
+function _setHealthCycleError(message) {
+  LIVE._healthCycleError=message;
+  if (!lsSet('health_cycle_error',message)) console.error('[santé] alerte locale non enregistrée');
+}
+function _scopeIncidentRows(rows) {
+  rows=(rows||[]).filter(function(row){return row&&row.some(function(value){return value!==''&&value!==null&&value!==undefined;});});
+  if (!rows.length) return [];
+  try {return BoanCycleSales.scopeIncidents(rows,CYCLE.dateDebut,CYCLE.numCycle||1);}
+  catch (error) {
+    var uncertain=new Error('Incidents du cycle non confirmés : '+(error&&error.message||'vérification par la direction nécessaire.'));
+    uncertain.code='INCIDENT_CYCLE_UNCONFIRMED';
+    throw uncertain;
+  }
+}
+function _setIncidentCycleError(message) {
+  LIVE._incidentCycleError=message;
+  if (!lsSet('incident_cycle_error',message)) console.error('[incidents] alerte locale non enregistrée');
+}
+
+function _scopeTypedWeighings(rows) {
+  rows=(rows||[]).filter(function(row){return row&&['RÉELLE','ESTIMÉE'].indexOf(row[3])>=0;});
+  if (!rows.length) return [];
+  var current=BoanCycleSales.identity(CYCLE.dateDebut,CYCLE.numCycle||1),start=current.slice(0,10);
+  return rows.filter(function(row){
+    var day=BoanCycleSales.day(row[0]),recordedStart=BoanCycleSales.day(row[8]);
+    var recorded=String(row[9]||'');
+    function uncertain() {
+      var error=new Error('Pesée enregistrée sans cycle confirmé. Vérification par la direction nécessaire.');
+      error.code='TYPED_WEIGHING_CYCLE_UNCONFIRMED';
+      throw error;
+    }
+    if (!day) uncertain();
+    if (recorded) {
+      try {BoanCycleSales.parseIdentity(recorded);} catch (error) {uncertain();}
+      if (!recordedStart||recordedStart!==recorded.slice(0,10)||day<recordedStart) uncertain();
+      return recorded===current;
+    }
+    if (recordedStart&&recordedStart!==start) return false;
+    if (day>=start) uncertain();
+    return false;
+  });
+}
+
+function _setWeighingError(message) {
+  LIVE._weighingError=message;
+  if (!lsSet('weighing_cycle_error',message)) console.error('[pesées] alerte locale non enregistrée');
+}
+
 function _mergeGmqPesees(legacyRows, typedRows) {
   var selected={};
   var cycleStart=normalizeCycleDate(CYCLE.dateDebut);
   if (!Array.isArray(legacyRows)) {
     legacyRows=(LIVE.pesees||[]).filter(function(p){return p&&p.method!=='RÉELLE'&&p.method!=='ESTIMÉE';})
-      .map(function(p){return [p.date,p.id,p.race,p.poids];});
+      .map(function(p){return [p.date,p.id,p.race,p.poids,'','','','','',p.cycle||''];});
+  } else {
+    legacyRows=legacyRows.slice();
   }
   if (!Array.isArray(typedRows)) {
     typedRows=(LIVE.pesees||[]).filter(function(p){return p&&['RÉELLE','ESTIMÉE'].indexOf(p.method)>=0;})
-      .map(function(p){return [p.date,p.time||'',p.id,p.method,p.poids,p.tp||'',p.length||'',p.observation||'',p.cycleStart||cycleStart||''];});
+      .map(function(p){return [p.date,p.time||'',p.id,p.method,p.poids,p.tp||'',p.length||'',p.observation||'',p.cycleStart||cycleStart||'',p.cycle||''];});
+  } else {
+    typedRows=typedRows.slice();
   }
   if (typeof _offlineWrites==='function') {
     var pendingWrites=_offlineWrites();
     if (!pendingWrites) throw new Error(OFFLINE_WRITES_ERROR);
     pendingWrites.forEach(function(item){
-      if (item&&item.range&&item.range.split('!')[0]==='Pesees_Suivi'&&Array.isArray(item.vals)) typedRows.push(item.vals);
+      if (!item||!item.range||['Pesees','Pesees_Suivi'].indexOf(item.range.split('!')[0])<0||!Array.isArray(item.vals)) return;
+      if ([SID.fondateur,SID.gerant].indexOf(item.sid)<0) return;
+      if (_pendingWriteMatchesCycle(item)) {
+        var target=item.range.split('!')[0]==='Pesees'?legacyRows:typedRows;
+        target.push(item.vals.concat([item.cycle]));
+      }
     });
   }
   function add(record) {
@@ -9685,16 +10002,16 @@ function _mergeGmqPesees(legacyRows, typedRows) {
     var current=selected[key];
     if (current&&(current.priority>priority||(current.priority===priority&&String(current.record.time||'')>=String(record.time||'')))) return;
     selected[key]={priority:priority,record:{date:record.date,id:record.id,race:record.race||'',poids:weight,time:record.time||'',method:method,
-      tp:record.tp||'',length:record.length||'',cycleStart:record.cycleStart||'',source:record.source||''}};
+      tp:record.tp||'',length:record.length||'',cycleStart:record.cycleStart||'',cycle:record.cycle||'',source:record.source||''}};
   }
-  (legacyRows||[]).forEach(function(row){
+  _scopeLegacyWeighings(legacyRows).forEach(function(row){
     if (!row) return;
-    add({date:row[0],id:String(row[1]||'').trim(),race:row[2]||'',poids:row[3],method:'INCONNUE',source:'Pesees'});
+    add({date:row[0],id:String(row[1]||'').trim(),race:row[2]||'',poids:row[3],method:'INCONNUE',cycle:row[9],source:'Pesees'});
   });
-  (typedRows||[]).forEach(function(row){
+  _scopeTypedWeighings(typedRows).forEach(function(row){
     if (!row||['RÉELLE','ESTIMÉE'].indexOf(row[3])<0) return;
     add({date:row[0],time:row[1]||'',id:String(row[2]||'').trim(),poids:row[4],method:row[3],
-      tp:row[5]||'',length:row[6]||'',cycleStart:normalizeCycleDate(row[8])||'',source:'Pesees_Suivi'});
+      tp:row[5]||'',length:row[6]||'',cycleStart:normalizeCycleDate(row[8])||'',cycle:row[9],source:'Pesees_Suivi'});
   });
   return Object.keys(selected).map(function(key){return selected[key].record;}).sort(function(a,b){
     var da=normalizeCycleDate(a.date)||'',db=normalizeCycleDate(b.date)||'';
@@ -9782,22 +10099,23 @@ function loadPesees() {
   });
   if (!sids.length) return;
   return Promise.all([
-    _readSharedRows('Pesees!A4:I200',sids),
-    _readSharedRows('Pesees_Suivi!A4:I500',sids)
+    _readSharedRows('Pesees!A4:J200',sids),
+    _readSharedRows('Pesees_Suivi!A4:J500',sids)
   ]).then(function(results) {
     var legacyResult=results[0],typedResult=results[1];
     var writes=typeof _offlineWrites==='function'?_offlineWrites():[];
     if (!writes) throw new Error(OFFLINE_WRITES_ERROR);
-    var pendingTyped=writes.some(function(item){return item&&item.range&&item.range.split('!')[0]==='Pesees_Suivi'&&Array.isArray(item.vals);});
+    var pendingTyped=writes.some(function(item){return item&&item.range&&['Pesees','Pesees_Suivi'].indexOf(item.range.split('!')[0])>=0&&Array.isArray(item.vals);});
     if (LIVE._parcoursData && (!legacyResult.confirmed || !typedResult.confirmed || pendingTyped)) LIVE._parcoursData=null;
-    if (!legacyResult.rows&&!typedResult.rows&&!pendingTyped) return;
+    if (!legacyResult.rows&&!typedResult.rows&&!pendingTyped) throw new Error('Pesées indisponibles : vérifiez la connexion et les classeurs.');
     if (!legacyResult.confirmed || !typedResult.confirmed) LIVE.source='partial';
     var raw=_mergeGmqPesees(legacyResult.rows,typedResult.rows);
     _applyGmqToPesees(raw);
     LIVE.pesees=raw;
     if (LIVE._parcoursData) {
       LIVE._parcoursData.pesees=raw.slice();
-      LIVE._parcoursData.schedulePesees=_parcoursWeighingRows(legacyResult.rows,typedResult.rows);
+      LIVE._parcoursData.schedulePesees=_parcoursWeighingRows(_scopeLegacyWeighings(legacyResult.rows),_scopeTypedWeighings(typedResult.rows));
+      LIVE._parcoursData.previousPesees=_parcoursWeighingRows(legacyResult.rows,typedResult.rows);
     }
     _refreshGmqFromPesees(raw);
 
@@ -9817,6 +10135,10 @@ function loadPesees() {
     r();
   }).catch(function(error) {
     console.error('[pesees] chargement impossible',error);
+    if (error && (error.code==='TYPED_WEIGHING_CYCLE_UNCONFIRMED'
+      || (error.code==='PENDING_WRITE_CYCLE_UNCONFIRMED' && /pesée/i.test(error.message)))) _setWeighingError(error.message);
+    LIVE._parcoursData=null;
+    LIVE._parcoursChecked=true;
     LIVE.source='cache';
     setStatusMsg('err:'+(error&&error.message||'Chargement des pesées impossible'));
     return {ok:false,error:error&&error.message||'Chargement des pesées impossible'};
@@ -10228,11 +10550,8 @@ function pageClotureCycle() {
   var d = S._clotureData || {};
 
   // Contexte cycle sortant pour affichage
-  var _nbB = MOCK.betes || CYCLE.nbBetes || 0;
-  var _gmq = MOCK.gmq || 0;
-  var _treso = MOCK.treso || 0;
-  var _capital = CYCLE.capital || 0;
-  var _benefEst = Math.round(_treso - _capital);
+  var _nbB = _feedActiveHeads();
+  var _gmq = _dashboardGmqStatus().available ? MOCK.gmq.toFixed(2) : '—';
   var _dureeJ = (function(){
     if (!CYCLE.dateDebut) return 0;
     var d1 = parseISO(CYCLE.dateDebut);
@@ -10264,18 +10583,14 @@ function pageClotureCycle() {
     +'<div class="modal-body">'
     +'<div style="background:#0f1f0f;border-radius:10px;padding:12px;margin-bottom:16px;border:1px solid #2a4a2a">'
     +'<div style="font-size:11px;color:#88aa88;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px">Récapitulatif automatique</div>'
-    +'<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">'
+    +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
     +'<div style="text-align:center">'
     +'<div style="font-size:20px;font-weight:700;color:#4caf50">'+_nbB+'</div>'
     +'<div style="font-size:10px;color:#88aa88">bêtes</div>'
     +'</div>'
     +'<div style="text-align:center">'
-    +'<div style="font-size:20px;font-weight:700;color:#C8A06A">'+_gmq.toFixed(2)+'</div>'
+    +'<div style="font-size:20px;font-weight:700;color:#C8A06A">'+_gmq+'</div>'
     +'<div style="font-size:10px;color:#88aa88">kg/j GMQ</div>'
-    +'</div>'
-    +'<div style="text-align:center">'
-    +'<div style="font-size:20px;font-weight:700;color:'+(_benefEst>=0?'#4caf50':'#f44336')+'">'+(_benefEst>=0?'+':'')+Math.round(_benefEst/1000)+'k</div>'
-    +'<div style="font-size:10px;color:#88aa88">bénéf. estim.</div>'
     +'</div>'
     +'</div>'
     +'<div style="font-size:10px;color:#556855;margin-top:8px;text-align:center">Cycle '+_dureeJ+' jours — Foirail : '+(CYCLE.foirail||'N/A')+'</div>'
@@ -10381,10 +10696,22 @@ function _syncPendingCycleSetup() {
   var setupStage=pendingState&&pendingState.stage||'config';
   var cycleTransitionId=pendingState&&pendingState.transitionId||_parcoursCreateId();
   var transitionExtra={cycleTransitionId:cycleTransitionId};
+  var transitionArchives;
+  if (setupStage==='archive') {
+    var pendingTransition=lsGet('_cycleTransitionPending');
+    transitionArchives=pendingState&&Array.isArray(pendingState.archives)&&pendingState.archives.length
+      ?pendingState.archives
+      :pendingTransition&&pendingTransition.transitionId===cycleTransitionId&&Array.isArray(pendingTransition.archives)
+        ?pendingTransition.archives:[];
+    if (!transitionArchives.length || transitionArchives.some(function(snapshot){return !snapshot||!snapshot.dateDebut;})) {
+      return Promise.reject(new Error('Archive du cycle manquante ou invalide : vérification nécessaire avant reprise'));
+    }
+  }
   if(pendingCycle) CYCLE=Object.assign(CYCLE,pendingCycle);
-  lsSet('_cycleConfigPending',{cycle:CYCLE,stage:setupStage,transitionId:cycleTransitionId});
+  var savedState={cycle:CYCLE,stage:setupStage,transitionId:cycleTransitionId};
+  if (setupStage==='archive') savedState.archives=transitionArchives;
+  lsSet('_cycleConfigPending',savedState);
   if(setupStage==='archive') {
-    var transitionArchives=pendingState&&Array.isArray(pendingState.archives)?pendingState.archives:[];
     return sheetsProxy('beginCycleTransition',SID.fondateur,'Config_Cycle!A1:S1',
       _cycleConfigRow(CYCLE),transitionExtra).then(function(beginResult){
       if(!beginResult||beginResult.ok!==true) throw new Error(beginResult&&beginResult.error||'Transition de cycle non confirmée');
@@ -10460,8 +10787,6 @@ function _syncPendingCycleSetup() {
           'Fiche_Quotidienne!A5:Z9999',
           'SOP_Check!A4:Z200',
           'Stock_Nourriture!A5:Z500',
-          'Pesees!A4:Z200',
-          'Sante_Mortalite!A5:Z200',
           'Hebdomadaire!A4:Z200'
         ];
         var clearTasks=[];
@@ -12018,7 +12343,8 @@ function _archiveCycle(snap, cycleTransitionId) {
     snap.numCycle || '',          // AB — Numéro de cycle
     fullSnapshot                  // AC — Configuration complète + snapshot de clôture
   ];
-  return sheetsProxy('ensureHistoryGrid', SID.fondateur, 'Historique_Cycles!A1:AC2').then(function(gridResult){
+  var transitionExtra=cycleTransitionId?{cycleTransitionId:cycleTransitionId}:undefined;
+  return sheetsProxy('ensureHistoryGrid', SID.fondateur, 'Historique_Cycles!A1:AC2', undefined, transitionExtra).then(function(gridResult){
     if (!gridResult || gridResult.ok === false) {
       return {ok:false, err:gridResult && (gridResult.error || gridResult.err) || 'Préparation de la grille Historique_Cycles impossible'};
     }
@@ -12027,7 +12353,6 @@ function _archiveCycle(snap, cycleTransitionId) {
         return {ok:false, err:existing && existing.error || 'Lecture de l’archive cycle impossible'};
       }
       var archiveRows = existing.values || [];
-      var transitionExtra=cycleTransitionId?{cycleTransitionId:cycleTransitionId}:undefined;
       var headerWrite = archiveRows[0] && archiveRows[0][0]
         ? Promise.resolve({ok:true})
         : sheetsProxyWriteMatrix(SID.fondateur, 'Historique_Cycles!AC1', [['Snapshot cycle JSON']],transitionExtra);
@@ -12135,6 +12460,11 @@ function saveCycle(archiveConfirmed){
     r();
     return;
   }
+  if (_LIVE_LOADING) {
+    S.msg='sync:Actualisation en cours — attends sa fin avant de changer de cycle.';
+    r();
+    return;
+  }
   if (!_offlineWrites()) {
     S.msg='err:'+OFFLINE_WRITES_ERROR;
     r();
@@ -12142,6 +12472,14 @@ function saveCycle(archiveConfirmed){
   }
   if (S._cycleSaveInProgress && archiveConfirmed !== true) {
     S.msg='sync:Enregistrement du cycle en cours…';
+    r();
+    return;
+  }
+  var herdError=LIVE._cycleIdentityError || LIVE._deathCacheError || LIVE._healthCycleError || LIVE._incidentCycleError || LIVE._salesError || LIVE._weighingError
+    || ((LIVE._readWarnings||[]).indexOf('Sante_Mortalite!A5:L200')>=0 ? 'Santé non confirmée : actualise avant de clôturer.' : '')
+    || (LIVE._salesAmbiguous ? 'Ventes non confirmées : actualise avant de clôturer.' : '');
+  if (archiveConfirmed !== true && CYCLE.initialized && herdError) {
+    S.msg='err:'+herdError;
     r();
     return;
   }
@@ -12368,8 +12706,9 @@ function saveCycle(archiveConfirmed){
   LIVE.deceased  = [];
   LIVE.sold      = [];
   LIVE.ventes    = [];
-  lsSet('deceased', []); lsSet('deceased_debut', CYCLE.dateDebut);
-  lsSet('sold', []); lsSet('sold_debut', CYCLE.dateDebut); // [fix] sold manquait — persistait entre cycles
+  _storeDeathCache([],false);
+  LIVE._deathCacheError=_herdCacheWarning('Mortalités');
+  _storeSoldCache([],false);
   LIVE.incidents = [];
   LIVE.loaded    = false;
   LIVE.source    = 'loading';
@@ -12589,8 +12928,9 @@ function _parcoursEnsureConfirmedDeathRow(sid,row) {
       &&_normCell(item.vals[6])==='oui';
   });
   if (pending) return Promise.resolve({ok:true,pending:true});
-  return readSheet(sid,'Sante_Mortalite!A5:K200',{force:true}).then(function(rows){
+  return readSheet(sid,'Sante_Mortalite!A5:L200',{force:true}).then(function(rows){
     if (!Array.isArray(rows)) throw new Error('Lecture des décès impossible; aucune décision enregistrée');
+    rows=_scopeHealthRows(rows);
     var exists=rows.some(function(item){
       return _frDateLoose(item[0])===_frDateLoose(row[0]) && _normCell(item[1])===_normCell(row[1])
         && _normCell(item[6])==='oui';
@@ -12603,14 +12943,14 @@ function _parcoursEnsureConfirmedDeathRow(sid,row) {
   });
 }
 function _parcoursCloseDeathIncidentOnSid(sid,incident,action) {
-  return readSheet(sid,'Incidents!A5:G500',{force:true}).then(function(rows){
+  return readSheet(sid,'Incidents!A5:H500',{force:true}).then(function(rows){
     if (!Array.isArray(rows)) throw new Error('Lecture de l’incident impossible');
     var rowIndex=-1,closed=false;
     for (var index=0;index<rows.length;index++) {
       var row=rows[index]||[];
       var exact=_frDateLoose(row[0])===_frDateLoose(incident.date)&&_normCell(row[1])===_normCell(incident.id)
         &&_normCell(row[2])===_normCell(incident.type)&&_normCell(row[3])===_normCell(incident.grav)
-        &&_normCell(row[4])===_normCell(incident.desc);
+        &&_normCell(row[4])===_normCell(incident.desc)&&String(row[7]||'')===String(incident.cycle||'');
       if (!exact) continue;
       if (_normCell(row[6])==='oui') {
         if (_normCell(row[5])===_normCell(action)) return {ok:true,existing:true};
@@ -12690,7 +13030,7 @@ function _frDateLoose(v) {
 }
 
 function _closeIncidentOnSid(sid, inc, action) {
-  return readSheet(sid, 'Incidents!A5:G500', {force:true}).then(function(rows) {
+  return readSheet(sid, 'Incidents!A5:H500', {force:true}).then(function(rows) {
     if (!Array.isArray(rows)) throw new Error('Lecture des incidents impossible');
     var matches = [];
     rows.forEach(function(row, index) {
@@ -12699,7 +13039,8 @@ function _closeIncidentOnSid(sid, inc, action) {
         && _normCell(row[1]) === _normCell(inc.id)
         && _normCell(row[2]) === _normCell(inc.type)
         && _normCell(row[3] || '1') === _normCell(inc.grav || '1')
-        && _normCell(row[4]) === _normCell(inc.desc)) matches.push({row:row,index:index});
+        && _normCell(row[4]) === _normCell(inc.desc)
+        && String(row[7]||'') === String(inc.cycle||'')) matches.push({row:row,index:index});
     });
     if (!matches.length) throw new Error('Incident introuvable dans ce classeur');
     if (matches.length !== 1) throw new Error('Plusieurs incidents identiques : vérification nécessaire');
@@ -13159,7 +13500,12 @@ function pageApp(){
   }
 
   var content='';
-  if(S.tab==='dashboard')content=_renderTabSafely('dashboard',viewDash);
+  if((LIVE._cycleIdentityError||LIVE._salesAmbiguous||LIVE._deathCacheError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._weighingError)&&['dashboard','saisie','livrables','marche','rapports'].indexOf(S.tab)>=0) {
+    content='<div class="cnt"><div class="al al-o" role="alert">'+_escHtml(LIVE._cycleIdentityError||LIVE._deathCacheError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._salesError||LIVE._weighingError)
+      +' Vérifiez les données avant de reprendre les calculs.</div>'
+      +'<button type="button" class="btn-sec" onclick="loadLiveData()">Réessayer</button></div>';
+  }
+  else if(S.tab==='dashboard')content=_renderTabSafely('dashboard',viewDash);
   else if(S.tab==='saisie')content=_renderTabSafely('saisie',viewSaisie);
   else if(S.tab==='livrables')content=_renderTabSafely('livrables',viewLiv);
   else if(S.tab==='rapports')content=_renderTabSafely('rapports',renderRapports);
@@ -13171,7 +13517,8 @@ function pageApp(){
   var sbHtml='';
   if(SB.open){
     sbHtml='<div class="sb-overlay" onclick="closeSB()"></div>'
-      +'<div class="sb'+(SB.closing?' closing':'')+'">'+buildSidebar()+'</div>';
+      +'<div class="sb'+(SB.closing?' closing':'')+'">'
+      +(LIVE._cycleIdentityError||LIVE._salesAmbiguous||LIVE._deathCacheError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._weighingError?'<div class="al al-o" role="alert">'+_escHtml(LIVE._cycleIdentityError||LIVE._deathCacheError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._salesError||LIVE._weighingError)+'</div>':buildSidebar())+'</div>';
   }
 
   // ── Helpers alertes ──
@@ -13870,7 +14217,7 @@ function buildSidebar(){
     +'<div class="sb-foot">'
     +'<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">'
     +'<span style="font-size:12px;color:#88aa88">'+(ONLINE?'\uD83D\uDFE2 Connect\u00e9':'\uD83D\uDD34 Hors ligne')+'</span>'
-    +'<span onclick="toggleLight()" style="cursor:pointer;font-size:12px;color:#88aa88;padding:4px 8px;border:1px solid #2a4a2a;border-radius:8px">'+(LIGHT_MODE?'\uD83C\uDF19 Sombre':'\u2600\uFE0F Clair')+'</span>'
+    +_themeToggleButton()
     +'</div>'
     +'<button class="sb-refresh" onclick="refreshActorData(true)" '
     +'style="background:#1a2e3a;color:#5ab4ff;border:1px solid #2a4a5a;'
@@ -14155,28 +14502,36 @@ function _treasuryError(message) {
 }
 function _treasuryParseAssignments(rows,events) {
   if(!Array.isArray(rows)||!Array.isArray(events)) throw new Error('Rattachements de trésorerie indisponibles');
-  var active=Object.create(null),seen=Object.create(null),headers=['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le'];
+  var active=Object.create(null),excluded=Object.create(null),seen=Object.create(null),headers=['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le'];
   if(!rows.length||JSON.stringify(rows[0])!==JSON.stringify(headers)) throw new Error('En-têtes des rattachements invalides');
   rows.slice(1).forEach(function(row){
     if(!row||!row.some(function(cell){return cell!==''&&cell!==null&&cell!==undefined;})) return;
     var requestId=String(row[0]||''),action=row[1],id=String(row[2]||''),start=String(row[3]||''),number=Number(row[4]),timestamp=String(row[5]||'');
     if(row.length!==6||!/^[a-zA-Z0-9_-]{16,80}$/.test(requestId)||seen[requestId]
-      ||!['assign','revoke'].includes(action)||!/^[a-zA-Z0-9_-]{16,80}$/.test(id)
-      ||!BoanTreasuryLedger.isDay(start)||!Number.isSafeInteger(number)||number<1
+      ||!['assign','revoke','exclude','unexclude'].includes(action)||!/^[a-zA-Z0-9_-]{16,80}$/.test(id)
+      ||!BoanTreasuryLedger.isDay(start)||!Number.isSafeInteger(number)||number<1||number>999999
       ||!/^\d{4}-\d{2}-\d{2}T/.test(timestamp)||!isFinite(Date.parse(timestamp))
-      ||!events.some(function(event){return event.kind==='opening'&&event.id===id;})) {
-      throw new Error('Rattachement d’ouverture invalide');
+      ||!events.some(function(event){return ['opening','expense'].indexOf(event.kind)>=0&&event.id===id
+        &&(['exclude','unexclude'].indexOf(action)<0||event.kind==='expense');})) {
+      throw new Error('Rattachement de trésorerie invalide');
     }
     seen[requestId]=true;
+    var exclusionKey=id+'|'+start+'#'+number;
     if(action==='assign') {
-      if(active[id]) throw new Error('Ouverture déjà rattachée');
+      if(active[id]||excluded[exclusionKey]) throw new Error('Écriture déjà rattachée ou exclue');
       active[id]={openingId:id,cycleStart:start,cycleNumber:number};
-    } else {
+    } else if(action==='revoke') {
       if(!active[id]||active[id].cycleStart!==start||active[id].cycleNumber!==number) throw new Error('Annulation de rattachement invalide');
       delete active[id];
+    } else if(action==='exclude') {
+      if(excluded[exclusionKey]||(active[id]&&active[id].cycleStart===start&&active[id].cycleNumber===number)) throw new Error('Exclusion contradictoire');
+      excluded[exclusionKey]={openingId:id,cycleStart:start,cycleNumber:number,excluded:true};
+    } else {
+      if(!excluded[exclusionKey]) throw new Error('Annulation d’exclusion invalide');
+      delete excluded[exclusionKey];
     }
   });
-  return Object.keys(active).map(function(id){return active[id];});
+  return Object.keys(active).map(function(id){return active[id];}).concat(Object.keys(excluded).map(function(key){return excluded[key];}));
 }
 function _loadTreasuryLedger(force) {
   var state=TREASURY_LEDGER_STATE;
@@ -14196,7 +14551,7 @@ function _loadTreasuryLedger(force) {
     return Promise.all([
       sheetsProxy('readTreasury',SID.fondateur,'Tresorerie!A1:K10000'),
       S.user==='fondateur'?sheetsProxy('readFounderSavings',SID.fondateur,'Epargne_Fondateur!A1:I10000'):Promise.resolve({ok:true,values:[]}),
-      _readCommercialHistory('Ventes_Betes!A4:K'),
+      _readCommercialHistory('Ventes_Betes!A4:L'),
       sheetsProxy('readTreasuryAssignments',SID.fondateur,'Tresorerie_Cycles!A1:F10000')
     ]);
   }).then(function(results){
@@ -14215,14 +14570,17 @@ function _loadTreasuryLedger(force) {
     state.loading=false;state.loaded=false;state.error=error&&error.message||'Lecture du journal financier impossible';r();
   });
 }
-function _treasurySetOpeningCycle(ids,action) {
-  var state=TREASURY_LEDGER_STATE,start=normalizeCycleDate(CYCLE.dateDebut),number=Number(CYCLE.numCycle||1);
+function _treasurySetOpeningCycle(ids,action,cycleStart,cycleNumber) {
+  var state=TREASURY_LEDGER_STATE,start=normalizeCycleDate(cycleStart===undefined?CYCLE.dateDebut:cycleStart),
+    number=Number(cycleNumber===undefined?(CYCLE.numCycle||1):cycleNumber);
   if(state.busy) return Promise.resolve({ok:false,error:'Enregistrement déjà en cours'});
   if(S.user!=='fondateur'||state.loading||!state.loaded||!Array.isArray(ids)||!ids.length
-    ||!BoanTreasuryLedger.isDay(start)||!Number.isSafeInteger(number)||number<1||['assign','revoke'].indexOf(action)<0) {
+    ||!BoanTreasuryLedger.isDay(start)||!Number.isSafeInteger(number)||number<1||['assign','revoke','exclude','unexclude'].indexOf(action)<0) {
     _treasuryError('Rattachement indisponible : vérifie la session, le cycle et le journal.');return Promise.resolve({ok:false});
   }
-  if(!window.confirm((action==='assign'?'Rattacher au cycle actuel':'Retirer du cycle actuel')+' '+ids.length+' ouverture(s) ?')) return Promise.resolve({ok:false,cancelled:true});
+  var labels={assign:'Rattacher au cycle',revoke:'Retirer le rattachement au cycle',
+    exclude:'Confirmer que ces écritures ne concernent pas le cycle',unexclude:'Annuler cette exclusion du cycle'};
+  if(!window.confirm(labels[action]+' '+number+' (début '+start+') : '+ids.length+' écriture(s) ?')) return Promise.resolve({ok:false,cancelled:true});
   var key=JSON.stringify([action,ids,start,number]),pending=state.assignmentPending;
   if(pending&&pending.key!==key) {
     _treasuryError('Un rattachement reste à vérifier. Réessaie la même opération ou actualise le journal.');return Promise.resolve({ok:false});
@@ -14240,8 +14598,12 @@ function _treasurySetOpeningCycle(ids,action) {
       return Promise.resolve(_loadTreasuryLedger(true)).then(function(){
         if(!state.loaded) return {ok:false,error:state.error||'Relecture du rattachement impossible'};
         var matches=ids.every(function(id){
-          var item=state.assignments.find(function(candidate){return candidate.openingId===id;});
-          return action==='assign'?!!item&&item.cycleStart===start&&item.cycleNumber===number:!item;
+          var item=state.assignments.find(function(candidate){return candidate.openingId===id&&!candidate.excluded;});
+          var excluded=state.assignments.some(function(candidate){return candidate.openingId===id&&candidate.excluded
+            &&candidate.cycleStart===start&&candidate.cycleNumber===number;});
+          if(action==='assign') return !!item&&item.cycleStart===start&&item.cycleNumber===number;
+          if(action==='revoke') return !item;
+          return action==='exclude'?excluded:!excluded;
         });
         if(!matches) {
           state.loaded=false;_treasuryError('Rattachement non confirmé à la relecture. Actualise le journal.');
@@ -14460,21 +14822,37 @@ function _treasuryCycleOpening(events,assignments,start,number) {
   var reversed={};
   events.forEach(function(event){if(event.kind==='opening_reversal') reversed[event.linkedId]=true;});
   return assignments.reduce(function(sum,item){
-    if(item.cycleStart!==start||item.cycleNumber!==Number(number)) return sum;
+    if(item.excluded||item.cycleStart!==start||item.cycleNumber!==Number(number)) return sum;
     var event=events.find(function(candidate){return candidate.kind==='opening'&&candidate.id===item.openingId;});
-    if(!event) throw new Error('Ouverture rattachée introuvable');
+    if(!event) {
+      if(events.some(function(candidate){return candidate.kind==='expense'&&candidate.id===item.openingId;})) return sum;
+      throw new Error('Ouverture rattachée introuvable');
+    }
     return sum+(reversed[event.id]?0:event.amount);
   },0);
 }
 function _treasuryCycleExpenses(events,start,end,assignments,number) {
   start=normalizeCycleDate(start);
   if(!BoanTreasuryLedger.isDay(start)||!BoanTreasuryLedger.isDay(end)||start>end) throw new Error('Dates du cycle indisponibles ou invalides');
+  if(!Array.isArray(assignments)) throw new Error('Rattachements de trésorerie indisponibles');
+  var cycleNumber=Number(number||1);
+  if(!Number.isSafeInteger(cycleNumber)||cycleNumber<1) throw new Error('Cycle de trésorerie invalide');
+  var current=start===normalizeCycleDate(CYCLE.dateDebut)&&cycleNumber===Number(CYCLE.numCycle||1);
   var expenses=0,reversed={};
   events.forEach(function(event){if(event.kind==='reversal') reversed[event.linkedId]=true;});
   events.forEach(function(event){
-    if(event.kind==='expense' && event.date>=start && event.date<=end && !reversed[event.id]) expenses+=event.amount;
+    if(event.kind!=='expense'||event.date<start||event.date>end||reversed[event.id]) return;
+    var linked=assignments.filter(function(item){return item.openingId===event.id;});
+    var assigned=linked.find(function(item){return !item.excluded;});
+    if(assigned) {
+      if(assigned.cycleStart===start&&assigned.cycleNumber===cycleNumber) expenses+=event.amount;
+      return;
+    }
+    if(linked.some(function(item){return item.excluded&&item.cycleStart===start&&item.cycleNumber===cycleNumber;})) return;
+    if(event.date===start||(!current&&event.date===end)) throw new Error('Dépense du '+event.date+' sans cycle confirmé : vérification par la direction dans le journal nécessaire.');
+    expenses+=event.amount;
   });
-  expenses+=_treasuryCycleOpening(events,assignments||[],start,number);
+  expenses+=_treasuryCycleOpening(events,assignments,start,number);
   if(!Number.isFinite(expenses)) throw new Error('Montant du cycle invalide');
   return expenses;
 }
@@ -14483,7 +14861,7 @@ function _treasuryCycleBalance(events,salesRows,start,end,assignments,number) {
   start=normalizeCycleDate(start);
   if(!Array.isArray(salesRows)) throw new Error('Lecture des ventes non confirmée');
   var sales=0;
-  salesRows.forEach(function(row){
+  BoanCycleSales.scope(salesRows,start,number||1,end).forEach(function(row){
     var day=normalizeCycleDate(row[0]);
     if(!BoanTreasuryLedger.isDay(day)) throw new Error('Date de vente invalide : vérifie le journal commercial');
     if(day<start||day>end) return;
@@ -14518,6 +14896,38 @@ function _treasuryPeriodSnapshot(start,end,number) {
 }
 function _treasuryCycleSnapshot() {
   return _treasuryPeriodSnapshot(CYCLE.dateDebut,todayISO(),CYCLE.numCycle||1);
+}
+function _treasuryHistoricalExpenseActions(start,end,number) {
+  var state=TREASURY_LEDGER_STATE;
+  start=normalizeCycleDate(start);end=normalizeCycleDate(end);number=Number(number);
+  if(S.user!=='fondateur') return '';
+  if(!state.loaded) return state.error?'<button class="treasury-action" onclick="_loadTreasuryLedger(true)">Réessayer le chargement du journal</button>':'';
+  if(!Array.isArray(state.assignments)||!BoanTreasuryLedger.isDay(start)||!BoanTreasuryLedger.isDay(end)||start>end
+    ||!Number.isSafeInteger(number)||number<1) return '';
+  var rows=state.events.filter(function(event){
+    return event.kind==='expense'&&(event.date===start||event.date===end)
+      &&!state.events.some(function(item){return item.kind==='reversal'&&item.linkedId===event.id;});
+  });
+  if(!rows.length) return '';
+  var html='<div class="treasury-card"><strong>Dépenses aux dates limites</strong>'
+    +'<div class="treasury-note">Rapproche chaque dépense uniquement avec un justificatif.</div>'
+    +(state.error?'<div role="alert">'+_escHtml(state.error)+'</div><button class="treasury-action" onclick="_loadTreasuryLedger(true)">Actualiser le journal</button>':'');
+  rows.forEach(function(event){
+    var linked=state.assignments.filter(function(item){return item.openingId===event.id;});
+    var assigned=linked.find(function(item){return !item.excluded;});
+    var excluded=linked.some(function(item){return item.excluded&&item.cycleStart===start&&item.cycleNumber===number;});
+    function button(action,label) {
+      return '<button class="treasury-action" style="min-height:32px;padding:5px 8px;font-size:10px;margin:4px 4px 0 0" '
+        +(state.busy?'disabled ':'')+'onclick="_treasurySetOpeningCycle([\''+_escHtml(event.id)+'\'],\''+action+'\',\''+start+'\','+number+')">'+label+'</button>';
+    }
+    html+='<div style="margin-top:8px">'+_escHtml(event.date)+' · '+_escHtml(event.label)+' · '+_treasuryMoney(event.amount)+'<br>';
+    if(excluded) html+='Exclue de ce cycle. '+button('unexclude','Annuler l’exclusion');
+    else if(assigned&&assigned.cycleStart===start&&assigned.cycleNumber===number) html+='Rattachée à ce cycle. '+button('revoke','Détacher');
+    else if(assigned) html+='Rattachée à un autre cycle.';
+    else html+=button('assign','Cette dépense concerne ce cycle')+button('exclude','Elle ne concerne pas ce cycle');
+    html+='</div>';
+  });
+  return html+'</div>';
 }
 function _treasuryDashboardCard() {
   if(S.user!=='fondateur'&&S.user!=='rga') return '<div class="founder-metric"><span class="founder-metric-label">Finances</span>'
@@ -14632,6 +15042,17 @@ function _treasuryRender() {
         var assignment=state.assignments.find(function(item){return item.openingId===event.id;});
         var currentAssignment=assignment&&assignment.cycleStart===normalizeCycleDate(CYCLE.dateDebut)&&assignment.cycleNumber===Number(CYCLE.numCycle||1);
         if(!assignment||currentAssignment) action+='<button class="treasury-action" style="min-height:32px;padding:5px 8px;font-size:10px;margin-top:4px" onclick="_treasurySetOpeningCycle([\''+_escHtml(event.id)+'\'],\''+(assignment?'revoke':'assign')+'\')">'+(assignment?'Détacher du cycle':'Rattacher au cycle')+'</button>';
+      }
+      if(founder&&event.kind==='expense'&&!cancelled&&event.date===normalizeCycleDate(CYCLE.dateDebut)) {
+        var expenseAssignment=state.assignments.find(function(item){return item.openingId===event.id&&!item.excluded;});
+        var expenseExcluded=state.assignments.some(function(item){return item.openingId===event.id&&item.excluded
+          &&item.cycleStart===event.date&&item.cycleNumber===Number(CYCLE.numCycle||1);});
+        function cycleButton(operation,label) {
+          return '<button class="treasury-action" style="min-height:32px;padding:5px 8px;font-size:10px;margin-top:4px" onclick="_treasurySetOpeningCycle([\''+_escHtml(event.id)+'\'],\''+operation+'\')">'+label+'</button>';
+        }
+        if(expenseExcluded) action+=cycleButton('unexclude','Annuler l’exclusion');
+        else if(expenseAssignment&&expenseAssignment.cycleStart===event.date&&expenseAssignment.cycleNumber===Number(CYCLE.numCycle||1)) action+=cycleButton('revoke','Détacher du cycle');
+        else if(!expenseAssignment) action+=cycleButton('assign','Cette dépense concerne ce cycle')+cycleButton('exclude','Elle ne concerne pas ce cycle');
       }
       return '<tr><td>'+_escHtml(event.date)+'</td><td>'+_escHtml(labels[event.kind]||event.kind)+(cancelled?' · annulée':'')+'<div class="treasury-note">'+_escHtml(event.label)+'</div></td>'
         +'<td>'+_escHtml(category?category.label:event.category)+'</td><td>'+_treasuryMoney(event.amount)+'</td><td>'+action+'</td></tr>';
@@ -15012,7 +15433,7 @@ function viewDash(){
         +'style="width:100%;padding:12px;border-radius:10px;background:linear-gradient(135deg,#1a2e3a,#2a1f0a);'
         +'border:1px solid #C8A06A;color:#C8A06A;font-size:14px;font-weight:700;cursor:pointer;'
         +'display:flex;align-items:center;justify-content:center;gap:8px">'
-        +'<span style="font-size:20px">🤖</span>'
+        +'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zM19 15v4m-2-2h4M5 17v3m-1.5-1.5h3"/></svg>'
         +'<span>Analyser mon troupeau avec l\'IA</span>'
         +'</button>'
         +'</div>'
@@ -15020,16 +15441,35 @@ function viewDash(){
     +'<div class="sep"></div>'    +'<div class="stitle">Activité récente</div>'    +(HISTORY.filter(function(h){return h.type!=='cycle';}).length      ? HISTORY.filter(function(h){return h.type!=='cycle';}).slice(0,4).map(function(h){          return '<div class="act"><div class="dot"></div><div>'            +'<div style="font-size:13px;color:#ccc">'+h.icon+' '+h.label+'</div>'            +'<div style="font-size:11px;color:#7a9a7a;margin-top:2px">'+h.date+' — '+h.time+'</div>'            +'</div></div>';        }).join('')      : '<div style="color:#7a9a7a;font-size:12px;padding:8px 0">Aucune activité enregistrée</div>')    +'</div>';
 }
 
+function _subtabIcon(name){
+  var icons={
+    fiche:'<path d="M8 4h8l2 2v14H6V6z"/><path d="M9 10h6m-6 4h6m-6 4h4"/>',
+    sop:'<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-11 5 2 2 4-4"/>',
+    stock:'<path d="M4 7h16v13H4zM4 11h16M8 4h8l4 3H4z"/><path d="M9 15h6"/>',
+    inc:'<path d="M12 3 2.5 20h19zM12 9v5m0 3h.01"/>',
+    pesee:'<path d="M5 8h14l2 12H3zM8 8a4 4 0 0 1 8 0"/><path d="m12 12 2-2"/>',
+    sante:'<path d="M20 5H4v15h16zM12 8v9m-4.5-4.5h9"/>',
+    bilan:'<path d="M5 20V4h14v16zM8 16v-3m4 3V9m4 7v-5"/>',
+    vente:'<path d="M3 7h18v12H3z"/><path d="M3 10h18M16 15h2"/>',
+    ventes:'<path d="M3 7h18v12H3z"/><path d="M3 10h18M16 15h2"/>',
+    contacts:'<circle cx="12" cy="8" r="3"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/>',
+    sopvet:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5"/>',
+    protocole:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5"/>',
+    cycles:'<path d="M4 8a8 8 0 0 1 14-2l2 2M20 4v4h-4M20 16a8 8 0 0 1-14 2l-2-2m0 4v-4h4"/>'
+  };
+  return icons[name]?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+icons[name]+'</svg>':'';
+}
+
 function getSaisieSubtabs(){
   if (S.user==='fondateur') {
-    return [['fiche','Fiche du jour'],['sop','SOP · 14 jours'],['stock','Ratio'],['inc','Incident'],['pesee','Pesée'],['sante','Santé'],['bilan','Bilan'],['protocole','📅 SOP Véto']];
+    return [['fiche','Fiche du jour'],['sop','SOP · 14 jours'],['stock','Ratio'],['inc','Incident'],['pesee','Pesée'],['sante','Santé'],['bilan','Bilan'],['protocole','SOP Véto']];
   }
   return [['fiche','Fiche du jour'],['stock','Ratio'],['pesee','Pesée'],['sante','Santé'],['inc','Incident'],['sop','SOP · 14 jours'],['bilan','Bilan']];
 }
 
 function viewSaisie(){
   var subs = getSaisieSubtabs();
-  var stabs=subs.map(function(s){return'<div class="stab '+(S.sub===s[0]?'on':'')+'" onclick="chSub(\''+s[0]+'\')">'+s[1]+'</div>';}).join('');
+  var stabs=subs.map(function(s){return'<button type="button" class="stab '+(S.sub===s[0]?'on':'')+'" aria-pressed="'+(S.sub===s[0]?'true':'false')+'" onclick="chSub(\''+s[0]+'\')">'+_subtabIcon(s[0])+s[1]+'</button>';}).join('');
   var td=todayISO();
   var form='';
   if(S.sub==='fiche'){
@@ -15067,7 +15507,7 @@ function viewSaisie(){
       })()
       +fl('Date','<input type="date" value="'+f.date+'" oninput="S.fs.date=this.value">',f.date)
       +'<div class="fg"><label>Étape protocole SOP</label>'
-        +'<select onchange="S.fs.sopStep=parseInt(this.value,10);S.fs.sopStepId=this.options[this.selectedIndex].getAttribute(\'data-sop-id\')||\'\';r()" style="background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#ccc;font-size:12px;padding:8px 10px;width:100%">'
+        +'<select onchange="S.fs.sopStep=parseInt(this.value,10);S.fs.sopStepId=this.options[this.selectedIndex].getAttribute(\'data-sop-id\')||\'\';r()">'
         +'<option value="-1"'+(f.sopStep===-1?' selected':'')+'>Aucun — checklist SOP classique</option>'
         +(_sopChoices.map(function(evt, idx){
           return '<option value="'+idx+'" data-sop-id="'+_escHtml(evt.id)+'"'+(f.sopStep===idx?' selected':'')+'>'
@@ -15139,10 +15579,10 @@ function viewSaisie(){
           +'<option value="__autre__"'+(_stkAutre?' selected':'')+'>✏️ Saisir un autre...</option>';
         var _modeBtn=function(mode,label){
           var on=_stkMode===mode;
-          return '<button type="button" onclick="S.fst.stkMode=\''+mode+'\';r()" style="flex:1;padding:10px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;border:1px solid '+(on?'#4caf50':'#2a4a2a')+';background:'+(on?'#2d6a2d':'#0a1a0a')+';color:'+(on?'#fff':'#88aa88')+'">'+label+'</button>';
+          return '<button type="button" class="saisie-stock-mode'+(on?' on':'')+'" aria-pressed="'+(on?'true':'false')+'" onclick="S.fst.stkMode=\''+mode+'\';r()">'+label+'</button>';
         };
         return '<div style="margin-bottom:12px">'
-          +'<div style="display:flex;gap:8px;margin-bottom:8px">'+_stkModes.map(function(mode){return _modeBtn(mode,{ajouter:'📦 Aliment arrivé',corriger:'📋 Corriger le stock',consommer:'🍽 Consommé'}[mode]);}).join('')+'</div>'
+          +'<div class="saisie-stock-modes">'+_stkModes.map(function(mode){return _modeBtn(mode,{ajouter:'Aliment arrivé',corriger:'Corriger le stock',consommer:'Consommé'}[mode]);}).join('')+'</div>'
           +(_stkMode==='corriger'?'<div style="font-size:12px;color:#88aa88;margin-bottom:8px">Inventaire mesuré avant les repas du jour.</div>':'')
           +(_stkMode==='consommer'?'<div style="font-size:12px;color:#88aa88;margin-bottom:8px">Aliment hors ration : la ration prévue est déduite automatiquement.</div>':'')
           +'<div style="margin-top:8px">'
@@ -15410,7 +15850,7 @@ function viewSaisie(){
       +  'if(navigator.share){navigator.share({title:\'Bilan semaine \'+S.fb.sem,text:t}).catch(function(){});}'
       +  'else{var ta=document.createElement(\'textarea\');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand(\'copy\');document.body.removeChild(ta);'
       +  'S.msg=\'ok:Bilan copié dans le presse-papiers\';r();}'
-      +'})()" style="background:#1a2e3a;border:1px solid #2a4e5a;color:#88ccdd;width:100%;margin-top:8px">📤 Partager le bilan (WhatsApp / SMS)</button>'
+      +'})()" class="workspace-action workspace-action-secondary" style="width:100%;margin-top:8px">Partager le bilan (WhatsApp / SMS)</button>'
       +msgHtml()+'</div>';
   } else if(S.sub==='protocole'){
     var _pdProto = _getSopProtocol();
@@ -15986,10 +16426,10 @@ function _kpiRevenueProjection(cycle, live, activeHeads, projection) {
 function viewLiv(){
   var _canObj=(S.user==='fondateur'||S.user==='rga');
   var subs=[['kpi','KPI'],['betes','Bêtes'],['incidents','Incidents']];
-  if(_canObj) subs.push(['ventes','💰 Ventes'],['objectifs','Objectifs'],['contacts','📞 Contacts'],['sopvet','📅 SOP Véto'],['cycles','📜 Cycles']);
+  if(_canObj) subs.push(['ventes','Ventes'],['objectifs','Objectifs'],['contacts','Contacts'],['sopvet','SOP Véto'],['cycles','Cycles']);
   if (S.user==='fondateur'||S.user==='rga') subs.unshift(['treso','Trésorerie']);
   if(S.user==='fondateur') subs.push(['gonogo','Go/No-Go']);
-  var stabs=subs.map(function(s){return'<div class="stab '+(S.sub===s[0]?'on':'')+'" onclick="chSub(\''+s[0]+'\')">'+s[1]+'</div>';}).join('');
+  var stabs=subs.map(function(s){return'<div class="stab '+(S.sub===s[0]?'on':'')+'" onclick="chSub(\''+s[0]+'\')">'+_subtabIcon(s[0])+s[1]+'</div>';}).join('');
   var view='';
   if(S.sub==='treso'){
     if(!TREASURY_LEDGER_STATE.loaded&&!TREASURY_LEDGER_STATE.loading&&!TREASURY_LEDGER_STATE.error) _loadTreasuryLedger(false);
@@ -16159,7 +16599,7 @@ function viewLiv(){
     function kpiBar(lbl, act, obj, unit, hib) {
       if(act===null||obj===null) return '<div style="margin-bottom:12px;display:flex;justify-content:space-between;font-size:12px;color:#88aa88"><span>'+lbl+'</span><span>— données insuffisantes</span></div>';
       var ok = obj===0 ? act===0 : (hib ? act>=obj : act<=obj);
-      var pct = obj>0?Math.min(120,Math.round(act/obj*100)):(act===0?100:120);
+      var pct = obj>0?Math.round(act/obj*100):(act===0?100:null);
       var col = ok?'#4caf50':pct>=80?'#ff9800':'#f44336';
       return '<div style="margin-bottom:12px">'
         +'<div style="display:flex;justify-content:space-between;margin-bottom:4px">'
@@ -16168,15 +16608,15 @@ function viewLiv(){
         +' <span style="font-size:11px;color:#7a9a7a">/ '+obj+unit+'</span></div>'
         +'</div>'
         +'<div style="height:6px;background:#1a2a1a;border-radius:3px">'
-        +'<div style="height:6px;background:'+col+';border-radius:3px;width:'+Math.min(100,pct)+'%"></div>'
+        +'<div style="height:6px;background:'+col+';border-radius:3px;width:'+(pct===null?100:Math.min(100,pct))+'%"></div>'
         +'</div>'
-        +'<div style="font-size:10px;color:'+col+';text-align:right;margin-top:2px">'+pct+'% de l\'obj. '+(ok?'✓':'⚠')+'</div>'
+        +'<div style="font-size:10px;color:'+col+';text-align:right;margin-top:2px">'+(pct===null?'Objectif nul':pct+'% de l\'obj.')+' '+(ok?'✓':'⚠')+'</div>'
         +'</div>';
     }
 
     view = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">'
       +'<div class="stitle" style="margin-bottom:0">Cycle '+(CYCLE.numCycle||1)+' — Sem. '+semCourante+'/'+totalSemCycle+'</div>'
-      +'<button onclick="exportPDF()" style="width:auto;padding:8px 14px;font-size:12px;background:#C8A06A;color:#0f1a0f;border-radius:8px;font-weight:700">⬇ PDF</button>'
+      +'<button type="button" class="workspace-action" onclick="exportPDF()" style="width:auto;padding:8px 14px;font-size:12px">⬇ PDF</button>'
       +'</div>'
       +'<div style="margin-bottom:16px">'
       +'<div style="display:flex;justify-content:space-between;font-size:11px;color:#88aa88;margin-bottom:4px"><span>Avancement</span><span>Sem. '+semCourante+' / '+totalSemCycle+'</span></div>'
@@ -16881,7 +17321,7 @@ function viewLiv(){
         +rows
         +'</div>'
         +(S.msg?'<div class="msg '+(S.msg.startsWith('ok')?'ok':'err')+'">' +S.msg.slice(3)+'</div>':'')
-        +'<button class="btn" style="width:100%;margin-top:4px" onclick="saveObjectifs()">💾 Enregistrer le protocole</button>';
+        +'<button type="button" class="workspace-action" style="width:100%;margin-top:4px" onclick="saveObjectifs()">💾 Enregistrer le protocole</button>';
     }
     // ── Calendrier SOP fusionné en tête (ex-onglet séparé supprimé) ──
     view = (function(){
@@ -16940,7 +17380,7 @@ function viewLiv(){
       var _curCycleDate = CYCLE.dateDebut ? isoToFr(CYCLE.dateDebut) : 'Non démarré';
       var _curCycleNb = CYCLE.numCycle || 1;
       var _curCycleBetes = CYCLE.nbBetes || 0;
-      var _curCycleActives = MOCK.betes || _curCycleBetes;
+      var _curCycleActives = LIVE.loaded ? MOCK.betes : '—';
       view+='<div style="background:'+(LIGHT_MODE?'#edf5ee':'#193522')+';border:1px solid '+(LIGHT_MODE?'#c5d9c8':'#31513a')+';border-radius:10px;padding:14px;margin-top:8px">'
         +'<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">'
         +'<div><div style="font-size:15px;font-weight:800;color:'+(LIGHT_MODE?'#1a2e1a':'#fff')+'">Cycle '+_curCycleNb+'</div>'
@@ -17096,6 +17536,7 @@ function viewLiv(){
             +(_cycleCashSnapshot.assignedOpening?'<div>Dont ouverture rattachée : '+_treasuryMoney(_cycleCashSnapshot.assignedOpening)+' (non datée).</div>':'')
             +(_cycleCashSnapshot.opening?'<div>Ouvertures des mois concernés non rattachées : '+_treasuryMoney(_cycleCashSnapshot.opening)+'.</div>':'')
             +'<div>Journal actuel : les anciennes données peuvent manquer. Les dates communes à deux cycles ne sont pas distinguées.</div></div>';
+          view += _treasuryHistoricalExpenseActions(row[0],row[1],row[27]);
 
           // Infos terrain compactes
           if (_foirail||_prixKgVif||_bcsEntr||_fournReg||_patho||_vaccins) {
@@ -17283,10 +17724,10 @@ function viewMarche(){
   var _u = S.user;
   var subs=[['prix','Prix du kg de viande']];
   if(_u==='fondateur'||_u==='commerciale'||_u==='rga') subs.push(['alim','Prix ration']);
-  if(_u==='commerciale'||_u==='fondateur') subs.push(['vente','💚 Vente']);
+  if(_u==='commerciale'||_u==='fondateur') subs.push(['vente','Vente']);
   subs.push(['sim','Simulateur'],['reco','Recommandations']);
   if(_u==='commerciale'||_u==='fondateur'||_u==='rga') subs.push(['comm','Fiche comm.']);
-  var stabs=subs.map(function(s){return'<div class="stab '+(S.sub===s[0]?'on':'')+'" onclick="chSub(\''+s[0]+'\')">'+s[1]+'</div>';}).join('');
+  var stabs=subs.map(function(s){return'<div class="stab '+(S.sub===s[0]?'on':'')+'" onclick="chSub(\''+s[0]+'\')">'+_subtabIcon(s[0])+s[1]+'</div>';}).join('');
   var view='';
   if(S.sub==='prix'){
     var fm=S.fm;

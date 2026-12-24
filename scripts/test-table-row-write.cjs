@@ -56,13 +56,95 @@ async function main() {
   assert.equal((await tableRows.append(options,first)).duplicate,true,'A completed retry is idempotent');
   assert.equal(writes,2);
 
-  const uncertain={sid:'F',range:range,operationId:'fixture-row-response-lost',values:['2026-12-21','3','OUI']};
+  const scoped={sid:'F',range:range,operationId:'fixture-same-day-cycle',
+    cycle:'2026-12-20#1',values:['2026-12-20','4','OUI']};
+  assert.equal((await tableRows.append(options,scoped)).ok,true);
+  const afterScoped=writes;
+  const differentCycle=await tableRows.append(options,{...scoped,cycle:'2026-12-20#2'});
+  assert.equal(differentCycle.requiresReview,true,'An operation ID cannot confirm a different cycle');
+  assert.equal(writes,afterScoped);
+  assert.equal((await tableRows.append(options,scoped)).duplicate,true,'A conflicting retry must not erase the original reservation');
+  const operationKey='boanr:table-row:event:F:Fiche_Quotidienne:fixture-same-day-cycle';
+  const legacyRecord=JSON.parse(store.values.get(operationKey));
+  delete legacyRecord.cycle;
+  store.values.set(operationKey,JSON.stringify(legacyRecord));
+  assert.equal((await tableRows.append(options,scoped)).requiresReview,true,
+    'An older reservation without a recorded cycle cannot prove which cycle was written');
+  assert.ok(store.values.has(operationKey),'An ambiguous legacy reservation must remain available for review');
+
+  const uncertain={sid:'F',range:range,operationId:'fixture-row-response-lost',cycle:'2026-12-20#1',values:['2026-12-21','3','OUI']};
   loseNextResponse=true;
   assert.equal((await tableRows.append(options,uncertain)).ok,false);
   const afterUncertain=writes;
+  assert.equal((await tableRows.append(options,{...uncertain,cycle:'2026-12-20#2'})).requiresReview,true,
+    'A response lost in the first cycle cannot be recovered as an operation from another cycle');
   assert.equal((await tableRows.append(options,uncertain)).duplicate,true,
     'A lost response is confirmed from the checkpointed row without another write');
   assert.equal(writes,afterUncertain);
+
+  const typedRows=[],typedStore=new FixtureStore();
+  let typedWrites=0,storageCompatible=true;
+  const typedOptions={
+    store:typedStore,fingerprintKey:options.fingerprintKey,
+    prepareStorage:async()=>storageCompatible?{ok:true}:{ok:false,status:409,error:'Colonne incompatible'},
+    readRows:async(sid,sheet,start,end,column)=>{
+      assert.equal(column,'J');
+      return Array.from({length:end-start+1},(_,index)=>typedRows[index]||[]);
+    },
+    readRow:async(sid,sheet,line,column)=>{assert.equal(column,'J');return typedRows[line-4]||[];},
+    writeRow:async(sid,sheet,line,column,values)=>{
+      assert.equal(column,'J');typedWrites++;typedRows[line-4]=values.slice();
+    },
+    authorize:async(range,values)=>{
+      assert.match(range,/^Pesees_Suivi!A\d+:I\d+$/);
+      assert.equal(values.length,9);
+      return {ok:true};
+    }
+  };
+  const typed={sid:'F',range:'Pesees_Suivi!A:I',operationId:'fixture-typed-cycle-1',cycle:'2026-10-01#1',
+    values:['01/10/2026','10:00','SIM01','RÉELLE',300,'','','','2026-10-01']};
+  storageCompatible=false;
+  assert.equal((await tableRows.append(typedOptions,typed)).ok,false);
+  assert.equal(typedWrites,0,'An incompatible storage column is never written');
+  storageCompatible=true;
+  assert.equal((await tableRows.append(typedOptions,typed)).ok,true);
+  assert.equal(typedRows[0][9],'2026-10-01#1','A saved weighing records its complete cycle identity');
+  assert.equal((await tableRows.append(typedOptions,typed)).duplicate,true);
+  assert.equal(typedWrites,1);
+  assert.equal((await tableRows.append(typedOptions,{...typed,operationId:'missing-cycle',cycle:''})).ok,false,
+    'A typed weighing without cycle identity cannot be written');
+
+  const legacyRows=[],legacyOptions={...typedOptions,store:new FixtureStore(),
+    readRows:async(sid,sheet,start,end,column)=>{
+      assert.equal(column,'J');
+      return Array.from({length:end-start+1},(_,index)=>legacyRows[index]||[]);
+    },
+    readRow:async(sid,sheet,line,column)=>{assert.equal(column,'J');return legacyRows[line-4]||[];},
+    writeRow:async(sid,sheet,line,column,values)=>{assert.equal(column,'J');legacyRows[line-4]=values.slice();},
+    authorize:async(range,values)=>{assert.match(range,/^Pesees!A\d+:I\d+$/);assert.equal(values.length,9);return {ok:true};}
+  };
+  const legacy={sid:'F',range:'Pesees!A:I',operationId:'legacy-cycle-1',cycle:'2026-10-01#1',
+    values:['01/10/2026','SIM01','Gobra',300,'','','','','']};
+  assert.equal((await tableRows.append(legacyOptions,legacy)).ok,true);
+  assert.equal(legacyRows[0][9],'2026-10-01#1','A standard weighing stores its cycle identity');
+  assert.equal((await tableRows.append(legacyOptions,legacy)).duplicate,true);
+  assert.equal((await tableRows.append(legacyOptions,{...legacy,operationId:'legacy-missing-cycle',cycle:''})).ok,false);
+
+  const healthRows=[],healthOptions={...typedOptions,store:new FixtureStore(),
+    readRows:async(sid,sheet,start,end,column)=>{
+      assert.equal(column,'L');
+      return Array.from({length:end-start+1},(_,index)=>healthRows[index]||[]);
+    },
+    readRow:async(sid,sheet,line,column)=>{assert.equal(column,'L');return healthRows[line-5]||[];},
+    writeRow:async(sid,sheet,line,column,values)=>{assert.equal(column,'L');healthRows[line-5]=values.slice();},
+    authorize:async(range,values)=>{assert.match(range,/^Sante_Mortalite!A\d+:K\d+$/);assert.equal(values.length,11);return {ok:true};}
+  };
+  const health={sid:'F',range:'Sante_Mortalite!A:K',operationId:'health-cycle-1',cycle:'2026-10-01#1',
+    values:['01/10/2026','SIM01','Soin','','','','','','','','']};
+  assert.equal((await tableRows.append(healthOptions,health)).ok,true);
+  assert.equal(healthRows[0][11],'2026-10-01#1');
+  assert.equal((await tableRows.append(healthOptions,health)).duplicate,true);
+  assert.equal((await tableRows.append(healthOptions,{...health,operationId:'health-missing-cycle',cycle:''})).ok,false);
 
   const occupied={sid:'F',range:range,operationId:'fixture-row-stale-target',targetLine:5,values:['different']};
   const conflict=await tableRows.append(options,occupied);
