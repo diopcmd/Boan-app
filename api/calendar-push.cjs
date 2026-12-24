@@ -2,10 +2,14 @@
 
 const {createHash, randomUUID} = require('node:crypto');
 const calendarModule = require('./calendrier-handler.cjs');
+const parcours = require('../services/gerant-parcours.js');
 
 const SUBSCRIPTIONS = 'boanr:calendar:push:subscriptions:v1';
 const MAX_SUBSCRIPTIONS = 200;
-const ROLES = ['fondateur', 'rga', 'fallou'];
+const ROLES = ['fondateur', 'rga', 'fallou', 'gerant'];
+const LEAD_MS = 15 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DAILY_MS = 8 * 60 * 60 * 1000;
 
 function redisConfig(env) {
   if (env.CALENDAR_TEST_MODE === '1') {
@@ -135,15 +139,24 @@ function createSubscriptionHandler(options) {
   };
 }
 
+function reminderKind(event, now) {
+  if (!event || event.cancelled || event.seriesCancelled || event.deleted
+    || !Array.isArray(event.concernedRoles)
+    || !/^\d{4}-\d{2}-\d{2}$/.test(event.date || '')
+    || !/^([01]\d|2[0-3]):[0-5]\d$/.test(event.start || '')) return null;
+  const remaining = Date.parse(event.date + 'T' + event.start + ':00Z') - now;
+  if (remaining > 0 && remaining <= LEAD_MS) return 'soon';
+  if (remaining > DAY_MS - LEAD_MS && remaining <= DAY_MS) return 'day';
+  return null;
+}
+
 function dueEvents(events, now) {
-  return events.filter(function(event) {
-    if (!event || event.cancelled || event.seriesCancelled || event.deleted
-      || !Array.isArray(event.concernedRoles)
-      || !/^\d{4}-\d{2}-\d{2}$/.test(event.date || '')
-      || !/^([01]\d|2[0-3]):[0-5]\d$/.test(event.start || '')) return false;
-    const start = Date.parse(event.date + 'T' + event.start + ':00Z');
-    return Number.isFinite(start) && start > now && start - now <= 15 * 60 * 1000;
-  });
+  return events.filter(function(event) { return reminderKind(event, now) !== null; });
+}
+
+function dailyDeadline(now) {
+  const day = parcours.questionnaireDay(now);
+  return day ? Date.parse(day + 'T18:00:00Z') + DAILY_MS : null;
 }
 
 async function deliverDue(options) {
@@ -166,10 +179,26 @@ async function deliverDue(options) {
       throw new Error('Abonnement enregistré invalide.');
     }
     events.forEach(function(event) {
-      if (event.concernedRoles.indexOf(record.role) >= 0) {
-        pending.push({id:values[i], raw:values[i+1], subscription:subscription, event:event, role:record.role});
+      if (record.role !== 'gerant' && event.concernedRoles.indexOf(record.role) >= 0) {
+        pending.push({id:values[i], raw:values[i+1], subscription:subscription, event:event,
+          role:record.role, kind:reminderKind(event, now)});
       }
     });
+    const deadline = options.daily && dailyDeadline(now);
+    if (deadline && record.role === 'gerant') {
+      const day = new Date(deadline - DAILY_MS).toISOString().slice(0,10);
+      const fingerprint = createHash('sha256').update(JSON.stringify(['daily-gerant',day,values[i]])).digest('hex');
+      const existing = await redis(['GET','boanr:calendar:push:sent:' + fingerprint]);
+      if (existing !== null && typeof existing !== 'string') throw new Error('État du rappel quotidien invalide.');
+      if (existing !== null) continue;
+      pending.push({id:values[i], raw:values[i+1], subscription:subscription,
+        role:record.role, kind:'daily', deadline:deadline, fingerprint:fingerprint});
+    }
+  }
+  if (options.daily && pending.length) {
+    const completed = await options.readDailyCompletion();
+    if (typeof completed !== 'boolean') throw new Error('État de la fiche invalide.');
+    if (completed) pending.length = 0;
   }
   let sent=0, failed=0, expired=0, next=0;
   async function worker() {
@@ -177,18 +206,29 @@ async function deliverDue(options) {
       const item = pending[next++];
       const event = item.event;
       const currentTime = options.clock ? options.clock() : now;
-      const start = Date.parse(event.date + 'T' + event.start + ':00Z');
-      if (start <= currentTime || start - currentTime > 15 * 60 * 1000) continue;
-      const fingerprint = createHash('sha256').update(JSON.stringify([
-        event.seriesId || event.id, event.recurring ? event.occurrenceDate : '',
-        event.date, event.start, item.id
-      ])).digest('hex');
+      let start, fingerprint;
+      if (item.kind === 'daily') {
+        if (dailyDeadline(currentTime) !== item.deadline) continue;
+        start = item.deadline;
+        fingerprint = item.fingerprint;
+      } else {
+        start = Date.parse(event.date + 'T' + event.start + ':00Z');
+        if (reminderKind(event, currentTime) !== item.kind) continue;
+        const identity = [event.seriesId || event.id, event.recurring ? event.occurrenceDate : '',
+          event.date, event.start, item.id];
+        if (item.kind === 'day') identity.push('24h');
+        fingerprint = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+      }
       const key = 'boanr:calendar:push:sent:' + fingerprint;
       const reservation = randomUUID();
       if (await redis(['SET',key,reservation,'NX','EX','60']) !== 'OK') continue;
       try {
-        const remaining = Math.max(1, Math.floor((start - currentTime) / 1000));
-        await options.send(item.subscription, JSON.stringify({tag:fingerprint,role:item.role}), {
+        const remaining = Math.max(1, Math.floor((start - currentTime
+          - (item.kind === 'day' ? DAY_MS - LEAD_MS : 0)) / 1000));
+        const payload = {tag:fingerprint,role:item.role};
+        if (item.kind === 'day') payload.lead = 'day';
+        if (item.kind === 'daily') payload.kind = 'daily';
+        await options.send(item.subscription, JSON.stringify(payload), {
           vapidDetails:{subject:env.WEB_PUSH_SUBJECT, publicKey:env.WEB_PUSH_PUBLIC_KEY, privateKey:env.WEB_PUSH_PRIVATE_KEY},
           TTL:remaining, timeout:8000, topic:fingerprint.slice(0,32)
         });
@@ -209,7 +249,7 @@ async function deliverDue(options) {
     }
   }
   await Promise.all(Array.from({length:Math.min(5,pending.length)}, worker));
-  if (events.length) {
+  if (events.length || pending.length) {
     console.info('[calendar-push] bilan:', JSON.stringify({
       eventsDue:events.length, subscriptions:values.length / 2, matched:pending.length,
       sent:sent, failed:failed, expired:expired
@@ -255,10 +295,24 @@ function createJobHandler(options) {
     }
     try {
       const now = clock();
+      const redis = createRedis(env,request);
+      let daily = {sent:0, failed:0, expired:0};
+      if (dailyDeadline(now)) {
+        try {
+          daily = await deliverDue({env:env, now:now, clock:clock, redis:redis, events:[], daily:true, send:send,
+            readDailyCompletion:function() { return calendar.readManagerCompletion(now); }});
+        } catch (error) {
+          console.error('[calendar-push] vérification du rappel quotidien indisponible');
+          daily.failed++;
+        }
+      }
       const from = new Date(now).toISOString().slice(0,10);
-      const to = new Date(now + 15 * 60 * 1000).toISOString().slice(0,10);
+      const to = new Date(now + DAY_MS).toISOString().slice(0,10);
       const events = await calendar.readReminderEvents(from, to);
-      const result = await deliverDue({env:env, now:now, clock:clock, redis:createRedis(env,request), events:events, send:send});
+      const result = await deliverDue({env:env, now:now, clock:clock, redis:redis, events:events, send:send});
+      result.sent += daily.sent;
+      result.failed += daily.failed;
+      result.expired += daily.expired;
       if (result.failed) return res.status(503).json({ok:false, error:'Certains rappels restent à envoyer.', result:result});
       return res.status(200).json({ok:true, result:result});
     } catch (error) {

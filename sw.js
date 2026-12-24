@@ -63,9 +63,12 @@ self.addEventListener('push', function(e) {
     console.error('[calendar-push] notification invalide', error);
   }
   var tag = typeof data.tag === 'string' && /^[a-f0-9]{64}$/.test(data.tag) ? data.tag : 'calendar-reminder';
-  var role = ['fondateur', 'rga', 'fallou'].indexOf(data.role) >= 0 ? data.role : '';
-  e.waitUntil(self.registration.showNotification('BOANR · Calendrier', {
-    body:'Un événement approche. Ouvrez BOANR pour le consulter.',
+  var role = ['fondateur', 'rga', 'fallou', 'gerant'].indexOf(data.role) >= 0 ? data.role : '';
+  var daily = data.kind === 'daily' && role === 'gerant';
+  e.waitUntil(self.registration.showNotification(daily ? 'BOANR · Rappel quotidien' : 'BOANR · Calendrier', {
+    body:daily ? 'Ouvre BOANR pour répondre aux questions du jour.'
+      : data.lead === 'day' ? 'Un événement est prévu dans environ 24 h. Ouvrez BOANR pour le consulter.'
+      : 'Un événement approche. Ouvrez BOANR pour le consulter.',
     tag:tag, data:{role:role}
   }));
 });

@@ -3,6 +3,8 @@
 const { createHmac, createSign, randomInt, randomUUID, timingSafeEqual } = require('node:crypto');
 const idempotency = require('./parcours-idempotency.cjs');
 const core = require('./calendrier-core.cjs');
+const parcours = require('../services/gerant-parcours.js');
+const projection = require('./parcours-projection.cjs');
 
 const SHEET = 'Calendrier';
 const LEGACY_HEADERS = core.HEADERS.slice(0, 15);
@@ -731,6 +733,61 @@ function createHandler(dependencies) {
     });
   }
 
+  async function readManagerCompletion(now) {
+    const day = parcours.questionnaireDay(now);
+    if (!day) throw new Error('Journée du questionnaire indisponible.');
+    const founder = String(env.SID_FONDATEUR || '');
+    const manager = env.CALENDAR_TEST_MODE === '1' ? founder : String(env.SID_GERANT || '');
+    if (!founder || !manager) throw new Error('Classeurs du parcours non configurés.');
+    if (env.CALENDAR_TEST_MODE === '1') createStore();
+    const token = await googleToken();
+    const headers = {Authorization:'Bearer ' + token};
+    async function readRows(sid, sheet, range, allowMissing) {
+      const base = 'https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(sid);
+      const response = await request(base + '/values/' + encodeURIComponent(sheet) + '!' + range
+        + '?valueRenderOption=UNFORMATTED_VALUE', {headers:headers});
+      const data = await response.json();
+      if (allowMissing && response.status === 400 && data && data.error
+        && typeof data.error.message === 'string'
+        && /Unable to parse range:\s*'?Parcours_Gerant'?!/i.test(data.error.message)) {
+        const metadataResponse = await request(base + '?fields=sheets.properties(title)', {headers:headers});
+        const metadata = await metadataResponse.json();
+        if (metadataResponse.ok && metadata && !metadata.error && Array.isArray(metadata.sheets)
+          && metadata.sheets.every(function(item) {
+            return item && item.properties && typeof item.properties.title === 'string';
+          }) && !metadata.sheets.some(function(item) { return item.properties.title === sheet; })) {
+          return [];
+        }
+      }
+      if (!response.ok || !data || data.error
+        || (data.values !== undefined && !Array.isArray(data.values))) {
+        throw new Error('Lecture du parcours ou du cycle impossible.');
+      }
+      return data.values || [];
+    }
+    const sids = [founder,manager].filter(function(sid, index, all) { return all.indexOf(sid) === index; });
+    const cycleRows = await Promise.all(sids.map(function(sid) {
+      return readRows(sid,'Config_Cycle','A1:S1',false);
+    }));
+    const cycles = cycleRows.map(function(rows) {
+      const row = rows[0], start = row && projection.normalizeSheetDay(row[0]);
+      const number = row && Number(row[18] || 1);
+      if (!Array.isArray(row) || !start || !Number.isInteger(number) || number < 1 || number > 999999
+        || start > day) throw new Error('Cycle du parcours invalide.');
+      return parcours.cycleKey(start,number);
+    });
+    if (cycles.some(function(cycle) { return cycle !== cycles[0]; })) {
+      throw new Error('Classeurs du cycle incohérents.');
+    }
+    const journal = parcours.readJournal(await readRows(founder,'Parcours_Gerant','A1:E50000',true));
+    if (journal.conflicts.some(function(conflict) {
+      return conflict.reason === 'duplicate_id'
+        || (conflict.event && conflict.event.cycle === cycles[0] && conflict.event.day === day);
+    })) throw new Error('Journal du parcours incohérent.');
+    const entry = journal.days[cycles[0] + '|' + day];
+    return !!(entry && entry.status === 'termine');
+  }
+
   async function handler(req, res) {
     if (req.method !== 'POST') return errorResponse(res, 405, 'Méthode non autorisée.');
     const session = verifySession(req.headers['x-session-token']);
@@ -808,6 +865,7 @@ function createHandler(dependencies) {
   }
   handler.verifySession = verifySession;
   handler.readReminderEvents = readReminderEvents;
+  handler.readManagerCompletion = readManagerCompletion;
   return handler;
 }
 

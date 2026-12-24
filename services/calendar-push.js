@@ -1,7 +1,8 @@
 (function(root) {
   'use strict';
   var state = null;
-  var roleLabels = {fondateur:'Direction', rga:'RGA', fallou:'Commerciale'};
+  var roleLabels = {fondateur:'Direction', rga:'RGA', fallou:'Commerciale', gerant:'Gérant'};
+  var promptRoles = ['gerant', 'rga', 'fallou'];
   var permissionMessage = 'Notifications bloquées par le navigateur. Autorisez-les dans les paramètres du site, puis réessayez.';
 
   function current(item) {
@@ -38,9 +39,37 @@
       + '<span role="status" aria-live="polite" aria-atomic="true">'
       + escapeHtml(state.message || ('Pour ' + (roleLabels[state.role] || 'votre compte'))) + '</span></div>';
   }
+  function syncPrompt() {
+    var target = root.document.querySelector('[data-push-prompt]');
+    if (!target) return;
+    var html = '';
+    if (state && current(state) && promptRoles.indexOf(state.role) >= 0 && !state.dismissed
+      && state.justEnabled) {
+      html = '<section class="push-prompt" aria-label="Notifications activées">'
+        + '<strong>Notifications activées</strong><p>Les rappels sont activés sur cet appareil.</p>'
+        + '<div class="push-prompt-actions"><button type="button" class="push-prompt-primary"'
+        + ' onclick="BoanPush.dismiss()">Compris</button></div></section>';
+    } else if (state && current(state) && promptRoles.indexOf(state.role) >= 0 && !state.dismissed
+      && state.phase !== 'loading' && (!state.enabled || state.permissionBlocked)) {
+      var retry = state.phase === 'error' || state.permissionBlocked;
+      var saving = state.phase === 'saving';
+      var description = state.role === 'gerant'
+        ? 'Si ta fiche n’est pas terminée, reçois un rappel dès 18 h.'
+        : 'Reçois les rappels du calendrier sur cet appareil.';
+      html = '<section class="push-prompt" aria-label="Activer les notifications">'
+        + '<strong>Activer les notifications</strong><p>' + description + '</p>'
+        + '<div class="push-prompt-actions"><button type="button" class="push-prompt-primary"'
+        + (saving ? ' disabled' : '') + ' onclick="BoanPush.' + (retry ? 'start' : 'toggle') + '()">'
+        + (saving ? 'Activation en cours…' : retry ? 'Réessayer' : 'Activer') + '</button>'
+        + '<button type="button" class="push-prompt-later" onclick="BoanPush.dismiss()">Plus tard</button></div>'
+        + '<span role="' + (retry ? 'alert' : 'status') + '">' + escapeHtml(state.message) + '</span></section>';
+    }
+    if (target.innerHTML !== html) target.innerHTML = html;
+  }
   function update() {
     var target = root.document.querySelector('[data-calendar-push]');
     if (target) target.innerHTML = controlHtml();
+    syncPrompt();
   }
   function api(item, action, subscription) {
     return root.fetch('/api/calendar-push-subscription', {
@@ -84,7 +113,8 @@
   function start() {
     if (!root.S || !root.S.sessionToken || !roleLabels[root.S.authRole]) { state=null; update(); return; }
     var item = state = {token:root.S.sessionToken, role:root.S.authRole, phase:'loading',
-      enabled:false, message:'Vérification des notifications…', registration:null, subscription:null, key:null};
+      enabled:false, message:'Vérification des notifications…', registration:null, subscription:null, key:null,
+      dismissed:false};
     update();
     if (!root.isSecureContext || !root.navigator.serviceWorker || !root.PushManager || !root.Notification) {
       item.phase='error';
@@ -131,7 +161,7 @@
       }).then(function(removed) {
         if (!current(item)) return;
         if (!removed) throw new Error('Désactivation locale non confirmée. Vérifiez les réglages du navigateur.');
-        item.subscription=null; item.enabled=false; item.permissionBlocked=false;
+        item.subscription=null; item.enabled=false; item.permissionBlocked=false; item.dismissed=true;
         item.phase='ready'; item.message='✓ Notifications désactivées.';
         update();
       }).catch(function(error) { fail(item,error); });
@@ -146,10 +176,15 @@
       item.subscription=subscription;
       return api(item,'subscribe',subscription.toJSON()).then(function() {
         if (!current(item)) return;
-        item.enabled=true; item.phase='ready'; item.message='✓ Notifications activées sur cet appareil.';
+        item.enabled=true; item.justEnabled=true; item.phase='ready'; item.message='✓ Notifications activées sur cet appareil.';
         update();
       });
     }).catch(function(error) { fail(item,error,root.Notification.permission === 'denied'); });
+  }
+  function dismiss() {
+    if (!state || !current(state)) return;
+    state.dismissed=true;
+    syncPrompt();
   }
   if (root.navigator.serviceWorker) {
     root.navigator.serviceWorker.addEventListener('message', function(event) {
@@ -161,5 +196,5 @@
         && root.USERS[root.S.user].tabs.indexOf('calendrier') >= 0) root.chTab('calendrier');
     });
   }
-  root.BoanPush={start:start,toggle:toggle,controlHtml:controlHtml};
+  root.BoanPush={start:start,toggle:toggle,dismiss:dismiss,sync:syncPrompt,controlHtml:controlHtml};
 })(window);

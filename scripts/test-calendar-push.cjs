@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const {MessageChannel} = require('node:worker_threads');
 const webPush = require('web-push');
 const push = require('../api/calendar-push.cjs');
+const calendarHandler = require('../api/calendrier-handler.cjs');
 
 const vapid = webPush.generateVAPIDKeys();
 const env = {
@@ -28,6 +29,7 @@ async function redis(parts) {
   const [command] = parts;
   if (command === 'HGETALL') return Array.from(subscriptions.entries()).flat();
   if (command === 'HGET') return subscriptions.get(parts[2]) || null;
+  if (command === 'GET') return reservations.has(parts[1]) ? reservations.get(parts[1]) : null;
   if (command === 'SET') {
     if (reservations.has(parts[1])) return null;
     reservations.set(parts[1],parts[2]); return 'OK';
@@ -89,7 +91,7 @@ async function main() {
     return res;
   }
   assert.equal((await call('config',null,'invalid')).code,401);
-  role='gerant'; assert.equal((await call('config')).code,403);
+  role='gerant'; assert.equal((await call('config')).code,200);
   role='rga'; assert.equal((await call('config')).body.publicKey,vapid.publicKey);
   assert.equal((await call('subscribe',subscription)).code,200);
   assert.equal(subscriptions.size,1);
@@ -137,13 +139,158 @@ async function main() {
     push.deliverDue({env,now,redis,events:[event({id:'concurrent'})],send})
   ]);
   assert.equal(concurrent.reduce((sum,item)=>sum+item.sent,0),1,'Concurrent jobs deliver once');
+
+  const dayNow=Date.parse('2026-12-24T10:00:00Z');
+  const tomorrow=event({id:'tomorrow',date:'2026-12-25'});
+  assert.equal(push.dueEvents([tomorrow],dayNow-1).length,0,'The day reminder does not start early');
+  assert.equal(push.dueEvents([tomorrow],dayNow).length,1,'The day reminder starts exactly 24 hours before');
+  assert.equal(push.dueEvents([tomorrow],dayNow+15*60*1000-1).length,1,'The day window permits retries');
+  assert.equal(push.dueEvents([tomorrow],dayNow+15*60*1000).length,0,'The day window expires after 15 minutes');
+  assert.equal(push.dueEvents([event({id:'cancelled-day',date:'2026-12-25',cancelled:true})],dayNow).length,0);
+  result=await push.deliverDue({env,now:dayNow,redis,
+    events:[event({id:'other-role-day',date:'2026-12-25',concernedRoles:['fallou']})],send});
+  assert.equal(result.sent,0,'Day reminders only target concerned roles');
+  const dayJob=push.createJobHandler({env,fetch:fakeFetch,now:()=>dayNow,send,
+    calendar:{readReminderEvents:async(from,to)=>{
+      assert.equal(from,'2026-12-24');assert.equal(to,'2026-12-25');return [tomorrow];
+    }},
+    verify:async()=>true});
+  let dayRequest=Object.assign(Readable.from([]),{method:'POST',headers:{'upstash-signature':'valid'}}), dayRes=response();
+  await dayJob(dayRequest,dayRes);
+  assert.equal(dayRes.code,200);
+  assert.equal(dayRes.body.result.sent,1,'The scheduler delivers the next-day reminder');
+  const dayPayload=sent.at(-1).payload;
+  assert.deepEqual(Object.keys(dayPayload),['tag','role','lead']);
+  assert.equal(dayPayload.lead,'day');
+  assert.equal(sent.at(-1).options.TTL,900,'The 24-hour reminder expires at the end of its window');
+  result=await push.deliverDue({env,now:dayNow+2*60*1000,redis,events:[tomorrow],send});
+  assert.equal(result.sent,0,'Repeated jobs do not resend the day reminder');
+  result=await push.deliverDue({env,now:dayNow,clock:()=>dayNow+15*60*1000,redis,
+    events:[event({id:'stale-day',date:'2026-12-25'})],send});
+  assert.equal(result.sent,0,'A day reminder that left its window is not sent');
+  const retryDay=event({id:'retry-day',date:'2026-12-25'});
+  result=await push.deliverDue({env,now:dayNow,redis,events:[retryDay],send:async()=>{throw new Error('test failure');}});
+  assert.equal(result.failed,1,'A failed day reminder remains retryable');
+  result=await push.deliverDue({env,now:dayNow+14*60*1000,redis,events:[retryDay],send});
+  assert.equal(result.sent,1);
+  assert.equal(sent.at(-1).options.TTL,60,'A late retry expires at the end of the day window');
+  result=await push.deliverDue({env,now:dayNow+24*60*60*1000-15*60*1000,redis,events:[tomorrow],send});
+  assert.equal(result.sent,1,'The same event also receives its 15-minute reminder');
+  assert.notEqual(sent.at(-1).payload.tag,dayPayload.tag,'The two reminders have distinct notification tags');
+  assert.deepEqual(Object.keys(sent.at(-1).payload),['tag','role']);
+  const legacy=event({id:'previously-sent'});
+  const endpointHash=crypto.createHash('sha256').update(subscription.endpoint).digest('hex');
+  const legacyHash=crypto.createHash('sha256').update(JSON.stringify([
+    legacy.id,'',legacy.date,legacy.start,endpointHash
+  ])).digest('hex');
+  reservations.set('boanr:calendar:push:sent:'+legacyHash,'sent');
+  result=await push.deliverDue({env,now,redis,events:[legacy],send});
+  assert.equal(result.sent,0,'Existing 15-minute reservations remain valid after deployment');
+
   result=await push.deliverDue({env,now,redis,events:[event({id:'third'})],send:async()=>{throw {statusCode:410};}});
   assert.equal(result.expired,1);
   assert.equal(subscriptions.size,0,'Expired browser endpoints are removed');
 
+  const noManagerJob=push.createJobHandler({env,fetch:fakeFetch,now:()=>Date.parse('2026-12-24T18:00:00Z'),send,
+    calendar:{readManagerCompletion:async()=>{throw new Error('No manager check expected');},
+      readReminderEvents:async()=>[]},verify:async()=>true});
+  const noManagerReq=Object.assign(Readable.from([]),{method:'POST',headers:{'upstash-signature':'valid'}}), noManagerRes=response();
+  await noManagerJob(noManagerReq,noManagerRes);
+  assert.equal(noManagerRes.code,200,'No manager check is needed without a subscribed manager');
+
+  const managerSubscription={...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/manager'};
+  role='gerant'; assert.equal((await call('subscribe',managerSubscription)).code,200);
+  role='rga'; assert.equal((await call('subscribe',subscription)).code,200);
+  assert.equal((await call('unsubscribe',managerSubscription)).code,403,'Another role cannot remove the manager subscription');
+  const beforeManagerCalendar=sent.length;
+  result=await push.deliverDue({env,now,redis,
+    events:[event({id:'manager-calendar',concernedRoles:['gerant']})],send});
+  assert.equal(result.sent,0,'The manager never receives calendar reminders');
+  assert.equal(sent.length,beforeManagerCalendar);
+  let dailyNow=Date.parse('2026-12-24T17:59:00Z'), calendarUnavailable=false, managerCompleted=false, managerUnavailable=false, managerReads=0;
+  const dailyJob=push.createJobHandler({env,fetch:fakeFetch,now:()=>dailyNow,send,
+    calendar:{readManagerCompletion:async()=>{
+      managerReads++;
+      if (managerUnavailable) throw new Error('test manager unavailable');
+      return managerCompleted;
+    },readReminderEvents:async()=>{
+      if (calendarUnavailable) throw new Error('test calendar unavailable');
+      return [];
+    }},verify:async()=>true});
+  async function runDailyJob() {
+    const req=Object.assign(Readable.from([]),{method:'POST',headers:{'upstash-signature':'valid'}}), res=response();
+    await dailyJob(req,res);return res;
+  }
+  let dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,0,'No manager reminder before 18:00 Dakar');
+  dailyNow=Date.parse('2026-12-24T18:00:00Z');
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,1,'The manager receives a daily reminder at 18:00 Dakar');
+  assert.equal(sent.at(-1).target.endpoint,managerSubscription.endpoint,'No other role receives the manager reminder');
+  assert.equal(sent.at(-1).payload.role,'gerant');
+  assert.equal(sent.at(-1).payload.kind,'daily');
+  assert.equal(sent.at(-1).options.TTL,8*60*60,'Offline delivery can be retained until 02:00 Dakar');
+  dailyNow=Date.parse('2026-12-24T18:02:00Z');
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,0,'Repeated jobs do not resend the daily reminder');
+  dailyNow=Date.parse('2026-12-24T18:15:00Z');
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,0,'The daily reminder remains deduplicated after 18:15');
+  dailyNow=Date.parse('2026-12-25T00:20:00Z');
+  const readsBeforeMidnight=managerReads;
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,0,'The same questionnaire remains deduplicated across midnight');
+  assert.equal(managerReads,readsBeforeMidnight,'A sent reminder does not repeatedly read the questionnaire');
+  const lateSubscription={...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/manager-late'};
+  role='gerant'; assert.equal((await call('subscribe',lateSubscription)).code,200);
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,1,'A newly subscribed manager receives the unfinished reminder after midnight');
+  assert.equal(sent.at(-1).target.endpoint,lateSubscription.endpoint);
+  assert.equal(sent.at(-1).options.TTL,100*60,'The late reminder expires at 02:00');
+  assert.equal((await call('unsubscribe',lateSubscription)).code,200);
+  role='rga';
+  dailyNow=Date.parse('2026-12-25T02:00:00Z');
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,0,'The previous questionnaire window ends at 02:00');
+  dailyNow=Date.parse('2026-12-25T18:00:00Z');
+  calendarUnavailable=true;
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.code,503);
+  assert.equal(sent.at(-1).payload.kind,'daily','The daily reminder is attempted even when the calendar is unavailable');
+  calendarUnavailable=false;
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,0,'A calendar retry does not repeat the daily reminder');
+  dailyNow=Date.parse('2026-12-26T18:00:00Z');
+  const failingDailyJob=push.createJobHandler({env,fetch:fakeFetch,now:()=>dailyNow,
+    send:async()=>{throw new Error('test failure');},
+    calendar:{readManagerCompletion:async()=>false,readReminderEvents:async()=>[]},verify:async()=>true});
+  const dailyReq=Object.assign(Readable.from([]),{method:'POST',headers:{'upstash-signature':'valid'}}), failureRes=response();
+  await failingDailyJob(dailyReq,failureRes);
+  assert.equal(failureRes.code,503,'Daily delivery failure is reported for retry');
+  dailyNow=Date.parse('2026-12-26T18:02:00Z');
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,1,'A failed daily reminder is retried within its window');
+  dailyNow=Date.parse('2026-12-27T18:00:00Z');
+  managerCompleted=true;
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,0,'A completed questionnaire suppresses the daily reminder');
+  managerCompleted=false;managerUnavailable=true;
+  const beforeUnavailable=sent.length;
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.code,503,'An unverifiable questionnaire is reported for retry');
+  assert.equal(sent.length,beforeUnavailable,'No daily reminder is sent when completion cannot be checked');
+  const independentJob=push.createJobHandler({env,fetch:fakeFetch,now:()=>dailyNow,send,
+    calendar:{readManagerCompletion:async()=>{throw new Error('test manager unavailable');},
+      readReminderEvents:async()=>[event({id:'independent',date:'2026-12-27',start:'18:10'})]},verify:async()=>true});
+  const independentReq=Object.assign(Readable.from([]),{method:'POST',headers:{'upstash-signature':'valid'}}), independentRes=response();
+  await independentJob(independentReq,independentRes);
+  assert.equal(independentRes.code,503);
+  assert.equal(independentRes.body.result.sent,1,'Calendar reminders still run if the manager check fails');
+  assert.equal(sent.at(-1).payload.role,'rga');
+
   let reads=0;
   const job=push.createJobHandler({env,fetch:fakeFetch,now:()=>now,send,
-    calendar:{readReminderEvents:async(from,to)=>{reads++;assert.equal(from,'2026-12-24');assert.equal(to,'2026-12-24');return [];}},
+    calendar:{readReminderEvents:async(from,to)=>{reads++;assert.equal(from,'2026-12-24');assert.equal(to,'2026-12-25');return [];}},
     verify:async(signature,body,url)=>signature==='valid'&&body===''&&url===env.QSTASH_PUSH_URL});
   let request=Object.assign(Readable.from([]),{method:'POST',headers:{'upstash-signature':'wrong'}}), res=response();
   await job(request,res); assert.equal(res.code,401); assert.equal(reads,0);
@@ -177,13 +324,57 @@ async function main() {
   await midnightJob(request,res);assert.equal(res.code,200,'The lookup crosses midnight in Dakar');
   await checkClient();
   await checkServiceWorker();
+  await checkManagerCompletion();
   console.log('PASS: calendar push permissions, window, privacy, retries and scheduler authentication');
+}
+
+async function checkManagerCompletion() {
+  const key=crypto.generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'});
+  const cycle=Array(19).fill('');cycle[0]='01/12/2026';cycle[18]='2';
+  let managerCycle=cycle.slice(), journal=[], missing=false, unavailable=false, metadataHasJournal=false, metadataMalformed=false;
+  const managerEnv={...env,SA_PRIVATE_KEY:key,SA_CLIENT_EMAIL:'fixture@example.invalid',
+    SID_FONDATEUR:'founder-fixture',SID_GERANT:'manager-fixture'};
+  const handler=calendarHandler.createHandler({env:managerEnv,fetch:async(url)=>{
+    if (url.includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'test',expires_in:3600})};
+    if (url.includes('?fields=sheets.properties(title)')) return {ok:true,json:async()=>({
+      sheets:metadataMalformed?[{}]:metadataHasJournal?[{properties:{title:'Parcours_Gerant'}}]:[]
+    })};
+    if (url.includes('/values/Config_Cycle!')) return {ok:true,json:async()=>({
+      values:[url.includes('/manager-fixture/')?managerCycle:cycle]
+    })};
+    if (url.includes('/values/Parcours_Gerant!')) {
+      if (unavailable) return {ok:false,status:503,json:async()=>({error:{message:'unavailable'}})};
+      if (missing) return {ok:false,status:400,json:async()=>({error:{message:'Unable to parse range: Parcours_Gerant!A1:E50000'}})};
+      return {ok:true,json:async()=>({values:journal})};
+    }
+    throw new Error('Unexpected Sheets test request');
+  }});
+  const now=Date.parse('2026-12-24T18:02:00Z');
+  assert.equal(await handler.readManagerCompletion(now),false,'No journal entry means the questionnaire is unfinished');
+  journal=[['event_id_12345678','2026-12-01#2','2026-12-24','termine','{}']];
+  assert.equal(await handler.readManagerCompletion(now),true,'A completed current-cycle questionnaire suppresses the reminder');
+  assert.equal(await handler.readManagerCompletion(Date.parse('2026-12-25T00:20:00Z')),true,
+    'After midnight the active questionnaire remains the previous Dakar day');
+  journal=[['event_id_12345678','2026-12-01#1','2026-12-24','termine','{}']];
+  assert.equal(await handler.readManagerCompletion(now),false,'A completed earlier-cycle entry does not suppress the reminder');
+  journal=[['event_id_12345678','2026-12-01#2','2026-12-24','brouillon','{}']];
+  assert.equal(await handler.readManagerCompletion(now),false,'A draft is not considered completed');
+  managerCycle=cycle.slice();managerCycle[18]='3';
+  await assert.rejects(handler.readManagerCompletion(now),/incohérents/);
+  managerCycle=cycle.slice();unavailable=true;
+  await assert.rejects(handler.readManagerCompletion(now),/impossible/);
+  unavailable=false;missing=true;
+  assert.equal(await handler.readManagerCompletion(now),false,'A confirmed absent journal is unfinished');
+  metadataHasJournal=true;
+  await assert.rejects(handler.readManagerCompletion(now),/impossible/,'A range error is not ignored when the journal exists');
+  metadataHasJournal=false;metadataMalformed=true;
+  await assert.rejects(handler.readManagerCompletion(now),/impossible/,'Malformed metadata does not prove that the journal is absent');
 }
 
 async function checkClient() {
   const operations=[];
   let browserSubscription=null, enabled=false, failSave=false, workerMessage;
-  const rendered={innerHTML:''};
+  const rendered={innerHTML:''}, prompt={innerHTML:''};
   const localSubscription={toJSON:()=>subscription,unsubscribe:async()=>{
     operations.push('browser-unsubscribe');browserSubscription=null;return true;
   }};
@@ -193,10 +384,11 @@ async function checkClient() {
   }};
   const window={
     S:{page:'app',sessionToken:'fake-session',authRole:'rga',user:'rga'},
-    USERS:{rga:{tabs:['calendrier']}},isSecureContext:true,PushManager:function(){},Notification:{},
+    USERS:{rga:{tabs:['calendrier']},gerant:{tabs:['dashboard']},commerciale:{tabs:['calendrier']}},
+    isSecureContext:true,PushManager:function(){},Notification:{},
     atob:value=>Buffer.from(value,'base64').toString('binary'),
     navigator:{serviceWorker:{ready:Promise.resolve(registration),addEventListener:(type,handler)=>{workerMessage=handler;}}},
-    document:{querySelector:()=>rendered},console:console,setTimeout,clearTimeout,
+    document:{querySelector:selector=>selector==='[data-calendar-push]'?rendered:prompt},console:console,setTimeout,clearTimeout,
     fetch:async(url,options)=>{
       assert.equal(url,'/api/calendar-push-subscription');
       const request=JSON.parse(options.body);operations.push(request.action);
@@ -211,6 +403,11 @@ async function checkClient() {
   window.BoanPush.start(); await new Promise(resolve=>setImmediate(resolve));
   assert.match(rendered.innerHTML,/class="calendar-push-toggle" aria-label="Activer les notifications"/);
   assert.match(rendered.innerHTML,/Rappels disponibles même lorsque BOANR est fermé/);
+  assert.match(prompt.innerHTML,/Activer les notifications/,'RGA is invited to activate after login');
+  window.BoanPush.dismiss();
+  assert.equal(prompt.innerHTML,'','The invitation can be dismissed for this session');
+  window.BoanPush.start(); await new Promise(resolve=>setImmediate(resolve));
+  assert.match(prompt.innerHTML,/Activer les notifications/,'The invitation returns on the next login');
   let matches;
   workerMessage({data:{type:'calendar-push-check',role:'fallou'},ports:[{postMessage:value=>{matches=value;}}]});
   assert.equal(matches,false,'A different role does not claim the notification');
@@ -224,6 +421,9 @@ async function checkClient() {
   assert.match(rendered.innerHTML,/class="calendar-push-control is-enabled"/);
   assert.match(rendered.innerHTML,/Désactiver/);
   assert.match(rendered.innerHTML,/Notifications activées sur cet appareil/,'A successful registration is explicitly confirmed');
+  assert.match(prompt.innerHTML,/Notifications activées/,'The invitation confirms successful activation');
+  window.BoanPush.dismiss();
+  assert.equal(prompt.innerHTML,'','The confirmation can be dismissed');
   window.BoanPush.toggle(); await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(operations.slice(-2),['unsubscribe','browser-unsubscribe']);
   assert.match(rendered.innerHTML,/Notifications désactivées/);
@@ -254,8 +454,22 @@ async function checkClient() {
   window.clearTimeout=clearImmediate;
   window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
   assert.match(rendered.innerHTML,/Réessayer/,'An unresponsive service worker offers a retry');
-  window.S.authRole='gerant';window.BoanPush.start();
-  assert.equal(window.BoanPush.controlHtml(),'');
+  window.navigator.serviceWorker.ready=Promise.resolve(registration);
+  window.setTimeout=setTimeout;window.clearTimeout=clearTimeout;
+  window.S.authRole='gerant';window.S.user='gerant';browserSubscription=null;enabled=false;
+  window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.match(prompt.innerHTML,/fiche n’est pas terminée.*dès 18 h/,'The manager sees the daily reminder invitation');
+  window.BoanPush.toggle();await new Promise(resolve=>setImmediate(resolve));
+  assert.match(prompt.innerHTML,/Notifications activées/,'The manager receives activation confirmation');
+  window.BoanPush.dismiss();
+  window.S.authRole='fallou';window.S.user='commerciale';browserSubscription=null;enabled=false;
+  window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.match(prompt.innerHTML,/rappels du calendrier/,'The commercial role is invited to activate');
+  window.Notification.permission='denied';
+  window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.match(prompt.innerHTML,/Notifications bloquées/,'The invitation explains a blocked permission');
+  window.S.page='login';window.BoanPush.sync();
+  assert.equal(prompt.innerHTML,'','The invitation is cleared on logout');
 }
 
 async function checkServiceWorker() {
@@ -267,19 +481,29 @@ async function checkServiceWorker() {
       else messages.push({role,value});
     },focus:async()=>{focused=role;}};
   }
-  const wrongClient=client('fallou'), rightClient=client('rga');
+  const wrongClient=client('fallou'), rightClient=client('rga'), managerClient=client('gerant');
   const self={location:{origin:'https://app.example.invalid'},addEventListener:(name,fn)=>{handlers[name]=fn;},
     registration:{showNotification:async(title,options)=>shown.push({title,options})},
-    clients:{matchAll:async()=>[wrongClient,rightClient],openWindow:async()=>{throw Error('Existing app should be focused');}}};
+    clients:{matchAll:async()=>[wrongClient,rightClient,managerClient],openWindow:async()=>{throw Error('Existing app should be focused');}}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','sw.js'),'utf8'),{self,URL,console,MessageChannel,setTimeout,clearTimeout});
   let promise;
   handlers.push({data:{json:()=>({tag:'a'.repeat(64),role:'rga',title:'secret'})},waitUntil:value=>{promise=value;}});
   await promise;
   assert.doesNotMatch(shown[0].options.body,/secret/);
+  handlers.push({data:{json:()=>({tag:'b'.repeat(64),role:'rga',lead:'day',title:'secret'})},waitUntil:value=>{promise=value;}});
+  await promise;
+  assert.match(shown[1].options.body,/24 h/);
+  assert.doesNotMatch(shown[1].options.body,/secret/);
   handlers.notificationclick({notification:{data:shown[0].options.data,close:()=>{}},waitUntil:value=>{promise=value;}});
   await promise;
   assert.equal(focused,'rga');
   assert.equal(messages[0].role,'rga');
   assert.equal(messages[0].value.type,'calendar-push-open');
+  handlers.push({data:{json:()=>({tag:'c'.repeat(64),role:'gerant',kind:'daily'})},waitUntil:value=>{promise=value;}});
+  await promise;
+  assert.match(shown[2].options.body,/questions du jour/);
+  handlers.notificationclick({notification:{data:shown[2].options.data,close:()=>{}},waitUntil:value=>{promise=value;}});
+  await promise;
+  assert.equal(focused,'gerant','The daily notification focuses the manager session');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1497,6 +1497,14 @@ body.light .confirm-inner .confirm-primary{color:#fff}
 .calendar-push-control.is-permission-blocked [role="status"]{color:#ffb5b5}
 .calendar-push-control.is-saving [role="status"]{color:#d5b57d}
 .calendar-push-control [role="alert"]{color:#ffb5b5}
+.push-prompt{position:fixed;z-index:150;right:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));width:min(360px,calc(100% - 32px));padding:16px;border:1px solid #6b9473;border-radius:12px;background:#1a3022;color:#edf3e9;box-shadow:0 10px 32px rgba(0,0,0,.3)}
+.push-prompt strong{font-size:15px}.push-prompt p{margin:8px 0;font-size:13px;line-height:1.4}.push-prompt span{display:block;margin-top:8px;color:#b1c6b1;font-size:12px;line-height:1.4}
+.push-prompt-actions{display:flex;gap:8px}.push-prompt-actions button{width:auto;min-height:44px;padding:8px 14px;border:1px solid #6b9473;border-radius:8px;font:inherit;font-size:13px;font-weight:700;box-shadow:none}
+.push-prompt-primary{background:#315c3a;color:#fff}.push-prompt-later{background:transparent;color:#edf3e9}.push-prompt-actions button:focus-visible{outline:2px solid #d3ae79;outline-offset:2px}
+.push-prompt [role="alert"]{color:#ffb5b5}.push-prompt-actions button::before{display:none}
+.push-prompt-primary:hover:not(:disabled){background:#3e7048;color:#fff;transform:none}.push-prompt-later:hover:not(:disabled){background:#294b32;color:#fff;transform:none}
+body.light .push-prompt{background:#eef6eb;border-color:#8eae88;color:#203b29}body.light .push-prompt span{color:#426448}body.light .push-prompt-later{color:#203b29}
+body.light .push-prompt [role="alert"]{color:#963d35}body.light .push-prompt-later:hover:not(:disabled){background:#daeada;color:#203b29}
 body.light .calendar-push-control.is-enabled [role="status"]{color:#286b36}
 body.light .calendar-push-control.is-permission-blocked [role="status"]{color:#963d35}
 body.light .calendar-push-control.is-saving [role="status"]{color:#775523}
@@ -1551,6 +1559,7 @@ body.light .login-footer{border-color:#d4e4d3}
   <div class="splash-dot"></div>
 </div>
 <div id="app"></div>
+<div data-push-prompt aria-live="polite"></div>
 <script>
 window.addEventListener('error', function(event) {
   var app = document.getElementById('app');
@@ -4171,6 +4180,7 @@ function _renderNow() {
     else _calendarFocus = false;
   }
   if (typeof window !== 'undefined' && window.BoanReminders) window.BoanReminders.sync();
+  if (typeof window !== 'undefined' && window.BoanPush) window.BoanPush.sync();
   // Restaurer le focus après le rendu.
   if (_calendarFocus || (_aid && (_atag === 'INPUT' || _atag === 'TEXTAREA'))) {
     var _re = _calendarFocus ? _ae : document.getElementById(_aid);
