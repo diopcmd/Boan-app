@@ -326,6 +326,19 @@ async function checkCommercialRouting() {
     assert.match(prices._priceHistoryPanel('prix',prices.LIVE.prixHistory),/Panne fictive.*historique non confirmé/);
   }
   {
+    let response={ok:false,error:'Colonne de cycle incompatible'},reason='';
+    const reader=vm.createContext({
+      _sheetReadCache:{},_sheetReadInFlight:{},_sheetCacheKey:(sid,range)=>sid+'|'+range,
+      sheetsProxy:async()=>response
+    });
+    installFunction(reader,html,'readSheet');
+    assert.equal(await reader.readSheet('F','Sante_Mortalite!A5:L200',{force:true,onError:value=>{reason=value;}}),null);
+    assert.equal(reason,'Colonne de cycle incompatible');
+    response={ok:true,values:[['fixture']]};
+    assert.equal((await reader.readSheet('F','Sante_Mortalite!A5:L200',{force:true}))[0][0],'fixture',
+      'A retry is not poisoned by a failed cached read');
+  }
+  {
     let readError=false, writes=0;
     const calls=[];
     const tables=vm.createContext({
@@ -351,7 +364,7 @@ async function checkCommercialRouting() {
   const loadingErrors=[];
   let healthUnavailable=false,healthAmbiguous=false,incidentUnavailable=false,incidentAmbiguous=false,
     typedUnavailable=false,weighingAmbiguous=false,legacyAmbiguous=false;
-  let cycleUnavailable=false,noCycle=false,fallbackRows=[];
+  let cycleUnavailable=false,noCycle=false,fallbackRows=[],healthRows=null,storedDeaths=null;
   const loadingStorage={};
   const loading=vm.createContext({
     SID:{fondateur:'F',commerciale:'C',gerant:'G',rga:'R'},S:{user:'fondateur'},
@@ -361,7 +374,7 @@ async function checkCommercialRouting() {
     _offlineWrites:()=>[],_cycleSetupPending:()=>false,_configAppHasLocalChanges:()=>false,
     _configAppBaselineSave:()=>true,_configAppRows:()=>[],
     lsGet:key=>loadingStorage[key]||null,lsSet:(key,value)=>{loadingStorage[key]=value;return true;},
-    _storeSoldCache(){},_storeDeathCache(){},_readDeathCache:()=>({error:'Mortalités non confirmées'}),
+    _storeSoldCache(){},_storeDeathCache:ids=>{storedDeaths=Array.from(ids);},_readDeathCache:()=>({error:'Mortalités non confirmées'}),
     _herdCacheWarning:()=> 'Mortalités non confirmées',
     r(){},saveMvts(){},addHistory(){},_resetCycleForms(){},_maybeNotifyRgaVenteMessage(){},
     _saveVenteCnaasTasks(){},_saveContactsLocal(){},CONTACT_TYPES:[],_findContactByType:()=>null,
@@ -373,13 +386,17 @@ async function checkCommercialRouting() {
     },_applyGmqToPesees(){},_refreshGmqFromPesees(){},setStatusMsg:message=>{loading.S.msg=message;},
     buildHistoryFromSheets(){},_handleError:(scope,error)=>loadingErrors.push(error),
     _parcoursMethodConfig:()=>({method:''}),_parcoursMethodKey:()=> 'fictional-cycle',
-    readSheet:async(sid,range)=>{
+    readSheet:async(sid,range,opts)=>{
       assert.equal(sid,'F','Unrelated data retains its central source');
       if (range==='Config_Cycle!A1:S1' && cycleUnavailable) return null;
       if (range==='Config_Cycle!A1:S1' && noCycle) return [];
       if (range==='Config_App!A:B' && cycleUnavailable) return fallbackRows;
-      if (healthUnavailable && range==='Sante_Mortalite!A5:L200') return null;
+      if (healthUnavailable && range==='Sante_Mortalite!A5:L200') {
+        if (opts&&opts.onError) opts.onError('Colonne de cycle incompatible');
+        return null;
+      }
       if (healthAmbiguous && range==='Sante_Mortalite!A5:L200') return [['13/12/2026','SIM-A','','','','','OUI']];
+      if (healthRows && range==='Sante_Mortalite!A5:L200') return healthRows;
       if (incidentUnavailable && range==='Incidents!A5:H200') return null;
       if (incidentAmbiguous && range==='Incidents!A5:H200') return [['13/12/2026','SIM-A','Autre','2','Incident','','NON']];
       if (typedUnavailable && range==='Pesees_Suivi!A4:J500') return null;
@@ -411,6 +428,30 @@ async function checkCommercialRouting() {
     assert.deepEqual(Array.from(loading.LIVE.beteIds),[],'Neither old nor new sold animals return to the active list');
     if (role!=='gerant') assert.equal(loading.LIVE.ventes.reduce((sum,sale)=>sum+sale.total,0),1220000);
   }
+  loading.S.user='fondateur';
+  for (const problem of ['weighing','incident']) {
+    loading.LIVE._deathCacheError='Mortalités en cache non attribuées';
+    healthRows=[['13/12/2026','SIM-A','','','','','OUI','','','','','2026-12-13#1']];
+    storedDeaths=null;
+    legacyAmbiguous=problem==='weighing';
+    incidentAmbiguous=problem==='incident';
+    await loading.loadLiveData();
+    assert.equal(loading.LIVE._deathCacheError,'',
+      'A confirmed mortality read must not be hidden by an unrelated '+problem+' error');
+    assert.deepEqual(storedDeaths,['SIM-A'],'The confirmed deaths are cached before an unrelated error');
+    assert.match(problem==='weighing'?loading.LIVE._weighingError:loading.LIVE._incidentCycleError,
+      /cycle/i,'The actual blocking problem remains visible');
+    legacyAmbiguous=false;incidentAmbiguous=false;healthRows=null;
+    await loading.loadLiveData();
+  }
+  loading.LIVE._deathCacheError='Mortalités en cache non attribuées';
+  cycleUnavailable=true;
+  await loading.loadLiveData();
+  assert.match(loading.LIVE._deathCacheError,/Mortalités/,
+    'A health read cannot confirm the cache without a confirmed cycle');
+  cycleUnavailable=false;
+  await loading.loadLiveData();
+  assert.equal(loading.LIVE._deathCacheError,'');
   healthAmbiguous=true;
   for (const role of ['fondateur','gerant','rga','commerciale']) {
     loading.S.user=role;
@@ -421,6 +462,8 @@ async function checkCommercialRouting() {
   healthAmbiguous=false;healthUnavailable=true;
   await loading.loadLiveData();
   assert.match(loading.LIVE._healthCycleError,/non confirmée/i,'An unavailable source cannot clear the health warning');
+  assert.match(loading.LIVE._healthCycleError,/Colonne de cycle incompatible/,
+    'The canonical source error explains why retry cannot confirm mortality');
   healthUnavailable=false;
   await loading.loadLiveData();
   assert.equal(loading.LIVE._healthCycleError,'','A confirmed cycle and health read clears the warning');

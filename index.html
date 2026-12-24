@@ -6655,7 +6655,7 @@ function _parcoursScreenPage() {
   }
   if (LIVE._cycleIdentityError || LIVE._salesAmbiguous || LIVE._deathCacheError || LIVE._healthCycleError || LIVE._incidentCycleError || LIVE._weighingError) {
     return header+'<main class="cnt"><div class="al al-o" role="alert">'
-      +_escHtml(LIVE._cycleIdentityError||LIVE._deathCacheError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._salesError||LIVE._weighingError)+' Contacte la direction pour vérifier les données.</div>'
+      +_escHtml(LIVE._cycleIdentityError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._weighingError||LIVE._salesError||LIVE._deathCacheError)+' Contacte la direction pour vérifier les données.</div>'
       +'<button type="button" class="btn-sec" onclick="loadLiveData()">Réessayer</button>'+emergencyButton+'</main>';
   }
   if (typeof GERANT_PARCOURS_RATION!=='undefined' && GERANT_PARCOURS_RATION) {
@@ -7333,15 +7333,19 @@ function readSheet(sid, range, opts) {
 
   _sheetReadInFlight[_key] = sheetsProxy('read', sid, range)
   .then(function(d) {
-    if (!d.ok) return null;
+    if (!d.ok) {
+      if (opts.onError) opts.onError(d.error || 'Lecture Google Sheets impossible');
+      return null;
+    }
     return d.values || [];
   }).then(function(values) {
     if (values === null) delete _sheetReadCache[_key];
     else _sheetReadCache[_key] = { ts: Date.now(), values: values };
     delete _sheetReadInFlight[_key];
     return values;
-  }).catch(function() {
+  }).catch(function(error) {
     delete _sheetReadInFlight[_key];
+    if (opts.onError) opts.onError(error && error.message || 'Lecture Google Sheets impossible');
     return null;
   });
 
@@ -7426,14 +7430,15 @@ function _commercialHistoryNotice(salesError, feedError) {
 }
 function _readSharedRows(range, mirrors) {
   var source = SID.fondateur;
-  var canonical = source ? readSheet(source,range,{force:true}) : Promise.resolve(null);
+  var sourceError = source ? '' : 'Classeur Fondateur non configuré';
+  var canonical = source ? readSheet(source,range,{force:true,onError:function(message){sourceError=message;}}) : Promise.resolve(null);
   return canonical.catch(function(){ return null; }).then(function(rows){
     if (Array.isArray(rows)) return {rows:rows,confirmed:true};
     var backups = (mirrors||[]).filter(function(sid,index,all){return sid&&sid!==source&&all.indexOf(sid)===index;});
     return Promise.all(backups.map(function(sid){
       return readSheet(sid,range,{force:true}).catch(function(){return null;});
     })).then(function(rowSets){
-      return {rows:rowSets.some(Array.isArray)?_mergeMirroredRows(rowSets):null,confirmed:false};
+      return {rows:rowSets.some(Array.isArray)?_mergeMirroredRows(rowSets):null,confirmed:false,error:sourceError};
     });
   });
 }
@@ -7814,7 +7819,7 @@ function loadLiveData() {
           LIVE._deathCacheError=_readDeathCache().error;
         }
         if (range==='Sante_Mortalite!A5:L200' && !result.confirmed) {
-          _setHealthCycleError('Santé du cycle non confirmée : lecture du classeur Fondateur indisponible.');
+          _setHealthCycleError('Santé du cycle non confirmée : '+(result.error||'lecture du classeur Fondateur indisponible.'));
         }
         if (range==='Incidents!A5:H200' && !result.confirmed) {
           _setIncidentCycleError('Incidents du cycle non confirmés : lecture du classeur Fondateur indisponible.');
@@ -7880,25 +7885,12 @@ function loadLiveData() {
       _isCommerciale ? Promise.resolve([]) : _readFromAny('SOP_Check!A4:D200', _sidSop, false),
       _readOptionalFromAny('Pesees_Suivi!A4:J500',_sidPesees)
     ]).then(function(results) {
-      var rowsPesees = Array.isArray(results[0])?_scopeLegacyWeighings(results[0]):results[0];
       var rowsStock  = results[1];
       var rowsKpi    = results[2];
       var rowsSante  = Array.isArray(results[3])?_scopeHealthRows(results[3]):results[3];
       if (_parcoursCycleConfirmed&&Array.isArray(rowsSante)&&LIVE._readWarnings.indexOf('Sante_Mortalite!A5:L200')<0) {
         _setHealthCycleError('');
       }
-      var rowsVentes = results[4];
-      var rowsVentesCnaas = results[5];
-      var rowsContactsRefs = results[6];
-      var fiches     = (results[7] || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
-      var incidents  = _scopeIncidentRows(results[8] || []);
-      if (!_isCommerciale&&_parcoursCycleConfirmed&&Array.isArray(results[8])&&LIVE._readWarnings.indexOf('Incidents!A5:H200')<0) {
-        _setIncidentCycleError('');
-      }
-      var bilans     = (results[9] || []).filter(function(r){ return r[0]; });
-      var sops       = (results[10] || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
-      var rowsTypedPesees=results[11];
-
       // Sante_Mortalite → MOCK.betes + SPARK.betes (filtré par début de cycle)
       if (rowsSante !== null) {
         var santesCycle = rowsSante.filter(function(r){ return r[0] && apresDebut(r[0]); });
@@ -7913,7 +7905,7 @@ function loadLiveData() {
           });
         }
         var deces = LIVE.deceased.length;
-        if (LIVE._readWarnings.indexOf('Sante_Mortalite!A5:L200') === -1) {
+        if (_parcoursCycleConfirmed && LIVE._readWarnings.indexOf('Sante_Mortalite!A5:L200') === -1) {
           _storeDeathCache(LIVE.deceased);
           LIVE._deathCacheError='';
         }
@@ -7929,6 +7921,19 @@ function loadLiveData() {
           if (sparkBetes.length > 0) SPARK.betes = sparkBetes;
         }
       }
+
+      var rowsPesees = Array.isArray(results[0])?_scopeLegacyWeighings(results[0]):results[0];
+      var rowsVentes = results[4];
+      var rowsVentesCnaas = results[5];
+      var rowsContactsRefs = results[6];
+      var fiches     = (results[7] || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
+      var incidents  = _scopeIncidentRows(results[8] || []);
+      if (!_isCommerciale&&_parcoursCycleConfirmed&&Array.isArray(results[8])&&LIVE._readWarnings.indexOf('Incidents!A5:H200')<0) {
+        _setIncidentCycleError('');
+      }
+      var bilans     = (results[9] || []).filter(function(r){ return r[0]; });
+      var sops       = (results[10] || []).filter(function(r){ return r[0] && apresDebut(r[0]); });
+      var rowsTypedPesees=results[11];
 
       // Ventes_Betes → LIVE.sold + LIVE.ventes + correction MOCK.betes + MOCK.treso
       if (rowsVentes !== null) {
@@ -13501,7 +13506,7 @@ function pageApp(){
 
   var content='';
   if((LIVE._cycleIdentityError||LIVE._salesAmbiguous||LIVE._deathCacheError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._weighingError)&&['dashboard','saisie','livrables','marche','rapports'].indexOf(S.tab)>=0) {
-    content='<div class="cnt"><div class="al al-o" role="alert">'+_escHtml(LIVE._cycleIdentityError||LIVE._deathCacheError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._salesError||LIVE._weighingError)
+    content='<div class="cnt"><div class="al al-o" role="alert">'+_escHtml(LIVE._cycleIdentityError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._weighingError||LIVE._salesError||LIVE._deathCacheError)
       +' Vérifiez les données avant de reprendre les calculs.</div>'
       +'<button type="button" class="btn-sec" onclick="loadLiveData()">Réessayer</button></div>';
   }
@@ -13518,7 +13523,7 @@ function pageApp(){
   if(SB.open){
     sbHtml='<div class="sb-overlay" onclick="closeSB()"></div>'
       +'<div class="sb'+(SB.closing?' closing':'')+'">'
-      +(LIVE._cycleIdentityError||LIVE._salesAmbiguous||LIVE._deathCacheError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._weighingError?'<div class="al al-o" role="alert">'+_escHtml(LIVE._cycleIdentityError||LIVE._deathCacheError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._salesError||LIVE._weighingError)+'</div>':buildSidebar())+'</div>';
+      +(LIVE._cycleIdentityError||LIVE._salesAmbiguous||LIVE._deathCacheError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._weighingError?'<div class="al al-o" role="alert">'+_escHtml(LIVE._cycleIdentityError||LIVE._healthCycleError||LIVE._incidentCycleError||LIVE._weighingError||LIVE._salesError||LIVE._deathCacheError)+'</div>':buildSidebar())+'</div>';
   }
 
   // ── Helpers alertes ──
