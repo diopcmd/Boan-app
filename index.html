@@ -1236,11 +1236,11 @@ body.light .calendar-heading{background:#edf5ee;border-color:#d3e2d5}
 .stock-overview button.stock-page-dot[aria-current="true"]::after{background:#d3ae79;transform:scale(1.3)}
 .stock-overview button.stock-page-dot:focus-visible{outline:2px solid #d3ae79;outline-offset:-3px}
 .stock-page-hint{text-align:center;color:#abc1ab;font-size:10px}
-.stock-item-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.stock-item-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
 .stock-item-top>div{min-width:0}
 .stock-item-name{margin:0;color:#edf3e9;font-size:13px;overflow-wrap:anywhere}
 .stock-item-remaining{display:block;margin-top:5px;color:#f0d1a3;font-size:20px;line-height:1.2;overflow-wrap:anywhere}
-.stock-coverage{flex-shrink:0;padding:5px 8px;border-radius:20px;background:#243f2a;color:#a8d5ae;font-size:10px;font-weight:700;white-space:nowrap}
+.stock-coverage{max-width:100%;padding:5px 8px;border-radius:20px;background:#243f2a;color:#a8d5ae;font-size:10px;font-weight:700;overflow-wrap:anywhere}
 .stock-coverage.is-warning{background:#463a22;color:#efc484}
 .stock-coverage.is-critical{background:#492b29;color:#f3a5a0}
 .stock-coverage.is-muted{background:#28372b;color:#b1c6b1}
@@ -2496,7 +2496,8 @@ function _feedStockStatus(mvts, heads, asOfISO) {
     date.setDate(date.getDate()+1);
   }
   var items=types.map(function(t){
-    var b=bal[t]||0, days=0, inPlan=false, planned=false, runout=null, known=!!stockKnown[t];
+    var todayPlanned=(_feedPlanForDate(today).perHead[t]||0)>0;
+    var b=bal[t]||0, days=0, inPlan=count>0&&todayPlanned, planned=todayPlanned, runout=null, known=!!stockKnown[t];
     var d=parseISO(today);
     d.setDate(d.getDate()+1);
     for(var day=0; day<365; day++){
@@ -2507,7 +2508,7 @@ function _feedStockStatus(mvts, heads, asOfISO) {
       days++; d.setDate(d.getDate()+1);
     }
     var inventory=lastInventory[t]||null;
-    return {type:t,kg:Math.round((bal[t]||0)*10)/10,received:received[t]||0,consumed:Math.round((consumed[t]||0)*10)/10,inventoryDate:inventory?inventory.date:null,inventoryKg:inventory?inventory.kg:null,days:inPlan&&known?days:null,runout:known?runout:null,inPlan:inPlan,planned:planned,stockKnown:known};
+    return {type:t,kg:Math.round((bal[t]||0)*10)/10,balanceKg:bal[t]||0,received:received[t]||0,consumed:Math.round((consumed[t]||0)*10)/10,inventoryDate:inventory?inventory.date:null,inventoryKg:inventory?inventory.kg:null,days:inPlan&&known?days:null,runout:known?runout:null,inPlan:inPlan,planned:planned,stockKnown:known};
   });
   var planItems=items.filter(function(it){return it.inPlan;});
   var unknownTypes=count?planItems.filter(function(it){return !it.stockKnown;}).map(function(it){return it.type;}):[];
@@ -2524,16 +2525,21 @@ function _dashboardStockSummary(status) {
   });
   return status.items.filter(function(item){return item.inPlan||item.kg>0;}).map(function(item){
     var hasInventory=item.inventoryKg!==null&&item.inventoryKg!==undefined;
+    var daily=(parseFloat(plan[item.type])||0)*status.heads;
+    var balance=item.balanceKg===undefined?item.kg:item.balanceKg;
+    var currentDays=item.stockKnown===false||daily<=0?null:Math.floor((balance+0.0001)/daily);
     return {
       type:item.type,
-      remaining:item.stockKnown===false?null:item.kg,
+      remaining:item.stockKnown===false?null:balance,
       consumed:item.consumed||0,
       added:item.received||0,
       consumedSince:item.inventoryDate?'depuis inventaire':'depuis début cycle',
       inventoryKg:hasInventory?item.inventoryKg:(Object.prototype.hasOwnProperty.call(opening,item.type)?opening[item.type]:null),
       inventoryDate:item.inventoryDate||'',
       reference:hasInventory?'Inventaire':Object.prototype.hasOwnProperty.call(opening,item.type)?'Stock initial':'—',
-      perDay:Math.round(((parseFloat(plan[item.type])||0)*status.heads)*10)/10,
+      perDay:Math.round(daily*100)/100,
+      currentDays:currentDays,
+      hasHeads:status.heads>0,
       days:item.stockKnown===false?null:item.days,
       stockKnown:item.stockKnown!==false,
       inPlan:!!item.inPlan||(!status.heads&&!!item.planned)
@@ -2541,7 +2547,11 @@ function _dashboardStockSummary(status) {
   });
 }
 function _dashboardStockCoverage(item) {
-  return !item.inPlan?'Hors ration':item.days===null?'Indisponible':item.days>=365?'≥ 365 j':item.days+' j';
+  return !item.inPlan?'Hors ration':item.stockKnown===false||!item.hasHeads?'Indisponible':item.currentDays===null
+    ?(item.perDay>0?'Indisponible':'Pas de ration aujourd’hui'):item.currentDays+' j';
+}
+function _dashboardStockForecast(item) {
+  return item.days===null?'Indisponible':item.days>=365?'≥ 365 j':item.days+' j';
 }
 var _stockPageType='';
 function _stockPageSync(list) {
@@ -2573,7 +2583,7 @@ function _stockPageRestore() {
 }
 function _dashboardStockPanel(status) {
   var rows=_dashboardStockSummary(status);
-  function kgLabel(value){return String(Math.round((Number(value)||0)*10)/10).replace(/\.0$/,'');}
+  function kgLabel(value){return String(Math.round((Number(value)||0)*100)/100);}
   var totals={remaining:0,remainingKnown:true,consumed:0,perDay:0,added:0};
   var selected=rows.findIndex(function(item){return item.type===_stockPageType;});
   if(selected<0) selected=0;
@@ -2582,16 +2592,18 @@ function _dashboardStockPanel(status) {
     else totals.remaining+=item.remaining;
     totals.consumed+=item.consumed; totals.perDay+=item.perDay; totals.added+=item.added;
     var coverage=_dashboardStockCoverage(item);
-    var coverageClass=!item.inPlan||item.days===null?'is-muted':item.days<14?'is-critical':item.days<28?'is-warning':'';
+    var coverageClass=!item.inPlan||item.currentDays===null?'is-muted':item.currentDays<14?'is-critical':item.currentDays<28?'is-warning':'';
     var reference=item.inventoryDate?kgLabel(item.inventoryKg)+' kg · '+isoToFr(item.inventoryDate)
       :item.reference==='Stock initial'?kgLabel(item.inventoryKg)+' kg':'—';
     return '<article class="stock-item-card" role="group" aria-roledescription="diapositive" aria-label="'+_escHtml(item.type)+', '+(index+1)+' sur '+rows.length+'" data-stock-type="'+_escHtml(item.type)+'"><div class="stock-item-top"><div><h3 class="stock-item-name">'+_escHtml(item.type)+'</h3>'
       +'<strong class="stock-item-remaining">'+(item.remaining===null?'—':kgLabel(item.remaining)+' kg')+'</strong><span class="stock-overview-label">'+(item.remaining===null?'stock à renseigner':'restants')+'</span></div>'
-      +'<span class="stock-coverage '+coverageClass+'">'+(item.inPlan?'Couverture · ':'')+coverage+'</span></div>'
+      +'<span class="stock-coverage '+coverageClass+'">'+(item.inPlan?'Ration actuelle · ':'')+coverage+'</span></div>'
       +'<dl class="stock-item-details"><div><dt>Consommé</dt><dd>'+kgLabel(item.consumed)+' kg<small>'+item.consumedSince+'</small></dd></div>'
       +'<div><dt>Prévu par jour</dt><dd>'+kgLabel(item.perDay)+' kg/j</dd></div>'
       +'<div><dt>'+_escHtml(item.reference==='—'?'Référence':item.reference)+'</dt><dd>'+_escHtml(reference)+'</dd></div>'
-      +'<div><dt>Ajouté au cycle</dt><dd>+'+kgLabel(item.added)+' kg</dd></div></dl></article>';
+      +'<div><dt>Ajouté au cycle</dt><dd>+'+kgLabel(item.added)+' kg</dd></div></dl>'
+      +(item.inPlan&&item.days!==null&&item.days!==item.currentDays?'<p class="stock-overview-note">Prévision selon le plan : '+_dashboardStockForecast(item)+'.</p>':'')
+      +'</article>';
   }).join('');
   var dots=rows.length>1?'<div class="stock-page-dots" aria-label="Choisir un aliment">'
     +rows.map(function(item,index){return '<button type="button" class="stock-page-dot" aria-label="Afficher '+_escHtml(item.type)+' ('+(index+1)+' sur '+rows.length+')" aria-controls="stock-overview-list"'
@@ -2607,7 +2619,7 @@ function _dashboardStockPanel(status) {
     +'<div class="stock-overview-total"><span class="stock-overview-label">Consommé</span><strong>'+kgLabel(totals.consumed)+' kg</strong></div>'
     +'<div class="stock-overview-total"><span class="stock-overview-label">Ajouté au cycle</span><strong>+'+kgLabel(totals.added)+' kg</strong></div></div>'
     +(cards?'<div id="stock-overview-list" class="stock-overview-list" role="region" aria-label="Aliments"'+(rows.length>1?' tabindex="0" onscroll="_stockPageSync(this)"':'')+'>'+cards+'</div>'+dots:'<p class="stock-overview-empty">Aucun aliment à afficher.</p>')
-    +'<p class="stock-overview-note">Le stock et la couverture sont calculés uniquement si le stock initial, un arrivage ou un inventaire est enregistré pour chaque aliment rationné. Après une vente ou un décès, actualisez l’inventaire. La ration du jour est déduite et la couverture compte les jours complets dès demain.</p></section>';
+    +'<p class="stock-overview-note">La couverture à ration actuelle divise le stock restant par la ration du jour. La prévision tient compte des changements de ration programmés, sur un an maximum. Ces estimations comptent les jours complets dès demain et nécessitent un stock initial, un arrivage ou un inventaire. Après une vente ou un décès, actualisez l’inventaire.</p></section>';
 }
 function _feedStockLine(item) {
   if(!item.inPlan) return item.type+' : ~'+item.kg+' kg (hors ration)';
@@ -11875,7 +11887,7 @@ function exportKpiPDF(options){
       }
     }
     function present(value){ return value!==undefined&&value!==null&&String(value).trim()!==''; }
-    function number(value){ return String(Math.round((Number(value)||0)*10)/10); }
+    function number(value){ return String(Math.round((Number(value)||0)*100)/100); }
     function metric(x,top,label,value,note){
       doc.setFillColor(238,246,236); doc.roundedRect(x,top,88,31,3,3,'F');
       doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(81,112,85); text(label,x+5,top+7);
@@ -11928,7 +11940,7 @@ function exportKpiPDF(options){
     if(!revenue.salesComplete) row('Ventes','Données incomplètes ou incohérentes : total non confirmé.');
 
     y+=4; section('Synthèse du stock');
-    row('Méthode','Consommation planifiée ; la couverture nécessite un stock initial, un arrivage ou un inventaire enregistré par aliment rationné.');
+    row('Méthode','Ration actuelle : stock restant divisé par la ration du jour. La prévision selon le plan tient compte des changements de ration sur un an maximum.');
     if(!stockKnown||!stockRows.length) row('Stock','Aucun aliment à afficher.');
     else {
       var totals={remaining:0,remainingKnown:true,consumed:0,perDay:0,added:0};
@@ -11939,9 +11951,10 @@ function exportKpiPDF(options){
         totals.perDay+=Number(item.perDay)||0; totals.added+=Number(item.added)||0;
         var reference=item.inventoryDate?number(item.inventoryKg)+' kg · '+isoToFr(item.inventoryDate)
           :item.reference==='Stock initial'?number(item.inventoryKg)+' kg':'Non renseignée';
-        var summary=(item.remaining===null?'Stock indisponible':number(item.remaining)+' kg restants')+' · '+_dashboardStockCoverage(item);
+        var summary=(item.remaining===null?'Stock indisponible':number(item.remaining)+' kg restants')+' · ration actuelle : '+_dashboardStockCoverage(item);
         var detail=number(item.consumed)+' kg consommés ('+item.consumedSince+') · '
           +number(item.perDay)+' kg/j prévus · +'+number(item.added)+' kg ajoutés';
+        if(item.inPlan&&item.days!==null&&item.days!==item.currentDays) detail+=' · prévision selon le plan : '+_dashboardStockForecast(item);
         var referenceLabel=item.reference==='—'?'Référence':item.reference;
         var groupHeight=rowHeight(item.type,summary)+rowHeight('Détail',detail)+rowHeight(referenceLabel,reference);
         if(groupHeight<=258) ensure(groupHeight);
@@ -15948,7 +15961,7 @@ function viewSaisie(){
       +'<div class="fg"><label>Tous nourris ?</label>'+yn(f.nou,'nou','fb')+'</div>'
       +(function(){
         var stkCalc = calcStockLocal();
-        if (_bilanGerantStockReadonly) {
+        if (_bilanGerantStockReadOnly) {
           var coverageKnown=_stockCoverageStatus(stkCalc,_hasStockData())!=='unknown';
           var stockClass=!coverageKnown?'al-o':stkCalc>=4?'al-g':stkCalc>=2?'al-o':'al-r';
           var stockText=!coverageKnown?'Couverture indisponible — stock initial ou inventaire à voir avec le Fondateur':stkCalc>=4?stkCalc+' sem. — objectif atteint':stkCalc>=2?stkCalc+' sem. — préparer le réapprovisionnement':stkCalc+' sem. — contacter le Fondateur';
@@ -15984,7 +15997,7 @@ function viewSaisie(){
       +  '\'\\nStock aliments : \'+(S.fb.stk||\'-\')+\' semaines\'+'
       +  '\'\\nIncidents : \'+(S.fb.inc||\'-\')+'
       +  '\'\\nPoids vérifié : \'+(S.fb.poi||\'-\')+'
-      +  '\'\\nGMQ : \'+(_dashboardGmqStatus().available?MOCK.gmq+\' kg/j\':\'Indisponible\')+\''
+      +  '\'\\nGMQ : \'+(_dashboardGmqStatus().available?MOCK.gmq+\' kg/j\':\'Indisponible\')+'
       +  '\'\\nMessage : \'+(S.fb.msg||\'-\')+\'\\n— BOANR\';'
       +  'if(navigator.share){navigator.share({title:\'Bilan semaine \'+S.fb.sem,text:t}).catch(function(){});}'
       +  'else{var ta=document.createElement(\'textarea\');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand(\'copy\');document.body.removeChild(ta);'
@@ -16101,9 +16114,10 @@ function viewSaisie(){
       +'</div>'
       +(!_pdDeb
         ? '<div class="al al-o">Cycle non démarré — aucune date de référence</div>'
-        : '<div style="font-size:11px;color:#a8bca9;margin-bottom:10px">Aujourd\u2019hui J+'+(_pdJour||0)+'. Les actes liés restent comptés après leur échéance. Une pesée non liée est attribuée à une échéance due, par date.</div>')
-      +'<div class="al al-o">Calendrier indicatif : faites valider les actes et leurs dates par un vétérinaire. N’enregistrez que les actes réellement effectués.</div>'
-      +'<div class="price-note" style="margin-bottom:10px">Pour une étape Pesée, seul le poids est suivi ; les autres actes éventuellement mentionnés restent à vérifier séparément.</div>'
+        : '<div style="font-size:11px;color:#a8bca9;margin-bottom:10px">Aujourd\u2019hui J+'+(_pdJour||0)+'</div>')
+      +'<details class="weighing-details" style="margin-bottom:10px"><summary>Informations sur le protocole</summary>'
+      +'<p>Faites valider les actes et leurs dates par un vétérinaire. N’enregistrez que les actes réellement effectués.</p>'
+      +'<p>Les actes liés restent comptés après leur échéance. Une pesée non liée est attribuée à une échéance due, par date. Une étape Pesée ne valide pas les autres actes.</p></details>'
       +_pdCards
       +msgHtml()
       +'</div>';
@@ -17454,8 +17468,6 @@ function viewLiv(){
       rows += (_isCustom?'<button class="sop-note" onclick="_sopReset()" style="width:100%;background:none;border:none;font-size:10px;margin-top:6px;cursor:pointer">↺ Réinitialiser au protocole standard</button>':'');
       view = '<div class="card">'
         +'<div class="stitle">📅 Protocole SOP vétérinaire <span class="sop-badge" style="font-size:9px;padding:2px 6px;border-radius:8px;margin-left:4px">'+(_isCustom?'Personnalisé':'Standard')+'</span></div>'
-        +'<div class="al al-o">Calendrier indicatif : actes, dates et notes doivent être validés par un vétérinaire. Pour un autre acte, créez une étape : modifier un libellé conserve son historique.</div>'
-        +'<div class="sop-note" style="font-size:11px;margin-bottom:10px">Les jours J+ sont calculés depuis le début du cycle. Après réinitialisation, les actes datés du jour même peuvent rester visibles : vérifiez-les manuellement.</div>'
         +rows
         +'</div>'
         +(S.msg?'<div class="msg '+(S.msg.startsWith('ok')?'ok':'err')+'">' +S.msg.slice(3)+'</div>':'')
@@ -17485,7 +17497,10 @@ function viewLiv(){
       return '<div class="stitle">📅 Calendrier SOP vétérinaire</div>'
         +(!_cb ? '<div class="al al-o">⚠️ Cycle non démarré — saisissez une date de début dans les paramètres.</div>'
           : '<div class="sop-summary"><div><div class="sop-summary-label" style="font-size:11px">Début cycle</div><div class="sop-summary-value" style="font-size:13px;font-weight:700">'+isoToFr(CYCLE.dateDebut)+'</div></div><div style="text-align:right"><div class="sop-summary-label" style="font-size:11px">Complétés</div><div class="sop-summary-value'+(_cp.length&&_activeIds.length&&_cd===_cp.length?' is-complete':'')+'" style="font-size:20px;font-weight:800">' +_cd+' / '+_cp.length+'</div></div></div>')
-        +'<div class="sop-note" style="font-size:11px;margin-bottom:10px">Seuls les soins liés à une étape sont comptés. Les pesées non liées sont attribuées aux échéances dues, par date ; elles ne valident pas les autres actes. Calendrier à valider avec un vétérinaire.</div>'
+        +'<details class="sop-note" style="font-size:11px;margin-bottom:10px"><summary>Informations sur le protocole</summary>'
+        +'<p>Faites valider les actes et leurs dates par un vétérinaire. Les jours J+ sont calculés depuis le début du cycle.</p>'
+        +'<p>Seuls les soins liés à une étape sont comptés. Les pesées non liées sont attribuées aux échéances dues, par date ; elles ne valident pas les autres actes.</p>'
+        +'<p>Pour un autre acte, créez une étape : modifier un libellé conserve son historique. Après réinitialisation, les actes du jour peuvent rester visibles : vérifiez-les manuellement.</p></details>'
         +(!_cp.length?'<div class="al al-o">Aucune étape configurée.</div>':'')
         +_cc;
     })() + (view ? '<div class="sep"></div>' + view : '');

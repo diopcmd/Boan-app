@@ -400,7 +400,7 @@ for (const name of [
   '_offlineCycleScoped', '_offlineCycleKey', '_pendingWriteMatchesCycle', '_offlineWritesForMutation', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', '_sendOfflineTableWrite', 'appendRow',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
-  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_feedStockSource', '_dashboardStockSummary', '_dashboardStockCoverage', '_stockScoreContribution', '_dashboardGmqContribution', '_stockPageSync', '_stockPageGo', '_stockPageRestore', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
+  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_feedStockSource', '_dashboardStockSummary', '_dashboardStockCoverage', '_dashboardStockForecast', '_stockScoreContribution', '_dashboardGmqContribution', '_stockPageSync', '_stockPageGo', '_stockPageRestore', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_marketCyclePrices', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
   '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', '_commercialHistoryNotice', '_subtabIcon', 'viewLiv', '_dashboardGmqStatus', '_kpiFinalProjection', '_kpiRevenueProjection', 'exportKpiPDF', 'exportPDF', 'getSaisieSubtabs', 'initSwipe',
@@ -491,6 +491,10 @@ for (const name of [
     assert.doesNotMatch(context.pageResetPwd(),/class="cycle-confirm-submit"[^>]*disabled/);
     let view=context.viewLiv();
     assert.match(view,/class="sop-vet"/);
+    assert.doesNotMatch(view,/class="al al-o">Calendrier indicatif/,'Routine protocol guidance is not shown as an alert');
+    assert.match(view,/<details class="sop-note"[^>]*><summary>Informations sur le protocole<\/summary>/,
+      'Protocol guidance remains available without cluttering the calendar');
+    assert.match(view,/Faites valider les actes et leurs dates par un vétérinaire/);
     assert.match(view,/class="sop-event is-done"[\s\S]*Acte réalisé[\s\S]*Acte enregistré/);
     assert.match(view,/class="sop-event is-late"[\s\S]*Acte en retard[\s\S]*En retard/);
     assert.match(view,/class="sop-event is-soon"[\s\S]*Acte proche[\s\S]*Dans 3 j/);
@@ -3034,9 +3038,28 @@ function checkManualOffPlanConsumption() {
   assert.equal(exact.items[0].runout,'2026-10-30');
   const partial=context._feedStockStatus([{date:'2026-10-27',type:'Ripas',mode:'corriger',kg:1.9,afterMeals:true}],1,'2026-10-27');
   assert.equal(partial.items[0].days,0,'A partial ration does not cover a full day');
+  const rounding=context._feedStockStatus([{date:'2026-10-27',type:'Ripas',mode:'corriger',kg:1.96,afterMeals:true}],1,'2026-10-27');
+  const roundingRow=context._dashboardStockSummary(rounding)[0];
+  assert.equal(roundingRow.remaining,1.96,'The dashboard keeps the stock precision used by the forecast');
+  assert.equal(roundingRow.currentDays,0,'Display rounding cannot create a complete day of coverage');
   const year=context._feedStockStatus([{date:'2026-10-27',type:'Ripas',mode:'corriger',kg:730,afterMeals:true}],1,'2026-10-27');
   assert.equal(year.items[0].days,365);
   assert.equal(year.items[0].runout,null,'The simulation stops after 365 covered days');
+  context._feedPlanForDate=day=>({perHead:{Ruminant:day>='2026-10-28'?0:4}});
+  const changing=context._feedStockStatus([{date:'2026-10-27',type:'Ruminant',mode:'corriger',kg:222,afterMeals:true}],1,'2026-10-27');
+  const changingRow=context._dashboardStockSummary(changing)[0];
+  assert.equal(changingRow.perDay,4);
+  assert.equal(changingRow.currentDays,55,'222 kg at 4 kg/day covers 55 complete days at the current ration');
+  assert.equal(changingRow.days,365,'A separately labelled forecast respects future ration changes');
+  context._stockPageType='';
+  const changingPanel=context._dashboardStockPanel(changing);
+  assert.match(changingPanel,/Ration actuelle · 55 j/);
+  assert.match(changingPanel,/Prévision selon le plan : ≥ 365 j/);
+  context._feedPlanForDate=()=>({perHead:{Ruminant:4}});
+  const steady=context._feedStockStatus([{date:'2026-10-27',type:'Ruminant',mode:'corriger',kg:222,afterMeals:true}],1,'2026-10-27');
+  assert.equal(steady.items[0].days,55,'The planned forecast agrees with the current rate when the ration stays constant');
+  assert.doesNotMatch(context._dashboardStockPanel(steady),/Prévision selon le plan/,
+    'A matching forecast is not duplicated');
   context._feedPlanForDate=day=>({perHead:{Ripas:2,Koray:day>='2026-10-29'?3:0}});
   const future=context._feedStockStatus([{date:'2026-10-27',type:'Ripas',mode:'corriger',kg:100,afterMeals:true}],1,'2026-10-27');
   assert.equal(future.limit,null,'A future ration with no recorded stock cannot imply a confirmed rupture');
@@ -4137,6 +4160,8 @@ function checkSopViewStates() {
   let rendered=sop.viewSaisie();
   assert.match(rendered,/Soin &lt;test&gt;/);
   assert.match(rendered,/Enregistrer l’acte effectué en retard \(58 j\)/);
+  assert.doesNotMatch(rendered,/class="al al-o">Calendrier indicatif/);
+  assert.match(rendered,/<details class="weighing-details"[^>]*><summary>Informations sur le protocole<\/summary>/);
   assert.doesNotMatch(rendered,/ne comptera pas|Délai expiré/);
   sop._sopValider(0,'event');
   assert.equal(sop.S._sopInlineId,'event','A late completed act can be recorded');
@@ -4149,6 +4174,29 @@ function checkSopViewStates() {
   rendered=sop.viewSaisie();
   assert.equal(sop.S.fs.sopStep,-1,'A deleted selected step cannot crash the checklist');
   assert.match(sop.S.msg,/protocole a changé/);
+  Object.assign(sop,{
+    MOCK:{betes:2,gmq:0},calcSemaine:()=>3,calcStockLocal:()=>2,_hasStockData:()=>true,
+    _stockCoverageStatus:context._stockCoverageStatus,_dashboardGmqStatus:()=>({available:false}),
+    fl:(label,field)=>label+field,today:()=> '01/03/2026',
+    navigator:{share:data=>{sop.shared=data.text;return Promise.resolve();}}
+  });
+  sop.S={user:'fondateur',sub:'bilan',fb:{sem:'',nb:'',nou:'',stk:'',inc:'',poi:'',msg:''}};
+  sop.LIVE.pesees=[];
+  rendered=sop.viewSaisie();
+  assert.match(rendered,/Stock alim\. \(semaines\)/,'Founder can open the balance form and edit stock');
+  const share=rendered.match(/onclick="(\(function\(\)\{[^"]+\}\)\(\))"[^>]*>Partager le bilan/);
+  assert.ok(share,'The balance share action is present');
+  new vm.Script(share[1]).runInContext(sop);
+  assert.match(sop.shared,/GMQ : Indisponible/,'The balance share action runs and does not invent a GMQ');
+  sop._dashboardGmqStatus=()=>({available:true});
+  new vm.Script(share[1]).runInContext(sop);
+  assert.match(sop.shared,/GMQ : 0 kg\/j/,'A measured zero GMQ remains shareable');
+  sop.S={user:'gerant',sub:'bilan',fb:{sem:'',nb:'',nou:'',stk:'9',inc:'',poi:'',msg:''}};
+  rendered=sop.viewSaisie();
+  assert.match(rendered,/Stock estimé \(lecture seule\) : 2 sem\./,'Manager sees estimated stock read-only');
+  assert.doesNotMatch(rendered,/Stock alim\. \(semaines\)/);
+  sop._hasStockData=()=>false;
+  assert.match(sop.viewSaisie(),/Couverture indisponible/,'Manager sees an explicit warning when stock is unknown');
 }
 checkSopViewStates();
 
@@ -4189,7 +4237,7 @@ function checkDashboardStockSummary() {
   assert.match(panel,/Stock restant<\/span><strong>119.9 kg/);
   assert.match(panel,/Prévu par jour<\/span><strong>6 kg\/j/);
   assert.match(panel,/Consommé<\/span><strong>6.5 kg/);
-  assert.match(panel,/Couverture · 15 j/);
+  assert.match(panel,/Ration actuelle · 15 j/);
   assert.match(panel,/100.5 kg · 27\/10\/2026/);
   assert.match(panel,/depuis inventaire/);
   assert.match(panel,/Hors ration/);
@@ -4208,7 +4256,7 @@ function checkDashboardStockSummary() {
   const noHeads=context._dashboardStockPanel({heads:0,items:[
     {type:'Ripas',kg:10,consumed:0,inventoryKg:null,inventoryDate:null,days:null,inPlan:false,planned:true}
   ]});
-  assert.match(noHeads,/Couverture · Indisponible/);
+  assert.match(noHeads,/Ration actuelle · Indisponible/);
   assert.doesNotMatch(noHeads,/Hors ration/,'A planned feed is not off-ration merely because there are no active heads');
   const missingSource=context._dashboardStockPanel({heads:3,items:[
     {type:'Ripas',kg:12,consumed:6,inventoryKg:null,inventoryDate:null,days:2,inPlan:true,stockKnown:true},
@@ -4216,11 +4264,12 @@ function checkDashboardStockSummary() {
   ]});
   assert.match(missingSource,/Stock restant<\/span><strong>Indisponible/);
   assert.match(missingSource,/stock à renseigner/);
-  assert.match(missingSource,/Couverture · Indisponible/);
+  assert.match(missingSource,/Ration actuelle · Indisponible/);
   const horizon=context._dashboardStockPanel({heads:3,items:[
     {type:'Ripas',kg:3000,consumed:0,inventoryKg:null,inventoryDate:null,days:365,inPlan:true}
   ]});
-  assert.match(horizon,/Couverture · ≥ 365 j/,'The one-year simulation horizon is a lower bound');
+  assert.match(horizon,/Ration actuelle · 500 j/,'Current-rate coverage is not capped at the simulation horizon');
+  assert.match(horizon,/Prévision selon le plan : ≥ 365 j/,'The one-year simulation horizon is a lower bound');
   const single=context._dashboardStockPanel({heads:3,items:[
     {type:'Ripas',kg:74,consumed:6,inventoryKg:null,inventoryDate:null,days:15,inPlan:true}
   ]});
@@ -4298,6 +4347,7 @@ async function checkKpiPdfUsesDashboardStockRows() {
   assert.ok(pdfText.includes('Aucune pesée exploitable'),'missing GMQ is not reported as a real value');
   assert.ok(pdfText.includes('2400000 FCFA'),'the PDF includes the KPI revenue projection');
   assert.ok(pdfText.includes('Estimations indicatives, non garanties.'));
+  assert.ok(pdfText.includes('prévision selon le plan : 15 j'),'PDF distinguishes the planned forecast from the current-rate duration');
   assert.ok(pdfText.includes('Saisie du jour'),'the KPI-page export retains recent activity');
   var kgLabel=value=>String(Math.round((Number(value)||0)*10)/10).replace(/\.0$/,'');
   rows.forEach(function(item){
@@ -4319,8 +4369,9 @@ async function checkKpiPdfUsesDashboardStockRows() {
   context.exportKpiPDF();
   assert.match(drawn.join(' | '),/Lecture des ventes non confirmée/,'an unavailable cycle flow remains explicitly unknown');
   assert.doesNotMatch(drawn.join(' | '),/800000 FCFA/);
-  assert.equal(context._dashboardStockCoverage({inPlan:true,days:null}),'Indisponible');
-  assert.equal(context._dashboardStockCoverage({inPlan:true,days:365}),'≥ 365 j');
+  assert.equal(context._dashboardStockCoverage({inPlan:true,stockKnown:false,hasHeads:true,currentDays:null,perDay:4}),'Indisponible');
+  assert.equal(context._dashboardStockCoverage({inPlan:true,stockKnown:true,hasHeads:true,currentDays:55,perDay:4}),'55 j');
+  assert.equal(context._dashboardStockForecast({days:365}),'≥ 365 j');
   drawn.length=0;
   context.LIVE.loaded=false;
   context.CYCLE.nbBetes=0;
