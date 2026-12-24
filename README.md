@@ -57,7 +57,7 @@ Après configuration du serveur et du planificateur, les rôles autorisés peuve
 
 Les événements et exceptions sont stockés dans la feuille `Calendrier` du classeur Fondateur, avec une colonne pour les rôles concernés. Si son absence est confirmée, l’API crée automatiquement l’onglet et son en-tête en une seule opération, puis les vérifie. Une feuille existante, vide ou avec un en-tête différent n’est jamais écrasée ; une erreur de lecture ou un échec de création est signalé. Une ancienne version reconnue de l’en-tête est étendue seulement si les colonnes ajoutées sont vides ; sinon la migration est refusée. Les dates/heures sont en heure de Dakar (`Africa/Dakar`) ; les répétitions hebdomadaires gardent le même jour et la même heure. Les séries et exceptions utilisent des identifiants stables, une version optimiste et un verrou Redis partagé. Une occurrence déplacée conserve la version de sa série, même affichée hors de sa semaine d’origine. Si une écriture Sheets a un résultat incertain, le verrou reste actif sans expiration : la Direction doit vérifier les identifiants dans la feuille avant de le débloquer. Les suppressions de séries incluent leurs exceptions en une seule mise à jour ; une exception orpheline n’est pas affichée.
 
-Les événements peuvent commencer à partir de 06:00 et se terminer jusqu’à 00:00, minuit à la fin de la date choisie ; ils ne peuvent pas se prolonger après minuit.
+Les événements peuvent commencer dès 00:00 et se terminer jusqu’à 00:00, minuit à la fin de la date choisie ; ils ne peuvent pas se prolonger après minuit.
 
 **Préparer au besoin un classeur d’essai isolé de la production :**
 

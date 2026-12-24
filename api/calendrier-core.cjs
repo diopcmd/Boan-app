@@ -108,9 +108,8 @@ function validateEvent(input) {
   }
   if (!isDate(input.date)) return { ok: false, error: 'Date invalide' };
   if (!isTime(input.start) || !isTime(input.end)
-    || input.start < '06:00'
-    || (input.end !== '00:00' && (input.end <= '06:00' || input.end <= input.start))) {
-    return { ok: false, error: 'Les horaires doivent être entre 06:00 et 00:00, avec une fin après le début' };
+    || (input.end !== '00:00' && input.end <= input.start)) {
+    return { ok: false, error: 'La fin doit être après le début, au plus tard à minuit' };
   }
   if (!Object.prototype.hasOwnProperty.call(CATEGORIES, input.category)) {
     return { ok: false, error: 'Catégorie invalide' };

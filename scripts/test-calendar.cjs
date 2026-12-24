@@ -271,9 +271,11 @@ async function run() {
   assert.deepEqual(core.rowToRecord(legacyRecord).concernedRoles, core.ROLES);
 
   assert.equal(core.validateEvent(event('OK', '2026-03-29')).ok, true);
-  assert.equal(core.validateEvent(Object.assign(event('Trop tôt', '2026-03-29'), { start: '05:59' })).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('Avant 6 h', '2026-03-29'), { start: '05:59', end: '06:00' })).ok, true);
   assert.equal(core.validateEvent(Object.assign(event('Après minuit', '2026-03-29'), { start: '23:00', end: '00:01' })).ok, false);
-  assert.equal(core.validateEvent(Object.assign(event('Début avant ouverture', '2026-03-29'), { start: '00:00', end: '01:00' })).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('À minuit', '2026-03-29'), { start: '00:00', end: '00:01' })).ok, true);
+  assert.equal(core.validateEvent(Object.assign(event('Journée entière', '2026-03-29'), { start: '00:00', end: '00:00' })).ok, true);
+  assert.equal(core.validateEvent(Object.assign(event('Fin avant début', '2026-03-29'), { start: '00:30', end: '00:01' })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Fin avant début', '2026-03-29'), { end: '08:59' })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Mauvais jour', '2026-02-30'), {})).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Limites', '2026-03-29'), { start: '06:00', end: '00:00' })).ok, true);
@@ -292,6 +294,17 @@ async function run() {
   assert.equal((await call('fondateur', { action: 'list', from: '2026-03-30', to: '2026-03-23' })).status, 400);
   assert.equal((await call('fondateur', { action: 'list', from: '2026-03-01', to: '2026-06-01' })).status, 400);
   assert.equal((await call('unknown', range)).status, 401);
+  const midnightCreate = await call('rga', {
+    action:'create',event:Object.assign(event('Test à minuit', '2026-03-29'), {start:'00:00',end:'00:01'})
+  });
+  assert.equal(midnightCreate.status, 200, 'the API accepts an event in the first hour');
+  const midnightList = await call('rga', {action:'list',from:'2026-03-29',to:'2026-03-29'});
+  assert.ok(midnightList.data.events.some(function(item) {
+    return item.id === midnightCreate.data.event.id && item.start === '00:00' && item.end === '00:01';
+  }), 'the early event is persisted and returned');
+  assert.equal((await call('rga', {
+    action:'delete',scope:'occurrence',id:midnightCreate.data.event.id,expectedVersion:1
+  })).status, 200);
 
   const allRoles = ['fondateur', 'gerant', 'rga', 'fallou'];
   const creatorRoles = ['fondateur', 'rga', 'fallou'];
@@ -974,15 +987,24 @@ async function run() {
   assert.equal(createdRequest.event.end, '15:30');
   assert.deepEqual(createdRequest.event.attendees, ['fallou']);
   assert.equal(createdRequest.event.meetUrl, 'https://meet.google.com/abc-defg-hij');
+  browser.window.BoanCalendar.slot({clientY:100,currentTarget:{getBoundingClientRect:()=>({top:100})}}, '2026-12-23');
+  assert.match(mount.innerHTML, /name="startHour"[^>]*><option value="00" selected/,
+    'clicking the first grid slot creates an event at midnight');
+  assert.match(mount.innerHTML, /name="endHour"[^>]*>[\s\S]*?<option value="01" selected/,
+    'the midnight slot ends at 01:00');
+  assert.match(mount.innerHTML, /name="endMinute"[^>]*>[\s\S]*?<option value="01">01<\/option>/,
+    'end minutes remain available for events in the first hour');
+  const earlyDraft = { title:'Début de journée', date:'2026-12-23', startHour:'00', startMinute:'00',
+    endHour:'00', endMinute:'01', category:'Réunion' };
+  browser.window.BoanCalendar.save({ preventDefault:function() {}, currentTarget:earlyDraft });
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  const earlyRequest = requests.filter(function(item) { return item.action === 'create'; }).pop();
+  assert.equal(earlyRequest.event.start, '00:00');
+  assert.equal(earlyRequest.event.end, '00:01');
   browser.window.BoanCalendar.newAt('2026-12-23', 23);
   assert.match(mount.innerHTML, /value="23" selected/, 'a late slot starts at 23:00');
-  assert.match(mount.innerHTML, /value="00" selected>00<\/option><\/select>/, 'the late slot ends at midnight');
-  const endMinutesControl = { value: '30', options: [{ value: '00' }, { value: '30' }] };
-  browser.window.BoanCalendar.limitEndMinutes({ value: '00', form: { elements: { endMinute: endMinutesControl } } });
-  assert.equal(endMinutesControl.value, '00');
-  assert.equal(endMinutesControl.options[1].disabled, true, 'midnight cannot be followed by minutes');
-  browser.window.BoanCalendar.limitEndMinutes({ value: '23', form: { elements: { endMinute: endMinutesControl } } });
-  assert.equal(endMinutesControl.options[1].disabled, false);
+  assert.match(mount.innerHTML, /name="endHour"[^>]*><option value="00" selected/,
+    'the late slot ends at midnight');
   const lateDraft = { title: 'Fin de journée', date: '2026-12-23', startHour: '23', startMinute: '30',
     endHour: '00', endMinute: '00', category: 'Réunion' };
   browser.window.BoanCalendar.save({ preventDefault: function() {}, currentTarget: lateDraft });
@@ -990,6 +1012,10 @@ async function run() {
   const lateRequest = requests.filter(function(item) { return item.action === 'create'; }).pop();
   assert.equal(lateRequest.event.end, '00:00', 'midnight is submitted as the end of the selected day');
   fixtureExtraEvents = [
+    { id:'early', title:'Avant l’aube', date:'2027-01-01', start:'00:00', end:'01:00',
+      category:'Réunion', creatorRole:'rga', version:1 },
+    { id:'dawn', title:'Aube', date:'2027-01-01', start:'05:30', end:'06:00',
+      category:'Réunion', creatorRole:'rga', version:1 },
     { id:'late', title:'Soir', date:'2027-01-01', start:'23:00', end:'00:00',
       category:'Réunion', creatorRole:'rga', version:1 },
     { id:'last', title:'Dernière minute', date:'2027-01-01', start:'23:59', end:'00:00',
@@ -997,10 +1023,17 @@ async function run() {
   ];
   browser.window.BoanCalendar.setView('Jour');
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.match(mount.innerHTML, /calendar-hours"><div class="calendar-hour-label">00:00<\/div>/,
+    'the day grid begins at midnight');
+  assert.match(mount.innerHTML, /calendar-hour-label">05:00<\/div>/, 'the day grid includes 05:00');
   assert.match(mount.innerHTML, /calendar-hour-end">00:00/, 'the day grid ends at midnight');
-  assert.match(mount.innerHTML, /top:816px;height:48px[^"]*"[^>]*>23:00–00:00/,
+  assert.match(mount.innerHTML, /top:0px;height:48px[^"]*"[^>]*>00:00–01:00/,
+    'a midnight event occupies the first hour');
+  assert.match(mount.innerHTML, /top:264px;height:24px[^"]*"[^>]*>05:30–06:00/,
+    'an early event is positioned at its actual time');
+  assert.match(mount.innerHTML, /top:1104px;height:48px[^"]*"[^>]*>23:00–00:00/,
     'a midnight-ending event occupies its full duration in the grid');
-  assert.match(mount.innerHTML, /top:842px;height:22px[^"]*"[^>]*>23:59–00:00/,
+  assert.match(mount.innerHTML, /top:1130px;height:22px[^"]*"[^>]*>23:59–00:00/,
     'short late events remain clickable without extending beyond midnight');
   fixtureExtraEvents = [];
   browser.window.BoanCalendar.newAt('2026-12-23', 9);

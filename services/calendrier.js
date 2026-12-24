@@ -289,8 +289,8 @@
     }
     var startMinutes = Number(event.start.slice(0, 2)) * 60 + Number(event.start.slice(3));
     var end = endMinutes(event);
-    var top = Math.min((startMinutes - 360) * 0.8, 864 - 22);
-    var height = Math.min(Math.max(22, (end - startMinutes) * 0.8), 864 - top);
+    var top = Math.min(startMinutes * 0.8, 1152 - 22);
+    var height = Math.min(Math.max(22, (end - startMinutes) * 0.8), 1152 - top);
     return '<button type="button" class="' + classes + ' calendar-event-positioned"'
       + ' style="--event-color:' + categories[event.category] + ';top:' + top + 'px;height:' + height + 'px"'
       + ' title="' + escapeHtml(label) + '" aria-label="' + escapeHtml(label) + '"'
@@ -382,7 +382,7 @@
         + '<strong>' + escapeHtml(formatDate(day, { day: 'numeric' })) + '</strong></span></div>';
     });
     html += '<div class="calendar-hours">';
-    for (var hour = 6; hour < 24; hour++) html += '<div class="calendar-hour-label">' + String(hour).padStart(2, '0') + ':00</div>';
+    for (var hour = 0; hour < 24; hour++) html += '<div class="calendar-hour-label">' + String(hour).padStart(2, '0') + ':00</div>';
     html += '<div class="calendar-hour-label calendar-hour-end">00:00</div></div>';
     days.forEach(function(day) {
       html += '<div class="calendar-time-column" onclick="BoanCalendar.slot(event,\'' + day + '\')">';
@@ -420,21 +420,19 @@
 
   function timeSelect(name, value, label) {
     var parts = (value || '09:00').split(':');
-    function options(first, last, selected, midnight) {
+    function options(first, last, selected) {
       var html = '';
       for (var i = first; i <= last; i++) {
         var option = String(i).padStart(2, '0');
-        html += '<option value="' + option + '"' + (option === selected ? ' selected' : '')
-          + (midnight && i > 0 ? ' disabled' : '') + '>' + option + '</option>';
+        html += '<option value="' + option + '"' + (option === selected ? ' selected' : '') + '>' + option + '</option>';
       }
       return html;
     }
-    return '<span class="calendar-time-input"><select name="' + name + 'Hour" aria-label="Heure de ' + label + '"'
-      + (name === 'end' ? ' onchange="BoanCalendar.limitEndMinutes(this)"' : '') + '>'
-      + options(6, 23, parts[0]) + (name === 'end' ? '<option value="00"' + (parts[0] === '00' ? ' selected' : '') + '>00</option>' : '')
+    return '<span class="calendar-time-input"><select name="' + name + 'Hour" aria-label="Heure de ' + label + '">'
+      + options(0, 23, parts[0])
       + '</select><span aria-hidden="true">:</span>'
       + '<select name="' + name + 'Minute" aria-label="Minute de ' + label + '">'
-      + options(0, 59, parts[1], name === 'end' && parts[0] === '00') + '</select></span>';
+      + options(0, 59, parts[1]) + '</select></span>';
   }
 
   function renderCompact(event) {
@@ -659,7 +657,9 @@
 
   function newAt(date, hour) {
     if (state.writeBlocked || !state.role || state.role !== normalizeRole(root.S && root.S.user)) return;
-    var h = Math.max(6, Math.min(23, Number(hour) || 9));
+    var h = hour == null ? 9 : Number(hour);
+    if (!Number.isFinite(h)) h = 9;
+    h = Math.max(0, Math.min(23, Math.floor(h)));
     state.editor = Object.assign(freshEvent(), {
       date: date || state.cursor,
       start: String(h).padStart(2, '0') + ':00',
@@ -709,15 +709,6 @@
     current.category = values.get('category');
     current.recurrence = values.get('recurrence') ? 'weekly' : '';
     current.meetUrl = values.get('meetUrl') || '';
-  }
-
-  function limitEndMinutes(select) {
-    var minutes = select.form.elements.endMinute;
-    var midnight = select.value === '00';
-    Array.prototype.forEach.call(minutes.options, function(option) {
-      option.disabled = midnight && option.value !== '00';
-    });
-    if (midnight) minutes.value = '00';
   }
 
   function toggleAttendee(role, button) {
@@ -932,7 +923,7 @@
 
   function slot(event, date) {
     var rect = event.currentTarget.getBoundingClientRect();
-    newAt(date, Math.min(23, 6 + Math.floor((event.clientY - rect.top) / 48)));
+    newAt(date, Math.floor((event.clientY - rect.top) / 48));
   }
 
   function resolve() {
@@ -995,7 +986,6 @@
     isEditorOpen: function() { return !!state.editor; },
     filter: filter,
     load: load,
-    limitEndMinutes: limitEndMinutes,
     move: move,
     newAt: newAt,
     open: open,

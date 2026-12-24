@@ -2,6 +2,7 @@
   'use strict';
   var state = null;
   var roleLabels = {fondateur:'Direction', rga:'RGA', fallou:'Commerciale'};
+  var permissionMessage = 'Notifications bloquées par le navigateur. Autorisez-les dans les paramètres du site, puis réessayez.';
 
   function current(item) {
     return state === item && root.S && root.S.page === 'app'
@@ -15,14 +16,27 @@
   function controlHtml() {
     if (!state) return '';
     if (state.phase === 'error') {
-      return '<div class="calendar-push-control"><button type="button" class="btn-sec" onclick="BoanPush.start()">Réessayer</button>'
-        + '<span role="alert">' + escapeHtml(state.message) + '</span></div>';
+      return '<div class="calendar-push-control"><button type="button" class="calendar-push-toggle"'
+        + ' aria-label="Réessayer les notifications" onclick="BoanPush.start()">Réessayer</button>'
+        + '<span role="alert" aria-live="assertive">' + escapeHtml(state.message) + '</span></div>';
     }
     var disabled = state.phase !== 'ready' ? ' disabled' : '';
-    var label = state.enabled ? 'Désactiver les notifications' : 'Activer les notifications';
-    return '<div class="calendar-push-control"><button type="button" class="btn-sec"'
+    var saving = state.phase === 'saving';
+    var label = state.phase === 'loading' ? 'Vérification…'
+      : saving ? (state.enabled ? 'Désactivation…' : 'Activation…')
+      : state.enabled ? 'Désactiver' : 'Activer';
+    var action = state.enabled ? 'Désactiver' : 'Activer';
+    var accessibleLabel = state.phase === 'loading' ? 'Vérification des notifications'
+      : saving ? (state.enabled ? 'Désactivation des notifications en cours' : 'Activation des notifications en cours')
+      : action + ' les notifications';
+    var classes = 'calendar-push-control' + (state.enabled ? ' is-enabled' : '')
+      + (state.permissionBlocked ? ' is-permission-blocked' : '')
+      + (saving ? ' is-saving' : '');
+    return '<div class="' + classes + '" aria-busy="' + (state.phase === 'loading' || saving) + '">'
+      + '<button type="button" class="calendar-push-toggle" aria-label="' + accessibleLabel + '"'
       + disabled + ' onclick="BoanPush.toggle()">' + label + '</button>'
-      + '<span role="status">' + escapeHtml(state.message || ('Pour ' + (roleLabels[state.role] || 'votre compte'))) + '</span></div>';
+      + '<span role="status" aria-live="polite" aria-atomic="true">'
+      + escapeHtml(state.message || ('Pour ' + (roleLabels[state.role] || 'votre compte'))) + '</span></div>';
   }
   function update() {
     var target = root.document.querySelector('[data-calendar-push]');
@@ -45,11 +59,12 @@
     var decoded = root.atob(normalized + '='.repeat((4-normalized.length%4)%4));
     return Uint8Array.from(decoded, function(c) { return c.charCodeAt(0); });
   }
-  function fail(item, error) {
+  function fail(item, error, permissionDenied) {
     if (!current(item)) return;
     console.error('[calendar-push]', error);
     item.phase = 'error';
-    item.message = error && error.message || 'Notifications indisponibles.';
+    item.message = permissionDenied ? permissionMessage
+      : error && error.message || 'Notifications indisponibles.';
     update();
   }
   function serviceWorkerReady() {
@@ -87,8 +102,15 @@
       }).then(function(status) {
         if (!current(item)) return;
         item.enabled=!!(status && status.enabled);
+        item.permissionBlocked=root.Notification.permission === 'denied';
+        if (item.permissionBlocked && !item.enabled) {
+          fail(item, new Error(permissionMessage), true);
+          return;
+        }
         item.phase='ready';
-        item.message=item.enabled ? 'Activées sur cet appareil.' : 'Rappels même lorsque BOANR est fermé.';
+        item.message=item.permissionBlocked ? permissionMessage
+          : item.enabled ? '✓ Notifications activées sur cet appareil.'
+          : 'Rappels disponibles même lorsque BOANR est fermé.';
         update();
       });
     }).catch(function(error) { fail(item,error); });
@@ -96,14 +118,21 @@
   function toggle() {
     var item=state;
     if (!item || !current(item) || item.phase!=='ready') return;
-    item.phase='saving'; item.message='Enregistrement…'; update();
+    if (!item.enabled && root.Notification.permission === 'denied') {
+      fail(item, new Error(permissionMessage), true);
+      return;
+    }
+    item.phase='saving';
+    item.message=item.enabled ? 'Désactivation en cours…' : 'Activation en cours…';
+    update();
     if (item.enabled && item.subscription) {
       api(item,'unsubscribe',item.subscription.toJSON()).then(function() {
         return item.subscription.unsubscribe();
       }).then(function(removed) {
         if (!current(item)) return;
         if (!removed) throw new Error('Désactivation locale non confirmée. Vérifiez les réglages du navigateur.');
-        item.subscription=null; item.enabled=false; item.phase='ready'; item.message='Notifications désactivées.';
+        item.subscription=null; item.enabled=false; item.permissionBlocked=false;
+        item.phase='ready'; item.message='✓ Notifications désactivées.';
         update();
       }).catch(function(error) { fail(item,error); });
       return;
@@ -111,16 +140,16 @@
     var pending;
     try {
       pending=item.registration.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:item.key});
-    } catch (error) { fail(item,error); return; }
+    } catch (error) { fail(item,error,root.Notification.permission === 'denied'); return; }
     pending.then(function(subscription) {
       if (!current(item)) return;
       item.subscription=subscription;
       return api(item,'subscribe',subscription.toJSON()).then(function() {
         if (!current(item)) return;
-        item.enabled=true; item.phase='ready'; item.message='Activées sur cet appareil.';
+        item.enabled=true; item.phase='ready'; item.message='✓ Notifications activées sur cet appareil.';
         update();
       });
-    }).catch(function(error) { fail(item,error); });
+    }).catch(function(error) { fail(item,error,root.Notification.permission === 'denied'); });
   }
   if (root.navigator.serviceWorker) {
     root.navigator.serviceWorker.addEventListener('message', function(event) {

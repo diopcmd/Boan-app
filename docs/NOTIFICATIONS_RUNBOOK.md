@@ -68,6 +68,8 @@ Une réponse réseau perdue, un timeout ou une erreur fournisseur `408`/`5xx` ne
 
 Ces rappels sont distincts des courriels CNAAS. Ils exigent une configuration explicite, un déploiement, puis une activation par appareil dans le calendrier. Les rôles Direction, RGA et Commerciale sont concernés selon chaque événement ; le Gérant est exclu. Sur iPhone, utiliser iOS 16.4 ou ultérieur et ouvrir l'application ajoutée à l'écran d'accueil avant d'autoriser les notifications.
 
+Si l'application indique que les notifications sont bloquées, autoriser les notifications pour le site dans les paramètres du navigateur (sur ordinateur, via les paramètres du site près de la barre d'adresse). Sur iPhone, vérifier aussi les notifications de BOANR dans les réglages iOS. Revenir au calendrier et appuyer sur « Réessayer », puis sur « Activer » si nécessaire. Une permission refusée ne peut pas être rétablie par l'application ; elle est propre au navigateur et à l'appareil.
+
 ### Configuration
 
 Dans Vercel, conserver Redis et les variables Google du calendrier existants, puis définir pour l'environnement concerné :
