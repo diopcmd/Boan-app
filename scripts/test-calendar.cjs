@@ -1020,6 +1020,7 @@ async function run() {
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
   browser.window.BoanCalendar.open(0);
   assert.match(mount.innerHTML, />Supprimer<\/button>/, 'RGA view may delete its own role’s events');
+  assert.match(mount.innerHTML, /Indépendant des invitations/, 'Existing event details retain explanatory text');
   fixtureExtraEvents = [{
     id:'series-ui',title:'Série UI',date:'2027-01-15',occurrenceDate:'2027-01-15',
     parentDate:'2027-01-01',parentRecurrence:'weekly-2',recurrence:'weekly-2',recurring:true,
@@ -1042,6 +1043,10 @@ async function run() {
   assert.equal(requests.filter(item => item.action === 'update').pop().event.recurrence, 'monthly');
   fixtureExtraEvents = [];
   browser.window.BoanCalendar.newAt('2026-12-23', 9);
+  const creationDialog = mount.innerHTML.slice(mount.innerHTML.indexOf('class="calendar-editor-backdrop"'));
+  assert.doesNotMatch(creationDialog, /calendar-editor-note/, 'The creation dialog does not contain explanatory paragraphs');
+  assert.match(creationDialog, /Participants[\s\S]*Rôles concernés par les rappels[\s\S]*Lien Google Meet/,
+    'The creation form retains clear field labels');
   assert.doesNotMatch(mount.innerHTML, /type="time"/, 'Time controls never depend on browser AM/PM locale');
   assert.match(mount.innerHTML, /Heure de début/);
   assert.match(mount.innerHTML, /name="recurrence"[\s\S]*Toutes les 2 semaines[\s\S]*Toutes les 3 semaines[\s\S]*Chaque mois/);

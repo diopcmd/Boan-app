@@ -97,11 +97,10 @@
   function renderParticipantPicker(event) {
     var attendees = Array.isArray(event.attendees) ? event.attendees : [];
     return '<div class="calendar-invite"><div><div class="calendar-section-label">Participants</div>'
-      + '<div class="calendar-editor-note">'
-      + (event._new ? 'Direction, RGA et Commerciale sont sélectionnées par défaut. Ajoute les autres si besoin.'
-        : canEditEvent(event) ? 'Choisis les participants à cet événement.' : 'Participants invités à cet événement.')
-      + ' CNAAS, Véto et Autre ne reçoivent pas de notification et ne répondent pas dans l’application.'
-      + '</div></div>'
+      + (event._new ? '' : '<div class="calendar-editor-note">'
+        + (canEditEvent(event) ? 'Choisis les participants à cet événement.' : 'Participants invités à cet événement.')
+        + ' CNAAS, Véto et Autre ne reçoivent pas de notification et ne répondent pas dans l’application.</div>')
+      + '</div>'
       + '<div class="calendar-person-chips" role="group" aria-label="Inviter des participants">'
       + inviteableRoles(event).map(function(role) {
         var selected = attendees.indexOf(role) >= 0;
@@ -116,7 +115,8 @@
     var selectedRoles = Array.isArray(event.concernedRoles)
       ? event.concernedRoles : ['fondateur', 'gerant', 'rga', 'fallou'];
     return '<div class="calendar-invite"><div><div class="calendar-section-label">Rôles concernés par les rappels</div>'
-      + '<div class="calendar-editor-note">Indépendant des invitations. Le Gérant n’a pas accès aux rappels du calendrier.</div></div>'
+      + (event._new ? '' : '<div class="calendar-editor-note">Indépendant des invitations. Le Gérant n’a pas accès aux rappels du calendrier.</div>')
+      + '</div>'
       + '<div class="calendar-person-chips" role="group" aria-label="Rôles concernés par les rappels">'
       + ['fondateur', 'gerant', 'rga', 'fallou'].map(function(role) {
         var selected = role !== 'gerant' && selectedRoles.indexOf(role) >= 0;
@@ -489,7 +489,6 @@
     if (event._day) return renderDayChoice(event._day);
     if (!event._new && normalizeRole(event.creatorRole) !== normalizeRole(root.S && root.S.user)) return renderCompact(event);
     var create = event._new;
-    var role = state.role || '';
     var canEdit = canEditEvent(event);
     var readOnly = !canEdit && !create && state.role
       && state.role === normalizeRole(root.S && root.S.user);
@@ -499,8 +498,8 @@
       + ' onclick="event.stopPropagation()">'
       + '<div class="calendar-editor-header"><div><h2 id="calendar-editor-title">'
       + (create ? 'Nouvel événement' : canEdit ? 'Modifier l’événement' : 'Détails de l’événement') + '</h2>'
-      + '<p class="calendar-editor-note">Créé par : '
-      + escapeHtml(roleName(create ? role : event.creatorRole)) + '</p></div>'
+      + (create ? '' : '<p class="calendar-editor-note">Créé par : '
+        + escapeHtml(roleName(event.creatorRole)) + '</p>') + '</div>'
       + '<button type="button" class="calendar-editor-close" aria-label="Fermer" onclick="BoanCalendar.close()">×</button></div>'
       + (state.error ? '<div class="al al-r calendar-editor-error" role="alert">' + escapeHtml(state.error) + '</div>' : '')
       + renderResponse(event)
@@ -520,13 +519,14 @@
         ['weekly-3', 'Toutes les 3 semaines'], ['monthly', 'Chaque mois']].map(function(option) {
           return '<option value="' + option[0] + '"' + ((event.recurrence || '') === option[0] ? ' selected' : '')
             + '>' + option[1] + '</option>';
-        }).join('') + '</select><span class="calendar-editor-note">Sans date de fin. En fin de mois, la date s’adapte au dernier jour disponible.'
-      + (event.recurring ? ' Pour changer la fréquence, applique la modification à toute la série.' : '') + '</span></label>'
+        }).join('') + '</select>'
+      + (create ? '' : '<span class="calendar-editor-note">Sans date de fin. En fin de mois, la date s’adapte au dernier jour disponible.'
+        + (event.recurring ? ' Pour changer la fréquence, applique la modification à toute la série.' : '') + '</span>') + '</label>'
       + renderParticipantPicker(event)
       + renderConcernedPicker(event)
       + '<label>Lien Google Meet (facultatif)<input name="meetUrl" type="url" maxlength="300"'
       + ' placeholder="https://meet.google.com/…" value="' + escapeHtml(event.meetUrl || '') + '">'
-      + '<span class="calendar-editor-note">Colle le lien de la réunion pour le partager avec les invités.</span></label>'
+      + (create ? '' : '<span class="calendar-editor-note">Colle le lien de la réunion pour le partager avec les invités.</span>') + '</label>'
       + '</fieldset>' + renderMeetingLink(event) + renderAttendance(event)
       + '<div class="calendar-editor-actions">' + (canEdit ? '<button type="submit" class="btn-pri"'
       + (state.busy || state.writeBlocked ? ' disabled' : '') + '>Enregistrer</button>'

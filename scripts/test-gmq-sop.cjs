@@ -407,7 +407,7 @@ for (const name of [
   '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
   '_parcoursQuarantineSync', '_parcoursQuarantinePage', '_parcoursQuarantineRecordHtml', '_parcoursQuarantineHtml',
   '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds', '_parcoursRefusalMatches', '_pendingDeathIdsForHerd',
-  '_contactPhoneForSheet', '_contactToRowVals', '_cloneContactRef', '_contactDefault', '_contactsNowLabel', '_parseContactTs', '_rgaDialNumber', '_rgaQuickContactsHtml', '_openRgaContactSettings',
+  '_contactPhoneForSheet', '_contactToRowVals', '_cloneContactRef', '_contactDefault', '_contactsNowLabel', '_parseContactTs', '_rgaDialNumber', '_rgaQuickContactsHtml', '_openRgaContactSettings', 'pageResetPwd',
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
   '_parcoursWeighingMethodHtml', '_parcoursSetCurrentWeighingMethod',
   '_parcoursArchiveCycleScore',
@@ -440,6 +440,43 @@ for (const name of [
   }
   assert.ok(script, name + ' must parse');
   script.runInContext(context);
+}
+{
+  const keys=['S','CYCLE','LIVE','_findContactByType','_getSopProtocol','_sopActiveBeteIds','_sopDoneBeteIds'];
+  const saved=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  try {
+    Object.assign(context,{
+      S:{user:'fondateur',sub:'sopvet',msg:'',_resetGoCheck:false},
+      CYCLE:{dateDebut:'2026-12-01',gonogo:{},initialized:false},
+      LIVE:{incidents:[]},_findContactByType:()=>null,
+      _getSopProtocol:()=>[
+        {id:'done',j:1,type:'sante',label:'Acte réalisé',ico:'🩺'},
+        {id:'late',j:2,type:'sante',label:'Acte en retard',ico:'🩺'},
+        {id:'soon',j:15,type:'sante',label:'Acte proche',ico:'🩺'},
+        {id:'future',j:30,type:'sante',label:'Acte futur',ico:'🩺'}
+      ],
+      _sopActiveBeteIds:()=>['B01'],
+      _sopDoneBeteIds:event=>event.id==='done'?['B01']:[]
+    });
+    const reset=context.pageResetPwd();
+    assert.match(reset,/class="confirm-inner cycle-confirm"/);
+    assert.match(reset,/class="cycle-confirm-submit"[^>]*disabled/);
+    context.S._resetGoCheck=true;
+    assert.match(context.pageResetPwd(),/cycle-confirm-consent is-checked/);
+    assert.doesNotMatch(context.pageResetPwd(),/class="cycle-confirm-submit"[^>]*disabled/);
+    let view=context.viewLiv();
+    assert.match(view,/class="sop-vet"/);
+    assert.match(view,/class="sop-event is-done"[\s\S]*Acte réalisé[\s\S]*Acte enregistré/);
+    assert.match(view,/class="sop-event is-late"[\s\S]*Acte en retard[\s\S]*En retard/);
+    assert.match(view,/class="sop-event is-soon"[\s\S]*Acte proche[\s\S]*Dans 3 j/);
+    assert.match(view,/class="sop-event"[\s\S]*Acte futur/);
+    context.S._sopEd={idx:-1,j:30,type:'sante',label:'',note:''};
+    assert.match(context.viewLiv(),/class="sop-editor"[\s\S]*_sopSave\(true\)/);
+    context.CYCLE.dateDebut='';
+    view=context.viewLiv();
+    assert.match(view,/Cycle non démarré/);
+    assert.match(view,/class="sop-event-status"[^>]*>Non démarré/);
+  } finally { Object.assign(context,saved); }
 }
 {
   const dashboard=vm.createContext({

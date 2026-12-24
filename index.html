@@ -1439,6 +1439,42 @@ body.light .cycle-dialog .modal-foot{background:#dce9d8;border-color:#b3c9af}
 body.light .cycle-dialog-sub{color:#48644c}
 body.light .cycle-step{background:#adc5a8}
 body.light .cycle-step.is-active{background:#6d8250}
+.cycle-confirm{max-width:380px;max-height:calc(100vh - 40px);overflow-y:auto;text-align:left;background:#192d1e;border-color:#36563d;color:#edf3e9}
+.cycle-confirm-title{font-size:22px;font-weight:700;margin-bottom:8px}
+.cycle-confirm-intro{font-size:12px;color:#b1c6b1;margin-bottom:12px}
+.cycle-confirm-checklist{background:#14281a;border:1px solid #304a35;border-radius:10px;padding:10px;margin-bottom:12px}
+.cycle-confirm-heading{font-size:11px;color:#b1c6b1;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
+.cycle-confirm-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #304a35;font-size:12px}
+.cycle-confirm-row:last-child{border-bottom:0}
+.cycle-confirm-label{color:#b1c6b1}
+.cycle-confirm-status{color:#e6bc7e;text-align:right}
+.cycle-confirm-status.is-ok{color:#a8e1b0}
+.cycle-confirm-consent{display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;border:1px solid #735b34;background:#302b20;cursor:pointer;margin-bottom:12px}
+.cycle-confirm-consent.is-checked{background:#203b27;border-color:#6b9473}
+.cycle-confirm-box{width:20px;height:20px;border-radius:4px;border:2px solid #a68e67;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.cycle-confirm-consent.is-checked .cycle-confirm-box{border-color:#6b9473;background:#315c3a;color:#fff}
+.cycle-confirm-copy{font-size:12px;color:#edf3e9}
+.cycle-confirm input{width:100%;padding:10px;border-radius:8px;border:1px solid #426c49;background:#14281a;color:#edf3e9;font-size:14px;margin-bottom:8px;box-sizing:border-box}
+.cycle-confirm-error{font-size:12px;color:#ffb5b5;margin-bottom:8px}
+.cycle-confirm-actions{display:flex;gap:10px}
+.cycle-confirm-actions button{flex:1}
+.cycle-confirm-actions .cycle-confirm-submit{background:#315c3a;border:1px solid #6b9473;color:#fff;font-weight:700}
+.cycle-confirm-actions .cycle-confirm-submit:disabled{background:#304237;border-color:#405749;color:#9aa99c}
+body.light .cycle-confirm{background:#f8fbf8;border-color:#b3c9af;color:#1c3822}
+body.light .cycle-confirm .cycle-confirm-intro,body.light .cycle-confirm .cycle-confirm-heading,body.light .cycle-confirm .cycle-confirm-label{color:#527158}
+body.light .cycle-confirm .cycle-confirm-checklist{background:#edf5ee;border-color:#d3e2d5}
+body.light .cycle-confirm .cycle-confirm-row{border-color:#d3e2d5}
+body.light .cycle-confirm .cycle-confirm-status{color:#805311}
+body.light .cycle-confirm .cycle-confirm-status.is-ok{color:#286b36}
+body.light .cycle-confirm .cycle-confirm-consent{background:#faf1df;border-color:#d6bd8b}
+body.light .cycle-confirm .cycle-confirm-consent.is-checked{background:#e3f3e5;border-color:#8ab98d}
+body.light .cycle-confirm .cycle-confirm-box{border-color:#9c845b}
+body.light .cycle-confirm .cycle-confirm-consent.is-checked .cycle-confirm-box{background:#315c3a;border-color:#315c3a;color:#fff}
+body.light .cycle-confirm .cycle-confirm-copy{color:#1c3822}
+body.light .cycle-confirm input{background:#edf5ee;border-color:#c5d9c8;color:#1c3822}
+body.light .cycle-confirm .cycle-confirm-error{color:#963d35}
+body.light .cycle-confirm .cycle-confirm-submit{background:#315c3a;border-color:#315c3a;color:#fff}
+body.light .cycle-confirm .cycle-confirm-submit:disabled{background:#d3e2d5;border-color:#c1d3c4;color:#617866}
 .password-field{margin:0 0 14px}
 .password-field label{display:block;margin-bottom:6px;font-size:12px;font-weight:700;color:#c5d6c3}
 .password-field input{width:100%;box-sizing:border-box;min-height:46px;padding:10px 12px;border:1px solid #45694a;border-radius:10px;background:#0d1b12;color:#edf4e9;font:inherit}
@@ -1481,6 +1517,37 @@ body.light .workspace-page #incident-draft-status{color:#775523 !important}
 body.light .no-open-incidents{color:#286b36}
 .sop-add{color:#b4ceb6}
 body.light .workspace-page .sop-add{color:#365d3c}
+.sop-vet{--sop-surface:#14281a;--sop-border:#304a35;--sop-text:#edf3e9;--sop-muted:#b1c6b1;--sop-accent:#d3ae79}
+body.light .sop-vet{--sop-surface:#edf5ee;--sop-border:#d3e2d5;--sop-text:#1c3822;--sop-muted:#527158;--sop-accent:#785021}
+.sop-vet .sop-editor,.sop-vet .sop-summary,.sop-vet .sop-event{background:var(--sop-surface);border:1px solid var(--sop-border);border-radius:10px}
+.sop-vet .sop-editor{padding:10px;margin-bottom:6px}
+.sop-vet .sop-editor label,.sop-vet .sop-note,.sop-vet .sop-summary-label{color:var(--sop-muted)}
+.sop-vet .sop-editor input,.sop-vet .sop-editor select{background:var(--sop-surface);border:1px solid var(--sop-border);color:var(--sop-text);border-radius:6px}
+.sop-vet .sop-editor .sop-save{background:#315c3a;color:#fff;border:1px solid #6b9473}
+.sop-vet .sop-editor .sop-cancel{background:var(--sop-surface);color:var(--sop-text);border:1px solid var(--sop-border)}
+.sop-vet .sop-row{border-color:var(--sop-border)!important}
+.sop-vet .sop-row button{background:none;border:1px solid var(--sop-border);color:var(--sop-muted)}
+.sop-vet .sop-day,.sop-vet .sop-summary-value{color:var(--sop-accent)}
+.sop-vet .sop-summary-value.is-complete{color:#a8e1b0}
+.sop-vet .sop-title{color:var(--sop-text)}
+.sop-vet .sop-badge{background:var(--sop-surface);color:var(--sop-muted)}
+.sop-vet .sop-summary{padding:10px 14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center}
+.sop-vet .sop-event{padding:10px 12px;margin-bottom:8px}
+.sop-vet .sop-event-status{color:var(--sop-muted)}
+.sop-vet .sop-event.is-done{background:#203b27;border-color:#426c49}
+.sop-vet .sop-event.is-done .sop-event-status{color:#a8e1b0}
+.sop-vet .sop-event.is-late{background:#38201f;border-color:#8a4540}
+.sop-vet .sop-event.is-late .sop-event-status{color:#ffb5b5}
+.sop-vet .sop-event.is-soon{background:#382d1c;border-color:#8a6c38}
+.sop-vet .sop-event.is-soon .sop-event-status{color:#edc681}
+body.light .sop-vet .sop-editor .sop-save{background:#315c3a;color:#fff;border-color:#315c3a}
+body.light .sop-vet .sop-summary-value.is-complete{color:#286b36}
+body.light .sop-vet .sop-event.is-done{background:#e3f3e5;border-color:#bdd5bf}
+body.light .sop-vet .sop-event.is-done .sop-event-status{color:#286b36}
+body.light .sop-vet .sop-event.is-late{background:#f8e6e3;border-color:#dfb7af}
+body.light .sop-vet .sop-event.is-late .sop-event-status{color:#963d35}
+body.light .sop-vet .sop-event.is-soon{background:#f7ecd9;border-color:#ddc497}
+body.light .sop-vet .sop-event.is-soon .sop-event-status{color:#805311}
 body.light .simu-wrap button.sim-mode-btn[aria-pressed="true"]{background:#315c3a !important;color:#fff !important;border-color:#315c3a !important}
 body.light .confirm-inner .confirm-primary{color:#fff}
 .calendar-reminder-count{display:inline-flex;align-items:center;justify-content:center;min-width:14px;height:14px;margin-left:4px;padding:0 3px;border-radius:7px;background:#d5b57d;color:#203522;font-size:9px;font-weight:700;line-height:1}
@@ -10103,9 +10170,8 @@ function pageResetPwd(){
   var c4 = !!gg.cash; var c5=!!gg.betes; var c6=!!gg.contrats; var c7=!!gg.infra; var c8=!!gg.securite;
   var score = [c1,c2,c3,c4,c5,c6,c7,c8].filter(Boolean).length;
   function cRow(label, ok, detail) {
-    return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #1a3a1a;font-size:12px">'
-      +'<span style="color:#aaa">'+label+'</span>'
-      +'<span style="color:'+(ok?'#4caf50':'#ff9800')+'">'+detail+'</span></div>';
+    return '<div class="cycle-confirm-row"><span class="cycle-confirm-label">'+label+'</span>'
+      +'<span class="cycle-confirm-status'+(ok?' is-ok':'')+'">'+_escHtml(detail)+'</span></div>';
   }
   var condHtml = ''
     +cRow('Vétérinaire', c1, c1 ? ('ok '+((_vetoRef&&_vetoRef.name)||CYCLE.veterinaire||'Référence active')) : 'Non renseigné')
@@ -10119,26 +10185,25 @@ function pageResetPwd(){
 
   var canConfirm = goChecked; // mot de passe vérifié au clic, pas au rendu
   return '<div class="confirm-box" onclick="if(event.target===this){S._resetPwdOpen=false;r();}">'
-    +'<div class="confirm-inner" style="max-width:380px">'
-    +'<div style="font-size:22px;margin-bottom:8px">Nouveau cycle</div>'
-    +'<div style="font-size:12px;color:#88aa88;margin-bottom:12px">Les données du cycle actuel seront archivées.</div>'
-    +'<div style="background:#0a150a;border-radius:8px;padding:10px;margin-bottom:12px">'
-    +'<div style="font-size:11px;color:#7a9a7a;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">Go/No-Go — '+score+'/8</div>'
+    +'<div class="confirm-inner cycle-confirm">'
+    +'<div class="cycle-confirm-title">Nouveau cycle</div>'
+    +'<div class="cycle-confirm-intro">Les données du cycle actuel seront archivées.</div>'
+    +'<div class="cycle-confirm-checklist">'
+    +'<div class="cycle-confirm-heading">Go/No-Go — '+score+'/8</div>'
     +condHtml
     +'</div>'
-    +'<div onclick="S._resetGoCheck=!S._resetGoCheck;r()" style="display:flex;align-items:center;gap:10px;padding:10px;border-radius:8px;border:1px solid '+(goChecked?'#2d6a2d':'#4a3a00')+';background:'+(goChecked?'#0f2a0f':'#1a1500')+';cursor:pointer;margin-bottom:12px">'
-    +'<div style="width:20px;height:20px;border-radius:4px;border:2px solid '+(goChecked?'#4caf50':'#666')+';background:'+(goChecked?'#2d6a2d':'transparent')+';display:flex;align-items:center;justify-content:center;flex-shrink:0">'
-    +(goChecked?'<span style="color:#fff;font-size:14px;line-height:1">&#10003;</span>':'')
+    +'<div class="cycle-confirm-consent'+(goChecked?' is-checked':'')+'" onclick="S._resetGoCheck=!S._resetGoCheck;r()">'
+    +'<div class="cycle-confirm-box">'
+    +(goChecked?'&#10003;':'')
     +'</div>'
-    +'<span style="font-size:12px;color:'+(goChecked?'#ccc':'#88aa88')+'">Je confirme avoir vérifié le Go/No-Go et prends la responsabilité de ce démarrage.</span>'
+    +'<span class="cycle-confirm-copy">Je confirme avoir vérifié le Go/No-Go et prends la responsabilité de ce démarrage.</span>'
     +'</div>'
     +'<input id="reset-pwd-input" type="password" placeholder="Mot de passe fondateur" autocomplete="current-password" value="'+_escHtml(S._resetPwd||'')+'" '
-    +'style="width:100%;padding:10px;border-radius:8px;border:1px solid #2a4a2a;background:#0f1a0f;color:#fff;font-size:14px;margin-bottom:8px;box-sizing:border-box" '
     +'oninput="S._resetPwd=this.value" onchange="S._resetPwd=this.value" onblur="S._resetPwd=this.value">'
-    +(S._resetPwdError?'<div style="font-size:12px;color:#f44336;margin-bottom:8px">'+S._resetPwdError+'</div>':'')
-    +'<div style="display:flex;gap:10px">'
+    +(S._resetPwdError?'<div class="cycle-confirm-error">'+_escHtml(S._resetPwdError)+'</div>':'')
+    +'<div class="cycle-confirm-actions">'
     +'<button class="btn-sec" onclick="cancelReset()">Annuler</button>'
-    +'<button onclick="confirmResetWithPwd()" style="background:'+(canConfirm?'#C8A06A':'#333')+';color:'+(canConfirm?'#0f1a0f':'#666')+';font-weight:700" '+(canConfirm?'':'disabled')+'>Demarrer &#10003;</button>'
+    +'<button class="cycle-confirm-submit" onclick="confirmResetWithPwd()" '+(canConfirm?'':'disabled')+'>Demarrer &#10003;</button>'
     +'</div>'
     +'</div></div>';
 }
@@ -16746,36 +16811,36 @@ function viewLiv(){
       var rows = '';
       _proto.forEach(function(step, i){
         if(_sed && _sed.idx === i && _sed.id === step.id){
-          rows += '<div style="background:#0a1e0a;border:1px solid #2d6a2d;border-radius:8px;padding:10px;margin-bottom:6px">'
+          rows += '<div class="sop-editor">'
             +'<div style="display:flex;gap:6px;margin-bottom:6px">'
-            +'<div style="flex:0 0 80px"><label style="font-size:10px;color:#88aa88">J+ (jour)</label>'
-            +'<input type="number" min="1" max="365" value="'+_escHtml(_sed.j)+'" style="width:72px;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#C8A06A;font-size:13px;font-weight:700;padding:4px 6px" oninput="S._sopEd.j=this.value"></div>'
-            +'<div style="flex:1"><label style="font-size:10px;color:#88aa88">Type</label>'
-            +'<select style="width:100%;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#ccc;font-size:12px;padding:5px 6px" onchange="S._sopEd.type=this.value">'
+            +'<div style="flex:0 0 80px"><label style="font-size:10px">J+ (jour)</label>'
+            +'<input type="number" min="1" max="365" value="'+_escHtml(_sed.j)+'" style="width:72px;font-size:13px;font-weight:700;padding:4px 6px" oninput="S._sopEd.j=this.value"></div>'
+            +'<div style="flex:1"><label style="font-size:10px">Type</label>'
+            +'<select style="width:100%;font-size:12px;padding:5px 6px" onchange="S._sopEd.type=this.value">'
             +'<option value="sante"'+(_sed.type==='sante'?' selected':'')+'>🩺 Saisie Santé</option>'
             +'<option value="pesee"'+(_sed.type==='pesee'?' selected':'')+'>⚖️ Pesée</option>'
             +'</select></div>'
             +'</div>'
-            +'<div style="margin-bottom:6px"><label style="font-size:10px;color:#88aa88">Libellé</label>'
-            +'<input type="text" value="'+_escHtml(_sed.label||'')+'" placeholder="Ex: Déparasitage interne" style="width:100%;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#ccc;font-size:12px;padding:4px 6px" oninput="S._sopEd.label=this.value"></div>'
-            +'<div style="margin-bottom:8px"><label style="font-size:10px;color:#88aa88">Note protocole (optional)</label>'
-            +'<input type="text" value="'+_escHtml(_sed.note||'')+'" placeholder="Note validée par le vétérinaire" style="width:100%;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#7a9a7a;font-size:11px;padding:4px 6px" oninput="S._sopEd.note=this.value"></div>'
+            +'<div style="margin-bottom:6px"><label style="font-size:10px">Libellé</label>'
+            +'<input type="text" value="'+_escHtml(_sed.label||'')+'" placeholder="Ex: Déparasitage interne" style="width:100%;font-size:12px;padding:4px 6px" oninput="S._sopEd.label=this.value"></div>'
+            +'<div style="margin-bottom:8px"><label style="font-size:10px">Note protocole (optional)</label>'
+            +'<input type="text" value="'+_escHtml(_sed.note||'')+'" placeholder="Note validée par le vétérinaire" style="width:100%;font-size:11px;padding:4px 6px" oninput="S._sopEd.note=this.value"></div>'
             +'<div style="display:flex;gap:6px">'
-            +'<button onclick="_sopSave(false)" style="flex:1;background:#2d6a2d;color:#fff;border:none;border-radius:6px;padding:7px;font-size:12px;font-weight:700;cursor:pointer">✓ Valider</button>'
-            +'<button onclick="S._sopEd=null;r()" style="flex:1;background:#2a2a2a;color:#aaa;border:none;border-radius:6px;padding:7px;font-size:12px;cursor:pointer">✗ Annuler</button>'
+            +'<button class="sop-save" onclick="_sopSave(false)" style="flex:1;border-radius:6px;padding:7px;font-size:12px;font-weight:700;cursor:pointer">✓ Valider</button>'
+            +'<button class="sop-cancel" onclick="S._sopEd=null;r()" style="flex:1;border-radius:6px;padding:7px;font-size:12px;cursor:pointer">✗ Annuler</button>'
             +'</div>'
             +'</div>';
         } else {
-          rows += '<div style="display:flex;align-items:flex-start;gap:6px;padding:8px 0;border-bottom:1px solid #0f1f0f;overflow:hidden">'
-            +'<div style="font-size:10px;font-weight:800;color:#C8A06A;min-width:32px;flex-shrink:0;padding-top:2px;line-height:1.3">J+'+step.j+'</div>'
+          rows += '<div class="sop-row" style="display:flex;align-items:flex-start;gap:6px;padding:8px 0;border-bottom:1px solid;overflow:hidden">'
+            +'<div class="sop-day" style="font-size:10px;font-weight:800;min-width:32px;flex-shrink:0;padding-top:2px;line-height:1.3">J+'+step.j+'</div>'
             +'<div style="font-size:14px;width:18px;flex-shrink:0;padding-top:1px;text-align:center">'+_escHtml(step.ico)+'</div>'
             +'<div style="flex:1;min-width:0;overflow:hidden">'
-            +'<div style="font-size:12px;color:#ccc;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+_escHtml(step.label)+'</div>'
-            +(step.note?'<div style="font-size:10px;color:#7a9a7a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+_escHtml(step.note)+'</div>':'')
+            +'<div class="sop-title" style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+_escHtml(step.label)+'</div>'
+            +(step.note?'<div class="sop-note" style="font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+_escHtml(step.note)+'</div>':'')
             +'</div>'
             +'<div style="display:flex;gap:4px;flex-shrink:0;padding-top:1px">'
-            +'<button onclick="_sopEdit('+i+','+_escHtml(JSON.stringify(step.id))+')" style="background:none;border:1px solid #2a4a2a;border-radius:4px;color:#88aa88;font-size:11px;padding:2px 5px;cursor:pointer;line-height:1">✏️</button>'
-            +'<button onclick="_sopDel('+i+','+_escHtml(JSON.stringify(step.id))+')" style="background:none;border:1px solid #3a1010;border-radius:4px;color:#aa4444;font-size:11px;padding:2px 5px;cursor:pointer;line-height:1">🗑</button>'
+            +'<button onclick="_sopEdit('+i+','+_escHtml(JSON.stringify(step.id))+')" style="border-radius:4px;font-size:11px;padding:2px 5px;cursor:pointer;line-height:1">✏️</button>'
+            +'<button onclick="_sopDel('+i+','+_escHtml(JSON.stringify(step.id))+')" style="border-radius:4px;font-size:11px;padding:2px 5px;cursor:pointer;line-height:1">🗑</button>'
             +'</div>'
             +'</div>';
         }
@@ -16785,34 +16850,34 @@ function viewLiv(){
           +'<button onclick="S._sopEd=null;r()">Fermer</button></div>';
       }
       if(_sed && _sed.idx === -1){
-        rows += '<div style="background:#0a1e0a;border:1px solid #2d6a2d;border-radius:8px;padding:10px;margin-top:6px">'
-          +'<div style="font-size:11px;color:#88aa88;margin-bottom:8px;font-weight:700">➕ Nouvelle étape</div>'
+        rows += '<div class="sop-editor" style="margin-top:6px">'
+          +'<div class="sop-note" style="font-size:11px;margin-bottom:8px;font-weight:700">➕ Nouvelle étape</div>'
           +'<div style="display:flex;gap:6px;margin-bottom:6px">'
-          +'<div style="flex:0 0 80px"><label style="font-size:10px;color:#88aa88">J+ (jour)</label>'
-          +'<input type="number" min="1" max="365" value="'+_escHtml(_sed.j)+'" style="width:72px;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#C8A06A;font-size:13px;font-weight:700;padding:4px 6px" oninput="S._sopEd.j=this.value"></div>'
-          +'<div style="flex:1"><label style="font-size:10px;color:#88aa88">Type</label>'
-          +'<select style="width:100%;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#ccc;font-size:12px;padding:5px 6px" onchange="S._sopEd.type=this.value">'
+          +'<div style="flex:0 0 80px"><label style="font-size:10px">J+ (jour)</label>'
+          +'<input type="number" min="1" max="365" value="'+_escHtml(_sed.j)+'" style="width:72px;font-size:13px;font-weight:700;padding:4px 6px" oninput="S._sopEd.j=this.value"></div>'
+          +'<div style="flex:1"><label style="font-size:10px">Type</label>'
+          +'<select style="width:100%;font-size:12px;padding:5px 6px" onchange="S._sopEd.type=this.value">'
           +'<option value="sante"'+(_sed.type==='sante'?' selected':'')+'>🩺 Saisie Santé</option>'
           +'<option value="pesee"'+(_sed.type==='pesee'?' selected':'')+'>⚖️ Pesée</option>'
           +'</select></div>'
           +'</div>'
-          +'<div style="margin-bottom:6px"><label style="font-size:10px;color:#88aa88">Libellé</label>'
-          +'<input type="text" value="'+_escHtml(_sed.label||'')+'" placeholder="Ex: Déparasitage interne" style="width:100%;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#ccc;font-size:12px;padding:4px 6px" oninput="S._sopEd.label=this.value"></div>'
-          +'<div style="margin-bottom:8px"><label style="font-size:10px;color:#88aa88">Note protocole (optionnel)</label>'
-          +'<input type="text" value="'+_escHtml(_sed.note||'')+'" placeholder="Note validée par le vétérinaire" style="width:100%;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#7a9a7a;font-size:11px;padding:4px 6px" oninput="S._sopEd.note=this.value"></div>'
+          +'<div style="margin-bottom:6px"><label style="font-size:10px">Libellé</label>'
+          +'<input type="text" value="'+_escHtml(_sed.label||'')+'" placeholder="Ex: Déparasitage interne" style="width:100%;font-size:12px;padding:4px 6px" oninput="S._sopEd.label=this.value"></div>'
+          +'<div style="margin-bottom:8px"><label style="font-size:10px">Note protocole (optionnel)</label>'
+          +'<input type="text" value="'+_escHtml(_sed.note||'')+'" placeholder="Note validée par le vétérinaire" style="width:100%;font-size:11px;padding:4px 6px" oninput="S._sopEd.note=this.value"></div>'
           +'<div style="display:flex;gap:6px">'
-          +'<button onclick="_sopSave(true)" style="flex:1;background:#2d6a2d;color:#fff;border:none;border-radius:6px;padding:7px;font-size:12px;font-weight:700;cursor:pointer">✓ Ajouter</button>'
-          +'<button onclick="S._sopEd=null;r()" style="flex:1;background:#2a2a2a;color:#aaa;border:none;border-radius:6px;padding:7px;font-size:12px;cursor:pointer">✗ Annuler</button>'
+          +'<button class="sop-save" onclick="_sopSave(true)" style="flex:1;border-radius:6px;padding:7px;font-size:12px;font-weight:700;cursor:pointer">✓ Ajouter</button>'
+          +'<button class="sop-cancel" onclick="S._sopEd=null;r()" style="flex:1;border-radius:6px;padding:7px;font-size:12px;cursor:pointer">✗ Annuler</button>'
           +'</div>'
           +'</div>';
       } else {
-        rows += '<button class="sop-add" onclick="S._sopEd={idx:-1,j:30,type:\'sante\',label:\'\',note:\'\'}; r()" style="width:100%;background:none;border:1px dashed #2a4a2a;border-radius:6px;font-size:12px;padding:7px;cursor:pointer;margin-top:6px">+ Ajouter une étape</button>';
+        rows += '<button class="sop-add" onclick="S._sopEd={idx:-1,j:30,type:\'sante\',label:\'\',note:\'\'}; r()" style="width:100%;background:none;border:1px dashed var(--sop-border);border-radius:6px;font-size:12px;padding:7px;cursor:pointer;margin-top:6px">+ Ajouter une étape</button>';
       }
-      rows += (_isCustom?'<button onclick="_sopReset()" style="width:100%;background:none;border:none;color:#554444;font-size:10px;margin-top:6px;cursor:pointer">↺ Réinitialiser au protocole standard</button>':'');
+      rows += (_isCustom?'<button class="sop-note" onclick="_sopReset()" style="width:100%;background:none;border:none;font-size:10px;margin-top:6px;cursor:pointer">↺ Réinitialiser au protocole standard</button>':'');
       view = '<div class="card">'
-        +'<div class="stitle">📅 Protocole SOP vétérinaire'+(_isCustom?' <span style="font-size:9px;background:#1a2e1a;color:#88aa88;padding:2px 6px;border-radius:8px;margin-left:4px">Personnalisé</span>':' <span style="font-size:9px;background:#1a1a2a;color:#6688aa;padding:2px 6px;border-radius:8px;margin-left:4px">Standard</span>')+'</div>'
+        +'<div class="stitle">📅 Protocole SOP vétérinaire <span class="sop-badge" style="font-size:9px;padding:2px 6px;border-radius:8px;margin-left:4px">'+(_isCustom?'Personnalisé':'Standard')+'</span></div>'
         +'<div class="al al-o">Calendrier indicatif : actes, dates et notes doivent être validés par un vétérinaire. Pour un autre acte, créez une étape : modifier un libellé conserve son historique.</div>'
-        +'<div style="font-size:11px;color:#a8bca9;margin-bottom:10px">Les jours J+ sont calculés depuis le début du cycle. Après réinitialisation, les actes datés du jour même peuvent rester visibles : vérifiez-les manuellement.</div>'
+        +'<div class="sop-note" style="font-size:11px;margin-bottom:10px">Les jours J+ sont calculés depuis le début du cycle. Après réinitialisation, les actes datés du jour même peuvent rester visibles : vérifiez-les manuellement.</div>'
         +rows
         +'</div>'
         +(S.msg?'<div class="msg '+(S.msg.startsWith('ok')?'ok':'err')+'">' +S.msg.slice(3)+'</div>':'')
@@ -16825,27 +16890,28 @@ function viewLiv(){
       var _cp = _getSopProtocol();
       var _activeIds = _sopActiveBeteIds();
       var _cc = _cp.map(function(evt){
-        if(!_cb) return '<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #1a2e1a"><div style="font-size:20px;width:32px;text-align:center">'+_escHtml(evt.ico)+'</div><div style="flex:1"><div style="font-size:13px;color:#88aa88;font-weight:600">J+'+evt.j+' — '+_escHtml(evt.label)+'</div><div style="font-size:10px;color:#7a9a7a">'+_escHtml(evt.note||'')+'</div></div><div style="font-size:11px;color:#2a4a2a">Non démarré</div></div>';
+        if(!_cb) return '<div class="sop-event" style="display:flex;align-items:center;gap:10px"><div style="font-size:20px;width:32px;text-align:center">'+_escHtml(evt.ico)+'</div><div style="flex:1"><div class="sop-title" style="font-size:13px;font-weight:600">J+'+evt.j+' — '+_escHtml(evt.label)+'</div><div class="sop-note" style="font-size:10px">'+_escHtml(evt.note||'')+'</div></div><div class="sop-event-status" style="font-size:11px">Non démarré</div></div>';
         var _td2 = new Date(_cb.getTime()); _td2.setDate(_td2.getDate()+evt.j);
         var _doneIds = _sopDoneBeteIds(evt,_td2,_activeIds,7);
         var _f = _activeIds.length > 0 && _doneIds.length===_activeIds.length;
         var _dt = Math.round((_td2-_ct)/86400000);
-        var _s,_sc,_sb,_sbd;
-        if(!_activeIds.length){_s='Aucune bête active identifiée';_sc='#88aa88';_sb='#0a150a';_sbd='#1a2e1a';}
-        else if(_f){_s=evt.type==='pesee'?'✅ Pesée enregistrée':'✅ Acte enregistré';_sc='#4caf50';_sb='#0f2a0f';_sbd='#2d6a2d';}
-        else if(_dt<0){_s='⚠️ En retard ('+Math.abs(_dt)+'j)';_sc='#f44336';_sb='#2e1010';_sbd='#8a2020';}
-        else if(_dt<=7){_s='🔔 Dans '+_dt+' j';_sc='#ff9800';_sb='#2e2010';_sbd='#8a5a00';}
-        else{var _d2=_td2,_ds=('0'+_d2.getDate()).slice(-2)+'/'+('0'+(_d2.getMonth()+1)).slice(-2)+'/'+_d2.getFullYear();_s='📅 '+_ds;_sc='#88aa88';_sb='#0a150a';_sbd='#1a2e1a';}
-        return '<div style="background:'+_sb+';border:1px solid '+_sbd+';border-radius:8px;padding:10px 12px;margin-bottom:8px"><div style="display:flex;align-items:center;gap:10px"><div style="font-size:20px;width:32px;text-align:center;flex-shrink:0">'+_escHtml(evt.ico)+'</div><div style="flex:1"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px"><div style="font-size:13px;color:#ccc;font-weight:700">J+'+evt.j+' — '+_escHtml(evt.label)+'</div><div style="font-size:11px;font-weight:700;color:'+_sc+'">'+_s+'</div></div><div style="font-size:10px;color:#7a9a7a;margin-top:2px">'+_escHtml(evt.note||'')+'</div></div></div></div>';
+        var _s,_state='';
+        if(!_activeIds.length){_s='Aucune bête active identifiée';}
+        else if(_f){_s=evt.type==='pesee'?'✅ Pesée enregistrée':'✅ Acte enregistré';_state=' is-done';}
+        else if(_dt<0){_s='⚠️ En retard ('+Math.abs(_dt)+'j)';_state=' is-late';}
+        else if(_dt<=7){_s='🔔 Dans '+_dt+' j';_state=' is-soon';}
+        else{var _d2=_td2,_ds=('0'+_d2.getDate()).slice(-2)+'/'+('0'+(_d2.getMonth()+1)).slice(-2)+'/'+_d2.getFullYear();_s='📅 '+_ds;}
+        return '<div class="sop-event'+_state+'"><div style="display:flex;align-items:center;gap:10px"><div style="font-size:20px;width:32px;text-align:center;flex-shrink:0">'+_escHtml(evt.ico)+'</div><div style="flex:1"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px"><div class="sop-title" style="font-size:13px;font-weight:700">J+'+evt.j+' — '+_escHtml(evt.label)+'</div><div class="sop-event-status" style="font-size:11px;font-weight:700">'+_s+'</div></div><div class="sop-note" style="font-size:10px;margin-top:2px">'+_escHtml(evt.note||'')+'</div></div></div></div>';
       }).join('');
       var _cd = _cp.filter(function(e){ if(!_cb||!_activeIds.length)return false; var _td3=new Date(_cb.getTime()); _td3.setDate(_td3.getDate()+e.j); return _sopDoneBeteIds(e,_td3,_activeIds,7).length===_activeIds.length; }).length;
       return '<div class="stitle">📅 Calendrier SOP vétérinaire</div>'
-        +(!_cb ? '<div style="background:#2e1500;border:1px solid #8a4400;border-radius:8px;padding:12px;margin-bottom:14px;font-size:12px;color:#ff9800">⚠️ Cycle non démarré — saisissez une date de début dans les paramètres.</div>'
-          : '<div style="background:#0f1f0f;border-radius:8px;padding:10px 14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center"><div><div style="font-size:11px;color:#7a9a7a">Début cycle</div><div style="font-size:13px;color:#C8A06A;font-weight:700">'+isoToFr(CYCLE.dateDebut)+'</div></div><div style="text-align:right"><div style="font-size:11px;color:#7a9a7a">Complétés</div><div style="font-size:20px;font-weight:800;color:'+(_cp.length&&_activeIds.length&&_cd===_cp.length?'#4caf50':'#C8A06A')+'">' +_cd+' / '+_cp.length+'</div></div></div>')
-        +'<div style="font-size:11px;color:#a8bca9;margin-bottom:10px">Seuls les soins liés à une étape sont comptés. Les pesées non liées sont attribuées aux échéances dues, par date ; elles ne valident pas les autres actes. Calendrier à valider avec un vétérinaire.</div>'
+        +(!_cb ? '<div class="al al-o">⚠️ Cycle non démarré — saisissez une date de début dans les paramètres.</div>'
+          : '<div class="sop-summary"><div><div class="sop-summary-label" style="font-size:11px">Début cycle</div><div class="sop-summary-value" style="font-size:13px;font-weight:700">'+isoToFr(CYCLE.dateDebut)+'</div></div><div style="text-align:right"><div class="sop-summary-label" style="font-size:11px">Complétés</div><div class="sop-summary-value'+(_cp.length&&_activeIds.length&&_cd===_cp.length?' is-complete':'')+'" style="font-size:20px;font-weight:800">' +_cd+' / '+_cp.length+'</div></div></div>')
+        +'<div class="sop-note" style="font-size:11px;margin-bottom:10px">Seuls les soins liés à une étape sont comptés. Les pesées non liées sont attribuées aux échéances dues, par date ; elles ne valident pas les autres actes. Calendrier à valider avec un vétérinaire.</div>'
         +(!_cp.length?'<div class="al al-o">Aucune étape configurée.</div>':'')
         +_cc;
     })() + (view ? '<div class="sep"></div>' + view : '');
+    view = '<div class="sop-vet">'+view+'</div>';
   } else if(S.sub==='cycles'){
     if(!TREASURY_LEDGER_STATE.loaded&&!TREASURY_LEDGER_STATE.loading&&!TREASURY_LEDGER_STATE.error) _loadTreasuryLedger(false);
     // ── Historique des cycles ──
