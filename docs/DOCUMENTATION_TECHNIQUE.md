@@ -53,7 +53,7 @@ Pour une revue visuelle, utiliser des données fictives et neutraliser les API ;
 | Rôle | Navigation principale |
 |---|---|
 | Direction (`fondateur`) | Dashboard, Saisie, Livrables, Marché, Calendrier |
-| Gérant (`gerant`) | Parcours guidé prioritaire ; navigation historique Dashboard, Saisie, Guide |
+| Gérant (`gerant`) | Parcours guidé prioritaire ; accès à ses invitations |
 | RGA (`rga`) | Dashboard, Livrables, Calendrier |
 | Commerciale (`commerciale` côté interface, `fallou` côté serveur) | Dashboard, Marché, Calendrier |
 
@@ -109,7 +109,7 @@ Les règles de rôles, d'occurrences et de migration de la feuille `Calendrier` 
 
 Le Gérant ne reçoit pas ces rappels. Les rôles concernés sont distincts des invitations, et le filtrage des rappels utilise le rôle authentifié côté serveur. Les cartes internes nécessitent l'application ouverte. Après configuration, les notifications système facultatives fonctionnent également application fermée : `services/calendar-push.js` gère le consentement, `sw.js` l'affichage, et `api/calendar-push.cjs` les abonnements Redis et les envois. QStash appelle `api/calendar-push-job.js` toutes les quinze minutes ; le job vérifie la signature et relit les événements développés par le calendrier. Le service traite les fenêtres de 24 h à plus de 23 h 45 et de 1 h avant le début en UTC, correspondant à Dakar. Les notifications ne contiennent ni titre ni lien d'événement. La déduplication et les reprises limitent les doublons sans garantir la livraison ou son unicité ; une réponse fournisseur incertaine peut provoquer un doublon. Voir le [runbook](NOTIFICATIONS_RUNBOOK.md#rappels-push-du-calendrier).
 
-Le même planificateur tente un rappel quotidien distinct pour les abonnements du Gérant entre 18 h et 2 h Dakar, après vérification du cycle actif et du journal `Parcours_Gerant` : une fiche du jour synchronisée et terminée supprime le rappel. Le fournisseur peut le conserver jusqu'à 2 h pour un appareil hors ligne ; une nouvelle activation dans cette fenêtre peut aussi recevoir le rappel. Une fiche seulement locale reste invisible du serveur. Si l'état ne peut pas être vérifié, aucun rappel quotidien n'est envoyé et le job renvoie une erreur pour reprise ; les rappels du calendrier restent traités. À la connexion, les rôles Gérant, RGA et Commerciale peuvent activer les notifications ou reporter leur choix. Le Gérant reste exclu des rappels et données du calendrier.
+Le même planificateur tente un rappel quotidien distinct pour les abonnements du Gérant entre 18 h et 2 h Dakar, après vérification du cycle actif et du journal `Parcours_Gerant` : une fiche du jour synchronisée et terminée supprime le rappel. Le fournisseur peut le conserver jusqu'à 2 h pour un appareil hors ligne ; une nouvelle activation dans cette fenêtre peut aussi recevoir le rappel. Une fiche seulement locale reste invisible du serveur. Si l'état ne peut pas être vérifié, aucun rappel quotidien n'est envoyé et le job renvoie une erreur pour reprise ; les rappels du calendrier restent traités. À la connexion, les rôles Gérant, RGA et Commerciale peuvent activer les notifications ou reporter leur choix. Le Gérant peut consulter et répondre à ses seules invitations sans recevoir de rappel d'événement.
 
 ## Assistant IA
 

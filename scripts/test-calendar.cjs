@@ -210,7 +210,9 @@ function stored(id) {
 async function run() {
   const range = { action: 'list', from: '2026-03-23', to: '2026-03-23' };
   sheetExists = false;
-  assert.equal((await call('gerant', range)).status, 403);
+  assert.equal((await call('gerant', {action:'create',event:event('Interdit','2026-03-23')})).status, 403);
+  assert.equal((await call('gerant', {action:'rsvp',scope:'occurrence',id:'missing',
+    expectedVersion:1,response:'confirmed'})).status, 500);
   assert.equal(createCount, 0, 'unauthorized roles cannot initialize the sheet');
   metadataUnavailable = true;
   assert.equal((await call('fondateur', range)).status, 503);
@@ -283,7 +285,13 @@ async function run() {
   assert.equal(core.validateEvent(Object.assign(event('', '2026-03-29'), {})).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Catégorie invalide', '2026-03-29'), { category: 'Autre' })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Répétition invalide', '2026-03-29'), { recurrence: 'daily' })).ok, false);
-  assert.equal(core.validateEvent(Object.assign(event('Invités invalides', '2026-03-29'), { attendees: ['gerant'] })).ok, false);
+  assert.equal(core.validateEvent(Object.assign(event('Invités invalides', '2026-03-29'), { attendees: ['inconnu'] })).ok, false);
+  const extraAttendees = core.validateEvent(Object.assign(event('Invités', '2026-03-29'), {
+    attendees: ['gerant', 'cnaas', 'veto', 'autre']
+  }));
+  assert.equal(extraAttendees.ok, true);
+  assert.deepEqual(core.rowToRecord(core.recordToRow(Object.assign({id:'extra'}, extraAttendees.event))).attendees,
+    ['gerant', 'cnaas', 'veto', 'autre']);
   assert.equal(core.validateEvent(Object.assign(event('Rôles invalides', '2026-03-29'), { concernedRoles: ['inconnu'] })).ok, false);
   assert.equal(core.validateEvent(Object.assign(event('Meet invalide', '2026-03-29'), { meetUrl: 'https://example.com/meet' })).ok, false);
   const normalizedInvite = core.validateEvent(Object.assign(event('Réunion invitée', '2026-03-29'), {
@@ -548,8 +556,30 @@ async function run() {
     expectedVersion:1, response:'tentative'});
   assert.equal(recoveredAnswer.status, 200, 'a lost write response is verified by rereading the sheet');
   assert.equal(stored(failureId).responses.rga, 'tentative');
+  const managerInvitation = await call('fondateur', {action:'create',
+    event:Object.assign(event('Invitation Gérant', '2026-03-23'), {attendees:['gerant', 'cnaas', 'veto', 'autre']})});
+  assert.equal(managerInvitation.status, 200);
+  const managerId = managerInvitation.data.event.id;
   const managerList = await call('gerant', { action: 'list', from: '2026-03-23', to: '2026-03-23' });
-  assert.equal(managerList.status, 403, 'Gérant cannot read the calendar');
+  assert.equal(managerList.status, 200);
+  assert.deepEqual(managerList.data.events.map(item => item.id), [managerId], 'Manager sees only invited events');
+  assert.equal((await call('gerant', {action:'rsvp',scope:'occurrence',id:managerId,
+    expectedVersion:1,response:'confirmed'})).status, 200, 'Manager can answer their own invitation');
+  assert.equal(stored(managerId).responses.gerant, 'confirmed');
+  assert.equal((await call('gerant', {action:'rsvp',scope:'occurrence',id:ownerIds.rga,
+    expectedVersion:1,response:'confirmed'})).status, 403, 'Manager cannot answer another event');
+  const managerSeries = await call('fondateur', {action:'create',
+    event:Object.assign(event('Série Gérant', '2026-03-23', 'weekly-2'), {attendees:['gerant']})});
+  const managerSeriesId = managerSeries.data.event.id;
+  assert.equal((await call('gerant', {action:'rsvp',scope:'occurrence',id:managerSeriesId,
+    occurrenceDate:'2026-04-06',expectedVersion:1,response:'tentative'})).status, 200);
+  const managerSeriesList = await call('gerant', {action:'list',from:'2026-04-06',to:'2026-04-06'});
+  assert.equal(managerSeriesList.data.events.find(item => item.seriesId === managerSeriesId).responses.gerant, 'tentative');
+  const revisedManagerSeries = Object.assign(event('Série Gérant', '2026-03-23', 'weekly-2'), {attendees:[]});
+  assert.equal((await call('fondateur', {action:'update',scope:'series',id:managerSeriesId,
+    expectedVersion:1,event:revisedManagerSeries})).status, 200);
+  assert.equal((await call('gerant', {action:'list',from:'2026-04-06',to:'2026-04-06'})).data.events.length, 0,
+    'Removing the invitation also revokes access to an answered occurrence');
   const rowsBeforeManagerCreate = rows.length;
   const managerCreate = await call('gerant', {
     action: 'create', event: event('Interdit', '2026-03-23')
@@ -679,6 +709,32 @@ async function run() {
   const acrossDst = core.expandEvents([dstSeries], '2026-03-22', '2026-04-05');
   assert.deepEqual(acrossDst.map(function(item) { return item.date; }), ['2026-03-22', '2026-03-29', '2026-04-05']);
   assert.ok(acrossDst.every(function(item) { return item.start === '09:00'; }), 'weekly wall-clock time is stable across DST');
+
+  for (const [frequency, expected] of [
+    ['weekly-2', ['2026-03-22','2026-04-05','2026-04-19']],
+    ['weekly-3', ['2026-03-22','2026-04-12']]
+  ]) {
+    const series = Object.assign({}, dstSeries, {recurrence:frequency});
+    assert.deepEqual(core.expandEvents([series], '2026-03-22', '2026-04-19').map(item => item.date), expected);
+    const id = await create('rga', 'Fréquence ' + frequency, '2026-03-22', frequency);
+    assert.equal((await call('rga', {action:'cancel',scope:'occurrence',id,
+      occurrenceDate:'2026-03-29',expectedVersion:1})).status, 404, 'Off-cycle days are rejected');
+    assert.equal((await call('rga', {action:'cancel',scope:'occurrence',id,
+      occurrenceDate:expected[1],expectedVersion:1})).status, 200, 'Scheduled occurrences can be changed');
+    const changed = await call('rga', {action:'update',scope:'series',id,expectedVersion:1,
+      event:event('Fréquence changée','2026-03-22','weekly')});
+    assert.equal(changed.status, 409, 'Changing frequency requires confirmation when exceptions exist');
+  }
+  const monthly = Object.assign({}, dstSeries, {date:'2028-01-31',recurrence:'monthly'});
+  assert.deepEqual(core.expandEvents([monthly], '2028-02-01', '2028-03-31').map(item => item.date),
+    ['2028-02-29','2028-03-31'], 'Monthly dates clamp without drifting');
+  assert.equal(core.isScheduledOccurrence(monthly, '2028-03-29'), false);
+  assert.equal(core.isScheduledOccurrence(monthly, '2028-02-29'), true);
+  const monthlyId = await create('rga', 'Mensuel', '2028-01-31', 'monthly');
+  assert.equal((await call('rga', {action:'cancel',scope:'occurrence',id:monthlyId,
+    occurrenceDate:'2028-02-29',expectedVersion:1})).status, 200);
+  assert.equal((await call('rga', {action:'cancel',scope:'occurrence',id:monthlyId,
+    occurrenceDate:'2028-03-29',expectedVersion:1})).status, 404);
 
   const staleId = await create('fallou', 'Conflit de version', '2026-03-23');
   const updatedForStale = await call('fallou', {
@@ -827,7 +883,7 @@ async function run() {
             id: 'ui-event', title: 'UI', date: payload.from, occurrenceDate: payload.from,
             start: '09:00', end: '10:00', category: 'Réunion', creatorRole: fixtureOwner,
             version: fixtureVersion, recurring: false, cancelled: false,
-            attendees: fixtureOwner === 'fondateur' ? ['rga'] : ['fondateur'],
+            attendees: fixtureOwner === 'fondateur' ? [fakeWindow.S.user === 'gerant' ? 'gerant' : 'rga'] : ['fondateur'],
             responses: fixtureResponses, meetUrl: fixtureOwner === 'fondateur' ? 'https://meet.google.com/abc-defg-hij' : ''
           }].concat(fixtureExtraEvents)
         };
@@ -964,9 +1020,36 @@ async function run() {
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
   browser.window.BoanCalendar.open(0);
   assert.match(mount.innerHTML, />Supprimer<\/button>/, 'RGA view may delete its own role’s events');
+  fixtureExtraEvents = [{
+    id:'series-ui',title:'Série UI',date:'2027-01-15',occurrenceDate:'2027-01-15',
+    parentDate:'2027-01-01',parentRecurrence:'weekly-2',recurrence:'weekly-2',recurring:true,
+    start:'09:00',end:'10:00',category:'Réunion',creatorRole:'rga',version:1,attendees:[],responses:{}
+  }];
+  browser.window.BoanCalendar.load();
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  browser.window.BoanCalendar.open(1);
+  const seriesDraft = {title:'Série UI',date:'2027-01-15',startHour:'09',startMinute:'00',
+    endHour:'10',endMinute:'00',category:'Réunion',recurrence:'monthly'};
+  browser.window.BoanCalendar.save({preventDefault:function(){},currentTarget:seriesDraft});
+  const updatesBeforeScope = requests.filter(item => item.action === 'update').length;
+  browser.window.BoanCalendar.applyScope('occurrence');
+  assert.equal(requests.filter(item => item.action === 'update').length, updatesBeforeScope);
+  assert.match(mount.innerHTML, /Pour modifier la fréquence, choisis « Toute la série »/);
+  browser.window.BoanCalendar.applyScope('series');
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.equal(requests.filter(item => item.action === 'update').pop().event.date, '2027-01-01',
+    'Editing a later occurrence as a series preserves its original anchor');
+  assert.equal(requests.filter(item => item.action === 'update').pop().event.recurrence, 'monthly');
+  fixtureExtraEvents = [];
   browser.window.BoanCalendar.newAt('2026-12-23', 9);
   assert.doesNotMatch(mount.innerHTML, /type="time"/, 'Time controls never depend on browser AM/PM locale');
   assert.match(mount.innerHTML, /Heure de début/);
+  assert.match(mount.innerHTML, /name="recurrence"[\s\S]*Toutes les 2 semaines[\s\S]*Toutes les 3 semaines[\s\S]*Chaque mois/);
+  for (const participant of ['gerant','cnaas','veto','autre']) {
+    assert.ok(mount.innerHTML.includes('aria-pressed="false" onclick="BoanCalendar.toggleAttendee(\''+participant+'\',this)"'));
+    browser.window.BoanCalendar.toggleAttendee(participant);
+    assert.ok(mount.innerHTML.includes('aria-pressed="true" onclick="BoanCalendar.toggleAttendee(\''+participant+'\',this)"'));
+  }
   assert.match(mount.innerHTML, /aria-pressed="true" onclick="BoanCalendar.toggleAttendee\('fondateur',this\)"/);
   assert.match(mount.innerHTML, /aria-pressed="true" onclick="BoanCalendar.toggleAttendee\('fallou',this\)"/,
     'the other actors are invited by default');
@@ -974,9 +1057,10 @@ async function run() {
   assert.match(mount.innerHTML, /aria-pressed="false" onclick="BoanCalendar.toggleAttendee\('fondateur',this\)"/,
     'the organizer may remove a default invitee');
   const draft = { title: 'Réunion test', date: '2026-12-23', startHour: '14', startMinute: '05',
-    endHour: '15', endMinute: '30', category: 'Réunion', meetUrl: 'https://meet.google.com/abc-defg-hij' };
+    endHour: '15', endMinute: '30', category: 'Réunion', recurrence:'weekly-2', meetUrl: 'https://meet.google.com/abc-defg-hij' };
   browser.window.BoanCalendar.updateDraft(draft);
   browser.window.BoanCalendar.filter('Réunion');
+  assert.match(mount.innerHTML, /value="weekly-2" selected/, 'The selected frequency remains visibly selected after redraw');
   assert.match(mount.innerHTML, /value="14" selected/, 'A calendar redraw preserves the chosen hour');
   assert.match(mount.innerHTML, /value="Réunion test"/, 'A calendar redraw preserves the unfinished title');
   browser.window.BoanCalendar.save({ preventDefault: function() {}, currentTarget: draft });
@@ -985,7 +1069,8 @@ async function run() {
   assert.equal(createdRequest.actorRole, 'rga');
   assert.equal(createdRequest.event.start, '14:05');
   assert.equal(createdRequest.event.end, '15:30');
-  assert.deepEqual(createdRequest.event.attendees, ['fallou']);
+  assert.equal(createdRequest.event.recurrence, 'weekly-2');
+  assert.deepEqual(createdRequest.event.attendees, ['fallou','gerant','cnaas','veto','autre']);
   assert.equal(createdRequest.event.meetUrl, 'https://meet.google.com/abc-defg-hij');
   browser.window.BoanCalendar.slot({clientY:100,currentTarget:{getBoundingClientRect:()=>({top:100})}}, '2026-12-23');
   assert.match(mount.innerHTML, /name="startHour"[^>]*><option value="00" selected/,
@@ -1070,6 +1155,19 @@ async function run() {
     'the founder also gets the compact view for another actor’s event');
   assert.match(mount.innerHTML, /Serez-vous disponible \?/,
     'the founder can respond to an invitation without opening the editing form');
+  browser.window.BoanCalendar.close();
+  fakeWindow.S.authRole = 'gerant';
+  fakeWindow.S.user = 'gerant';
+  fixtureOwner = 'fondateur';
+  browser.window.BoanCalendar.enter();
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.match(mount.innerHTML, /Mes invitations/);
+  assert.doesNotMatch(mount.innerHTML, /aria-label="Nouvel événement"/, 'The manager cannot create events');
+  browser.window.BoanCalendar.newAt('2026-12-23', 9);
+  assert.equal(browser.window.BoanCalendar.isEditorOpen(), false);
+  browser.window.BoanCalendar.open(0);
+  assert.match(mount.innerHTML, /Serez-vous disponible \?/);
+  assert.doesNotMatch(mount.innerHTML, /<form|>Supprimer<\/button>/);
   browser.window.BoanCalendar.close();
   fakeWindow.S.authRole = 'rga';
   fakeWindow.S.user = 'rga';

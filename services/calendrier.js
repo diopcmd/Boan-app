@@ -72,7 +72,10 @@
       gerant: 'Gérant',
       rga: 'RGA',
       fallou: 'Commerciale',
-      commerciale: 'Commerciale'
+      commerciale: 'Commerciale',
+      cnaas: 'CNAAS',
+      veto: 'Véto',
+      autre: 'Autre'
     }[role] || 'Utilisateur';
   }
 
@@ -83,20 +86,21 @@
   function canEditEvent(event) {
     var selected = normalizeRole(root.S && root.S.user);
     return !!event && !!state.role && state.role === selected
-      && (event._new || normalizeRole(event.creatorRole) === selected);
+      && selected !== 'gerant' && (event._new || normalizeRole(event.creatorRole) === selected);
   }
 
   function inviteableRoles(event) {
     var organizer = normalizeRole(event.creatorRole || state.role);
-    return ['fondateur', 'rga', 'fallou'].filter(function(role) { return role !== organizer; });
+    return ['fondateur', 'gerant', 'rga', 'fallou', 'cnaas', 'veto', 'autre'].filter(function(role) { return role !== organizer; });
   }
 
   function renderParticipantPicker(event) {
     var attendees = Array.isArray(event.attendees) ? event.attendees : [];
     return '<div class="calendar-invite"><div><div class="calendar-section-label">Participants</div>'
       + '<div class="calendar-editor-note">'
-      + (event._new ? 'Les autres acteurs sont invités par défaut. Modifie cette sélection si besoin.'
-        : canEditEvent(event) ? 'Choisis qui doit confirmer sa présence.' : 'Participants invités à cet événement.')
+      + (event._new ? 'Direction, RGA et Commerciale sont sélectionnées par défaut. Ajoute les autres si besoin.'
+        : canEditEvent(event) ? 'Choisis les participants à cet événement.' : 'Participants invités à cet événement.')
+      + ' CNAAS, Véto et Autre ne reçoivent pas de notification et ne répondent pas dans l’application.'
       + '</div></div>'
       + '<div class="calendar-person-chips" role="group" aria-label="Inviter des participants">'
       + inviteableRoles(event).map(function(role) {
@@ -160,10 +164,11 @@
     var attendees = Array.isArray(event.attendees) ? event.attendees : [];
     if (!attendees.length) return '';
     var responses = event.responses && typeof event.responses === 'object' ? event.responses : {};
-    var confirmed = attendees.filter(function(role) { return responses[role] === 'confirmed'; }).length;
-    var tentative = attendees.filter(function(role) { return responses[role] === 'tentative'; }).length;
-    var unavailable = attendees.filter(function(role) { return responses[role] === 'unavailable'; }).length;
-    var pending = attendees.length - confirmed - tentative - unavailable;
+    var respondents = attendees.filter(function(role) { return ['fondateur', 'gerant', 'rga', 'fallou'].indexOf(role) >= 0; });
+    var confirmed = respondents.filter(function(role) { return responses[role] === 'confirmed'; }).length;
+    var tentative = respondents.filter(function(role) { return responses[role] === 'tentative'; }).length;
+    var unavailable = respondents.filter(function(role) { return responses[role] === 'unavailable'; }).length;
+    var pending = respondents.length - confirmed - tentative - unavailable;
     var summary = confirmed + ' confirmé' + (confirmed === 1 ? '' : 's') + ' · '
       + pending + ' en attente' + (tentative ? ' · ' + tentative + ' provisoire' + (tentative === 1 ? '' : 's') : '')
       + (unavailable ? ' · ' + unavailable + ' indisponible' + (unavailable === 1 ? '' : 's') : '');
@@ -175,7 +180,8 @@
     }
     rows += attendees.map(function(role) {
       var response = responses[role];
-      var status = response === 'confirmed' ? 'Confirmé' : response === 'tentative' ? 'Provisoire'
+      var external = respondents.indexOf(role) < 0;
+      var status = external ? 'Participant externe' : response === 'confirmed' ? 'Confirmé' : response === 'tentative' ? 'Provisoire'
         : response === 'unavailable' ? 'Indisponible' : 'En attente';
       var statusClass = response === 'confirmed' ? 'is-confirmed' : response === 'unavailable' ? 'is-unavailable' : 'is-pending';
       return '<div class="calendar-person-row"><span class="calendar-person-dot">'
@@ -272,9 +278,18 @@
     return event.end === '00:00' ? 1440 : Number(event.end.slice(0, 2)) * 60 + Number(event.end.slice(3));
   }
 
+  function recurrenceLabel(event) {
+    return {
+      weekly: 'Chaque semaine',
+      'weekly-2': 'Toutes les 2 semaines',
+      'weekly-3': 'Toutes les 3 semaines',
+      monthly: 'Chaque mois'
+    }[event.parentRecurrence || event.recurrence] || 'Répété';
+  }
+
   function eventChip(event, index, mode) {
     var cancelled = eventIsCancelled(event);
-    var repeated = event.recurring ? ' · Répété chaque semaine' : '';
+    var repeated = event.recurring ? ' · ' + recurrenceLabel(event) : '';
     var rsvpMarker = needsRsvp(event)
       ? '<span class="calendar-rsvp-dot" title="À confirmer" aria-label="Présence à confirmer"></span>' : '';
     var status = cancelled ? ' · Annulé' : '';
@@ -351,7 +366,7 @@
             + '<span class="calendar-agenda-time">' + escapeHtml(event.start) + '<small>'
             + escapeHtml(event.end) + '</small></span><span class="calendar-agenda-details"><strong>'
             + escapeHtml(event.title) + '</strong><small>' + escapeHtml(event.category)
-            + (event.recurring ? ' · Répété' : '') + (cancelled ? ' · Annulé' : '')
+            + (event.recurring ? ' · ' + recurrenceLabel(event) : '') + (cancelled ? ' · Annulé' : '')
             + (needsRsvp(event) ? ' · Présence à confirmer' : '')
             + '</small></span><span class="calendar-agenda-arrow" aria-hidden="true">›</span></button>';
         }).join('') + '</div>';
@@ -500,9 +515,13 @@
         return '<option value="' + escapeHtml(category) + '"' + (event.category === category ? ' selected' : '') + '>'
           + escapeHtml(category) + '</option>';
       }).join('') + '</select></label></div>'
-      + '<label class="calendar-checkbox"><input type="checkbox" name="recurrence"'
-      + (event.recurrence === 'weekly' || (create && event.recurrence === 'weekly') ? ' checked' : '')
-      + '> Répéter chaque semaine, sans date de fin</label>'
+      + '<label class="calendar-recurrence">Répétition<select name="recurrence">'
+      + [['', 'Ne pas répéter'], ['weekly', 'Chaque semaine'], ['weekly-2', 'Toutes les 2 semaines'],
+        ['weekly-3', 'Toutes les 3 semaines'], ['monthly', 'Chaque mois']].map(function(option) {
+          return '<option value="' + option[0] + '"' + ((event.recurrence || '') === option[0] ? ' selected' : '')
+            + '>' + option[1] + '</option>';
+        }).join('') + '</select><span class="calendar-editor-note">Sans date de fin. En fin de mois, la date s’adapte au dernier jour disponible.'
+      + (event.recurring ? ' Pour changer la fréquence, applique la modification à toute la série.' : '') + '</span></label>'
       + renderParticipantPicker(event)
       + renderConcernedPicker(event)
       + '<label>Lien Google Meet (facultatif)<input name="meetUrl" type="url" maxlength="300"'
@@ -597,8 +616,9 @@
     }).join('');
     var dates = period();
     var grid = state.view === 'Mois' ? renderMonth() : renderTimeGrid();
-    mount.innerHTML = '<div class="calendar-app"><div class="calendar-toolbar"><button type="button" class="btn-pri" aria-label="Nouvel événement" onclick="BoanCalendar.newAt(\''
+    mount.innerHTML = '<div class="calendar-app"><div class="calendar-toolbar">' + (state.role !== 'gerant' ? '<button type="button" class="btn-pri" aria-label="Nouvel événement" onclick="BoanCalendar.newAt(\''
       + state.cursor + '\',9)"' + (state.writeBlocked ? ' disabled' : '') + '><span class="calendar-create-long">Nouvel événement</span><span class="calendar-create-short" aria-hidden="true">+ Événement</span></button>'
+      : '<span class="calendar-editor-note">Mes invitations</span>')
       + '<div class="calendar-navigation"><h1>' + escapeHtml(titleText()) + '</h1>'
       + '<div class="calendar-navigation-controls"><button type="button" class="btn-sec" aria-label="Période précédente"'
       + ' onclick="BoanCalendar.move(-1)">‹</button><button type="button" class="btn-sec" onclick="BoanCalendar.today()">Aujourd’hui</button>'
@@ -648,7 +668,9 @@
       end: '10:00',
       category: 'Réunion',
       recurrence: '',
-      attendees: inviteableRoles({ creatorRole: state.role }),
+      attendees: inviteableRoles({ creatorRole: state.role }).filter(function(role) {
+        return ['fondateur', 'rga', 'fallou'].indexOf(role) >= 0;
+      }),
       concernedRoles: ['fondateur', 'rga', 'fallou'],
       responses: {},
       meetUrl: ''
@@ -656,7 +678,8 @@
   }
 
   function newAt(date, hour) {
-    if (state.writeBlocked || !state.role || state.role !== normalizeRole(root.S && root.S.user)) return;
+    if (state.writeBlocked || !state.role || state.role === 'gerant'
+      || state.role !== normalizeRole(root.S && root.S.user)) return;
     var h = hour == null ? 9 : Number(hour);
     if (!Number.isFinite(h)) h = 9;
     h = Math.max(0, Math.min(23, Math.floor(h)));
@@ -673,7 +696,10 @@
   function open(index) {
     var event = state.events[index];
     if (!event) return;
-    state.editor = Object.assign({}, event);
+    state.editor = Object.assign({}, event, {
+      _initialDate: event.date,
+      recurrence: event.parentRecurrence || event.recurrence || ''
+    });
     state.scopeAction = '';
     render();
     focusEditor();
@@ -707,7 +733,7 @@
     current.start = values.get('startHour') + ':' + values.get('startMinute');
     current.end = values.get('endHour') + ':' + values.get('endMinute');
     current.category = values.get('category');
-    current.recurrence = values.get('recurrence') ? 'weekly' : '';
+    current.recurrence = values.get('recurrence') || '';
     current.meetUrl = values.get('meetUrl') || '';
   }
 
@@ -776,6 +802,12 @@
     if (!canEditEvent(event)) return;
     var action = overrideAction || state.scopeAction;
     if (!action) return;
+    if (action === 'update' && scope === 'occurrence' && event.recurring
+      && event.parentRecurrence && event.recurrence !== event.parentRecurrence) {
+      state.error = 'Pour modifier la fréquence, choisis « Toute la série ».';
+      render();
+      return;
+    }
     if (action === 'delete' && scope === 'series') {
       requestAction(action, scope, false, false);
       return;
@@ -799,7 +831,8 @@
         ? event.parentVersion : event.version;
       if (event.recurring && scope === 'occurrence') payload.occurrenceDate = event.occurrenceDate;
       if (action === 'update') payload.event = {
-        title: event.title, date: event.date, start: event.start, end: event.end,
+        title: event.title, date: scope === 'series' && event.parentDate && event.date === event._initialDate
+          ? event.parentDate : event.date, start: event.start, end: event.end,
         category: event.category, recurrence: event.recurrence,
         attendees: event.attendees || [], concernedRoles: event.concernedRoles, meetUrl: event.meetUrl || ''
       };
@@ -827,7 +860,7 @@
       }
       if (error.data && error.data.confirmationRequired === 'exceptionsStay' && action === 'update') {
         var affected = Number(error.data.exceptionsCount) || 0;
-        var explain = 'Le jour de répétition change. ' + affected + ' occurrence(s) modifiée(s) ou annulée(s) resteront à leurs dates propres et ne seront pas déplacées automatiquement. Continuer ?';
+        var explain = 'La répétition change. ' + affected + ' occurrence(s) modifiée(s), annulée(s) ou supprimée(s) resteront à leurs dates propres. Continuer ?';
         if (window.confirm(explain)) requestAction(action, scope, false, true);
         else render();
         return;

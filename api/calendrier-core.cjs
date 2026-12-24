@@ -7,7 +7,9 @@ const CATEGORIES = Object.freeze({
   'Interne': '#2f9e6e'
 });
 const ROLES = ['fondateur', 'gerant', 'rga', 'fallou'];
-const ATTENDEE_ROLES = ['fondateur', 'rga', 'fallou'];
+const ATTENDEE_ROLES = ['fondateur', 'gerant', 'rga', 'fallou', 'cnaas', 'veto', 'autre'];
+const RESPONDENT_ROLES = ['fondateur', 'gerant', 'rga', 'fallou'];
+const RECURRENCES = ['', 'weekly', 'weekly-2', 'weekly-3', 'monthly'];
 const HEADERS = [
   'ID', 'Type', 'ID série', 'Date occurrence d’origine', 'Titre', 'Date',
   'Début', 'Fin', 'Catégorie', 'Répétition', 'Annulé', 'Rôle créateur',
@@ -90,7 +92,7 @@ function normalizeResponses(value, attendees) {
   const keys = Object.keys(value);
   for (const key of keys) {
     const role = normalizeRole(key);
-    if (ATTENDEE_ROLES.indexOf(role) < 0 || attendees.indexOf(role) < 0
+    if (RESPONDENT_ROLES.indexOf(role) < 0 || attendees.indexOf(role) < 0
       || Object.prototype.hasOwnProperty.call(result, role)
       || ['confirmed', 'tentative', 'unavailable'].indexOf(value[key]) < 0) return null;
     result[role] = value[key];
@@ -114,7 +116,7 @@ function validateEvent(input) {
   if (!Object.prototype.hasOwnProperty.call(CATEGORIES, input.category)) {
     return { ok: false, error: 'Catégorie invalide' };
   }
-  if (input.recurrence !== '' && input.recurrence !== 'weekly') {
+  if (RECURRENCES.indexOf(input.recurrence) < 0) {
     return { ok: false, error: 'Répétition invalide' };
   }
   const attendees = normalizeAttendees(input.attendees === undefined ? [] : input.attendees);
@@ -207,6 +209,22 @@ function dayOfWeek(date) {
   return utcDate(parts[0], parts[1] - 1, parts[2]).getUTCDay();
 }
 
+function isScheduledOccurrence(series, occurrence) {
+  if (!isDate(series.date) || !isDate(occurrence) || occurrence < series.date) return false;
+  const start = series.date.split('-').map(Number);
+  const target = occurrence.split('-').map(Number);
+  if (series.recurrence === 'monthly') {
+    const lastDay = utcDate(target[0], target[1], 0).getUTCDate();
+    return target[2] === Math.min(start[2], lastDay);
+  }
+  const intervals = { weekly: 7, 'weekly-2': 14, 'weekly-3': 21 };
+  const interval = intervals[series.recurrence];
+  if (!interval) return false;
+  const days = (utcDate(target[0], target[1] - 1, target[2])
+    - utcDate(start[0], start[1] - 1, start[2])) / 86400000;
+  return days % interval === 0;
+}
+
 function validateRange(from, to) {
   if (!isDate(from) || !isDate(to) || to < from) return false;
   const a = from.split('-').map(Number);
@@ -238,19 +256,20 @@ function expandEvents(records, from, to) {
   parents.forEach(function(series) {
     const seriesExceptions = exceptions.get(series.id) || new Map();
     const consumed = new Set();
-    if (series.recurrence === 'weekly' && series.date <= to) {
-      const startParts = series.date.split('-').map(Number);
-      const fromParts = from.split('-').map(Number);
-      const difference = (utcDate(fromParts[0], fromParts[1] - 1, fromParts[2])
-        - utcDate(startParts[0], startParts[1] - 1, startParts[2])) / 86400000;
-      const weeks = Math.max(0, Math.ceil(difference / 7));
-      let occurrence = addDays(series.date, weeks * 7);
+    if (RECURRENCES.indexOf(series.recurrence) > 0 && series.date <= to) {
+      let occurrence = from > series.date ? from : series.date;
       while (occurrence <= to) {
+        if (!isScheduledOccurrence(series, occurrence)) {
+          if (occurrence === to) break;
+          occurrence = addDays(occurrence, 1);
+          continue;
+        }
         const exception = seriesExceptions.get(occurrence);
         consumed.add(occurrence);
         if (exception) {
           if (!exception.deleted && exception.date >= from && exception.date <= to) {
-            output.push(Object.assign({ recurring: true, seriesCancelled: series.cancelled, parentVersion: series.version }, exception));
+            output.push(Object.assign({ recurring: true, seriesCancelled: series.cancelled, parentVersion: series.version,
+              parentDate: series.date, parentRecurrence: series.recurrence }, exception));
           }
         } else {
           output.push(Object.assign({}, series, {
@@ -258,17 +277,21 @@ function expandEvents(records, from, to) {
             occurrenceDate: occurrence,
             recurring: true,
             seriesCancelled: series.cancelled,
-            parentVersion: series.version
+            parentVersion: series.version,
+            parentDate: series.date,
+            parentRecurrence: series.recurrence
           }));
         }
-        occurrence = addDays(occurrence, 7);
+        if (occurrence === to) break;
+        occurrence = addDays(occurrence, 1);
       }
     } else if (series.recurrence !== 'weekly' && series.date >= from && series.date <= to) {
       const exception = seriesExceptions.get(series.date);
       consumed.add(series.date);
       if (exception) {
         if (!exception.deleted && exception.date >= from && exception.date <= to) {
-          output.push(Object.assign({ recurring: true, seriesCancelled: series.cancelled, parentVersion: series.version }, exception));
+          output.push(Object.assign({ recurring: true, seriesCancelled: series.cancelled, parentVersion: series.version,
+            parentDate: series.date, parentRecurrence: series.recurrence }, exception));
         }
       } else {
         output.push(Object.assign({}, series, {
@@ -301,6 +324,7 @@ module.exports = {
   dayOfWeek: dayOfWeek,
   expandEvents: expandEvents,
   isDate: isDate,
+  isScheduledOccurrence: isScheduledOccurrence,
   normalizeRole: normalizeRole,
   recordToRow: recordToRow,
   rowToRecord: rowToRecord,

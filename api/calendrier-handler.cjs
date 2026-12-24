@@ -452,7 +452,7 @@ function createHandler(dependencies) {
 
   async function mutate(body, role, sid) {
     return withMutationLock(sid, async function(store, marker) {
-      const entries = await googleRead(true);
+      const entries = await googleRead(role !== 'gerant');
       const action = body.action;
       const timestamp = now().toISOString();
       const updates = [];
@@ -504,9 +504,7 @@ function createHandler(dependencies) {
           return record.kind === 'exception' && record.seriesId === selected.id
             && record.occurrenceDate === occurrenceDate;
         });
-        const scheduled = selected.recurrence === 'weekly'
-          && occurrenceDate >= selected.date
-          && core.dayOfWeek(occurrenceDate) === core.dayOfWeek(selected.date);
+        const scheduled = core.isScheduledOccurrence(selected, occurrenceDate);
         if (!existingException && !scheduled) {
           return { status: 404, error: 'Occurrence introuvable; actualisez le calendrier.' };
         }
@@ -583,7 +581,7 @@ function createHandler(dependencies) {
         }
         if (scope === 'series') {
           const related = entries.map(recordFor).filter(function(record) {
-            return record && record.kind === 'exception' && record.seriesId === selected.id && !record.deleted;
+            return record && record.kind === 'exception' && record.seriesId === selected.id;
           });
           const concernedChanged = JSON.stringify(parsed.event.concernedRoles) !== JSON.stringify(selected.concernedRoles);
           const attendanceChanged = JSON.stringify(parsed.event.attendees) !== JSON.stringify(selected.attendees || [])
@@ -591,9 +589,9 @@ function createHandler(dependencies) {
           if (!parsed.event.recurrence && related.length) {
             return { status: 400, error: 'Cette série possède des exceptions. Conservez la répétition ou supprimez la série avant de la recréer sans répétition.' };
           }
-          const weekdayChanged = core.dayOfWeek(parsed.event.date) !== core.dayOfWeek(selected.date);
-          if (weekdayChanged && related.length && body.confirmExceptionsStay !== true) {
-            return { status: 409, error: 'Le jour change : les exceptions resteront à leurs dates propres.',
+          const scheduleChanged = parsed.event.date !== selected.date || parsed.event.recurrence !== selected.recurrence;
+          if (scheduleChanged && related.length && body.confirmExceptionsStay !== true) {
+            return { status: 409, error: 'La répétition change : les exceptions resteront à leurs dates propres.',
               exceptionsCount: related.length, confirmationRequired: 'exceptionsStay' };
           }
           const next = Object.assign({}, selected, parsed.event, {
@@ -621,7 +619,7 @@ function createHandler(dependencies) {
             });
           }
         } else if (repeatedOccurrence) {
-          const nextException = makeRecord(parsed.event, exceptionEntry ? current.id : makeId(),
+          const nextException = makeRecord(Object.assign({}, parsed.event, {recurrence: ''}), exceptionEntry ? current.id : makeId(),
             'exception', selected.creatorRole, timestamp, current.version + 1, {
               seriesId: selected.id,
               occurrenceDate: occurrenceDate,
@@ -792,24 +790,29 @@ function createHandler(dependencies) {
     if (req.method !== 'POST') return errorResponse(res, 405, 'Méthode non autorisée.');
     const session = verifySession(req.headers['x-session-token']);
     if (!session) return errorResponse(res, 401, 'Session invalide.');
-    if (session.role === 'gerant') return errorResponse(res, 403, 'Le calendrier n’est pas accessible au rôle Gérant.');
     const body = req.body || {};
     if (typeof body.actorRole !== 'string' || !body.actorRole) {
       return errorResponse(res, 400, 'Rôle du calendrier manquant. Actualisez l’application.');
     }
     const role = core.normalizeRole(body.actorRole);
-    if (core.ROLES.indexOf(role) < 0 || role === 'gerant'
+    if (core.ROLES.indexOf(role) < 0 || (role === 'gerant' && session.role !== 'gerant')
       || (session.role !== 'fondateur' && role !== session.role)) {
       return errorResponse(res, 403, 'Rôle du calendrier non autorisé pour cette session.');
+    }
+    if (session.role === 'gerant' && !['list', 'rsvp'].includes(body.action)) {
+      return errorResponse(res, 403, 'Le Gérant peut uniquement consulter ses invitations et y répondre.');
     }
     const sid = String(env.SID_FONDATEUR || '');
     if (!sid) return errorResponse(res, 503, 'Classeur calendrier non configuré.');
     if (body.action === 'list' || body.action === 'reminders') {
       if (!core.validateRange(body.from, body.to)) return errorResponse(res, 400, 'Période invalide.');
       try {
-        const entries = await googleRead(true);
+        const entries = await googleRead(session.role !== 'gerant');
         const records = entries.map(recordFor);
-        const events = core.expandEvents(records, body.from, body.to);
+        const expanded = core.expandEvents(records, body.from, body.to);
+        const events = session.role === 'gerant' ? expanded.filter(function(event) {
+          return event.attendees.indexOf('gerant') >= 0;
+        }) : expanded;
         if (body.action === 'reminders') {
           return res.status(200).json({ ok: true, events: events.filter(function(event) {
             return !event.cancelled && !event.seriesCancelled && !event.deleted

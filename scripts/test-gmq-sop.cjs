@@ -6511,6 +6511,13 @@ async function checkGerantParcoursScreen() {
     context.lsSet=(key,value)=>{saved[key]=value;};
     assert.ok(context._parcoursScreenPage().includes('class="hdr hdr-gerant"'),'The manager header must use its safe-area layout');
     assert.ok(context._parcoursScreenPage().includes('aria-label="Passer au thème clair"'));
+    context.S.authRole='gerant';
+    context.S.tab='dashboard';
+    assert.match(context._parcoursScreenPage(), /Mes invitations/, 'The guided flow offers access to invitations');
+    context.S.tab='calendrier';
+    assert.match(context._parcoursScreenPage(), /id="calendar-content"/, 'The invitation view mounts the calendar');
+    assert.match(context._parcoursScreenPage(), /Retour au suivi/);
+    context.S.tab='dashboard';
     context.toggleLight();
     assert.equal(saved.light_mode,true,'The existing theme preference must be persisted');
     assert.equal(saved.appliedTheme,true);

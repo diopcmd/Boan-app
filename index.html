@@ -922,8 +922,9 @@ body.light .simu-wrap [style*="color:#eee"]{color:#1a2e1a !important}
 .calendar-editor input,.calendar-editor select{width:100%;padding:8px;background:#142414;color:#fff;border:1px solid #385938;border-radius:8px}
 .calendar-form-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .calendar-time-input{display:flex;align-items:center;gap:6px}
-.calendar-editor .calendar-checkbox{display:flex;align-items:center;gap:8px}
-.calendar-editor .calendar-checkbox input{width:20px;min-height:20px}
+.calendar-editor .calendar-recurrence{padding:10px 12px;border:1px solid var(--cal-border,#2a4a2a);border-radius:10px;background:var(--cal-inset,#142414);font-weight:700}
+.calendar-editor .calendar-recurrence select{min-height:42px}
+.calendar-editor .calendar-recurrence .calendar-editor-note{font-weight:400}
 .calendar-invite{display:grid;gap:8px;padding:10px 12px;border:1px solid #2a4a2a;border-radius:10px;background:rgba(18,35,19,.55)}
 .calendar-section-label{font-size:12px;font-weight:700;color:#c3dbc3}
 .calendar-person-chips{display:flex;flex-wrap:wrap;gap:7px}
@@ -1588,7 +1589,7 @@ window.addEventListener('error', function(event) {
 // Structure conservée côté client pour la navigation (sans les mots de passe)
 var USERS = {
   fondateur: {name:'Direction',              tabs:['dashboard','saisie','livrables','marche','calendrier']},
-  gerant:    {name:'Gerant terrain',         tabs:['dashboard','saisie','guide']},
+  gerant:    {name:'Gerant terrain',         tabs:['dashboard','saisie','guide','calendrier']},
   rga:       {name:'RGA — Gestion Admin',    tabs:['dashboard','livrables','calendrier']},
   commerciale:    {name:'Commerciale',            tabs:['dashboard','marche','calendrier']},
 };
@@ -4357,10 +4358,10 @@ function doLogin() {
     } else {
       SID[role] = data.sid; // rétrocompatibilité
     }
-    S.tab = USERS[role].tabs.indexOf('calendrier') >= 0 ? 'calendrier' : USERS[role].tabs[0];
+    S.tab = role !== 'gerant' && USERS[role].tabs.indexOf('calendrier') >= 0 ? 'calendrier' : USERS[role].tabs[0];
     S.sub = _defaultSubForTab(S.tab);
     var _nav = _restoreNavState(role);
-    if (_nav && USERS[role].tabs.indexOf('calendrier') < 0) {
+    if (_nav && (role === 'gerant' && _nav.tab !== 'calendrier' || USERS[role].tabs.indexOf('calendrier') < 0)) {
       S.tab = _nav.tab;
       S.sub = _normalizeSubForTab(S.tab, _nav.sub, role);
     } else {
@@ -6491,6 +6492,12 @@ function _parcoursScreenPage() {
   var themeLabel = LIGHT_MODE ? 'Passer au thème sombre' : 'Passer au thème clair';
   var header = '<div class="hdr hdr-gerant"><div class="logo"><div class="logo-b">B</div><div class="hdr-title">BOANR</div></div>'
     +'<button type="button" class="btn-sec" aria-label="'+themeLabel+'" title="'+themeLabel+'" onclick="toggleLight()" style="width:44px;min-width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:20px"><span aria-hidden="true">'+(LIGHT_MODE?'&#9789;':'&#9728;')+'</span></button></div>';
+  if (S.authRole === 'gerant') {
+    if (S.tab === 'calendrier') return header
+      +'<div class="cnt"><button type="button" class="btn-sec" onclick="chTab(\'dashboard\')">‹ Retour au suivi</button></div>'
+      +'<div class="calendar-full"><div id="calendar-content"></div></div>';
+    header+='<div class="cnt"><button type="button" class="btn-sec" onclick="chTab(\'calendrier\')">Mes invitations</button></div>';
+  }
   var emergencyButton = '<button type="button" class="btn-sec manager-action" style="width:100%;margin-top:14px;min-height:54px" onclick="_parcoursEmergencyOpen()">Urgence · contacter la RGA</button>';
   if (GERANT_PARCOURS_EMERGENCY) {
     var rgaState = GERANT_PARCOURS_RGA.sid===SID.fondateur ? GERANT_PARCOURS_RGA : {error:'Contact RGA indisponible'};
