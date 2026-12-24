@@ -89,4 +89,6 @@ Le serveur relit le calendrier avant chaque traitement et tente un envoi pour le
 
 Les abonnements sont stockés dans Redis et peuvent être désactivés dans le calendrier sur l'appareil concerné. Un endpoint expiré est supprimé après réponse `404` ou `410`. Le message affiché ne révèle ni titre ni lien de réunion. Ne jamais journaliser les endpoints ou les clés des abonnements.
 
+Lorsqu'au moins un événement approche, les journaux Vercel contiennent un bilan `[calendar-push]` limité aux nombres d'événements concernés (`eventsDue`), d'abonnements (`subscriptions`), de correspondances (`matched`), d'envois acceptés (`sent`), d'échecs (`failed`) et d'abonnements expirés (`expired`). Une réponse HTTP `200` ne garantit pas un envoi ou sa réception. Une correspondance sans envoi ni échec peut correspondre à un rappel déjà traité ou devenu trop tardif.
+
 Pour la recette, employer un environnement Vercel, Redis et classeur d'essai isolés, des événements fictifs et des appareils consentants. `node scripts/test-calendar-push.cjs` simule les services et vérifie notamment les signatures et les reprises, sans envoyer de push réel. Ne pas créer d'événement ni déclencher d'envoi en production pour un essai sans autorisation et destinataires prévenus.

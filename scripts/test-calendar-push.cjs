@@ -107,8 +107,21 @@ async function main() {
   assert.deepEqual(due.map(item=>item.id),['sim-1'],'The 15-minute window uses Dakar/UTC time');
   const sent=[];
   const send=async (target,payload,options)=>{sent.push({target,payload:JSON.parse(payload),options});};
-  let result=await push.deliverDue({env,now,redis,events:[event(),event({id:'other',concernedRoles:['fallou']})],send});
+  const summaries=[], originalInfo=console.info;
+  let result;
+  try {
+    console.info=(label,details)=>summaries.push({label,details});
+    await push.deliverDue({env,now,redis,events:[],send});
+    assert.equal(summaries.length,0,'No diagnostic log is produced without due events');
+    result=await push.deliverDue({env,now,redis,events:[event(),event({id:'other',concernedRoles:['fallou']})],send});
+  } finally {
+    console.info=originalInfo;
+  }
   assert.equal(result.sent,1);
+  assert.equal(summaries[0].label,'[calendar-push] bilan:');
+  assert.deepEqual(JSON.parse(summaries[0].details),
+    {eventsDue:2,subscriptions:1,matched:1,sent:1,failed:0,expired:0},
+    'Diagnostics contain aggregate counts only, without event or subscription details');
   assert.deepEqual(Object.keys(sent[0].payload),['tag','role'],'No calendar details are included in push payloads');
   assert.equal(sent[0].options.TTL,900);
   result=await push.deliverDue({env,now,redis,events:[event()],send});

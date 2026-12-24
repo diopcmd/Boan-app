@@ -209,6 +209,12 @@ async function deliverDue(options) {
     }
   }
   await Promise.all(Array.from({length:Math.min(5,pending.length)}, worker));
+  if (events.length) {
+    console.info('[calendar-push] bilan:', JSON.stringify({
+      eventsDue:events.length, subscriptions:values.length / 2, matched:pending.length,
+      sent:sent, failed:failed, expired:expired
+    }));
+  }
   return {sent:sent, failed:failed, expired:expired};
 }
 
