@@ -400,7 +400,7 @@ for (const name of [
   '_offlineCycleScoped', '_offlineCycleKey', '_pendingWriteMatchesCycle', '_offlineWritesForMutation', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', '_sendOfflineTableWrite', 'appendRow',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
-  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_dashboardStockSummary', '_dashboardStockCoverage', '_stockPageSync', '_stockPageGo', '_stockPageRestore', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
+  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_feedStockSource', '_dashboardStockSummary', '_dashboardStockCoverage', '_stockScoreContribution', '_dashboardGmqContribution', '_stockPageSync', '_stockPageGo', '_stockPageRestore', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_marketCyclePrices', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
   '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', '_commercialHistoryNotice', '_subtabIcon', 'viewLiv', '_dashboardGmqStatus', '_kpiFinalProjection', '_kpiRevenueProjection', 'exportKpiPDF', 'exportPDF', 'getSaisieSubtabs', 'initSwipe',
@@ -508,14 +508,14 @@ for (const name of [
     S:{user:'fondateur'}, CYCLE:{dateDebut:'2026-10-01',numCycle:1,dureeMois:8,nbBetes:4,peseeFreq:30},
     LIVE:{loaded:true,pesees:[],deceased:[],incidents:[]}, MOCK:{betes:4,gmq:0,stock:0}, HISTORY:[],
     SPARK:{betes:[],gmq:[],stk:[]}, METEO:{loaded:false},
-    calcSemaine:()=>2, calcStockLocal:()=>0, _hasStockData:()=>false, _dashboardLatestDate:()=>null,
+    calcSemaine:()=>2, calcStockLocal:()=>0, _feedActiveHeads:()=>3, _hasStockData:()=>false, _dashboardLatestDate:()=>null,
     _nowDakar:()=>({year:2026,month:10,day:10,weekday:6}), today:()=>'10/10/2026',
     bilanDejaFaitCetteSemaine:()=>false, _gmqLabel:()=>'GMQ moyen', gc:()=>'', sparkline:()=>'',
     _parcoursMonitorHtml:()=>'<div>Suivi terrain</div>', _venteCnaasBannerHtml:()=>'<div>Alerte CNAAS</div>',
     _treasuryCycleSnapshot:()=>({value:{balance:125000}}), _treasuryMoney:value=>value+' FCFA',
     _escHtml:value=>String(value), setTimeout:()=>{}, animateCounters:()=>{},
     _getVenteCnaasPendingTasks:()=>[], _isPendingDeathIncident:()=>false,
-    _feedStockStatus:()=>({heads:4}), _feedStockSource:()=>({}), _feedActiveHeads:()=>4,
+    _feedStockStatus:()=>({heads:3}), _feedStockSource:()=>({}), _feedActiveHeads:()=>3,
     _dashboardStockSummary:()=>[], _stockPageType:'', parseISO:value=>new Date(value+'T00:00:00Z')
   });
   for (const name of ['_peseeDateValue','normalizeCycleDate','_treasuryDashboardCard','_founderDashboardInputs','_dashboardStockPanel','_dashboardGmqStatus','viewDash']) {
@@ -530,6 +530,8 @@ for (const name of [
   }
   let rendered=dashboard.viewDash();
   assert.match(rendered,/class="cnt role-dashboard founder-dashboard"/);
+  assert.match(rendered,/Mois 1 \/ 8 · 3 bêtes actives/,'Dashboard active count uses the same effective herd as stock and projections');
+  assert.match(rendered,/data-count="3">3<\/strong>/,'Dashboard KPI uses the effective active-head count');
   assert.match(rendered,/GMQ moyen<\/span><strong class="founder-metric-value">—<\/strong>/,
     'An absent GMQ must not receive a counter that turns the dash into zero');
   assert.match(rendered,/Stock aliments<\/span><strong class="founder-metric-value">—<\/strong>/,
@@ -544,6 +546,7 @@ for (const name of [
     'A stale positive value is not shown when the current cycle has no measurements');
   dashboard.MOCK.gmq=0;
   dashboard.LIVE.pesees=[{date:'05/10/2026',gmqDays:10,gain:0}];
+  assert.equal(dashboard._dashboardGmqStatus().available,true,'A valid interval remains available when its measured gain is zero');
   rendered=dashboard.viewDash();
   assert.match(rendered,/GMQ moyen<\/span><strong class="founder-metric-value" data-count="0">0<\/strong>/,
     'A measured zero gain is different from missing data');
@@ -554,10 +557,15 @@ for (const name of [
     'A real weight loss remains a critical GMQ rather than missing data');
   dashboard.MOCK.gmq=0;
   dashboard.LIVE.pesees=[{date:'30/09/2026',gmqDays:10,gain:0}];
+  assert.equal(dashboard._dashboardGmqStatus().available,false,'A prior-cycle interval is unavailable for the current cycle');
   rendered=dashboard.viewDash();
   assert.match(rendered,/GMQ moyen<\/span><strong class="founder-metric-value">—<\/strong>/,
     'A previous-cycle interval must not make the current cycle GMQ available');
   assert.match(rendered,/aucune pesée enregistrée ce cycle/);
+  dashboard.CYCLE.dateDebut='';
+  dashboard.LIVE.pesees=[{date:'05/10/2026',gmqDays:10,gain:10}];
+  assert.equal(dashboard._dashboardGmqStatus().available,false,'GMQ is unavailable when no cycle start is configured');
+  dashboard.CYCLE.dateDebut='2026-10-01';
   dashboard.LIVE.pesees=['01/09/2026','08/09/2026','15/09/2026','22/09/2026']
     .map(date=>({date,gmqDays:7,gain:7,gmq:1}));
   rendered=dashboard.viewDash();
@@ -2908,7 +2916,7 @@ function checkSimulatorDefaults() {
   const saved={CYCLE:context.CYCLE,MOCK:context.MOCK,LIVE:context.LIVE,complete:context._feedPlanPricesComplete,cost:context._feedPlanCost};
   context.CYCLE={dateDebut:'2026-10-27',poidsDepart:270,poidsCible:400,gmqCible:1,budgetSante:60000,prixAlim:0,betes:[{poidsEntree:260},{poidsEntree:265}]};
   context.MOCK={gmq:0};
-  context.LIVE={alimPrix:[]};
+  context.LIVE={loaded:true,alimPrix:[],pesees:[]};
   context._feedPlanPricesComplete=()=>false;
   let d=context._simDefaultInputs(2,3);
   assert.equal(d.days,91);
@@ -2930,6 +2938,9 @@ function checkSimulatorDefaults() {
   assert.equal(d.purchasePricedHeads,1);
   assert.equal(d.purchaseEstimatedHeads,3);
   context.MOCK={gmq:1.6};
+  assert.equal(context._simDefaultInputs(2,3).gmqReal,false,'A stale positive GMQ is not accepted without a current-cycle interval');
+  assert.equal(context._simDefaultInputs(2,3).weight,Math.round(267.5+91),'Missing measurements use the target GMQ rather than stale data');
+  context.LIVE.pesees=[{date:'28/10/2026',gmqDays:10,gain:16}];
   context._feedPlanPricesComplete=()=>true;
   context._feedPlanCost=(start,days,heads)=>heads*days*1500;
   d=context._simDefaultInputs(2,3);
@@ -2937,6 +2948,16 @@ function checkSimulatorDefaults() {
   assert.equal(d.capped,true);
   assert.equal(d.gmqReal,true);
   assert.equal(d.monthlyFeed,Math.round(2*91*1500/3));
+  context.MOCK={gmq:0};
+  context.LIVE.pesees=[{date:'28/10/2026',gmqDays:10,gain:0}];
+  d=context._simDefaultInputs(2,3);
+  assert.equal(d.gmqReal,true,'A measured zero GMQ is used as measured data, not replaced by the target');
+  assert.equal(d.weight,268);
+  context.MOCK={gmq:-0.5};
+  context.LIVE.pesees=[{date:'28/10/2026',gmqDays:10,gain:-5}];
+  d=context._simDefaultInputs(2,3);
+  assert.equal(d.gmqReal,true,'A measured negative GMQ is preserved in the forecast');
+  assert.equal(d.weight,222);
   Object.assign(context,{CYCLE:saved.CYCLE,MOCK:saved.MOCK,LIVE:saved.LIVE,_feedPlanPricesComplete:saved.complete,_feedPlanCost:saved.cost});
 }
 
@@ -2965,12 +2986,19 @@ function checkInsuranceAndMortality() {
 }
 
 function checkManualOffPlanConsumption() {
-  const saved={CYCLE:context.CYCLE,todayISO:context.todayISO,plan:context._feedPlanForDate,m1:context.FEED_PLAN_MONTH_1,m2:context.FEED_PLAN_MONTH_2,feeds:context.FEED_PLAN_FEEDS,version:context.FEED_PLAN_VERSION,status:context._feedStockStatus,iso:context._feedIso,canon:context._feedCanonicalType};
-  for (const name of ['_feedStockStatus','_feedIso','_feedCanonicalType']) {
+  const saved={CYCLE:context.CYCLE,STOCK_MVTS:context.STOCK_MVTS,todayISO:context.todayISO,plan:context._feedPlanForDate,m1:context.FEED_PLAN_MONTH_1,m2:context.FEED_PLAN_MONTH_2,feeds:context.FEED_PLAN_FEEDS,version:context.FEED_PLAN_VERSION,status:context._feedStockStatus,iso:context._feedIso,canon:context._feedCanonicalType,source:context._feedStockSource};
+  for (const name of ['_feedStockStatus','_feedIso','_feedCanonicalType','_feedStockSource']) {
     const start=html.indexOf('function '+name+'(');
     let source='';
     for (const line of html.slice(start).split('\n')) { source+=line+'\n'; try { new vm.Script(source).runInContext(context); break; } catch {} }
   }
+  context.CYCLE={dateDebut:'2026-10-25',stockLines:[{type:'Ripas',kg:100},{type:'Maïs pilé',kg:50}]};
+  context.STOCK_MVTS=[{date:'25/10/2026',type:'Ripas',mode:'ajouter',kg:100}];
+  const mergedSource=context._feedStockSource();
+  assert.equal(mergedSource.filter(item=>item.type==='Ripas').length,1,'A recorded cycle opening is not duplicated');
+  assert.equal(mergedSource.find(item=>item.type==='Maïs pilé').kg,50,
+    'A feed with no movement row retains its configured initial stock');
+  context.STOCK_MVTS=[];
   context.CYCLE={dateDebut:'2026-10-25'};
   context.todayISO=()=> '2026-10-27';
   context.FEED_PLAN_MONTH_1=[{items:[{type:'Ripas',kg:2}]}];
@@ -3011,12 +3039,23 @@ function checkManualOffPlanConsumption() {
   assert.equal(year.items[0].runout,null,'The simulation stops after 365 covered days');
   context._feedPlanForDate=day=>({perHead:{Ripas:2,Koray:day>='2026-10-29'?3:0}});
   const future=context._feedStockStatus([{date:'2026-10-27',type:'Ripas',mode:'corriger',kg:100,afterMeals:true}],1,'2026-10-27');
-  assert.equal(future.limit.type,'Koray','A future ration without an existing stock movement limits coverage');
-  assert.equal(future.limit.days,1);
-  assert.equal(future.limit.runout,'2026-10-29');
+  assert.equal(future.limit,null,'A future ration with no recorded stock cannot imply a confirmed rupture');
+  assert.equal(future.weeks,null);
+  assert.deepEqual(Array.from(future.unknownTypes),['Koray']);
   const noHeadsStatus=context._feedStockStatus([{date:'2026-10-27',type:'Koray',mode:'ajouter',kg:10}],0,'2026-10-27');
   assert.equal(noHeadsStatus.items.find(item=>item.type==='Koray').planned,true);
   assert.equal(noHeadsStatus.limit,null,'No coverage can be calculated without active heads');
+  context._feedPlanForDate=()=>({perHead:{Ripas:2,'Maïs pilé':1}});
+  const partialSource=context._feedStockStatus([
+    {date:'2026-10-25',type:'Ripas',mode:'corriger',kg:100,afterMeals:true}
+  ],1,'2026-10-27');
+  assert.equal(partialSource.items.find(item=>item.type==='Ripas').stockKnown,true);
+  assert.equal(partialSource.items.find(item=>item.type==='Maïs pilé').stockKnown,false);
+  assert.equal(partialSource.items.find(item=>item.type==='Maïs pilé').days,null,
+    'A planned feed without an inventory or arrival has unknown coverage, not zero-day coverage');
+  assert.deepEqual(Array.from(partialSource.unknownTypes),['Maïs pilé']);
+  assert.equal(partialSource.weeks,null,'An unrecorded ration feed cannot make total coverage look like zero');
+  assert.equal(partialSource.limit,null,'Do not announce a next purchase from incomplete ingredient stock');
   context.CYCLE={dateDebut:'2023-01-01'};
   context._feedPlanForDate=()=>({perHead:{Ripas:1}});
   const longCycle=context._feedStockStatus([{date:'2023-01-01',type:'Ripas',mode:'ajouter',kg:1500}],1,'2026-10-27');
@@ -3044,7 +3083,7 @@ function checkManualOffPlanConsumption() {
   const revised=context._feedStockStatus(inventories,1,'2026-10-30');
   assert.equal(revised.limit.days,4,'The future ration version is applied on its effective date');
   assert.equal(revised.limit.runout,'2026-11-04');
-  Object.assign(context,{CYCLE:saved.CYCLE,todayISO:saved.todayISO,_feedPlanForDate:saved.plan,FEED_PLAN_MONTH_1:saved.m1,FEED_PLAN_MONTH_2:saved.m2,FEED_PLAN_FEEDS:saved.feeds,FEED_PLAN_VERSION:saved.version,_feedStockStatus:saved.status,_feedIso:saved.iso,_feedCanonicalType:saved.canon});
+  Object.assign(context,{CYCLE:saved.CYCLE,STOCK_MVTS:saved.STOCK_MVTS,todayISO:saved.todayISO,_feedPlanForDate:saved.plan,FEED_PLAN_MONTH_1:saved.m1,FEED_PLAN_MONTH_2:saved.m2,FEED_PLAN_FEEDS:saved.feeds,FEED_PLAN_VERSION:saved.version,_feedStockStatus:saved.status,_feedIso:saved.iso,_feedCanonicalType:saved.canon,_feedStockSource:saved.source});
   assert.ok(/mode === 'ajouter' && S\.user !== 'fondateur'/.test(html),'Only the Founder records feed arrivals');
 }
 
@@ -3783,6 +3822,7 @@ function checkSidebarIndicators() {
     S:{user:'fondateur'},SB:{tab:'today'},USERS:{fondateur:{name:'Direction'},rga:{name:'RGA — Gestion Admin'},commerciale:{name:'Commerciale'}},
     document:{body:{classList:{contains:()=>false}}},calcSemaine:()=>1,_sbAnimClass:()=>'',ONLINE:true,LIGHT_MODE:false,
     HISTORY:[],MOCK:{betes:0},today:()=> '27/10/2026',_nowDakar:()=>({year:2026,month:10,day:27}),
+    _feedActiveHeads:()=>sidebar.MOCK.betes,_dashboardGmqStatus:()=>({available:false}),_pendingDeathIdsForHerd:()=>[],
     _sopCurrentStatus:()=>null,_sopStatusLabel:()=> 'À vérifier',bilanDejaFaitCetteSemaine:()=>false,
     calcStockLocal:()=>0,_hasStockData:()=>false,_sidebarStockStatus:()=> 'inconnu',
     _getVenteCnaasPendingTasks:()=>[],fmt:value=>String(value),isoToFr:context.isoToFr,
@@ -3811,6 +3851,20 @@ function checkSidebarIndicators() {
   assert.match(sidebar.buildSidebar(),/Prix ratio/);
   assert.doesNotMatch(sidebar.buildSidebar(),/Commission estimée/);
   assert.doesNotMatch(sidebar.buildSidebar(),/Contacts rapides simulés/,'Other roles do not get the RGA control');
+  Object.assign(sidebar,{
+    S:{user:'gerant'},SB:{tab:'month'},USERS:{...sidebar.USERS,gerant:{name:'Gérant'}},
+    CYCLE:{dateDebut:'2026-10-01',nbBetes:3,dureeMois:8,gmqCible:1,gmqWarn:0.8,peseeFreq:30},
+    LIVE:{loaded:true,beteIds:['A','B','C'],deceased:['C'],sold:[],incidents:[],
+      pesees:[{id:'A',date:'05/10/2026',gmqDays:10,gain:10,gmq:1},{id:'B',date:'30/09/2026',gmqDays:10,gain:10,gmq:1},
+        {id:'C',date:'07/10/2026',gmqDays:10,gain:10,gmq:1}]},
+    MOCK:{betes:2,gmq:1},HISTORY:[],STOCK_MVTS:[],_feedActiveHeads:()=>2,_feedPlanForDate:()=>({totalPerHead:0.5}),
+    calcStockLocal:()=>0,_hasStockData:()=>false,_stockScoreContribution:()=>0,_dashboardGmqContribution:()=>25,
+    _dashboardGmqStatus:()=>({available:true,cyclePesees:sidebar.LIVE.pesees}),_gmqLabel:()=> 'GMQ moyen',_pendingDeathIdsForHerd:()=>[]
+  });
+  const monthly=sidebar.buildSidebar();
+  assert.match(monthly,/Pesées ce mois<\/span><span class="sb-val kval-warn">1 \/ 2 bêtes/,
+    'Monthly weighing counts only current-cycle readings for active animals and shares the effective herd denominator');
+  assert.match(monthly,/Non pesées : B/,'The monthly sidebar names an active animal without a current-cycle weighing');
   const quick=vm.createContext({S:{user:'rga'},LIVE:{loaded:true,source:'live',_readWarnings:[],contactsRefs:[
     {type:'VETERINAIRE',actif:'OUI',name:'Dr <Test>',tel1:'invalide',tel2:'77 123 45 67'},
     {type:'CNAAS',actif:'NON',tel1:'77 111 22 33'},
@@ -3882,6 +3936,7 @@ function checkKpiFinalProjection() {
     todayISO:()=> '2026-01-21',
     _pendingDeathIdsForHerd:()=>[],
     _feedActiveHeads:()=>kpi.MOCK.betes,
+    _dashboardGmqStatus:()=>({available:!!(kpi.LIVE.loaded&&(kpi.LIVE.pesees||[]).some(p=>(parseFloat(p.gmqDays)||0)>0&&isFinite(parseFloat(p.gain))))}),
     calcStockLocal:()=>2,
     calcSemaine:()=>4,
     _gmqLabel:()=> 'GMQ moyen',
@@ -3904,6 +3959,8 @@ function checkKpiFinalProjection() {
   assert.equal(projected.finalWeight,445);
   assert.equal(projected.activeGain,370);
   const rendered=kpi.viewLiv();
+  assert.match(rendered,/class="livrable-view livrable-view-kpi"/,'KPI content shares the livrable design wrapper');
+  assert.match(rendered,/class="livrable-section-head"/,'KPI header uses the shared livrable section heading');
   assert.match(rendered,/200% de l.obj\./,'The label shows the actual percentage rather than the bar limit');
   assert.match(rendered,/~445 kg\/bête/);
   assert.match(rendered,/2420000 FCFA/,'Revenue includes the recorded sale exactly once');
@@ -3948,9 +4005,24 @@ function checkKpiFinalProjection() {
   Object.assign(kpi,{SID:{fondateur:'test'},LIGHT_MODE:false,isoToFr:context.isoToFr,TREASURY_LEDGER_STATE:{loaded:true}});
   kpi.S.sub='cycles';
   kpi.LIVE._histCycles=[];
-  assert.match(kpi.viewLiv(),/>0\/3<\/div><div[^>]*>Bêtes actives/,'A fully sold herd remains zero in cycle history');
+  const cycleView=kpi.viewLiv();
+  assert.match(cycleView,/class="livrable-view livrable-view-cycles"/,'Other livrable subtabs retain the same content wrapper');
+  assert.match(cycleView,/>0\/3<\/div><div[^>]*>Bêtes actives/,'A fully sold herd remains zero in cycle history');
   kpi.LIVE.loaded=false;
   assert.match(kpi.viewLiv(),/>—\/3<\/div><div[^>]*>Bêtes actives/,'Unloaded head count is not presented as confirmed');
+  kpi.STOCK_MVTS=[];
+  kpi.S.sub='betes';
+  const animalView=kpi.viewLiv();
+  assert.match(animalView,/class="livrable-section-head"/,'Bêtes header uses the shared livrable section heading');
+  assert.match(animalView,/<button type="button" class="livrable-animal-tab on" aria-pressed="true"/,
+    'Animal selection uses a keyboard-accessible, visually consistent control');
+  kpi.S.sub='incidents';
+  kpi.LIVE.loaded=true;
+  kpi.LIVE.incidents=[];
+  const incidentView=kpi.viewLiv();
+  assert.match(incidentView,/class="livrable-view livrable-view-incidents"/);
+  assert.match(incidentView,/class="livrable-section-head"/,'Incidents header uses the shared livrable section heading');
+  assert.match(incidentView,/class="livrable-live-badge"/,'Incidents use the shared live-status badge');
 }
 
 checkKpiFinalProjection();
@@ -4081,6 +4153,14 @@ function checkSopViewStates() {
 checkSopViewStates();
 
 function checkDashboardStockSummary() {
+  assert.equal(context._stockScoreContribution(null,true),0,'Unknown coverage earns no stock score');
+  assert.equal(context._stockScoreContribution(4,true),30);
+  assert.equal(context._stockScoreContribution(2,true),15);
+  assert.equal(context._stockScoreContribution(1,true),5);
+  assert.equal(context._stockScoreContribution(4,false),0,'Missing stock data earns no stock score');
+  assert.equal(context._dashboardGmqContribution(false,0,1),25,'No GMQ data contributes the same neutral score on all surfaces');
+  assert.equal(context._dashboardGmqContribution(true,0,1),0,'A measured zero GMQ is not treated as missing');
+  assert.equal(context._dashboardGmqContribution(true,1,1),50);
   context._stockPageType='';
   context.todayISO=()=> '2026-10-27';
   context.CYCLE={stockLines:[]};
@@ -4088,8 +4168,8 @@ function checkDashboardStockSummary() {
   context._feedMovementSummary=()=>({ajouts:{Ripas:20,'Maïs pilé':30}});
   context._feedPlanForDate=()=>({perHead:{Ripas:2,'Maïs pilé':1}});
   const summary=context._dashboardStockSummary({heads:3,items:[
-    {type:'Ripas',kg:94,consumed:6,inventoryKg:100,inventoryDate:'2026-10-27',days:15,runout:'2026-11-12',inPlan:true},
-    {type:'Maïs pilé',kg:47,consumed:3,inventoryKg:50,inventoryDate:'2026-10-27',days:15,runout:'2026-11-12',inPlan:true}
+    {type:'Ripas',kg:94,consumed:6,received:20,inventoryKg:100,inventoryDate:'2026-10-27',days:15,runout:'2026-11-12',inPlan:true},
+    {type:'Maïs pilé',kg:47,consumed:3,received:30,inventoryKg:50,inventoryDate:'2026-10-27',days:15,runout:'2026-11-12',inPlan:true}
   ]});
   assert.equal(summary[0].perDay,6);
   assert.equal(summary[0].remaining,94);
@@ -4130,6 +4210,13 @@ function checkDashboardStockSummary() {
   ]});
   assert.match(noHeads,/Couverture · Indisponible/);
   assert.doesNotMatch(noHeads,/Hors ration/,'A planned feed is not off-ration merely because there are no active heads');
+  const missingSource=context._dashboardStockPanel({heads:3,items:[
+    {type:'Ripas',kg:12,consumed:6,inventoryKg:null,inventoryDate:null,days:2,inPlan:true,stockKnown:true},
+    {type:'Maïs pilé',kg:0,consumed:3,inventoryKg:null,inventoryDate:null,days:null,inPlan:true,stockKnown:false}
+  ]});
+  assert.match(missingSource,/Stock restant<\/span><strong>Indisponible/);
+  assert.match(missingSource,/stock à renseigner/);
+  assert.match(missingSource,/Couverture · Indisponible/);
   const horizon=context._dashboardStockPanel({heads:3,items:[
     {type:'Ripas',kg:3000,consumed:0,inventoryKg:null,inventoryDate:null,days:365,inPlan:true}
   ]});
@@ -4166,8 +4253,8 @@ async function checkKpiPdfUsesDashboardStockRows() {
     text:value=>drawn.push(String(value)),addPage:()=>{},setPage:()=>{},save:()=>{}
   };
   const status={heads:3,weeks:5,limit:{days:15},items:[
-    {type:'Ripas',kg:94.2,consumed:6.5,inventoryKg:100.5,inventoryDate:'2026-10-27',days:15,runout:'2026-11-12',inPlan:true},
-    {type:'Ruminant',kg:25.7,consumed:5.2,inventoryKg:null,inventoryDate:null,days:null,runout:null,inPlan:false}
+    {type:'Ripas',kg:94.2,consumed:6.5,received:20.4,inventoryKg:100.5,inventoryDate:'2026-10-27',days:15,runout:'2026-11-12',inPlan:true},
+    {type:'Ruminant',kg:25.7,consumed:5.2,received:30.8,inventoryKg:null,inventoryDate:null,days:null,runout:null,inPlan:false}
   ]};
   context.CYCLE={dateDebut:'2026-10-01',numCycle:7,nbBetes:3,betes:[],race:'Gobra',foirail:'Thies',poidsDepart:270,dureeMois:8,capital:1000000,objectifPrix:2000,gmqCible:1,gmqWarn:0.8,tauxMortMax:3,commission:2,stockLines:[{type:'Ruminant',kg:30.9}]};
   context.MOCK={betes:3,gmq:1.1,treso:800000};
