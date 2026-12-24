@@ -1,6 +1,6 @@
 # Runbook — notifications CNAAS
 
-Mis à jour le 23 décembre 2026. Ce document décrit la configuration et les vérifications autorisées du flux de notifications CNAAS. Une réponse simulée ou un test local ne valide pas la livraison en production. Les rappels du calendrier sont distincts : ils s'affichent uniquement dans l'application ouverte, sans courriel ni notification système ; voir le [README](../README.md#calendrier).
+Ce document décrit les flux CNAAS et les rappels du calendrier. Une réponse simulée ou un test local ne valide pas la livraison en production.
 
 ## Flux
 
@@ -63,3 +63,28 @@ Une réponse réseau perdue, un timeout ou une erreur fournisseur `408`/`5xx` ne
 | `simulated: true` | `SENDGRID_API_KEY`, expéditeur vérifié et destinataires |
 | `job.warnings` non vide | inspecter les lignes et dates indiquées ; ne pas assimiler l'avertissement à une livraison |
 | Résultat réseau incertain | vérifier SendGrid et conserver la réservation jusqu'à décision autorisée |
+
+## Rappels push du calendrier
+
+Ces rappels sont distincts des courriels CNAAS. Ils exigent une configuration explicite, un déploiement, puis une activation par appareil dans le calendrier. Les rôles Direction, RGA et Commerciale sont concernés selon chaque événement ; le Gérant est exclu. Sur iPhone, utiliser iOS 16.4 ou ultérieur et ouvrir l'application ajoutée à l'écran d'accueil avant d'autoriser les notifications.
+
+### Configuration
+
+Dans Vercel, conserver Redis et les variables Google du calendrier existants, puis définir pour l'environnement concerné :
+
+- `WEB_PUSH_PUBLIC_KEY` et `WEB_PUSH_PRIVATE_KEY` : paire VAPID stable, générée dans un environnement privé avec `npx web-push generate-vapid-keys`. Ne pas exposer la clé privée ; sa rotation impose de réabonner les appareils.
+- `WEB_PUSH_SUBJECT` : adresse de contact `mailto:` valide pour le fournisseur push.
+- `QSTASH_CURRENT_SIGNING_KEY` et `QSTASH_NEXT_SIGNING_KEY` : clés de signature QStash actuelle et suivante ; les renouveler dans Vercel lors d'une rotation.
+- `QSTASH_PUSH_URL` : URL HTTPS publique exacte, sans paramètres, terminée par `/api/calendar-push-job`, identique à la destination QStash.
+
+Ne jamais communiquer les valeurs secrètes dans une conversation, un dépôt ou des journaux. Ne pas activer `QSTASH_DEV` en production. La mise à disposition de nouvelles variables nécessite un redéploiement Vercel.
+
+Créer dans QStash une tâche HTTP `POST` toutes les deux minutes (`*/2 * * * *`) vers cette URL, avec un corps vide et la signature QStash normale. Ne pas ajouter de cron fréquent dans `vercel.json` : le cron CNAAS reste inchangé. Vérifier séparément les quotas et conditions des offres au moment du déploiement : 720 déclenchements par jour, plus les reprises et les autres usages, peuvent atteindre les limites gratuites. Vérifier aussi que le plan Vercel convient à l'utilisation de l'application.
+
+### Limites et contrôle
+
+Le serveur relit le calendrier avant chaque traitement et tente un envoi pour les événements concernés dans les 15 minutes précédant leur début. Un appareil hors ligne, l'économie d'énergie, un service tiers indisponible ou les quotas peuvent retarder ou empêcher la réception ; aucun rappel arrivé après le début n'est garanti. Un envoi accepté ne prouve pas sa réception. En cas de réponse réseau incertaine, une reprise peut produire un doublon. Les notifications déjà reçues ne sont pas rappelées si un événement est modifié ou annulé.
+
+Les abonnements sont stockés dans Redis et peuvent être désactivés dans le calendrier sur l'appareil concerné. Un endpoint expiré est supprimé après réponse `404` ou `410`. Le message affiché ne révèle ni titre ni lien de réunion. Ne jamais journaliser les endpoints ou les clés des abonnements.
+
+Pour la recette, employer un environnement Vercel, Redis et classeur d'essai isolés, des événements fictifs et des appareils consentants. `node scripts/test-calendar-push.cjs` simule les services et vérifie notamment les signatures et les reprises, sans envoyer de push réel. Ne pas créer d'événement ni déclencher d'envoi en production pour un essai sans autorisation et destinataires prévenus.

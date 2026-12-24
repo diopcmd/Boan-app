@@ -608,6 +608,7 @@
       + '</div></div><div class="calendar-filters">'
       + '<label class="calendar-category-filter">Catégorie<select onchange="BoanCalendar.filter(this.value)">'
       + categoryOptions + '</select></label><div class="calendar-views">' + viewButtons + '</div></div></div>'
+      + '<div data-calendar-push>' + (root.BoanPush ? root.BoanPush.controlHtml() : '') + '</div>'
       + (state.warning ? '<div class="al al-o" role="status">' + escapeHtml(state.warning) + '</div>' : '')
       + (state.error && !state.editor ? '<div class="al al-r" role="alert">' + escapeHtml(state.error)
         + '<button type="button" class="btn-sec" onclick="BoanCalendar.load()">Réessayer</button></div>' : '')

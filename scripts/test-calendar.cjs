@@ -227,6 +227,13 @@ async function run() {
   });
   assert.equal((await call('fondateur', range, unsafeHandler)).status, 503);
   assert.equal(createCount, 0, 'invalid test isolation prevents sheet creation');
+  const sharedRedisHandler = calendarHandler.createHandler({
+    env: Object.assign({}, env, { CALENDAR_REDIS_REST_URL: env.CALENDAR_TEST_REDIS_URL + '/' }),
+    fetch: fakeFetch,
+    createStore: createStore
+  });
+  assert.equal((await call('fondateur', range, sharedRedisHandler)).status, 503);
+  assert.equal(createCount, 0, 'the calendar-specific production Redis cannot be reused for tests');
   rejectCreate = true;
   assert.equal((await call('fondateur', range)).status, 503, 'refused creation is not reported as success');
   assert.equal(sheetExists, false);

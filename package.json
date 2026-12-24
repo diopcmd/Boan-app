@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "dependencies": {
+    "@upstash/qstash": "^2.13.0",
+    "web-push": "^3.6.7"
+  }
+}

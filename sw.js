@@ -1,7 +1,7 @@
 // Service Worker BOANR — consultation hors-ligne basique
 // Stratégie : cache-first pour les assets statiques, network-only pour l'API
-var CACHE_NAME = 'boanr-v32';
-var STATIC_ASSETS = ['/', '/manifest.json', '/services/weight-estimation.js', '/services/gerant-parcours.js', '/services/sop-protocol.js', '/services/calendrier.js', '/services/calendar-reminders.js'];
+var CACHE_NAME = 'boanr-v33';
+var STATIC_ASSETS = ['/', '/manifest.json', '/services/weight-estimation.js', '/services/gerant-parcours.js', '/services/sop-protocol.js', '/services/calendrier.js', '/services/calendar-reminders.js', '/services/calendar-push.js'];
 
 self.addEventListener('install', function(e) {
   e.waitUntil(
@@ -12,7 +12,6 @@ self.addEventListener('install', function(e) {
     })
   );
 });
-
 self.addEventListener('activate', function(e) {
   e.waitUntil(
     caches.keys().then(function(keys) {
@@ -53,6 +52,46 @@ self.addEventListener('fetch', function(e) {
           { headers: { 'Content-Type': 'text/html' } }
         );
       });
+
     })
   );
+});
+
+self.addEventListener('push', function(e) {
+  var data = {};
+  try { data = e.data ? e.data.json() : {}; } catch (error) {
+    console.error('[calendar-push] notification invalide', error);
+  }
+  var tag = typeof data.tag === 'string' && /^[a-f0-9]{64}$/.test(data.tag) ? data.tag : 'calendar-reminder';
+  var role = ['fondateur', 'rga', 'fallou'].indexOf(data.role) >= 0 ? data.role : '';
+  e.waitUntil(self.registration.showNotification('BOANR · Calendrier', {
+    body:'Un événement approche. Ouvrez BOANR pour le consulter.',
+    tag:tag, data:{role:role}
+  }));
+});
+
+self.addEventListener('notificationclick', function(e) {
+  e.notification.close();
+  var role = e.notification.data && e.notification.data.role;
+  e.waitUntil(self.clients.matchAll({type:'window', includeUncontrolled:true}).then(function(clients) {
+    var sameOrigin = clients.filter(function(item) { return new URL(item.url).origin === self.location.origin; });
+    if (!role || typeof MessageChannel === 'undefined') return self.clients.openWindow('/');
+    return Promise.all(sameOrigin.map(function(client) {
+      return new Promise(function(resolve) {
+        var channel = new MessageChannel();
+        var timeout = setTimeout(function() { channel.port1.close(); resolve(false); }, 500);
+        channel.port1.onmessage = function(event) {
+          clearTimeout(timeout);
+          channel.port1.close();
+          resolve(event.data === true);
+        };
+        client.postMessage({type:'calendar-push-check', role:role}, [channel.port2]);
+      });
+    })).then(function(matches) {
+      var index = matches.indexOf(true);
+      if (index < 0) return self.clients.openWindow('/');
+      sameOrigin[index].postMessage({type:'calendar-push-open', role:role});
+      return sameOrigin[index].focus();
+    });
+  }));
 });

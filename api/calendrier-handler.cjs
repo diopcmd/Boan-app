@@ -179,12 +179,14 @@ function createHandler(dependencies) {
       const testSheet = String(env.CALENDAR_TEST_SPREADSHEET_ID || '');
       const productionSheet = String(env.CALENDAR_PRODUCTION_SPREADSHEET_ID || '');
       const productionUrls = [
+        env.CALENDAR_REDIS_REST_URL,
         env.UPSTASH_REDIS_REST_URL,
         env.KV_REST_API_URL
-      ].filter(Boolean).map(String);
+      ].filter(Boolean).map(function(value) { return String(value).replace(/\/+$/, ''); });
       if (!testUrl || !testToken || !testSheet || !productionSheet
         || testSheet === productionSheet || testSheet !== String(env.SID_FONDATEUR || '')
-        || productionUrls.indexOf(testUrl) >= 0
+        || productionUrls.indexOf(testUrl.replace(/\/+$/, '')) >= 0
+        || testToken === String(env.CALENDAR_REDIS_REST_TOKEN || '')
         || testToken === String(env.UPSTASH_REDIS_REST_TOKEN || '')
         || testToken === String(env.KV_REST_API_TOKEN || '')) {
         throw new Error('Configuration calendrier de test non isolée');
@@ -721,7 +723,15 @@ function createHandler(dependencies) {
     });
   }
 
-  return async function handler(req, res) {
+  async function readReminderEvents(from, to) {
+    if (!core.validateRange(from, to)) throw new Error('Période invalide.');
+    const entries = await googleRead(false);
+    return core.expandEvents(entries.map(recordFor), from, to).filter(function(event) {
+      return !event.cancelled && !event.seriesCancelled && !event.deleted;
+    });
+  }
+
+  async function handler(req, res) {
     if (req.method !== 'POST') return errorResponse(res, 405, 'Méthode non autorisée.');
     const session = verifySession(req.headers['x-session-token']);
     if (!session) return errorResponse(res, 401, 'Session invalide.');
@@ -795,7 +805,10 @@ function createHandler(dependencies) {
       console.error('[calendrier] requête échouée', error);
       return errorResponse(res, 503, 'Calendrier indisponible; aucune réussite ne peut être confirmée.');
     }
-  };
+  }
+  handler.verifySession = verifySession;
+  handler.readReminderEvents = readReminderEvents;
+  return handler;
 }
 
 module.exports = { createHandler: createHandler };

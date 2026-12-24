@@ -11,6 +11,7 @@ Application web mobile de gestion d'élevage bovin pour la Ferme BOAN (Thiès, S
 Les tests automatisés utilisent Node.js et des classeurs/services simulés. Ils n'écrivent pas dans les données de production. Les services réels, la livraison des notifications et les appareils terrain nécessitent des validations distinctes.
 
 ```powershell
+npm ci
 node scripts/test-gmq-sop.cjs
 node scripts/test-table-row-write.cjs
 node scripts/test-table-row-handler.cjs
@@ -21,6 +22,7 @@ node scripts/test-change-password.cjs
 node scripts/test-treasury-assignments.cjs
 node scripts/test-calendar.cjs
 node scripts/test-calendar-reminders.cjs
+node scripts/test-calendar-push.cjs
 ```
 
 Ces simulations ne remplacent pas les validations autorisées sur appareils, services ou classeurs réels.
@@ -49,7 +51,9 @@ Les nouveaux événements invitent par défaut les autres acteurs ayant accès a
 
 Après connexion, le calendrier est ouvert pour les rôles qui y ont accès ; le parcours du Gérant reste prioritaire et ne reçoit pas de rappels de calendrier. Les rôles concernés par les rappels sont distincts des invitations. Les événements existants sont considérés comme concernant tous les rôles, sans modifier les droits d’accès. Les rappels correspondent au rôle authentifié, même lorsque la Direction consulte une autre vue.
 
-Lorsque l’application est ouverte, une pastille indique les événements à venir dans les 24 heures. Une carte temporaire résume l’événement le plus proche ; à plus de 30 minutes, elle disparaît six secondes après l’ouverture de l’application, hors pauses par interaction. À 15 minutes du début, un rappel reste affiché jusqu’à sa fermeture. Les rappels simultanés sont affichés un par un. Le clic ouvre directement Google Meet si un lien est renseigné, sinon il ouvre l’événement dans le calendrier. Les données sont actualisées au plus toutes les cinq minutes en usage normal, au retour au premier plan si elles sont anciennes, et après une modification locale. Les changements effectués ailleurs peuvent donc être visibles avec ce délai. Aucune carte ne s’affiche en cas d’erreur de chargement ; les rappels ne sont pas des notifications système et ne fonctionnent pas lorsque l’application est fermée.
+Lorsque l’application est ouverte, une pastille indique les événements à venir dans les 24 heures. Une carte temporaire résume l’événement le plus proche ; à plus de 30 minutes, elle disparaît six secondes après l’ouverture de l’application, hors pauses par interaction. À 15 minutes du début, un rappel reste affiché jusqu’à sa fermeture. Les rappels simultanés sont affichés un par un. Le clic ouvre directement Google Meet si un lien est renseigné, sinon il ouvre l’événement dans le calendrier. Les données sont actualisées au plus toutes les cinq minutes en usage normal, au retour au premier plan si elles sont anciennes, et après une modification locale. Les changements effectués ailleurs peuvent donc être visibles avec ce délai. Aucune carte ne s’affiche en cas d’erreur de chargement.
+
+Après configuration du serveur et du planificateur, les rôles autorisés peuvent aussi activer volontairement les notifications système depuis le calendrier, sur chaque appareil et navigateur. Sur iPhone avec iOS 16.4 ou ultérieur, ajouter BOANR à l’écran d’accueil et l’ouvrir depuis celui-ci avant l’activation. Les messages sont volontairement génériques ; toucher une notification ouvre l’application. Les rappels sont tentés jusqu’à 15 minutes avant le début, en heure de Dakar ; leur réception et leur ponctualité ne sont pas garanties, notamment hors connexion. Une notification déjà reçue peut subsister si l’événement change. La configuration et les limites sont détaillées dans le [runbook](docs/NOTIFICATIONS_RUNBOOK.md#rappels-push-du-calendrier).
 
 Les événements et exceptions sont stockés dans la feuille `Calendrier` du classeur Fondateur, avec une colonne pour les rôles concernés. Si son absence est confirmée, l’API crée automatiquement l’onglet et son en-tête en une seule opération, puis les vérifie. Une feuille existante, vide ou avec un en-tête différent n’est jamais écrasée ; une erreur de lecture ou un échec de création est signalé. Une ancienne version reconnue de l’en-tête est étendue seulement si les colonnes ajoutées sont vides ; sinon la migration est refusée. Les dates/heures sont en heure de Dakar (`Africa/Dakar`) ; les répétitions hebdomadaires gardent le même jour et la même heure. Les séries et exceptions utilisent des identifiants stables, une version optimiste et un verrou Redis partagé. Une occurrence déplacée conserve la version de sa série, même affichée hors de sa semaine d’origine. Si une écriture Sheets a un résultat incertain, le verrou reste actif sans expiration : la Direction doit vérifier les identifiants dans la feuille avant de le débloquer. Les suppressions de séries incluent leurs exceptions en une seule mise à jour ; une exception orpheline n’est pas affichée.
 
