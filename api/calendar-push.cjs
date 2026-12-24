@@ -10,6 +10,8 @@ const ROLES = ['fondateur', 'rga', 'fallou', 'gerant'];
 const LEAD_MS = 15 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAILY_MS = 8 * 60 * 60 * 1000;
+const DAILY_CHECK_MS = 30 * 60 * 1000;
+const JOB_INTERVAL_MS = 2 * 60 * 1000;
 
 function redisConfig(env) {
   if (env.CALENDAR_TEST_MODE === '1') {
@@ -297,7 +299,7 @@ function createJobHandler(options) {
       const now = clock();
       const redis = createRedis(env,request);
       let daily = {sent:0, failed:0, expired:0};
-      if (dailyDeadline(now)) {
+      if (dailyDeadline(now) && now % DAILY_CHECK_MS < JOB_INTERVAL_MS) {
         try {
           daily = await deliverDue({env:env, now:now, clock:clock, redis:redis, events:[], daily:true, send:send,
             readDailyCompletion:function() { return calendar.readManagerCompletion(now); }});

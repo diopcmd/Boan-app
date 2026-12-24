@@ -8368,17 +8368,17 @@ async function checkLoginLandingPage() {
   assert.ok(usersSource,'The application role navigation must be available');
   for (const role of ['fondateur','rga','commerciale','gerant']) {
     const renders=[], timers=[];
-    let calendarEntries=0;
+    let calendarEntries=0, pushStarts=0;
     const calendar={enter:()=>{calendarEntries++;}};
     const login=vm.createContext({
       S:{lid:'acteur-fictif',lpw:'mot-de-passe-fictif',page:'login'},SID:{},
-      window:{BoanCalendar:calendar},BoanCalendar:calendar,
+      window:{BoanCalendar:calendar,BoanPush:{start:()=>{pushStarts++;}}},BoanCalendar:calendar,
       fetch:async()=>({json:async()=>({ok:true,user:{role},sessionToken:'session-fictive',sid:{}})}),
       _ensureNavSchema:()=>{},_restoreNavState:()=>({tab:'dashboard',sub:''}),_saveNavState:()=>{},
       _newTreasuryLedgerState:()=>({}),_flushOfflineWrites:async()=>({}),loadLiveData:async()=>({}),
       loadPrix:()=>{},loadAlimPrix:()=>{},rebuildAlimList:()=>{},_loadTreasuryLedger:()=>{},
       getSaisieSubtabs:()=>[['fiche']],setTimeout:fn=>{timers.push(fn);},
-      r:()=>{if(login.S.page==='app') renders.push(login.S.tab);},
+      r:()=>{if(login.S.page==='app') renders.push({tab:login.S.tab,required:login.S._pushRequired});},
       GERANT_PARCOURS_ENABLED:true,_parcoursScreenPage:()=> 'parcours-gérant'
     });
     vm.runInContext(usersSource[0],login);
@@ -8388,10 +8388,12 @@ async function checkLoginLandingPage() {
     login.doLogin();
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(login.S.page,'app');
-    assert.equal(renders[0],role==='gerant'?'dashboard':'calendrier',
+    assert.equal(renders[0].tab,role==='gerant'?'dashboard':'calendrier',
       role+' must see the intended first tab even with a saved dashboard');
+    assert.equal(renders[0].required,role!=='fondateur',role+' has the correct notification gate on the first render');
+    assert.equal(pushStarts,1,role+' checks the push state after login');
     for (const timer of timers) timer();
-    assert.equal(calendarEntries,role==='gerant'?0:1,role+' opens the calendar only when appropriate');
+    assert.equal(calendarEntries,role==='fondateur'?1:0,role+' opens the calendar only after any required activation');
     if (role==='gerant') assert.equal(login.pageApp(),'parcours-gérant','The manager keeps the guided screen');
   }
 }

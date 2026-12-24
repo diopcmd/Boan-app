@@ -244,9 +244,12 @@ async function main() {
   const lateSubscription={...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/manager-late'};
   role='gerant'; assert.equal((await call('subscribe',lateSubscription)).code,200);
   dailyRes=await runDailyJob();
-  assert.equal(dailyRes.body.result.sent,1,'A newly subscribed manager receives the unfinished reminder after midnight');
+  assert.equal(dailyRes.body.result.sent,0,'A new subscription waits for the next half-hour check');
+  dailyNow=Date.parse('2026-12-25T00:30:00Z');
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,1,'A newly subscribed manager receives the unfinished reminder at the next check');
   assert.equal(sent.at(-1).target.endpoint,lateSubscription.endpoint);
-  assert.equal(sent.at(-1).options.TTL,100*60,'The late reminder expires at 02:00');
+  assert.equal(sent.at(-1).options.TTL,90*60,'The late reminder expires at 02:00');
   assert.equal((await call('unsubscribe',lateSubscription)).code,200);
   role='rga';
   dailyNow=Date.parse('2026-12-25T02:00:00Z');
@@ -269,7 +272,10 @@ async function main() {
   assert.equal(failureRes.code,503,'Daily delivery failure is reported for retry');
   dailyNow=Date.parse('2026-12-26T18:02:00Z');
   dailyRes=await runDailyJob();
-  assert.equal(dailyRes.body.result.sent,1,'A failed daily reminder is retried within its window');
+  assert.equal(dailyRes.body.result.sent,0,'A failed daily reminder is not retried every two minutes');
+  dailyNow=Date.parse('2026-12-26T18:30:00Z');
+  dailyRes=await runDailyJob();
+  assert.equal(dailyRes.body.result.sent,1,'A failed daily reminder is retried at the next half-hour');
   dailyNow=Date.parse('2026-12-27T18:00:00Z');
   managerCompleted=true;
   dailyRes=await runDailyJob();
@@ -323,6 +329,7 @@ async function main() {
   request=Object.assign(Readable.from([]),{method:'POST',headers:{'upstash-signature':'valid'}});res=response();
   await midnightJob(request,res);assert.equal(res.code,200,'The lookup crosses midnight in Dakar');
   await checkClient();
+  checkGateRender();
   await checkServiceWorker();
   await checkManagerCompletion();
   console.log('PASS: calendar push permissions, window, privacy, retries and scheduler authentication');
@@ -373,22 +380,24 @@ async function checkManagerCompletion() {
 
 async function checkClient() {
   const operations=[];
-  let browserSubscription=null, enabled=false, failSave=false, workerMessage;
-  const rendered={innerHTML:''}, prompt={innerHTML:''};
+  let browserSubscription=null, enabled=false, failSave=false, workerMessage, appRenders=0, calendarEntries=0, reminderStarts=0;
+  const rendered={innerHTML:''}, prompt={innerHTML:''}, gate={innerHTML:''};
   const localSubscription={toJSON:()=>subscription,unsubscribe:async()=>{
     operations.push('browser-unsubscribe');browserSubscription=null;return true;
   }};
   const registration={pushManager:{
     getSubscription:async()=>browserSubscription,
-    subscribe:()=>{operations.push('permission');browserSubscription=localSubscription;return Promise.resolve(localSubscription);}
+    subscribe:()=>{operations.push('permission');window.Notification.permission='granted';browserSubscription=localSubscription;return Promise.resolve(localSubscription);}
   }};
   const window={
-    S:{page:'app',sessionToken:'fake-session',authRole:'rga',user:'rga'},
-    USERS:{rga:{tabs:['calendrier']},gerant:{tabs:['dashboard']},commerciale:{tabs:['calendrier']}},
-    isSecureContext:true,PushManager:function(){},Notification:{},
+    S:{page:'app',tab:'calendrier',sessionToken:'fake-session',authRole:'rga',user:'rga',_pushRequired:true},
+    USERS:{rga:{tabs:['calendrier']},gerant:{tabs:['dashboard']},commerciale:{tabs:['calendrier']},fondateur:{tabs:['calendrier']}},
+    isSecureContext:true,PushManager:function(){},Notification:{permission:'default'},
     atob:value=>Buffer.from(value,'base64').toString('binary'),
     navigator:{serviceWorker:{ready:Promise.resolve(registration),addEventListener:(type,handler)=>{workerMessage=handler;}}},
-    document:{querySelector:selector=>selector==='[data-calendar-push]'?rendered:prompt},console:console,setTimeout,clearTimeout,
+    document:{querySelector:selector=>selector==='[data-calendar-push]'?rendered:selector==='[data-push-gate]'?(window.S._pushRequired?gate:null):prompt},
+    r:()=>{appRenders++;},BoanCalendar:{enter:()=>{calendarEntries++;}},
+    BoanReminders:{start:()=>{reminderStarts++;}},console:console,setTimeout,clearTimeout,
     fetch:async(url,options)=>{
       assert.equal(url,'/api/calendar-push-subscription');
       const request=JSON.parse(options.body);operations.push(request.action);
@@ -401,75 +410,110 @@ async function checkClient() {
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','services','calendar-push.js'),'utf8'),{window,Uint8Array});
   window.BoanPush.start(); await new Promise(resolve=>setImmediate(resolve));
-  assert.match(rendered.innerHTML,/class="calendar-push-toggle" aria-label="Activer les notifications"/);
-  assert.match(rendered.innerHTML,/Rappels disponibles même lorsque BOANR est fermé/);
-  assert.match(prompt.innerHTML,/Activer les notifications/,'RGA is invited to activate after login');
-  window.BoanPush.dismiss();
-  assert.equal(prompt.innerHTML,'','The invitation can be dismissed for this session');
-  window.BoanPush.start(); await new Promise(resolve=>setImmediate(resolve));
-  assert.match(prompt.innerHTML,/Activer les notifications/,'The invitation returns on the next login');
+  assert.equal(window.S._pushRequired,true,'RGA remains blocked until registration succeeds');
+  assert.match(gate.innerHTML,/Activer les notifications/);
+  assert.match(gate.innerHTML,/nécessaire pour accéder à BOANR/);
+  assert.match(gate.innerHTML,/Déconnexion/);
+  assert.doesNotMatch(gate.innerHTML,/Plus tard/);
   let matches;
   workerMessage({data:{type:'calendar-push-check',role:'fallou'},ports:[{postMessage:value=>{matches=value;}}]});
   assert.equal(matches,false,'A different role does not claim the notification');
   workerMessage({data:{type:'calendar-push-check',role:'rga'},ports:[{postMessage:value=>{matches=value;}}]});
-  assert.equal(matches,true,'A matching logged-in role claims the notification');
+  assert.equal(matches,false,'A gated session cannot open the calendar through a notification');
+  failSave=true;
   window.BoanPush.toggle();
   assert.equal(operations.at(-1),'permission','The permission request runs directly in the user gesture');
-  assert.match(rendered.innerHTML,/Activation en cours/,'The activation is visibly pending');
-  assert.match(rendered.innerHTML,/aria-busy="true"/,'The control announces that the request is still in progress');
+  assert.match(gate.innerHTML,/Activation en cours/);
   await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(window.S._pushRequired,true,'A failed server registration does not unlock the app');
+  assert.match(gate.innerHTML,/Erreur simulée/);
+  failSave=false;
+  window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
+  window.BoanPush.toggle();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(window.S._pushRequired,false,'Permission and server registration unlock the app');
+  assert.equal(appRenders,1,'The app is rendered after activation');
+  assert.equal(calendarEntries,1,'The calendar starts once access is granted');
+  assert.equal(reminderStarts,1,'Calendar reminders start once access is granted');
   assert.match(rendered.innerHTML,/class="calendar-push-control is-enabled"/);
-  assert.match(rendered.innerHTML,/Désactiver/);
+  assert.doesNotMatch(rendered.innerHTML,/Désactiver/,'Mandatory notifications cannot be disabled in the calendar');
   assert.match(rendered.innerHTML,/Notifications activées sur cet appareil/,'A successful registration is explicitly confirmed');
   assert.match(prompt.innerHTML,/Notifications activées/,'The invitation confirms successful activation');
   window.BoanPush.dismiss();
   assert.equal(prompt.innerHTML,'','The confirmation can be dismissed');
   window.BoanPush.toggle(); await new Promise(resolve=>setImmediate(resolve));
+  assert.notEqual(operations.at(-1),'browser-unsubscribe','Required roles cannot disable notifications');
+  window.S._pushRequired=true;
+  window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(window.S._pushRequired,false,'A previously granted and registered subscription unlocks the next login');
+  window.S._pushRequired=true;window.Notification.permission='default';
+  window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(window.S._pushRequired,true,'A stored subscription alone cannot bypass an ungranted permission');
+  window.Notification.permission='granted';
+  window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(window.S._pushRequired,false);
+  window.S.authRole='fondateur';window.S.user='fondateur';
+  window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
+  window.BoanPush.toggle(); await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(operations.slice(-2),['unsubscribe','browser-unsubscribe']);
   assert.match(rendered.innerHTML,/Notifications désactivées/);
-  failSave=true;window.BoanPush.toggle();await new Promise(resolve=>setImmediate(resolve));
-  assert.match(rendered.innerHTML,/Erreur simulée/,'A failed server registration is not shown as enabled');
-  failSave=false;
+  window.S.authRole='rga';window.S.user='rga';window.S._pushRequired=true;
   window.Notification.permission='denied';
   browserSubscription=null;enabled=false;
   window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
-  assert.match(rendered.innerHTML,/Notifications bloquées par le navigateur/);
-  assert.match(rendered.innerHTML,/paramètres du site/,'A blocked permission explains how to recover');
-  window.Notification.permission='default';
-  window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
-  window.Notification.permission='denied';
-  const operationsBeforeDenied=operations.length;
-  window.BoanPush.toggle();
-  assert.equal(operations.length,operationsBeforeDenied,'Blocked permission does not initiate a subscription');
-  assert.match(rendered.innerHTML,/Notifications bloquées par le navigateur/);
+  assert.match(gate.innerHTML,/Notifications bloquées par le navigateur/);
+  assert.match(gate.innerHTML,/paramètres du site/,'A blocked permission explains how to recover');
+  assert.equal(window.S._pushRequired,true);
   browserSubscription=localSubscription;enabled=true;
   window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
-  assert.match(rendered.innerHTML,/Notifications bloquées par le navigateur/,'A saved subscription is not shown as receiving notifications when permission is denied');
-  assert.match(rendered.innerHTML,/Désactiver/,'An existing subscription can still be removed');
-  window.BoanPush.toggle();await new Promise(resolve=>setImmediate(resolve));
-  assert.match(rendered.innerHTML,/Notifications désactivées/);
+  assert.equal(window.S._pushRequired,true,'A saved subscription does not bypass a denied browser permission');
+  assert.match(gate.innerHTML,/Notifications bloquées/);
   window.Notification.permission='default';
   window.navigator.serviceWorker.ready=new Promise(()=>{});
   window.setTimeout=callback=>setImmediate(callback);
   window.clearTimeout=clearImmediate;
   window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
-  assert.match(rendered.innerHTML,/Réessayer/,'An unresponsive service worker offers a retry');
+  assert.match(gate.innerHTML,/Réessayer/,'An unresponsive service worker offers a retry');
   window.navigator.serviceWorker.ready=Promise.resolve(registration);
   window.setTimeout=setTimeout;window.clearTimeout=clearTimeout;
-  window.S.authRole='gerant';window.S.user='gerant';browserSubscription=null;enabled=false;
+  window.S.authRole='gerant';window.S.user='gerant';browserSubscription=null;enabled=false;window.S._pushRequired=true;
   window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
-  assert.match(prompt.innerHTML,/fiche n’est pas terminée.*dès 18 h/,'The manager sees the daily reminder invitation');
+  assert.match(gate.innerHTML,/fiche n’est pas terminée/,'The manager sees the daily reminder explanation');
   window.BoanPush.toggle();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(window.S._pushRequired,false);
   assert.match(prompt.innerHTML,/Notifications activées/,'The manager receives activation confirmation');
   window.BoanPush.dismiss();
-  window.S.authRole='fallou';window.S.user='commerciale';browserSubscription=null;enabled=false;
+  window.S.authRole='fallou';window.S.user='commerciale';browserSubscription=null;enabled=false;window.S._pushRequired=true;
   window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
-  assert.match(prompt.innerHTML,/rappels du calendrier/,'The commercial role is invited to activate');
+  assert.match(gate.innerHTML,/rappels du calendrier/,'The commercial role must activate');
   window.Notification.permission='denied';
   window.BoanPush.start();await new Promise(resolve=>setImmediate(resolve));
-  assert.match(prompt.innerHTML,/Notifications bloquées/,'The invitation explains a blocked permission');
+  assert.match(gate.innerHTML,/Notifications bloquées/);
+  window.isSecureContext=false;
+  window.BoanPush.start();
+  assert.match(gate.innerHTML,/ajoutez BOANR à l’écran d’accueil/,'Unsupported devices explain how to recover');
+  assert.equal(window.S._pushRequired,true);
   window.S.page='login';window.BoanPush.sync();
-  assert.equal(prompt.innerHTML,'','The invitation is cleared on logout');
+  assert.equal(prompt.innerHTML,'','The confirmation is cleared on logout');
+}
+
+function checkGateRender() {
+  const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+  const render=html.slice(html.indexOf('function _renderNow() {'),html.indexOf('\nfunction r(force) {'));
+  const app={innerHTML:''};
+  const context={
+    S:{page:'app',tab:'dashboard',_pushRequired:true},SB:{open:false},MODAL:{open:false},CONFIRM:{open:false},
+    document:{activeElement:null,getElementById:id=>id==='app'?app:null},
+    window:{BoanPush:{gateHtml:()=>'<h1>Activation obligatoire</h1>',sync:()=>{}}},
+    _setBodyScrollLock:()=>{},_stockPageRestore:()=>{},_offlineWrites:()=>[],
+    OFFLINE_WRITES_ERROR:'error',pageApp:()=>'<h1>Application</h1>',
+    _renderInProgress:false,_renderQueued:false
+  };
+  vm.runInNewContext(render+'\n_renderNow();',context);
+  assert.match(app.innerHTML,/Activation obligatoire/);
+  assert.doesNotMatch(app.innerHTML,/Application/,'The real app is not rendered while the gate is active');
+  context.S._pushRequired=false;
+  vm.runInNewContext('_renderNow();',context);
+  assert.match(app.innerHTML,/Application/,'The app is rendered after the gate is released');
 }
 
 async function checkServiceWorker() {

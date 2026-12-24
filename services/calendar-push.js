@@ -21,6 +21,9 @@
         + ' aria-label="Réessayer les notifications" onclick="BoanPush.start()">Réessayer</button>'
         + '<span role="alert" aria-live="assertive">' + escapeHtml(state.message) + '</span></div>';
     }
+    if (promptRoles.indexOf(state.role) >= 0 && state.enabled && !state.permissionBlocked) {
+      return '<div class="calendar-push-control is-enabled"><span role="status">✓ Notifications activées sur cet appareil.</span></div>';
+    }
     var disabled = state.phase !== 'ready' ? ' disabled' : '';
     var saving = state.phase === 'saving';
     var label = state.phase === 'loading' ? 'Vérification…'
@@ -49,27 +52,41 @@
         + '<strong>Notifications activées</strong><p>Les rappels sont activés sur cet appareil.</p>'
         + '<div class="push-prompt-actions"><button type="button" class="push-prompt-primary"'
         + ' onclick="BoanPush.dismiss()">Compris</button></div></section>';
-    } else if (state && current(state) && promptRoles.indexOf(state.role) >= 0 && !state.dismissed
-      && state.phase !== 'loading' && (!state.enabled || state.permissionBlocked)) {
-      var retry = state.phase === 'error' || state.permissionBlocked;
-      var saving = state.phase === 'saving';
-      var description = state.role === 'gerant'
-        ? 'Si ta fiche n’est pas terminée, reçois un rappel dès 18 h.'
-        : 'Reçois les rappels du calendrier sur cet appareil.';
-      html = '<section class="push-prompt" aria-label="Activer les notifications">'
-        + '<strong>Activer les notifications</strong><p>' + description + '</p>'
-        + '<div class="push-prompt-actions"><button type="button" class="push-prompt-primary"'
-        + (saving ? ' disabled' : '') + ' onclick="BoanPush.' + (retry ? 'start' : 'toggle') + '()">'
-        + (saving ? 'Activation en cours…' : retry ? 'Réessayer' : 'Activer') + '</button>'
-        + '<button type="button" class="push-prompt-later" onclick="BoanPush.dismiss()">Plus tard</button></div>'
-        + '<span role="' + (retry ? 'alert' : 'status') + '">' + escapeHtml(state.message) + '</span></section>';
     }
     if (target.innerHTML !== html) target.innerHTML = html;
+  }
+  function gateHtml() {
+    var item = state && current(state) ? state : null;
+    var phase = item ? item.phase : 'loading';
+    var description = root.S && root.S.authRole === 'gerant'
+      ? 'Reçois un rappel pour répondre aux questions du jour si ta fiche n’est pas terminée.'
+      : 'Reçois les rappels du calendrier sur cet appareil.';
+    var message = item ? item.message : 'Vérification des notifications…';
+    var action = phase === 'error' ? 'start' : 'toggle';
+    var label = phase === 'loading' ? 'Vérification…' : phase === 'saving' ? 'Activation en cours…'
+      : phase === 'error' ? 'Réessayer' : 'Activer les notifications';
+    return '<div class="push-gate"><div class="push-gate-card"><h1>Active les notifications</h1>'
+      + '<p>' + description + ' L’activation est nécessaire pour accéder à BOANR.</p>'
+      + '<span role="' + (phase === 'error' ? 'alert' : 'status') + '" aria-live="polite">'
+      + escapeHtml(message) + '</span><div class="push-gate-actions">'
+      + '<button type="button" class="push-prompt-primary" onclick="BoanPush.' + action + '()"'
+      + (phase === 'loading' || phase === 'saving' ? ' disabled' : '') + '>' + label + '</button>'
+      + '<button type="button" class="push-gate-logout"'
+      + ' onclick="S.page=\'login\';S.user=null;S.sessionToken=null;r()">Déconnexion</button></div></div></div>';
   }
   function update() {
     var target = root.document.querySelector('[data-calendar-push]');
     if (target) target.innerHTML = controlHtml();
+    var gate = root.document.querySelector('[data-push-gate]');
+    if (gate) gate.innerHTML = gateHtml();
     syncPrompt();
+  }
+  function releaseGate(item) {
+    if (!current(item) || !root.S._pushRequired || !item.enabled || root.Notification.permission !== 'granted') return;
+    root.S._pushRequired = false;
+    root.r();
+    if (root.BoanReminders) root.BoanReminders.start();
+    if (root.S.tab === 'calendrier' && root.BoanCalendar) root.BoanCalendar.enter();
   }
   function api(item, action, subscription) {
     return root.fetch('/api/calendar-push-subscription', {
@@ -133,14 +150,15 @@
         if (!current(item)) return;
         item.enabled=!!(status && status.enabled);
         item.permissionBlocked=root.Notification.permission === 'denied';
-        if (item.permissionBlocked && !item.enabled) {
+        if (item.permissionBlocked && (root.S._pushRequired || !item.enabled)) {
           fail(item, new Error(permissionMessage), true);
           return;
         }
         item.phase='ready';
         item.message=item.permissionBlocked ? permissionMessage
-          : item.enabled ? '✓ Notifications activées sur cet appareil.'
+          : item.enabled && root.Notification.permission === 'granted' ? '✓ Notifications activées sur cet appareil.'
           : 'Rappels disponibles même lorsque BOANR est fermé.';
+        releaseGate(item);
         update();
       });
     }).catch(function(error) { fail(item,error); });
@@ -148,14 +166,15 @@
   function toggle() {
     var item=state;
     if (!item || !current(item) || item.phase!=='ready') return;
+    if (item.enabled && promptRoles.indexOf(item.role) >= 0 && !root.S._pushRequired) return;
     if (!item.enabled && root.Notification.permission === 'denied') {
       fail(item, new Error(permissionMessage), true);
       return;
     }
     item.phase='saving';
-    item.message=item.enabled ? 'Désactivation en cours…' : 'Activation en cours…';
+    item.message=item.enabled && !root.S._pushRequired ? 'Désactivation en cours…' : 'Activation en cours…';
     update();
-    if (item.enabled && item.subscription) {
+    if (item.enabled && item.subscription && !root.S._pushRequired) {
       api(item,'unsubscribe',item.subscription.toJSON()).then(function() {
         return item.subscription.unsubscribe();
       }).then(function(removed) {
@@ -174,9 +193,11 @@
     pending.then(function(subscription) {
       if (!current(item)) return;
       item.subscription=subscription;
+      if (root.Notification.permission !== 'granted') throw new Error('Autorisez les notifications pour accéder à BOANR.');
       return api(item,'subscribe',subscription.toJSON()).then(function() {
         if (!current(item)) return;
         item.enabled=true; item.justEnabled=true; item.phase='ready'; item.message='✓ Notifications activées sur cet appareil.';
+        releaseGate(item);
         update();
       });
     }).catch(function(error) { fail(item,error,root.Notification.permission === 'denied'); });
@@ -189,12 +210,12 @@
   if (root.navigator.serviceWorker) {
     root.navigator.serviceWorker.addEventListener('message', function(event) {
       if (event.data && event.data.type === 'calendar-push-check' && event.ports && event.ports[0]) {
-        event.ports[0].postMessage(!!(root.S && root.S.page === 'app' && root.S.authRole === event.data.role));
+        event.ports[0].postMessage(!!(root.S && root.S.page === 'app' && !root.S._pushRequired && root.S.authRole === event.data.role));
       } else if (event.data && event.data.type === 'calendar-push-open' && root.S && root.S.page === 'app'
-        && root.S.authRole === event.data.role
+        && !root.S._pushRequired && root.S.authRole === event.data.role
         && roleLabels[root.S.authRole] && root.USERS[root.S.user]
         && root.USERS[root.S.user].tabs.indexOf('calendrier') >= 0) root.chTab('calendrier');
     });
   }
-  root.BoanPush={start:start,toggle:toggle,dismiss:dismiss,sync:syncPrompt,controlHtml:controlHtml};
+  root.BoanPush={start:start,toggle:toggle,dismiss:dismiss,sync:syncPrompt,controlHtml:controlHtml,gateHtml:gateHtml};
 })(window);
