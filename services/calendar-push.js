@@ -14,26 +14,30 @@
       return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
     });
   }
+  function active(item) {
+    return !!(item.enabled && root.Notification && root.Notification.permission === 'granted');
+  }
   function controlHtml() {
     if (!state) return '';
     if (state.phase === 'error') {
       return '<div class="calendar-push-control"><button type="button" class="calendar-push-toggle"'
-        + ' aria-label="Réessayer les notifications" onclick="BoanPush.start()">Réessayer</button>'
+        + ' aria-label="Réessayer les notifications" onclick="BoanPush.retry()">Réessayer</button>'
         + '<span role="alert" aria-live="assertive">' + escapeHtml(state.message) + '</span></div>';
     }
-    if (promptRoles.indexOf(state.role) >= 0 && state.enabled && !state.permissionBlocked) {
+    if (state.role === 'gerant' && active(state)) {
       return '<div class="calendar-push-control is-enabled"><span role="status">✓ Notifications activées sur cet appareil.</span></div>';
     }
     var disabled = state.phase !== 'ready' ? ' disabled' : '';
     var saving = state.phase === 'saving';
+    var enabled = active(state) || (state.enabled && state.role === 'fondateur' && state.permissionBlocked);
     var label = state.phase === 'loading' ? 'Vérification…'
-      : saving ? (state.enabled ? 'Désactivation…' : 'Activation…')
-      : state.enabled ? 'Désactiver' : 'Activer';
-    var action = state.enabled ? 'Désactiver' : 'Activer';
+      : saving ? (enabled ? 'Désactivation…' : 'Activation…')
+      : enabled ? 'Désactiver' : 'Activer';
+    var action = enabled ? 'Désactiver' : 'Activer';
     var accessibleLabel = state.phase === 'loading' ? 'Vérification des notifications'
-      : saving ? (state.enabled ? 'Désactivation des notifications en cours' : 'Activation des notifications en cours')
+      : saving ? (enabled ? 'Désactivation des notifications en cours' : 'Activation des notifications en cours')
       : action + ' les notifications';
-    var classes = 'calendar-push-control' + (state.enabled ? ' is-enabled' : '')
+    var classes = 'calendar-push-control' + (enabled ? ' is-enabled' : '')
       + (state.permissionBlocked ? ' is-permission-blocked' : '')
       + (saving ? ' is-saving' : '');
     return '<div class="' + classes + '" aria-busy="' + (state.phase === 'loading' || saving) + '">'
@@ -52,41 +56,28 @@
         + '<strong>Notifications activées</strong><p>Les rappels sont activés sur cet appareil.</p>'
         + '<div class="push-prompt-actions"><button type="button" class="push-prompt-primary"'
         + ' onclick="BoanPush.dismiss()">Compris</button></div></section>';
+    } else if (state && current(state) && promptRoles.indexOf(state.role) >= 0 && !active(state)) {
+      var loading = state.phase === 'loading' || state.phase === 'saving';
+      var retry = state.phase === 'error';
+      var description = state.role === 'gerant'
+        ? 'Reçois un rappel si ta fiche du jour n’est pas terminée.'
+        : 'Reçois les rappels du calendrier sur cet appareil.';
+      html = '<section class="push-prompt" aria-label="Notifications non activées">'
+        + '<strong>Notifications non activées</strong><p>' + description + '</p>'
+        + '<div class="push-prompt-actions"><button type="button" class="push-prompt-primary"'
+        + (loading ? ' disabled' : '') + ' onclick="BoanPush.' + (retry ? 'retry' : 'toggle') + '()">'
+        + (state.phase === 'loading' ? 'Vérification…' : state.phase === 'saving' ? 'Activation en cours…'
+          : retry ? 'Réessayer' : 'Activer') + '</button>'
+        + (state.deferred ? '' : '<button type="button" class="push-prompt-later"'
+          + ' onclick="BoanPush.defer()">Continuer sans notifications</button>')
+        + '</div><span role="' + (retry ? 'alert' : 'status') + '">' + escapeHtml(state.message) + '</span></section>';
     }
     if (target.innerHTML !== html) target.innerHTML = html;
-  }
-  function gateHtml() {
-    var item = state && current(state) ? state : null;
-    var phase = item ? item.phase : 'loading';
-    var description = root.S && root.S.authRole === 'gerant'
-      ? 'Reçois un rappel pour répondre aux questions du jour si ta fiche n’est pas terminée.'
-      : 'Reçois les rappels du calendrier sur cet appareil.';
-    var message = item ? item.message : 'Vérification des notifications…';
-    var action = phase === 'error' ? 'start' : 'toggle';
-    var label = phase === 'loading' ? 'Vérification…' : phase === 'saving' ? 'Activation en cours…'
-      : phase === 'error' ? 'Réessayer' : 'Activer les notifications';
-    return '<div class="push-gate"><div class="push-gate-card"><h1>Active les notifications</h1>'
-      + '<p>' + description + ' L’activation est nécessaire pour accéder à BOANR.</p>'
-      + '<span role="' + (phase === 'error' ? 'alert' : 'status') + '" aria-live="polite">'
-      + escapeHtml(message) + '</span><div class="push-gate-actions">'
-      + '<button type="button" class="push-prompt-primary" onclick="BoanPush.' + action + '()"'
-      + (phase === 'loading' || phase === 'saving' ? ' disabled' : '') + '>' + label + '</button>'
-      + '<button type="button" class="push-gate-logout"'
-      + ' onclick="S.page=\'login\';S.user=null;S.sessionToken=null;r()">Déconnexion</button></div></div></div>';
   }
   function update() {
     var target = root.document.querySelector('[data-calendar-push]');
     if (target) target.innerHTML = controlHtml();
-    var gate = root.document.querySelector('[data-push-gate]');
-    if (gate) gate.innerHTML = gateHtml();
     syncPrompt();
-  }
-  function releaseGate(item) {
-    if (!current(item) || !root.S._pushRequired || !item.enabled || root.Notification.permission !== 'granted') return;
-    root.S._pushRequired = false;
-    root.r();
-    if (root.BoanReminders) root.BoanReminders.start();
-    if (root.S.tab === 'calendrier' && root.BoanCalendar) root.BoanCalendar.enter();
   }
   function api(item, action, subscription) {
     return root.fetch('/api/calendar-push-subscription', {
@@ -127,11 +118,18 @@
       });
     });
   }
-  function start() {
+  function start(preserveDeferred) {
     if (!root.S || !root.S.sessionToken || !roleLabels[root.S.authRole]) { state=null; update(); return; }
+    var deferred = !!(preserveDeferred && state && current(state) && state.deferred);
     var item = state = {token:root.S.sessionToken, role:root.S.authRole, phase:'loading',
       enabled:false, message:'Vérification des notifications…', registration:null, subscription:null, key:null,
-      dismissed:false};
+      dismissed:false, deferred:deferred};
+    // An older cached page may still render the former mandatory gate.
+    if (root.S._pushRequired) {
+      root.S._pushRequired=false;
+      root.r();
+      if (root.BoanReminders) root.BoanReminders.start();
+    }
     update();
     if (!root.isSecureContext || !root.navigator.serviceWorker || !root.PushManager || !root.Notification) {
       item.phase='error';
@@ -150,7 +148,7 @@
         if (!current(item)) return;
         item.enabled=!!(status && status.enabled);
         item.permissionBlocked=root.Notification.permission === 'denied';
-        if (item.permissionBlocked && (root.S._pushRequired || !item.enabled)) {
+        if (item.permissionBlocked && (promptRoles.indexOf(item.role) >= 0 || !item.enabled)) {
           fail(item, new Error(permissionMessage), true);
           return;
         }
@@ -158,7 +156,6 @@
         item.message=item.permissionBlocked ? permissionMessage
           : item.enabled && root.Notification.permission === 'granted' ? '✓ Notifications activées sur cet appareil.'
           : 'Rappels disponibles même lorsque BOANR est fermé.';
-        releaseGate(item);
         update();
       });
     }).catch(function(error) { fail(item,error); });
@@ -166,21 +163,22 @@
   function toggle() {
     var item=state;
     if (!item || !current(item) || item.phase!=='ready') return;
-    if (item.enabled && promptRoles.indexOf(item.role) >= 0 && !root.S._pushRequired) return;
-    if (!item.enabled && root.Notification.permission === 'denied') {
+    if (item.role === 'gerant' && active(item)) return;
+    if (!active(item) && root.Notification.permission === 'denied' && (item.role !== 'fondateur' || !item.enabled)) {
       fail(item, new Error(permissionMessage), true);
       return;
     }
+    var disabling = item.enabled && item.subscription && (active(item) || item.role === 'fondateur' && item.permissionBlocked);
     item.phase='saving';
-    item.message=item.enabled && !root.S._pushRequired ? 'Désactivation en cours…' : 'Activation en cours…';
+    item.message=disabling ? 'Désactivation en cours…' : 'Activation en cours…';
     update();
-    if (item.enabled && item.subscription && !root.S._pushRequired) {
+    if (disabling) {
       api(item,'unsubscribe',item.subscription.toJSON()).then(function() {
         return item.subscription.unsubscribe();
       }).then(function(removed) {
         if (!current(item)) return;
         if (!removed) throw new Error('Désactivation locale non confirmée. Vérifiez les réglages du navigateur.');
-        item.subscription=null; item.enabled=false; item.permissionBlocked=false; item.dismissed=true;
+        item.subscription=null; item.enabled=false; item.permissionBlocked=false; item.dismissed=true; item.deferred=true;
         item.phase='ready'; item.message='✓ Notifications désactivées.';
         update();
       }).catch(function(error) { fail(item,error); });
@@ -193,11 +191,10 @@
     pending.then(function(subscription) {
       if (!current(item)) return;
       item.subscription=subscription;
-      if (root.Notification.permission !== 'granted') throw new Error('Autorisez les notifications pour accéder à BOANR.');
+      if (root.Notification.permission !== 'granted') throw new Error('Autorisez les notifications pour recevoir les rappels.');
       return api(item,'subscribe',subscription.toJSON()).then(function() {
         if (!current(item)) return;
-        item.enabled=true; item.justEnabled=true; item.phase='ready'; item.message='✓ Notifications activées sur cet appareil.';
-        releaseGate(item);
+        item.enabled=true; item.justEnabled=true; item.dismissed=false; item.phase='ready'; item.message='✓ Notifications activées sur cet appareil.';
         update();
       });
     }).catch(function(error) { fail(item,error,root.Notification.permission === 'denied'); });
@@ -207,15 +204,24 @@
     state.dismissed=true;
     syncPrompt();
   }
+  function defer() {
+    if (!state || !current(state)) return;
+    state.deferred=true;
+    syncPrompt();
+  }
+  function retry() { start(true); }
+  function gateHtml() {
+    return '<div class="push-gate"><div class="push-gate-card"><p>Ouverture de BOANR…</p></div></div>';
+  }
   if (root.navigator.serviceWorker) {
     root.navigator.serviceWorker.addEventListener('message', function(event) {
       if (event.data && event.data.type === 'calendar-push-check' && event.ports && event.ports[0]) {
-        event.ports[0].postMessage(!!(root.S && root.S.page === 'app' && !root.S._pushRequired && root.S.authRole === event.data.role));
+        event.ports[0].postMessage(!!(root.S && root.S.page === 'app' && root.S.authRole === event.data.role));
       } else if (event.data && event.data.type === 'calendar-push-open' && root.S && root.S.page === 'app'
-        && !root.S._pushRequired && root.S.authRole === event.data.role
+        && root.S.authRole === event.data.role
         && roleLabels[root.S.authRole] && root.USERS[root.S.user]
         && root.USERS[root.S.user].tabs.indexOf('calendrier') >= 0) root.chTab('calendrier');
     });
   }
-  root.BoanPush={start:start,toggle:toggle,dismiss:dismiss,sync:syncPrompt,controlHtml:controlHtml,gateHtml:gateHtml};
+  root.BoanPush={start:start,retry:retry,toggle:toggle,dismiss:dismiss,defer:defer,sync:syncPrompt,controlHtml:controlHtml,gateHtml:gateHtml};
 })(window);

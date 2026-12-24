@@ -1497,22 +1497,14 @@ body.light .confirm-inner .confirm-primary{color:#fff}
 .calendar-push-control.is-permission-blocked [role="status"]{color:#ffb5b5}
 .calendar-push-control.is-saving [role="status"]{color:#d5b57d}
 .calendar-push-control [role="alert"]{color:#ffb5b5}
-.push-prompt{position:fixed;z-index:150;right:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));width:min(360px,calc(100% - 32px));padding:16px;border:1px solid #6b9473;border-radius:12px;background:#1a3022;color:#edf3e9;box-shadow:0 10px 32px rgba(0,0,0,.3)}
+.push-prompt{width:min(600px,calc(100% - 32px));margin:12px auto;padding:16px;border:1px solid #6b9473;border-radius:12px;background:#1a3022;color:#edf3e9;box-shadow:0 10px 32px rgba(0,0,0,.3)}
 .push-prompt strong{font-size:15px}.push-prompt p{margin:8px 0;font-size:13px;line-height:1.4}.push-prompt span{display:block;margin-top:8px;color:#b1c6b1;font-size:12px;line-height:1.4}
-.push-prompt-actions{display:flex;gap:8px}.push-prompt-actions button{width:auto;min-height:44px;padding:8px 14px;border:1px solid #6b9473;border-radius:8px;font:inherit;font-size:13px;font-weight:700;box-shadow:none}
+.push-prompt-actions{display:flex;flex-wrap:wrap;gap:8px}.push-prompt-actions button{width:auto;min-height:44px;padding:8px 14px;border:1px solid #6b9473;border-radius:8px;font:inherit;font-size:13px;font-weight:700;box-shadow:none}
 .push-prompt-primary{background:#315c3a;color:#fff}.push-prompt-later{background:transparent;color:#edf3e9}.push-prompt-actions button:focus-visible{outline:2px solid #d3ae79;outline-offset:2px}
 .push-prompt [role="alert"]{color:#ffb5b5}.push-prompt-actions button::before{display:none}
 .push-prompt-primary:hover:not(:disabled){background:#3e7048;color:#fff;transform:none}.push-prompt-later:hover:not(:disabled){background:#294b32;color:#fff;transform:none}
 body.light .push-prompt{background:#eef6eb;border-color:#8eae88;color:#203b29}body.light .push-prompt span{color:#426448}body.light .push-prompt-later{color:#203b29}
 body.light .push-prompt [role="alert"]{color:#963d35}body.light .push-prompt-later:hover:not(:disabled){background:#daeada;color:#203b29}
-.push-gate{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:#102019;color:#edf4e9}
-.push-gate-card{width:100%;max-width:440px;padding:26px;border:1px solid #6b9473;border-radius:16px;background:#1a3022;box-shadow:0 12px 36px rgba(0,0,0,.25)}
-.push-gate-card h1{font-size:22px;line-height:1.25;margin:0 0 12px}.push-gate-card p{font-size:14px;line-height:1.5;margin:0 0 16px;color:#d4e4d3}
-.push-gate-card [role="status"],.push-gate-card [role="alert"]{display:block;font-size:13px;line-height:1.5;margin-bottom:16px;color:#d4e4d3}
-.push-gate-card [role="alert"]{color:#ffb5b5}.push-gate-actions{display:flex;flex-wrap:wrap;gap:10px}
-.push-gate-actions button{width:auto;min-height:44px;padding:10px 16px;border:1px solid #6b9473;border-radius:8px;font:inherit;font-weight:700;box-shadow:none}
-.push-gate-actions button:focus-visible{outline:2px solid #d3ae79;outline-offset:2px}.push-gate-actions button::before{display:none}
-.push-gate-logout{background:transparent;color:#edf4e9}
 body.light .calendar-push-control.is-enabled [role="status"]{color:#286b36}
 body.light .calendar-push-control.is-permission-blocked [role="status"]{color:#963d35}
 body.light .calendar-push-control.is-saving [role="status"]{color:#775523}
@@ -1566,8 +1558,8 @@ body.light .login-footer{border-color:#d4e4d3}
   <div class="splash-sub">Gestion élevage bovin</div>
   <div class="splash-dot"></div>
 </div>
-<div id="app"></div>
 <div data-push-prompt aria-live="polite"></div>
+<div id="app"></div>
 <script>
 window.addEventListener('error', function(event) {
   var app = document.getElementById('app');
@@ -4152,11 +4144,6 @@ function _renderNow() {
     } catch(e) {
       html = '<div style="padding:20px;color:#ff7070;text-align:center;margin-top:60px">Erreur: '+(e&&e.message||e)+'</div>';
     }
-  } else if (S._pushRequired) {
-    html = '<main data-push-gate>' + (window.BoanPush && typeof window.BoanPush.gateHtml === 'function' ? window.BoanPush.gateHtml()
-      : '<div class="push-gate"><div class="push-gate-card"><h1>Notifications indisponibles</h1>'
-        + '<p>Actualisez la page pour réessayer.</p><div class="push-gate-actions">'
-        + '<button type="button" class="push-gate-logout" onclick="S.page=\'login\';S.user=null;S.sessionToken=null;r()">Déconnexion</button></div></div></div>') + '</main>';
   } else {
     if (S.msg==='err:'+OFFLINE_WRITES_ERROR && _offlineWrites()!==null) S.msg='';
     try {
@@ -4380,7 +4367,6 @@ function doLogin() {
       S.sub = _normalizeSubForTab(S.tab, S.sub, role);
     }
     LAST_ACTIVITY = Date.now();
-    S._pushRequired = ['gerant', 'rga', 'fallou'].indexOf(S.authRole) >= 0;
     S.page = 'app';
     _saveNavState();
     _flushOfflineWrites().then(function(){ return loadLiveData(); }).then(function(){
@@ -4390,9 +4376,9 @@ function doLogin() {
     });
     setTimeout(rebuildAlimList, 50);
     r();
-    if (!S._pushRequired && window.BoanReminders) window.BoanReminders.start();
+    if (window.BoanReminders) window.BoanReminders.start();
     if (window.BoanPush) window.BoanPush.start();
-    if (!S._pushRequired && S.tab === 'calendrier' && window.BoanCalendar) setTimeout(function() { BoanCalendar.enter(); }, 0);
+    if (S.tab === 'calendrier' && window.BoanCalendar) setTimeout(function() { BoanCalendar.enter(); }, 0);
   })
   .catch(function(e){
     S.sending = false;

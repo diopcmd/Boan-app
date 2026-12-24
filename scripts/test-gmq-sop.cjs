@@ -8390,10 +8390,10 @@ async function checkLoginLandingPage() {
     assert.equal(login.S.page,'app');
     assert.equal(renders[0].tab,role==='gerant'?'dashboard':'calendrier',
       role+' must see the intended first tab even with a saved dashboard');
-    assert.equal(renders[0].required,role!=='fondateur',role+' has the correct notification gate on the first render');
+    assert.notEqual(renders[0].required,true,role+' can access the app without enabling notifications');
     assert.equal(pushStarts,1,role+' checks the push state after login');
     for (const timer of timers) timer();
-    assert.equal(calendarEntries,role==='fondateur'?1:0,role+' opens the calendar only after any required activation');
+    assert.equal(calendarEntries,role==='gerant'?0:1,role+' opens the calendar without waiting for notification activation');
     if (role==='gerant') assert.equal(login.pageApp(),'parcours-gérant','The manager keeps the guided screen');
   }
 }

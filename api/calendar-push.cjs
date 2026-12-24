@@ -7,11 +7,12 @@ const parcours = require('../services/gerant-parcours.js');
 const SUBSCRIPTIONS = 'boanr:calendar:push:subscriptions:v1';
 const MAX_SUBSCRIPTIONS = 200;
 const ROLES = ['fondateur', 'rga', 'fallou', 'gerant'];
-const LEAD_MS = 15 * 60 * 1000;
+const LEAD_MS = 60 * 60 * 1000;
+const DAY_WINDOW_MS = 15 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAILY_MS = 8 * 60 * 60 * 1000;
 const DAILY_CHECK_MS = 30 * 60 * 1000;
-const JOB_INTERVAL_MS = 2 * 60 * 1000;
+const JOB_INTERVAL_MS = 15 * 60 * 1000;
 
 function redisConfig(env) {
   if (env.CALENDAR_TEST_MODE === '1') {
@@ -148,7 +149,7 @@ function reminderKind(event, now) {
     || !/^([01]\d|2[0-3]):[0-5]\d$/.test(event.start || '')) return null;
   const remaining = Date.parse(event.date + 'T' + event.start + ':00Z') - now;
   if (remaining > 0 && remaining <= LEAD_MS) return 'soon';
-  if (remaining > DAY_MS - LEAD_MS && remaining <= DAY_MS) return 'day';
+  if (remaining > DAY_MS - DAY_WINDOW_MS && remaining <= DAY_MS) return 'day';
   return null;
 }
 
@@ -226,7 +227,7 @@ async function deliverDue(options) {
       if (await redis(['SET',key,reservation,'NX','EX','60']) !== 'OK') continue;
       try {
         const remaining = Math.max(1, Math.floor((start - currentTime
-          - (item.kind === 'day' ? DAY_MS - LEAD_MS : 0)) / 1000));
+          - (item.kind === 'day' ? DAY_MS - DAY_WINDOW_MS : 0)) / 1000));
         const payload = {tag:fingerprint,role:item.role};
         if (item.kind === 'day') payload.lead = 'day';
         if (item.kind === 'daily') payload.kind = 'daily';
