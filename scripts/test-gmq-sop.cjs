@@ -3195,6 +3195,9 @@ async function checkTreasuryLedger() {
   assert.match(rendered,/Budget du mois : 2026-12/,
     'The summary identifies the selected month without changing the cycle amounts');
   assert.match(rendered,/onclick="_loadTreasuryLedger\(true\)"/,'The summary keeps its refresh action');
+  assert.match(rendered,/<div class="treasury-table-wrap" role="region" aria-label="Journal financier du mois" tabindex="0">/,
+    'The horizontally scrollable journal is identified and keyboard focusable');
+  assert.match(rendered,/<th scope="col">Date réelle<\/th>/,'Journal columns retain accessible headers');
   assert.match(rendered,/Dotations du mois/);
   assert.doesNotMatch(rendered,/Dont ouverture rattachée/,'Unassigned opening consumption is not counted in the cycle');
   const assignmentHeaders=['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le'];

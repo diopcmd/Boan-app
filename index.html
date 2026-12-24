@@ -136,17 +136,20 @@ body.light .rga-call-copy span,body.light .rga-emergency-hint{color:#557755}
 .treasury-summary .treasury-positive{color:#a7df9c}
 @media(max-width:330px){.treasury-summary-grid{grid-template-columns:minmax(0,1fr)}}
 .treasury-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:9px;align-items:end}
-.treasury-form label{display:block;font-size:11px;color:#aac0aa}
-.treasury-form input,.treasury-form select,.treasury-form textarea{width:100%;margin-top:4px;padding:10px;border:1px solid #385938;border-radius:8px;background:#0d1b0d;color:#eef6ee;font:inherit;min-height:42px}
-.treasury-action{min-height:42px;border:1px solid #4d784d;border-radius:8px;padding:9px 13px;background:#245024;color:#eff8ef;font-weight:700;cursor:pointer}
+.treasury-form label{display:block;font-size:13px;line-height:1.4;color:#aac0aa}
+.treasury-form input,.treasury-form select,.treasury-form textarea{width:100%;margin-top:6px;padding:10px;border:1px solid #385938;border-radius:8px;background:#0d1b0d;color:#eef6ee;font:inherit;font-size:16px;min-height:44px}
+.treasury-action{min-height:44px;border:1px solid #4d784d;border-radius:8px;padding:9px 13px;background:#245024;color:#eff8ef;font-size:14px;font-weight:700;cursor:pointer}
 .treasury-action:disabled{opacity:.55;cursor:wait}
 .treasury-track{height:8px;background:#253b25;border-radius:99px;overflow:hidden;margin:8px 0}
 .treasury-track span{height:100%;display:block;background:#71bd74;border-radius:99px}
-.treasury-note{font-size:11px;color:#9bb39b;line-height:1.45}
-.treasury-table-wrap{width:100%;overflow:auto}
+.treasury-note{font-size:13px;color:#9bb39b;line-height:1.5}
+.treasury-table-wrap{width:100%;overflow:auto;overscroll-behavior-x:contain}
 .treasury-table{width:100%;border-collapse:collapse;min-width:540px}
-.treasury-table th,.treasury-table td{padding:9px 8px;border-bottom:1px solid #2b452b;text-align:left;font-size:12px}
-.treasury-table th{color:#93b393;font-size:10px;text-transform:uppercase;letter-spacing:.04em}
+.treasury-table th,.treasury-table td{padding:12px 10px;border-bottom:1px solid #2b452b;text-align:left;vertical-align:top;font-size:13px;line-height:1.45}
+.treasury-table th{color:#b1c6b1;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.treasury-table .treasury-action{margin:2px 0;font-size:12px}
+.treasury-scroll-hint{display:none}
+@media(max-width:600px){.treasury-scroll-hint{display:block}}
 @media(max-width:480px){.treasury-content{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}}
 body.light .treasury-card{background:#f7fbf7;border-color:#cddfcd}
 body.light .treasury-card h3{color:#1d3c1d}
@@ -1316,6 +1319,40 @@ body.light .calendar-app .calendar-editor input,body.light .calendar-app .calend
 .workspace-page .treasury-track{background:#304a35}
 .workspace-page .treasury-track span{background:#8db394}
 .workspace-page .treasury-table th,.workspace-page .treasury-table td{border-color:#304a35}
+.workspace-page .treasury-table-wrap:focus-visible{outline:2px solid #d3ae79;outline-offset:3px}
+.workspace-page .treasury-alert-error,.workspace-page .treasury-error{color:#ffb5b5}
+.workspace-page .treasury-alert-warning{color:#f4d28a}
+.workspace-page .treasury-success{color:#a7df9c}
+.workspace-page .treasury-alert-error{border-color:#9c4a4a}
+.workspace-page .treasury-alert-warning{border-color:#a88b4a}
+.workspace-page .treasury-alert .treasury-action{width:auto;margin-top:10px}
+.workspace-page .treasury-summary-header{align-items:center;gap:8px 16px;margin-bottom:12px}
+.workspace-page .treasury-summary-header h3{font-size:17px;line-height:1.35}
+.workspace-page .treasury-summary-header span{font-size:13px}
+.workspace-page .treasury-summary-grid{gap:12px}
+.workspace-page .treasury-summary-grid .treasury-card{padding:18px}
+.workspace-page .treasury-summary-grid .treasury-label{font-size:13px}
+.workspace-page .treasury-summary-grid .treasury-note{font-size:13px;line-height:1.5}
+.workspace-page .treasury-summary-primary .treasury-action{width:auto;margin-top:16px}
+.workspace-page .treasury-negative{color:#ff9b8c}
+.workspace-page .treasury-positive{color:#a7df9c}
+.workspace-page details.treasury-card{padding:0;overflow:hidden}
+.workspace-page details.treasury-card>summary{cursor:pointer;min-height:52px;padding:16px;font-weight:700;line-height:1.4}
+.workspace-page details.treasury-card>summary:focus-visible{outline:2px solid #d3ae79;outline-offset:-3px;border-radius:12px}
+.workspace-page details.treasury-card[open]>summary{border-bottom:1px solid #304a35}
+.workspace-page details.treasury-card>.treasury-form,
+.workspace-page details.treasury-card>.treasury-grid,
+.workspace-page details.treasury-card>.treasury-table-wrap,
+.workspace-page details.treasury-card>p{margin:14px 16px}
+.workspace-page details.treasury-card>.treasury-grid{margin-bottom:16px}
+.workspace-page details.treasury-card>.treasury-table-wrap{width:calc(100% - 32px);margin-bottom:16px}
+.workspace-page .treasury-form{gap:12px}
+@media(min-width:760px){.workspace-page .treasury-summary-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(min-width:481px) and (max-width:760px){.workspace-page .treasury-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){
+  .workspace-page .treasury-summary-primary .treasury-action{width:100%}
+  .workspace-page .treasury-form{grid-template-columns:minmax(0,1fr)}
+}
 body.light .workspace-page .treasury-card{background:#f8fbf8;border-color:#d3e2d5;color:#1c3822}
 body.light .workspace-page .treasury-summary-primary{background:linear-gradient(130deg,#edf5ed,#e1eee3);border-color:#c5d9c8}
 body.light .workspace-page .treasury-card h3,body.light .workspace-page .treasury-summary-header h3{color:#1c3822}
@@ -1324,6 +1361,13 @@ body.light .workspace-page .treasury-form input,body.light .workspace-page .trea
 body.light .workspace-page .treasury-track{background:#d3e2d5}
 body.light .workspace-page .treasury-track span{background:#648357}
 body.light .workspace-page .treasury-table th,body.light .workspace-page .treasury-table td{border-color:#dce8dd}
+body.light .workspace-page .treasury-alert-error,body.light .workspace-page .treasury-error{color:#8f2d25}
+body.light .workspace-page .treasury-alert-warning{color:#754500}
+body.light .workspace-page .treasury-success{color:#226529}
+body.light .workspace-page .treasury-negative{color:#a33126}
+body.light .workspace-page .treasury-positive{color:#226529}
+body.light .workspace-page details.treasury-card[open]>summary{border-color:#d3e2d5}
+body.light .workspace-page .treasury-table th{color:#527158}
 .ubtn{background:#315c3a;color:#fff}
 .dd{background:#192d1e;border-color:#405d45;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.25)}
 .ddi{background:#192d1e;border-color:#304a35;color:#edf3e9}
@@ -14963,9 +15007,9 @@ function _treasuryRender() {
       html+='<div class="card" role="alert">Saisies financières locales indisponibles : '+_escHtml(error.message)+'</div>';
     }
   }
-  if(state.error) html+='<div class="card" role="alert" style="border-color:#9c4a4a;color:#ffb5b5;margin-bottom:12px">'+_escHtml(state.error)
-    +'<button class="treasury-action" style="margin-left:10px" onclick="_loadTreasuryLedger(true)">Réessayer</button></div>';
-  if(state.warning) html+='<div class="card" role="status" style="border-color:#a88b4a;color:#f4d28a;margin-bottom:12px">'+_escHtml(state.warning)+'</div>';
+  if(state.error) html+='<div class="card treasury-alert treasury-alert-error" role="alert">'+_escHtml(state.error)
+    +'<button class="treasury-action" onclick="_loadTreasuryLedger(true)">Réessayer</button></div>';
+  if(state.warning) html+='<div class="card treasury-alert treasury-alert-warning" role="status">'+_escHtml(state.warning)+'</div>';
   if(state.loading) html+='<div class="card">Chargement du journal financier…</div>';
   if(state.loading||!state.loaded) return html;
   var month=state.month&&BoanTreasuryLedger.isMonth(state.month)?state.month:_treasuryCurrentMonth();
@@ -15008,9 +15052,9 @@ function _treasuryRender() {
       var pct=total>0?Math.min(100,Math.round(consumed/total*100)):0;
       html+='<div class="treasury-card"><h3>'+_escHtml(category.label)+'</h3>'
         +'<div style="display:flex;justify-content:space-between;gap:8px"><span class="treasury-label">Alloué</span><strong>'+_treasuryMoney(item.allocated)+'</strong></div>'
-        +'<div style="display:flex;justify-content:space-between;gap:8px;margin-top:5px"><span class="treasury-label">Consommé</span><strong style="color:#ff9b8c">'+_treasuryMoney(consumed)+'</strong></div>'
+        +'<div style="display:flex;justify-content:space-between;gap:8px;margin-top:5px"><span class="treasury-label">Consommé</span><strong class="treasury-negative">'+_treasuryMoney(consumed)+'</strong></div>'
         +'<div class="treasury-track" role="progressbar" aria-label="Consommation '+_escHtml(category.label)+'" aria-valuenow="'+pct+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+pct+'%"></span></div>'
-        +'<div style="display:flex;justify-content:space-between;gap:8px"><span class="treasury-label">Reliquat propre</span><strong style="color:#a7df9c">'+_treasuryMoney(available)+'</strong></div>'
+        +'<div style="display:flex;justify-content:space-between;gap:8px"><span class="treasury-label">Reliquat propre</span><strong class="treasury-positive">'+_treasuryMoney(available)+'</strong></div>'
         +(item.poolUsed?'<div class="treasury-note" style="margin-top:5px">Financé par le pool : '+_treasuryMoney(item.poolUsed)+'</div>':'')
         +(category.id==='security'?'<div class="treasury-note" style="margin-top:5px">Alimente directement le pool commun.</div>':'')+'</div>';
     });
@@ -15035,25 +15079,25 @@ function _treasuryRender() {
       +'<label>Libellé court<input id="treasury-expense-label" type="text" maxlength="120" placeholder="Ex. achat médicaments"></label>'
       +'<button class="treasury-action" onclick="_treasuryAddExpense()" '+(state.busy||state.loading?'disabled':'')+'>Enregistrer la dépense</button></div></details>';
     else html+='<div class="treasury-card" style="margin-top:10px"><strong>Saisie des dépenses</strong><p class="treasury-note">La saisie est ouverte uniquement pour le mois courant. Sélectionne le mois courant pour enregistrer une dépense réelle.</p></div>';
-    html+='<details class="treasury-card" style="margin-top:12px" ontoggle="TREASURY_LEDGER_STATE.journalOpen=this.open"'+(state.journalOpen?' open':'')+'><summary style="cursor:pointer;font-weight:700">Journal du mois · '+month+'</summary><div class="treasury-table-wrap" style="margin-top:10px"><table class="treasury-table"><thead><tr><th>Date réelle</th><th>Écriture</th><th>Poste</th><th>Montant</th><th>Action</th></tr></thead><tbody>';
+    html+='<details class="treasury-card" style="margin-top:12px" ontoggle="TREASURY_LEDGER_STATE.journalOpen=this.open"'+(state.journalOpen?' open':'')+'><summary style="cursor:pointer;font-weight:700">Journal du mois · '+month+'</summary><p class="treasury-note treasury-scroll-hint">Faites défiler le tableau horizontalement pour voir toutes les colonnes.</p><div class="treasury-table-wrap" role="region" aria-label="Journal financier du mois" tabindex="0"><table class="treasury-table"><thead><tr><th scope="col">Date réelle</th><th scope="col">Écriture</th><th scope="col">Poste</th><th scope="col">Montant</th><th scope="col">Action</th></tr></thead><tbody>';
     var labels={allocation:'Dotation',opening:'Consommé d’ouverture',expense:'Dépense',reversal:'Annulation de dépense',allocation_reversal:'Annulation de dotation',opening_reversal:'Annulation de l’ouverture'};
     var entries=state.events.filter(function(event){return event.month===month;}).sort(function(a,b){return a.date>b.date?-1:a.date<b.date?1:a.enteredAt>b.enteredAt?-1:1;});
     html+=entries.length?entries.map(function(event){
       var category=categories.find(function(item){return item.id===event.category;});
       var cancelled=state.events.some(function(item){return item.linkedId===event.id&&(item.kind==='reversal'||item.kind==='allocation_reversal'||item.kind==='opening_reversal');});
       var action=founder&&(event.kind==='expense'||event.kind==='allocation'||event.kind==='opening')&&!cancelled
-        ?'<button class="treasury-action" style="min-height:32px;padding:5px 8px;font-size:10px" onclick="_treasuryRequestReversal(\''+_escHtml(event.id)+'\',\''+event.kind+'\')">Annuler</button>':'';
+        ?'<button class="treasury-action" onclick="_treasuryRequestReversal(\''+_escHtml(event.id)+'\',\''+event.kind+'\')">Annuler</button>':'';
       if(founder&&event.kind==='opening'&&!cancelled) {
         var assignment=state.assignments.find(function(item){return item.openingId===event.id;});
         var currentAssignment=assignment&&assignment.cycleStart===normalizeCycleDate(CYCLE.dateDebut)&&assignment.cycleNumber===Number(CYCLE.numCycle||1);
-        if(!assignment||currentAssignment) action+='<button class="treasury-action" style="min-height:32px;padding:5px 8px;font-size:10px;margin-top:4px" onclick="_treasurySetOpeningCycle([\''+_escHtml(event.id)+'\'],\''+(assignment?'revoke':'assign')+'\')">'+(assignment?'Détacher du cycle':'Rattacher au cycle')+'</button>';
+        if(!assignment||currentAssignment) action+='<button class="treasury-action" onclick="_treasurySetOpeningCycle([\''+_escHtml(event.id)+'\'],\''+(assignment?'revoke':'assign')+'\')">'+(assignment?'Détacher du cycle':'Rattacher au cycle')+'</button>';
       }
       if(founder&&event.kind==='expense'&&!cancelled&&event.date===normalizeCycleDate(CYCLE.dateDebut)) {
         var expenseAssignment=state.assignments.find(function(item){return item.openingId===event.id&&!item.excluded;});
         var expenseExcluded=state.assignments.some(function(item){return item.openingId===event.id&&item.excluded
           &&item.cycleStart===event.date&&item.cycleNumber===Number(CYCLE.numCycle||1);});
         function cycleButton(operation,label) {
-          return '<button class="treasury-action" style="min-height:32px;padding:5px 8px;font-size:10px;margin-top:4px" onclick="_treasurySetOpeningCycle([\''+_escHtml(event.id)+'\'],\''+operation+'\')">'+label+'</button>';
+          return '<button class="treasury-action" onclick="_treasurySetOpeningCycle([\''+_escHtml(event.id)+'\'],\''+operation+'\')">'+label+'</button>';
         }
         if(expenseExcluded) action+=cycleButton('unexclude','Annuler l’exclusion');
         else if(expenseAssignment&&expenseAssignment.cycleStart===event.date&&expenseAssignment.cycleNumber===Number(CYCLE.numCycle||1)) action+=cycleButton('revoke','Détacher du cycle');
@@ -15077,8 +15121,8 @@ function _treasuryRender() {
         +'<label>Épargne<select id="treasury-savings-category" '+(state.busy?'disabled ':'')+'onchange="TREASURY_LEDGER_STATE.savingsDraft.category=this.value">'+BoanTreasuryLedger.SAVINGS_CATEGORIES.map(function(item){return'<option value="'+item.id+'"'+(savingsDraft.category===item.id?' selected':'')+'>'+_escHtml(item.label)+'</option>';}).join('')+'</select></label>'
         +'<label>Montant (FCFA)<input id="treasury-savings-amount" type="number" min="1" step="1" inputmode="numeric" '+(state.busy?'disabled ':'')+'value="'+_escHtml(String(savingsDraft.amount))+'" oninput="TREASURY_LEDGER_STATE.savingsDraft.amount=this.value"></label>'
         +'<label>Motif ou libellé<input id="treasury-savings-label" type="text" maxlength="120" placeholder="Ex. versement du mois" '+(state.busy?'disabled ':'')+'value="'+_escHtml(savingsDraft.label)+'" oninput="TREASURY_LEDGER_STATE.savingsDraft.label=this.value"></label>'
-        +(state.error&&state.openSection==='savings'?'<div role="alert" class="treasury-note" style="color:#ffb5b5">'+_escHtml(state.error)+'</div>':'')
-        +(state.savingsMessage?'<div role="status" class="treasury-note" style="color:#a7df9c">'+_escHtml(state.savingsMessage)+'</div>':'')
+        +(state.error&&state.openSection==='savings'?'<div role="alert" class="treasury-note treasury-error">'+_escHtml(state.error)+'</div>':'')
+        +(state.savingsMessage?'<div role="status" class="treasury-note treasury-success">'+_escHtml(state.savingsMessage)+'</div>':'')
         +'<button class="treasury-action" onclick="_treasurySavingsAction()" '+(state.busy||state.loading?'disabled':'')+'>'+(state.busy?'Enregistrement…':'Enregistrer le mouvement')+'</button></div></details>';
     }
     if(founder&&state.cancelId) html+='<div class="card" style="margin-top:12px"><strong>Motif obligatoire pour annuler</strong><div class="treasury-form"><label>Motif<input id="treasury-reversal-reason" type="text" maxlength="300" placeholder="Correction de la saisie…"></label>'
