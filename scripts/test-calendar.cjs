@@ -189,7 +189,8 @@ function event(title, date, recurrence) {
     start: '09:00',
     end: '10:00',
     category: 'Réunion',
-    recurrence: recurrence || ''
+    recurrence: recurrence || '',
+    concernedRoles: ['fondateur', 'rga', 'fallou']
   };
 }
 
@@ -391,9 +392,17 @@ async function run() {
   assert.ok(movedReminders.data.events.some(function(item) {
     return item.seriesId === targetedSeriesId && item.occurrenceDate === '2026-03-30';
   }), 'moved exceptions retain their own target roles');
+  const movedList = await call('rga', {action:'list',from:'2026-03-31',to:'2026-03-31'});
+  assert.ok(movedList.data.events.some(item => item.seriesId === targetedSeriesId),
+    'a moved occurrence is visible to its invitee even when the series is private');
+  const originalList = await call('rga', {action:'list',from:'2026-03-23',to:'2026-03-23'});
+  assert.ok(!originalList.data.events.some(item => item.seriesId === targetedSeriesId),
+    'the same actor cannot see other occurrences of the private series');
+  const oldClientEvent = Object.assign(event('Ancien client', '2026-03-31'), {attendees:['rga']});
+  delete oldClientEvent.concernedRoles;
   const oldClientEdit = await call('fondateur', {
     action:'update',scope:'occurrence',id:targetedSeriesId,occurrenceDate:'2026-03-30',expectedVersion:2,
-    event:Object.assign(event('Ancien client', '2026-03-31'), {attendees:['rga']})
+    event:oldClientEvent
   });
   assert.equal(oldClientEdit.status, 200);
   assert.deepEqual(oldClientEdit.data.event.concernedRoles, ['rga'], 'older clients do not reset target roles');
@@ -419,9 +428,41 @@ async function run() {
   for (const viewer of creatorRoles) {
     const listing = await call(viewer, { action: 'list', from: '2026-03-23', to: '2026-03-23' });
     assert.equal(listing.status, 200);
-    assert.equal(listing.data.events.length, 3, 'each authorized role sees every event');
+    assert.equal(listing.data.events.length, 3, 'events explicitly targeting every role remain visible');
     assert.equal(listing.data.role, viewer);
   }
+  const privateInput = event('Réunion privée', '2026-03-23');
+  delete privateInput.concernedRoles;
+  const privateEvent = await call('rga', {action:'create',event:privateInput});
+  assert.equal(privateEvent.status, 200);
+  assert.deepEqual(privateEvent.data.event.concernedRoles, [], 'older clients do not make new events public');
+  for (const viewer of ['fondateur', 'fallou', 'gerant']) {
+    const listing = await call(viewer, range);
+    assert.ok(!listing.data.events.some(item => item.id === privateEvent.data.event.id),
+      viewer + ' cannot see an unrelated event');
+  }
+  assert.ok((await call('rga', range)).data.events.some(item => item.id === privateEvent.data.event.id),
+    'the organizer sees their event');
+  assert.equal((await call('fondateur', {
+    action:'delete',scope:'occurrence',id:privateEvent.data.event.id,expectedVersion:1
+  })).status, 403, 'a guessed event ID does not bypass visibility');
+  const shared = await call('fondateur', {action:'create',event:Object.assign(event('Réunion ciblée', '2026-03-23'), {
+    attendees:['rga'],concernedRoles:['fallou']
+  })});
+  assert.equal(shared.status, 200);
+  for (const viewer of ['fondateur', 'rga', 'fallou']) {
+    assert.ok((await call(viewer, range)).data.events.some(item => item.id === shared.data.event.id),
+      viewer + ' sees an event as organizer, invitee or reminder recipient');
+  }
+  assert.ok(!(await call('rga', Object.assign({}, range, {action:'reminders'}))).data.events
+    .some(item => item.id === shared.data.event.id), 'an invitation alone does not enable reminders');
+  assert.ok((await call('fallou', Object.assign({}, range, {action:'reminders'}))).data.events
+    .some(item => item.id === shared.data.event.id), 'an explicitly selected role receives reminders');
+  assert.ok(!(await call('gerant', range)).data.events.some(item => item.id === shared.data.event.id));
+  assert.ok((await call('fondateur', Object.assign({}, range, {actorRole:'rga'}))).data.events
+    .some(item => item.id === privateEvent.data.event.id), 'the founder sees only the selected role’s events');
+  assert.equal((await call('rga', {action:'delete',scope:'occurrence',id:privateEvent.data.event.id,expectedVersion:1})).status, 200);
+  assert.equal((await call('fondateur', {action:'delete',scope:'occurrence',id:shared.data.event.id,expectedVersion:1})).status, 200);
   const meeting = await call('fondateur', {
     action: 'create',
     event: Object.assign(event('Réunion de coordination', '2026-03-23'), {
@@ -1020,7 +1061,7 @@ async function run() {
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
   browser.window.BoanCalendar.open(0);
   assert.match(mount.innerHTML, />Supprimer<\/button>/, 'RGA view may delete its own role’s events');
-  assert.match(mount.innerHTML, /Indépendant des invitations/, 'Existing event details retain explanatory text');
+  assert.match(mount.innerHTML, /rappels sont indépendants des invitations/, 'Existing event details retain explanatory text');
   fixtureExtraEvents = [{
     id:'series-ui',title:'Série UI',date:'2027-01-15',occurrenceDate:'2027-01-15',
     parentDate:'2027-01-01',parentRecurrence:'weekly-2',recurrence:'weekly-2',recurring:true,
@@ -1044,7 +1085,8 @@ async function run() {
   fixtureExtraEvents = [];
   browser.window.BoanCalendar.newAt('2026-12-23', 9);
   const creationDialog = mount.innerHTML.slice(mount.innerHTML.indexOf('class="calendar-editor-backdrop"'));
-  assert.doesNotMatch(creationDialog, /calendar-editor-note/, 'The creation dialog does not contain explanatory paragraphs');
+  assert.match(creationDialog, /participants avec un compte et les rôles choisis pour les rappels voient l’événement/);
+  assert.match(creationDialog, /rappels sont indépendants des invitations/);
   assert.match(creationDialog, /Participants[\s\S]*Rôles concernés par les rappels[\s\S]*Lien Google Meet/,
     'The creation form retains clear field labels');
   assert.doesNotMatch(mount.innerHTML, /type="time"/, 'Time controls never depend on browser AM/PM locale');
@@ -1055,12 +1097,10 @@ async function run() {
     browser.window.BoanCalendar.toggleAttendee(participant);
     assert.ok(mount.innerHTML.includes('aria-pressed="true" onclick="BoanCalendar.toggleAttendee(\''+participant+'\',this)"'));
   }
-  assert.match(mount.innerHTML, /aria-pressed="true" onclick="BoanCalendar.toggleAttendee\('fondateur',this\)"/);
-  assert.match(mount.innerHTML, /aria-pressed="true" onclick="BoanCalendar.toggleAttendee\('fallou',this\)"/,
-    'the other actors are invited by default');
-  browser.window.BoanCalendar.toggleAttendee('fondateur');
   assert.match(mount.innerHTML, /aria-pressed="false" onclick="BoanCalendar.toggleAttendee\('fondateur',this\)"/,
-    'the organizer may remove a default invitee');
+    'other actors are not invited by default');
+  assert.match(mount.innerHTML, /aria-pressed="false" onclick="BoanCalendar.toggleAttendee\('fallou',this\)"/);
+  browser.window.BoanCalendar.toggleAttendee('fallou');
   const draft = { title: 'Réunion test', date: '2026-12-23', startHour: '14', startMinute: '05',
     endHour: '15', endMinute: '30', category: 'Réunion', recurrence:'weekly-2', meetUrl: 'https://meet.google.com/abc-defg-hij' };
   browser.window.BoanCalendar.updateDraft(draft);
@@ -1075,7 +1115,8 @@ async function run() {
   assert.equal(createdRequest.event.start, '14:05');
   assert.equal(createdRequest.event.end, '15:30');
   assert.equal(createdRequest.event.recurrence, 'weekly-2');
-  assert.deepEqual(createdRequest.event.attendees, ['fallou','gerant','cnaas','veto','autre']);
+  assert.deepEqual(createdRequest.event.attendees, ['gerant','cnaas','veto','autre','fallou']);
+  assert.deepEqual(createdRequest.event.concernedRoles, ['rga'], 'only the organizer receives reminders by default');
   assert.equal(createdRequest.event.meetUrl, 'https://meet.google.com/abc-defg-hij');
   browser.window.BoanCalendar.slot({clientY:100,currentTarget:{getBoundingClientRect:()=>({top:100})}}, '2026-12-23');
   assert.match(mount.innerHTML, /name="startHour"[^>]*><option value="00" selected/,
@@ -1143,8 +1184,8 @@ async function run() {
     await new Promise(function(resolve) { setTimeout(resolve, 0); });
     browser.window.BoanCalendar.newAt('2026-12-23', 9);
     for (const other of others) {
-      assert.ok(mount.innerHTML.includes('aria-pressed="true" onclick="BoanCalendar.toggleAttendee(\''+other+'\',this)"'),
-        role + ' invites ' + other + ' by default');
+      assert.ok(mount.innerHTML.includes('aria-pressed="false" onclick="BoanCalendar.toggleAttendee(\''+other+'\',this)"'),
+        role + ' does not invite ' + other + ' by default');
     }
     const self = role === 'commerciale' ? 'fallou' : role;
     assert.ok(!mount.innerHTML.includes('BoanCalendar.toggleAttendee(\''+self+'\',this)'),
@@ -1188,9 +1229,9 @@ async function run() {
   };
   browser.window.BoanCalendar.setView('Jour');
   browser.window.BoanCalendar.setView('Semaine');
-  function listResponse(title) {
+  function listResponse(title, role) {
     return { ok: true, json: async function() {
-      return { ok: true, role: 'fondateur', events: [{
+      return { ok: true, role: role || 'fondateur', events: [{
         id: title, title: title, date: '2027-01-01', start: '09:00', end: '10:00',
         category: 'Réunion', creatorRole: 'fondateur', version: 1
       }] };
@@ -1202,6 +1243,16 @@ async function run() {
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
   assert.match(mount.innerHTML, /Période actuelle/, 'a late response cannot replace the selected period');
   assert.doesNotMatch(mount.innerHTML, /Ancienne période/);
+  browser.window.BoanCalendar.setView('Jour');
+  fakeWindow.S.user = 'rga';
+  browser.window.BoanCalendar.load();
+  assert.doesNotMatch(mount.innerHTML, /Période actuelle/, 'switching roles clears the previous role’s events immediately');
+  pendingLists[3](listResponse('Vue RGA actuelle', 'rga'));
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  pendingLists[2](listResponse('Vue Direction périmée'));
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  assert.match(mount.innerHTML, /Vue RGA actuelle/);
+  assert.doesNotMatch(mount.innerHTML, /Vue Direction périmée/, 'a late response cannot reveal the previous role’s events');
   if (priorTz === undefined) delete process.env.TZ;
   else process.env.TZ = priorTz;
   console.log('Calendrier: validations, droits, récurrences, exceptions, concurrence, Redis et fuseau testés.');

@@ -1,6 +1,6 @@
 // Service Worker BOANR — consultation hors-ligne basique
 // Stratégie : cache-first pour les assets statiques, network-only pour l'API
-var CACHE_NAME = 'boanr-v39';
+var CACHE_NAME = 'boanr-v40';
 var STATIC_ASSETS = ['/', '/manifest.json', '/services/weight-estimation.js', '/services/gerant-parcours.js', '/services/cycle-sales.js', '/services/sop-protocol.js', '/services/treasury-ledger.js', '/services/calendrier.js', '/services/calendar-reminders.js', '/services/calendar-push.js'];
 
 self.addEventListener('install', function(e) {
@@ -65,10 +65,11 @@ self.addEventListener('push', function(e) {
   var tag = typeof data.tag === 'string' && /^[a-f0-9]{64}$/.test(data.tag) ? data.tag : 'calendar-reminder';
   var role = ['fondateur', 'rga', 'fallou', 'gerant'].indexOf(data.role) >= 0 ? data.role : '';
   var daily = data.kind === 'daily' && role === 'gerant';
-  e.waitUntil(self.registration.showNotification(daily ? 'BOANR · Rappel quotidien' : 'BOANR · Calendrier', {
+  var title = typeof data.title === 'string'
+    ? data.title.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0,120) : '';
+  e.waitUntil(self.registration.showNotification(daily ? 'Rappel quotidien' : 'Calendrier', {
     body:daily ? 'Ouvre BOANR pour répondre aux questions du jour.'
-      : data.lead === 'day' ? 'Un événement est prévu dans environ 24 h. Ouvrez BOANR pour le consulter.'
-      : 'Un événement approche. Ouvrez BOANR pour le consulter.',
+      : (title || 'Événement') + (data.lead === 'day' ? ' · Dans environ 24 h' : ' · Commence bientôt'),
     tag:tag, data:{role:role}
   }));
 });

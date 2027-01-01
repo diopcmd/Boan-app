@@ -64,7 +64,7 @@ function response() {
 }
 function event(overrides) {
   return Object.assign({id:'sim-1',seriesId:'',recurring:false,date:'2026-12-24',start:'10:00',
-    concernedRoles:['rga'],cancelled:false,deleted:false},overrides);
+    title:'Réunion fictive',concernedRoles:['rga'],cancelled:false,deleted:false},overrides);
 }
 
 async function main() {
@@ -125,8 +125,18 @@ async function main() {
   assert.deepEqual(JSON.parse(summaries[0].details),
     {eventsDue:2,subscriptions:1,matched:1,sent:1,failed:0,expired:0},
     'Diagnostics contain aggregate counts only, without event or subscription details');
-  assert.deepEqual(Object.keys(sent[0].payload),['tag','role'],'No calendar details are included in push payloads');
+  assert.deepEqual(Object.keys(sent[0].payload),['tag','role','title']);
+  assert.equal(sent[0].payload.title,'Réunion fictive','Only the authorized recipient receives the event title');
   assert.equal(sent[0].options.TTL,3600);
+  const otherSubscription={...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/other-role'};
+  role='fallou'; assert.equal((await call('subscribe',otherSubscription)).code,200);
+  const beforePrivate=sent.length;
+  result=await push.deliverDue({env,now,redis,events:[event({id:'private',title:'Sujet réservé'})],send});
+  assert.equal(result.sent,1);
+  assert.deepEqual(sent.slice(beforePrivate).map(item=>[item.target.endpoint,item.payload.title]),
+    [[subscription.endpoint,'Sujet réservé']], 'an unrelated subscription never receives the title');
+  assert.equal((await call('unsubscribe',otherSubscription)).code,200);
+  role='rga';
   result=await push.deliverDue({env,now,redis,events:[event()],send});
   assert.equal(result.sent,0,'A repeated scheduler run must not resend the same event');
   result=await push.deliverDue({env,now,clock:()=>now+61*60*1000,redis,events:[event({id:'stale'})],send});
@@ -172,7 +182,8 @@ async function main() {
   assert.equal(dayRes.code,200);
   assert.equal(dayRes.body.result.sent,1,'The scheduler delivers the next-day reminder');
   const dayPayload=sent.at(-1).payload;
-  assert.deepEqual(Object.keys(dayPayload),['tag','role','lead']);
+  assert.deepEqual(Object.keys(dayPayload),['tag','role','title','lead']);
+  assert.equal(dayPayload.title,'Réunion fictive');
   assert.equal(dayPayload.lead,'day');
   assert.equal(sent.at(-1).options.TTL,900,'The 24-hour reminder expires at the end of its window');
   result=await push.deliverDue({env,now:dayNow+2*60*1000,redis,events:[tomorrow],send});
@@ -189,7 +200,7 @@ async function main() {
   result=await push.deliverDue({env,now:dayNow+24*60*60*1000-60*60*1000,redis,events:[tomorrow],send});
   assert.equal(result.sent,1,'The same event also receives its one-hour reminder');
   assert.notEqual(sent.at(-1).payload.tag,dayPayload.tag,'The two reminders have distinct notification tags');
-  assert.deepEqual(Object.keys(sent.at(-1).payload),['tag','role']);
+  assert.deepEqual(Object.keys(sent.at(-1).payload),['tag','role','title']);
   const legacy=event({id:'previously-sent'});
   const endpointHash=crypto.createHash('sha256').update(subscription.endpoint).digest('hex');
   const legacyHash=crypto.createHash('sha256').update(JSON.stringify([
@@ -535,11 +546,12 @@ async function checkServiceWorker() {
   let promise;
   handlers.push({data:{json:()=>({tag:'a'.repeat(64),role:'rga',title:'secret'})},waitUntil:value=>{promise=value;}});
   await promise;
-  assert.doesNotMatch(shown[0].options.body,/secret/);
+  assert.equal(shown[0].title,'Calendrier');
+  assert.match(shown[0].options.body,/secret/);
   handlers.push({data:{json:()=>({tag:'b'.repeat(64),role:'rga',lead:'day',title:'secret'})},waitUntil:value=>{promise=value;}});
   await promise;
   assert.match(shown[1].options.body,/24 h/);
-  assert.doesNotMatch(shown[1].options.body,/secret/);
+  assert.match(shown[1].options.body,/secret/);
   handlers.notificationclick({notification:{data:shown[0].options.data,close:()=>{}},waitUntil:value=>{promise=value;}});
   await promise;
   assert.equal(focused,'rga');
@@ -548,8 +560,13 @@ async function checkServiceWorker() {
   handlers.push({data:{json:()=>({tag:'c'.repeat(64),role:'gerant',kind:'daily'})},waitUntil:value=>{promise=value;}});
   await promise;
   assert.match(shown[2].options.body,/questions du jour/);
+  assert.equal(shown[2].title,'Rappel quotidien');
   handlers.notificationclick({notification:{data:shown[2].options.data,close:()=>{}},waitUntil:value=>{promise=value;}});
   await promise;
   assert.equal(focused,'gerant','The daily notification focuses the manager session');
+  handlers.push({data:{json:()=>({tag:'d'.repeat(64),role:'rga'})},waitUntil:value=>{promise=value;}});
+  await promise;
+  assert.match(shown[3].options.body,/Événement/, 'older payloads remain readable');
+  assert.ok(!shown.some(item=>/BOANR/.test(item.title)), 'the app name is not repeated in notification titles');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

@@ -2396,14 +2396,13 @@ function _feedGerantPlanViewHtml() {
   var status=_feedStockStatus(_feedStockSource(),heads);
   var known=_hasStockData();
   var coverage=_stockCoverageStatus(status.weeks,known);
-  var stockText=!known?'Stock inconnu — voir la Direction':status.weeks===null
-    ?'Couverture indisponible — stock initial, arrivage ou inventaire à renseigner pour '+status.unknownTypes.join(', ')
+  var stockText=coverage==='unknown'?_feedNextPurchaseText(status)
     :status.weeks+' semaines estimées · '+(coverage==='ok'?'objectif atteint':coverage==='warn'?'préparer le réapprovisionnement':'rupture imminente');
   return '<div class="card" style="padding:12px">'
     +'<div class="stitle">Ration prescrite — aujourd’hui</div>'
     +'<div style="font-size:11px;color:#88aa88;margin-bottom:8px">'+(plan.phase||('Mois '+plan.month))+' · '+heads+' bêtes · '+isoToFr(date)+(plan.effectiveFrom?' · version depuis le '+isoToFr(plan.effectiveFrom):' · plan historique')+'</div>'
     +_feedTodayHtml(date,heads)
-    +'<div class="al '+(coverage==='ok'?'al-g':coverage==='warn'?'al-o':'al-r')+'">'+_escHtml(stockText)+'</div>'
+    +'<div class="al '+(coverage==='ok'?'al-g':coverage==='crit'?'al-r':'al-o')+'">'+_escHtml(stockText)+'</div>'
     +'<button type="button" class="btn-sec" style="width:100%;margin-top:8px" onclick="openFeedPlanIssue()">Signaler une difficulté</button>'
     +'<div style="font-size:10px;color:#88aa88;margin-top:6px">Le signalement ne modifie ni la ration ni le stock.</div>'
     +'</div>';
@@ -2513,7 +2512,7 @@ function _feedStockStatus(mvts, heads, asOfISO) {
   var planItems=items.filter(function(it){return it.inPlan;});
   var unknownTypes=count?planItems.filter(function(it){return !it.stockKnown;}).map(function(it){return it.type;}):[];
   var limit=unknownTypes.length?null:planItems.slice().sort(function(a,b){return a.days-b.days;})[0]||null;
-  return {items:items,limit:limit,heads:count,weeks:unknownTypes.length?null:limit&&count?Math.round(limit.days/7*10)/10:0,unknownTypes:unknownTypes};
+  return {items:items,limit:limit,heads:count,weeks:limit&&count?Math.round(limit.days/7*10)/10:null,unknownTypes:unknownTypes};
 }
 function _dashboardStockSummary(status) {
   if (!status || !Array.isArray(status.items)) return [];
@@ -2523,7 +2522,7 @@ function _dashboardStockSummary(status) {
     var type=_feedCanonicalType(line.type);
     if(type) opening[type]=(opening[type]||0)+(parseFloat(line.kg)||0);
   });
-  return status.items.filter(function(item){return item.inPlan||item.kg>0;}).map(function(item){
+  return status.items.filter(function(item){return item.inPlan||item.planned||item.stockKnown===true||item.kg>0;}).map(function(item){
     var hasInventory=item.inventoryKg!==null&&item.inventoryKg!==undefined;
     var daily=(parseFloat(plan[item.type])||0)*status.heads;
     var balance=item.balanceKg===undefined?item.kg:item.balanceKg;
@@ -2613,17 +2612,18 @@ function _dashboardStockPanel(status) {
     +'<div class="stock-overview-head"><div><h2 id="stock-overview-title">Synthèse du stock</h2>'
     +'<p>Consommation planifiée estimée avec l’effectif actuel.</p></div>'
     +'<span class="stock-overview-count">'+status.heads+' bête'+(status.heads===1?'':'s')+'</span></div>'
-    +'<div class="stock-overview-totals">'
+    +(rows.length>1?'<div class="stock-overview-totals">'
     +'<div class="stock-overview-total"><span class="stock-overview-label">Stock restant</span><strong>'+(totals.remainingKnown?kgLabel(totals.remaining)+' kg':'Indisponible')+'</strong></div>'
     +'<div class="stock-overview-total"><span class="stock-overview-label">Prévu par jour</span><strong>'+kgLabel(totals.perDay)+' kg/j</strong></div>'
     +'<div class="stock-overview-total"><span class="stock-overview-label">Consommé</span><strong>'+kgLabel(totals.consumed)+' kg</strong></div>'
-    +'<div class="stock-overview-total"><span class="stock-overview-label">Ajouté au cycle</span><strong>+'+kgLabel(totals.added)+' kg</strong></div></div>'
+    +'<div class="stock-overview-total"><span class="stock-overview-label">Ajouté au cycle</span><strong>+'+kgLabel(totals.added)+' kg</strong></div></div>':'')
     +(cards?'<div id="stock-overview-list" class="stock-overview-list" role="region" aria-label="Aliments"'+(rows.length>1?' tabindex="0" onscroll="_stockPageSync(this)"':'')+'>'+cards+'</div>'+dots:'<p class="stock-overview-empty">Aucun aliment à afficher.</p>')
     +'<p class="stock-overview-note">La couverture à ration actuelle divise le stock restant par la ration du jour. La prévision tient compte des changements de ration programmés, sur un an maximum. Ces estimations comptent les jours complets dès demain et nécessitent un stock initial, un arrivage ou un inventaire. Après une vente ou un décès, actualisez l’inventaire.</p></section>';
 }
 function _feedStockLine(item) {
-  if(!item.inPlan) return item.type+' : ~'+item.kg+' kg (hors ration)';
   if(item.stockKnown===false) return item.type+' : stock indisponible — stock initial ou inventaire à renseigner';
+  if(item.planned&&!item.inPlan) return item.type+' : ~'+item.kg+' kg · couverture indisponible';
+  if(!item.inPlan) return item.type+' : ~'+item.kg+' kg (hors ration)';
   if(item.days>=365) return item.type+' : ~'+item.kg+' kg · au moins 365 jours';
   if(item.kg<=0) return item.type+' : 0 kg — à acheter avant le '+isoToFr(item.runout);
   return item.type+' : ~'+item.kg+' kg · '+item.days+' jour'+(item.days>1?'s':'')+(item.runout?' (jusqu\'au '+isoToFr(item.runout)+')':'');
@@ -2638,15 +2638,15 @@ function _feedNextPurchaseText(status) {
 }
 function _feedStockStatusHtml(status) {
   var st=status||_feedStockStatus(STOCK_MVTS,_feedActiveHeads());
-  var rows=st.items.filter(function(it){return it.inPlan||it.kg>0;}).map(function(it){
-    var color=!it.inPlan?'#88aa88':it.days>=28?'#4caf50':it.days>=14?'#ff9800':'#f44336';
-    return '<div style="padding:6px 0;border-bottom:1px solid #1a2e1a;color:'+color+'">'+_feedStockLine(it)+'</div>';
+  var rows=st.items.filter(function(it){return it.inPlan||it.planned||it.stockKnown===true||it.kg>0;}).map(function(it){
+    var color=it.stockKnown===false||it.planned&&!it.inPlan?'#ff9800':!it.inPlan?'#88aa88':it.days>=28?'#4caf50':it.days>=14?'#ff9800':'#f44336';
+    return '<div style="padding:6px 0;border-bottom:1px solid #1a2e1a;color:'+color+'">'+_escHtml(_feedStockLine(it))+'</div>';
   }).join('');
   var cls=st.unknownTypes&&st.unknownTypes.length?'al-o':!st.limit||!st.heads?'al-o':st.limit.days>=28?'al-g':st.limit.days>=14?'al-o':'al-r';
   return '<div style="background:#0f1f0f;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:13px">'
     +'<div style="font-size:12px;font-weight:700;color:#88aa88;margin-bottom:2px">Stock restant estimé</div>'
     +rows
-    +'<div class="al '+cls+'" style="margin:8px 0 0">'+_feedNextPurchaseText(st)+'</div>'
+    +'<div class="al '+cls+'" style="margin:8px 0 0">'+_escHtml(_feedNextPurchaseText(st))+'</div>'
     +'</div>';
 }
 // Seed MOCK depuis le cache localStorage — évite le flash "4 bêtes" avant la sync Sheets
@@ -3338,7 +3338,7 @@ function rebuildAlimList() {
   ['dl-alim-stock','dl-alim-modal'].forEach(function(dlId){
     var dl = document.getElementById(dlId);
     if(!dl){ dl=document.createElement('datalist'); dl.id=dlId; document.body.appendChild(dl); }
-    dl.innerHTML = all.map(function(a){ return '<option value="'+a+'">'; }).join('');
+    dl.innerHTML = all.map(function(a){ return '<option value="'+_escHtml(a)+'">'; }).join('');
   });
 }
 
@@ -3368,8 +3368,8 @@ function _feedStockSource() {
     if(m.mode==='ajouter'&&normalizeCycleDate(m.date)===start) initialTypes[_feedCanonicalType(m.type)]=true;
   });
   (CYCLE.stockLines||[]).forEach(function(line){
-    var type=_feedCanonicalType(line.type),kg=Math.max(0,parseFloat(line.kg)||0);
-    if(type&&kg>0&&!initialTypes[type]) {
+    var type=_feedCanonicalType(line.type),raw=line.kg,kg=Number(raw);
+    if(type&&raw!==''&&raw!==null&&raw!==undefined&&isFinite(kg)&&kg>=0&&!initialTypes[type]) {
       movements.push({date:CYCLE.dateDebut,type:type,mode:'ajouter',kg:kg});
       initialTypes[type]=true;
     }
@@ -3433,26 +3433,26 @@ function stockSyntheseHtml(compact) {
   var summary=_feedMovementSummary(STOCK_MVTS);
   var ajouts=summary.ajouts, consos=summary.consos, inventaires=summary.inventaires;
   var types=summary.types;
-  if(!types.length) return '<div style="color:#88aa88;font-size:12px;padding:8px 0;text-align:center">Aucun mouvement enregistré ce cycle</div>';
   if(compact) {
-    var currentStock=calcStockParAliment();
-    var currentTypes=Object.keys(currentStock).filter(function(type){return currentStock[type]>0||types.indexOf(type)!==-1;}).sort();
+    var rows=_dashboardStockSummary(_feedStockStatus(_feedStockSource(),_feedActiveHeads()));
     var _cLt = document.body.classList.contains('light');
-    return currentTypes.map(function(t){
-      var net=currentStock[t]||0;
+    return rows.map(function(item){
+      var net=item.remaining;
       return '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:3px 0;border-bottom:1px solid '+(_cLt?'#c5d8c5':'#1a2e1a')+'">'
-        +'<span style="color:'+(_cLt?'#334433':'#ccc')+';flex:1">'+t+'</span>'
-        +'<span style="color:'+(net>0?'#4caf50':'#f44336')+';font-weight:700;margin-left:8px">'+net+' kg</span>'
+        +'<span style="color:'+(_cLt?'#334433':'#ccc')+';flex:1">'+_escHtml(item.type)+'</span>'
+        +'<span style="color:'+(net===null?'#ff9800':net>0?'#4caf50':'#f44336')+';font-weight:700;margin-left:8px">'
+        +(net===null?'indisponible':Math.round(net*100)/100+' kg')+'</span>'
         +'</div>';
     }).join('');
   }
+  if(!types.length) return '<div style="color:#88aa88;font-size:12px;padding:8px 0;text-align:center">Aucun mouvement enregistré ce cycle</div>';
   // Mode complet : ajout / conso / net
   var totalA=0, totalC=0;
   var rows = types.map(function(t){
     var a=ajouts[t]||0, c=consos[t]||0, net=a-c, inventory=inventaires[t];
     totalA+=a; totalC+=c;
     return '<tr style="border-bottom:1px solid #1a2e1a">'
-      +'<td style="padding:6px 8px;font-size:13px;color:#ccc">'+t+'</td>'
+      +'<td style="padding:6px 8px;font-size:13px;color:#ccc">'+_escHtml(t)+'</td>'
       +'<td style="padding:6px 8px;text-align:right;color:#4caf50;font-weight:600">+'+(a||0)+' kg</td>'
       +'<td style="padding:6px 8px;text-align:right;color:#f44336;font-weight:600">-'+(c||0)+' kg</td>'
       +'<td style="padding:6px 8px;text-align:right;color:#88aaee;font-weight:600">'+(inventory?inventory.kg+' kg':'—')+'</td>'
@@ -8950,7 +8950,9 @@ function doSubmit(type) {
     S.msg='err:Seul le Fondateur enregistre les arrivages d’aliment'; r(); return;
   }
   if (type==='stock') {
-    var _stockDate=normalizeCycleDate(S.fst.date||todayISO())||todayISO();
+    var _stockDate=normalizeCycleDate(S.fst.date);
+    if (!_stockDate) { S.msg='err:Saisir une date de stock valide'; r(); return; }
+    if (CYCLE.dateDebut && _stockDate < normalizeCycleDate(CYCLE.dateDebut)) { S.msg='err:La date ne peut pas précéder le début du cycle'; r(); return; }
     var _stockPlan=_feedPlanForDate(_stockDate);
     S.fst.rat=String(_stockPlan.totalPerHead*_feedActiveHeads());
     if (_stockDate > todayISO()) { S.msg='err:La date ne peut pas être dans le futur'; r(); return; }
@@ -9153,6 +9155,10 @@ function _submitActual(type) {
     S.sending=false;S.msg='err:Complète le signalement de décès et contacte la RGA. Cette fiche santé n’a pas été envoyée.';r();
     return Promise.resolve({ok:false,err:'Signalement de décès à compléter'});
   }
+  if (type==='stock' && S.fst._stockRequiresReview) {
+    S.sending=false;S.msg='err:Écriture du stock à vérifier dans les classeurs avant toute nouvelle saisie.';r();
+    return Promise.resolve({ok:false,requiresReview:true,err:S.msg.slice(4)});
+  }
   if (_cycleSetupPending()) {
     S.sending=false;
     if (S.user === 'fondateur') {
@@ -9204,7 +9210,8 @@ function _submitActual(type) {
                 : (founderResult.pending?'Envoi Fondateur en attente':mirrorPending?'Écriture Fondateur confirmée; synchronisation miroir en attente':'')
             };
           }
-          return {ok:false,err:'Ecriture du classeur Fondateur échouée'+(founderResult&&founderResult.err?': '+founderResult.err:'')};
+          return {ok:false,requiresReview:!!(founderResult&&founderResult.requiresReview),
+            err:'Ecriture du classeur Fondateur échouée'+(founderResult&&founderResult.err?': '+founderResult.err:'')};
         }
         var ok = results.find(function(r){return r&&r.ok;});
         if(ok) {
@@ -9259,19 +9266,33 @@ function _submitActual(type) {
     var rat = _feedPlanForDate(feedDate).totalPerHead * feedHeads;
     f.rat = String(rat);
     {
-      var totalNet = (parseFloat(f._stockPendingKpiNet)||0) + mvts.reduce(function(s,m){ return s + (m.mode==='ajouter' ? m.kg : 0); }, 0);
+      var recordedNet = parseFloat(f._stockPendingKpiNet)||0;
       var pendingStock = mvts.map(function(m){
         return {date:td,type:_feedCanonicalType(m.type),mode:m.mode,kg:m.kg,meal:m.meal||'',cycleDebut:cycleDebut};
       });
-      var stockAfter = _feedStockStatus(STOCK_MVTS.concat(pendingStock),feedHeads);
+      var stockAfter = _feedStockStatus(_feedStockSource().concat(pendingStock),feedHeads);
       var movementIndex = 0;
+      function writeStockMovement(values) {
+        return writeAll([SID.fondateur],'Stock_Nourriture!A:G',values).then(function(founder){
+          if (!founder || !founder.ok || !SID.gerant || SID.gerant===SID.fondateur) return founder;
+          return writeAll([SID.gerant],'Stock_Nourriture!A:G',values).then(function(mirror){
+            if (!mirror || !mirror.ok) {
+              return {ok:true,pending:!!founder.pending,
+                err:(founder.pending?'Envoi Fondateur en attente':'Écriture Fondateur confirmée')
+                  +'; copie(s) miroir en échec'+(mirror&&mirror.err?': '+mirror.err:'')};
+            }
+            return {ok:true,pending:!!(founder.pending||mirror.pending),
+              err:[founder.err,mirror.err].filter(Boolean).join(' ; ')};
+          });
+        });
+      }
       function saveNextMovement() {
         if (movementIndex >= mvts.length) {
-          return kpiAppend([td,'','',totalNet,'','','','','','','']).then(function(kpiResult){
+          return kpiAppend([td,'','',recordedNet,'','','','','','','']).then(function(kpiResult){
             f._stockPendingKpiNet = 0;
             if (!kpiResult || !kpiResult.ok) {
               console.warn('[stock] mouvement enregistré, mais KPI_Mensuels non synchronisé',kpiResult&&kpiResult.err);
-              return {ok:true,pending:true,err:'Stock enregistré; KPI_Mensuels reste à synchroniser'};
+              return {ok:true,err:'Stock enregistré; indicateur KPI non confirmé'+(kpiResult&&kpiResult.err?': '+kpiResult.err:'')};
             }
             return kpiResult;
           });
@@ -9280,21 +9301,29 @@ function _submitActual(type) {
         var feedType=_feedCanonicalType(m.type);
         var item = stockAfter.items.filter(function(it){return it.type===feedType;})[0];
         var semType = item && item.days!==null ? (item.days/7).toFixed(1) : '';
-        return writeAll([SID.gerant,SID.fondateur],'Stock_Nourriture!A:G',[td,feedType,m.kg,rat,semType,semType!==''&&parseFloat(semType)<4?'OUI':'NON',m.mode==='corriger'?'INVENTAIRE':m.mode==='consommer'?'CONSOMMATION':''])
+        return writeStockMovement([td,feedType,m.kg,rat,semType,semType!==''&&parseFloat(semType)<4?'OUI':'NON',m.mode==='corriger'?'INVENTAIRE':m.mode==='consommer'?'CONSOMMATION':''])
           .then(function(result){
             if (!result || !result.ok) {
-              f._stockPendingKpiNet = totalNet;
+              f._stockPendingKpiNet = recordedNet;
+              if (result&&result.requiresReview) f._stockRequiresReview = true;
               f.mvts = mvts.slice(movementIndex);
+              if (result&&result.requiresReview) {
+                return {ok:false,requiresReview:true,err:'Écriture du stock non confirmée ; vérifie les classeurs avant toute nouvelle saisie. '+(result.err||'')};
+              }
               if (movementIndex > 0) {
                 return {ok:false,err:movementIndex+' mouvement(s) enregistré(s); le reste est conservé pour réessai. '+(result&&result.err||'')};
               }
               return result || {ok:false,err:'Écriture du mouvement de stock échouée'};
             }
             STOCK_MVTS.push(pendingStock[movementIndex]);
+            if (m.mode==='ajouter') recordedNet += Number(m.kg);
             saveMvts();
             movementIndex++;
             return saveNextMovement().then(function(nextResult){
               if (nextResult && nextResult.ok && result.pending) nextResult.pending = true;
+              if (nextResult && result.err && (!nextResult.err || nextResult.err.indexOf(result.err)<0)) {
+                nextResult.err = [result.err,nextResult.err].filter(Boolean).join(' ; ');
+              }
               return nextResult;
             });
           });
@@ -11665,9 +11694,11 @@ function addStockLigne(mode){
   if (k < 0 || (k === 0 && mode !== 'corriger')) { S.msg = 'err:Quantité doit être > 0'; r(); return; }
   if (mode === 'ajouter' && S.user !== 'fondateur') { S.msg = 'err:Seul le Fondateur enregistre les arrivages d’aliment'; r(); return; }
   if (mode === 'consommer') {
-    if (_feedPlanTypes().indexOf(t) !== -1) { S.msg = 'err:'+t+' est déjà déduit chaque jour par la ration'; r(); return; }
+    var movementDate=normalizeCycleDate(S.fst.date)||todayISO();
+    if ((_feedPlanForDate(movementDate).perHead[t]||0)>0) { S.msg = 'err:'+t+' est déjà déduit chaque jour par la ration'; r(); return; }
     var _pending = (S.fst.mvts||[]).map(function(m){return {date:S.fst.date,type:m.type,mode:m.mode,kg:m.kg};});
-    var _avail = (_feedStockStatus(_feedStockSource().concat(_pending),_feedActiveHeads()).items.filter(function(it){return it.type===t;})[0]||{}).kg||0;
+    var _availableItem = _feedStockStatus(_feedStockSource().concat(_pending),_feedActiveHeads(),movementDate).items.filter(function(it){return it.type===t;})[0];
+    var _avail = _availableItem ? _availableItem.balanceKg : 0;
     if (k > _avail) { S.msg = 'err:Stock insuffisant '+t+' : '+_avail+' kg estimés'; r(); return; }
   }
 
@@ -14032,7 +14063,7 @@ function pageApp(){
   // Synchroniser MOCK.stock depuis STOCK_MVTS — même pendant le loading si on a des données locales
   var _stkSync = calcStockLocal();
   MOCK.stock = _stkSync;
-  var _alertStockCrit = _stockCoverageStatus(_stkSync,_hasStockData())==='crit' || !_hasStockData();
+  var _alertStockCrit = _feedActiveHeads()>0 && (_stockCoverageStatus(_stkSync,_hasStockData())==='crit' || !_hasStockData());
 
   // Badge ☰
   var hasAlert = _alertStockCrit || _alertFiche || _alertSOP || _alertPesee || _alertBilan
@@ -14296,7 +14327,7 @@ function buildSidebar(){
             +(!fichOk2?'<div class=\"alert-banner\">⚠ Fiche du jour non remplie</div>':'');
         })()
         +'<div class="sb-section-title">Stock aliments</div>'
-        +(function(){var stkDisplay=calcStockLocal();var known=_stockCoverageStatus(stkDisplay,_hasStockData())!=='unknown';var stkCl=!known?'sb-ko':stkDisplay>=4?'sb-ok':stkDisplay>=2?'sb-warn':'sb-ko';var jours=known?Math.round(stkDisplay*7):null;return '<div class="sb-row"><span class="sb-lbl">Semaines restantes</span>'+'<span class="sb-val '+stkCl+'">'+(known?stkDisplay+' sem.':'inconnu')+'</span></div>'+'<div class="sb-row"><span class="sb-lbl">Rupture estimée</span>'+'<span style="font-size:12px;color:'+(!known?'#ff9800':stkDisplay>=4?'#4caf50':stkDisplay>=2?'#ff9800':'#f44336')+'">'+(known?'~'+jours+' jours':'inconnue')+'</span></div>'+(STOCK_MVTS&&STOCK_MVTS.length?'<div style="margin-top:6px;padding:6px;background:'+(_sbLt?'#e8f0e8':'#0a150a')+';border-radius:6px">'+'<div style="font-size:10px;color:'+_sbSub+';margin-bottom:4px;text-transform:uppercase">Mouvements cycle</div>'+stockSyntheseHtml(true)+'</div>':'');})();
+        +(function(){var stkDisplay=calcStockLocal();var known=_stockCoverageStatus(stkDisplay,_hasStockData())!=='unknown';var stkCl=!known?'sb-ko':stkDisplay>=4?'sb-ok':stkDisplay>=2?'sb-warn':'sb-ko';return '<div class="sb-row"><span class="sb-lbl">Couverture estimée</span>'+'<span class="sb-val '+stkCl+'">'+(known?stkDisplay+' sem.':'indisponible')+'</span></div>'+(_hasStockData()?'<div style="margin-top:6px;padding:6px;background:'+(_sbLt?'#e8f0e8':'#0a150a')+';border-radius:6px">'+'<div style="font-size:10px;color:'+_sbSub+';margin-bottom:4px;text-transform:uppercase">Stock estimé</div>'+stockSyntheseHtml(true)+'</div>':'');})();
     } else if(SB.tab==='week'){
       // ── Calendrier semaine dynamique (fuseau Dakar) ──
       var _calSub  = _sbSub;
@@ -15917,6 +15948,11 @@ function viewDash(){
 
     +(function(){
       var stk = calcStockLocal();
+      if (!_feedActiveHeads()) return '';
+      if (stk===null) {
+        var coverage=_feedStockStatus(_feedStockSource(),_feedActiveHeads());
+        if (Array.isArray(coverage.unknownTypes)&&!coverage.unknownTypes.length&&!coverage.limit) return '';
+      }
       if(!_hasStockData()||stk===null||!isFinite(Number(stk))) return '<div class="al al-o">⚠️ Stock inconnu — couverture indisponible, renseigner le stock initial ou l’inventaire de chaque aliment dans l’onglet Stock</div>';
       if(stk>=4) return S.user==='fondateur'?'':'<div class="al al-g">🌾 Stock aliments '+stk+' sem. restantes — suffisant ✅</div>';
       if(stk>=2) return '<div class="al al-o">⚠️ Stock '+stk+' sem. — penser à réapprovisionner</div>';
@@ -16060,7 +16096,7 @@ function viewSaisie(){
       })()
       +_feedTodayHtml(todayISO(),_feedHeads)
       +_feedStockStatusHtml(_feedStockStatus(_feedStockSource().concat(f.mvts.map(function(m){return {date:f.date,type:m.type,mode:m.mode,kg:m.kg};})),_feedHeads))
-      +fl('Date','<input type="date" value="'+f.date+'" max="'+todayISO()+'" onchange="S.fst.date=this.value;r()">',f.date)
+      +fl('Date','<input type="date" value="'+f.date+'"'+(normalizeCycleDate(CYCLE.dateDebut)?' min="'+normalizeCycleDate(CYCLE.dateDebut)+'"':'')+' max="'+todayISO()+'" onchange="S.fst.date=this.value;r()">',f.date)
       // ── Saisie stock par type d'aliment ──
       +(function(){
         var mvts=f.mvts||[];
@@ -16069,7 +16105,7 @@ function viewSaisie(){
           var isConso = m.mode === 'consommer';
           var badge = isFix ? '📋 Il reste' : isConso ? '🍽 Donné' : '📦 Arrivé';
           return '<div style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:#1a2e1a;border-radius:8px;margin-bottom:4px">'
-            +'<span style="font-size:13px;flex:1">'+badge+' · '+m.type+'</span>'
+            +'<span style="font-size:13px;flex:1">'+badge+' · '+_escHtml(m.type)+'</span>'
             +'<span style="font-size:14px;font-weight:700;color:#C8A06A;margin-right:12px">'+(isFix?'':isConso?'−':'+')+m.kg+' kg</span>'
             +'<span onclick="S.fst.mvts.splice('+i+',1);r()" style="color:#f44336;cursor:pointer;font-size:20px;line-height:1;padding:0 4px">&times;</span>'
             +'</div>';
@@ -16079,11 +16115,11 @@ function viewSaisie(){
         var _alimCyc=CYCLE.alimentTypes||[];
         var _alimMvts=(STOCK_MVTS||[]).map(function(m){return m.type;});
         var _alimAll=_alimDef.concat(_alimCyc).concat(_alimMvts).filter(function(v,i,a){return v&&a.indexOf(v)===i;});
-        if(_stkMode==='consommer'){ var _planT=_feedPlanTypes(); _alimAll=_alimAll.filter(function(a){return _planT.indexOf(_feedCanonicalType(a))===-1;}); }
+        if(_stkMode==='consommer'){ var _planT=_feedPlan.perHead; _alimAll=_alimAll.filter(function(a){return !(_planT[_feedCanonicalType(a)]>0);}); }
         var _stkAutre=f._stkAutre||(f.stockInput&&_alimAll.indexOf(f.stockInput)===-1&&f.stockInput!=='');
         var _stkSelVal=_stkAutre?'__autre__':(f.stockInput||'');
         var _alimOpts='<option value="">— Choisir un aliment —</option>'
-          +_alimAll.map(function(a){return '<option value="'+a+'"'+(_stkSelVal===a?' selected':'')+'>'+a+'</option>';}).join('')
+          +_alimAll.map(function(a){return '<option value="'+_escHtml(a)+'"'+(_stkSelVal===a?' selected':'')+'>'+_escHtml(a)+'</option>';}).join('')
           +'<option value="__autre__"'+(_stkAutre?' selected':'')+'>✏️ Saisir un autre...</option>';
         var _modeBtn=function(mode,label){
           var on=_stkMode===mode;
@@ -16096,7 +16132,7 @@ function viewSaisie(){
           +'<div style="margin-top:8px">'
           +'<div class="fg"><label>Aliment</label>'
           +'<select onchange="S.fst._stkAutre=(this.value===\'__autre__\');S.fst.stockInput=(this.value===\'__autre__\'?\'\':this.value);r()">'+_alimOpts+'</select></div>'
-          +(_stkAutre?'<div class="fg"><label>Préciser le type</label><input id="stk-type-custom" placeholder=" " autocomplete="off" value="'+(f.stockInput||'')+'" oninput="S.fst.stockInput=this.value"></div>':'')
+          +(_stkAutre?'<div class="fg"><label>Préciser le type</label><input id="stk-type-custom" placeholder=" " autocomplete="off" value="'+_escHtml(f.stockInput||'')+'" oninput="S.fst.stockInput=this.value"></div>':'')
           +fl(_stkMode==='corriger'?'Quantité avant repas (kg)':_stkMode==='consommer'?'Quantité donnée (kg)':'Quantité arrivée (kg)','<input id="stk-kg-inp" type="number" inputmode="decimal" placeholder=" " value="'+(f.stockKg||'')+'" oninput="S.fst.stockKg=this.value" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addStockLigne(\''+_stkMode+'\');}">',f.stockKg)
           +'<button type="button" onclick="addStockLigne(\''+_stkMode+'\')" style="width:100%;padding:12px;border-radius:8px;background:#2d6a2d;color:#fff;font-size:14px;font-weight:700;border:none;cursor:pointer;margin-bottom:8px">+ Ajouter à la liste</button>'
           +lignes
@@ -16321,7 +16357,8 @@ function viewSaisie(){
         if (_bilanGerantStockReadOnly) {
           var coverageKnown=_stockCoverageStatus(stkCalc,_hasStockData())!=='unknown';
           var stockClass=!coverageKnown?'al-o':stkCalc>=4?'al-g':stkCalc>=2?'al-o':'al-r';
-          var stockText=!coverageKnown?'Couverture indisponible — stock initial ou inventaire à voir avec le Fondateur':stkCalc>=4?stkCalc+' sem. — objectif atteint':stkCalc>=2?stkCalc+' sem. — préparer le réapprovisionnement':stkCalc+' sem. — contacter le Fondateur';
+          var stockText=!coverageKnown?_feedNextPurchaseText(_feedStockStatus(_feedStockSource(),_feedActiveHeads()))
+            :stkCalc>=4?stkCalc+' sem. — objectif atteint':stkCalc>=2?stkCalc+' sem. — préparer le réapprovisionnement':stkCalc+' sem. — contacter le Fondateur';
           return '<div class="al '+stockClass+'" style="margin-bottom:10px">Stock estimé (lecture seule) : '+stockText+'</div>';
         }
         if(!f.stk && stkCalc > 0){ f.stk = String(stkCalc); S.fb.stk = f.stk; }
@@ -19045,7 +19082,7 @@ function viewGuide(){
       + '<div style="display:flex;flex-wrap:wrap;gap:8px">'
       + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:'+(_ficheFaitGG?'#4caf50':'#ff9800')+'">'+(_ficheFaitGG?'✅ Fiche envoyée':'⏳ Fiche à saisir')+'</div>'
       + '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:'+(_sopFaitGG?'#4caf50':'#88aa88')+'">✅ Contrôle SOP : '+_sopStatusLabel(_sopStatusGG)+'</div>'
-      + (_stockCoverageStatus(_stockSemGG,_hasStockData())==='unknown' ? '<div style="background:#2e1a0a;border-radius:8px;padding:7px 12px;font-size:12px;color:#ff9800">⚠️ Couverture du stock indisponible — inventorier chaque aliment rationné</div>'
+      + (_stockCoverageStatus(_stockSemGG,_hasStockData())==='unknown' ? '<div style="background:#2e1a0a;border-radius:8px;padding:7px 12px;font-size:12px;color:#ff9800">'+_escHtml(_feedNextPurchaseText(_feedStockStatus(_feedStockSource(),_feedActiveHeads())))+'</div>'
         : _stockSemGG < 2 ? '<div style="background:#2e1010;border-radius:8px;padding:7px 12px;font-size:12px;color:#f44336">🔴 Stock '+_stockSemGG+' sem.</div>'
         : _stockSemGG < 4 ? '<div style="background:#2e1a0a;border-radius:8px;padding:7px 12px;font-size:12px;color:#ff9800">⚠️ Stock '+_stockSemGG+' sem.</div>'
          : '<div style="background:#0a150a;border-radius:8px;padding:7px 12px;font-size:12px;color:#4caf50">🌾 Stock OK ('+_stockSemGG+' sem.)</div>')

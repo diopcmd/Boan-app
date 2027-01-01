@@ -121,7 +121,7 @@ function validateEvent(input) {
   }
   const attendees = normalizeAttendees(input.attendees === undefined ? [] : input.attendees);
   if (!attendees) return { ok: false, error: 'La liste des participants est invalide.' };
-  const concernedRoles = normalizeConcernedRoles(input.concernedRoles === undefined ? ROLES : input.concernedRoles);
+  const concernedRoles = normalizeConcernedRoles(input.concernedRoles === undefined ? [] : input.concernedRoles);
   if (!concernedRoles) return { ok: false, error: 'La liste des rôles concernés est invalide.' };
   const meetUrl = validateMeetUrl(input.meetUrl);
   if (!meetUrl.ok) return { ok: false, error: meetUrl.error };
@@ -149,6 +149,15 @@ function canAct(role, creatorRole, action) {
   if (role === 'gerant') return false;
   if (role === creatorRole) return ['update', 'cancel', 'delete'].indexOf(action) >= 0;
   return false;
+}
+
+function isVisibleToRole(event, role) {
+  role = normalizeRole(role);
+  if (!event || ROLES.indexOf(role) < 0) return false;
+  const invited = Array.isArray(event.attendees) && event.attendees.indexOf(role) >= 0;
+  if (role === 'gerant') return invited;
+  return normalizeRole(event.creatorRole) === role || invited
+    || (Array.isArray(event.concernedRoles) && event.concernedRoles.indexOf(role) >= 0);
 }
 
 function rowToRecord(row) {
@@ -323,6 +332,7 @@ module.exports = {
   canAct: canAct,
   dayOfWeek: dayOfWeek,
   expandEvents: expandEvents,
+  isVisibleToRole: isVisibleToRole,
   isDate: isDate,
   isScheduledOccurrence: isScheduledOccurrence,
   normalizeRole: normalizeRole,

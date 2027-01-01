@@ -97,6 +97,7 @@
   function renderParticipantPicker(event) {
     var attendees = Array.isArray(event.attendees) ? event.attendees : [];
     return '<div class="calendar-invite"><div><div class="calendar-section-label">Participants</div>'
+      + '<div class="calendar-editor-note">L’organisateur, les participants avec un compte et les rôles choisis pour les rappels voient l’événement.</div>'
       + (event._new ? '' : '<div class="calendar-editor-note">'
         + (canEditEvent(event) ? 'Choisis les participants à cet événement.' : 'Participants invités à cet événement.')
         + ' CNAAS, Véto et Autre ne reçoivent pas de notification et ne répondent pas dans l’application.</div>')
@@ -115,7 +116,7 @@
     var selectedRoles = Array.isArray(event.concernedRoles)
       ? event.concernedRoles : ['fondateur', 'gerant', 'rga', 'fallou'];
     return '<div class="calendar-invite"><div><div class="calendar-section-label">Rôles concernés par les rappels</div>'
-      + (event._new ? '' : '<div class="calendar-editor-note">Indépendant des invitations. Le Gérant n’a pas accès aux rappels du calendrier.</div>')
+      + '<div class="calendar-editor-note">Les rappels sont indépendants des invitations. Le Gérant ne reçoit pas de rappel d’événement.</div>'
       + '</div>'
       + '<div class="calendar-person-chips" role="group" aria-label="Rôles concernés par les rappels">'
       + ['fondateur', 'gerant', 'rga', 'fallou'].map(function(role) {
@@ -234,12 +235,25 @@
   function load() {
     var dates = period();
     var sequence = ++loadSequence;
+    var session = root.S;
+    var selected = normalizeRole(session && session.user);
+    var token = session && session.sessionToken;
+    if (state.role && state.role !== selected) {
+      state.events = [];
+      state.editor = null;
+      state.role = '';
+    }
+    function current() {
+      return sequence === loadSequence && root.S === session
+        && normalizeRole(session && session.user) === selected
+        && session && session.sessionToken === token;
+    }
     state.loading = true;
     state.error = '';
     render();
     return post({ action: 'list', from: dates.from, to: dates.to })
       .then(function(data) {
-        if (sequence !== loadSequence) return;
+        if (!current()) return;
         state.events = data.events || [];
         state.role = data.role || '';
         state.writeBlocked = !!data.writeBlocked;
@@ -247,11 +261,11 @@
         state.uncertain = data.uncertain || null;
       })
       .catch(function(error) {
-        if (sequence !== loadSequence) return;
+        if (!current()) return;
         state.error = error.message || 'Impossible de charger le calendrier.';
       })
       .then(function() {
-        if (sequence !== loadSequence) return;
+        if (!current()) return;
         state.loading = false;
         render();
       });
@@ -668,10 +682,8 @@
       end: '10:00',
       category: 'Réunion',
       recurrence: '',
-      attendees: inviteableRoles({ creatorRole: state.role }).filter(function(role) {
-        return ['fondateur', 'rga', 'fallou'].indexOf(role) >= 0;
-      }),
-      concernedRoles: ['fondateur', 'rga', 'fallou'],
+      attendees: [],
+      concernedRoles: [state.role],
       responses: {},
       meetUrl: ''
     };

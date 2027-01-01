@@ -401,10 +401,10 @@ for (const name of [
   '_offlineCycleScoped', '_offlineCycleKey', '_pendingWriteMatchesCycle', '_offlineWritesForMutation', '_enqueueOfflineWrite', '_replayOfflineWrite', '_offlinePendingResult', '_sendOfflineTableWrite', 'appendRow',
   '_sopValidationError', '_bilanValidationError', 'bilanDejaFaitCetteSemaine', 'joursSince', 'sopDejaFait', '_sopDoneToday', '_sopCurrentStatus', '_sopStatusLabel', '_dashboardLatestDate', '_dashboardDaysSince', '_sidebarPeseeStatus', '_weighingBannerText', '_stockCoverageStatus', '_stockCoverageAlert', '_sidebarStockStatus',
   '_submitActual', 'doSubmit', 'isoToFr', 'yn', '_projectionConfidenceLabel', '_marketPriceValidationError', '_initMarketFormDates',
-  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_feedStockSource', '_dashboardStockSummary', '_dashboardStockCoverage', '_dashboardStockForecast', '_stockScoreContribution', '_dashboardGmqContribution', '_stockPageSync', '_stockPageGo', '_stockPageRestore', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
+  '_feedPriceValidationError', '_saleValidationError', '_feedStockStatus', '_feedStockLine', '_feedNextPurchaseText', '_feedStockStatusHtml', '_feedCanonicalType', '_feedActiveHeads', '_feedIso', '_feedStockSource', '_dashboardStockSummary', '_dashboardStockCoverage', '_dashboardStockForecast', '_stockScoreContribution', '_dashboardGmqContribution', '_stockPageSync', '_stockPageGo', '_stockPageRestore', '_dashboardStockPanel', '_treasuryExpenseMetrics', '_treasuryFloor', 'gc',
   '_resetCycleForms', '_clearCycleActivityMarkers', '_marketCyclePrices', '_simDefaultInputs',
   '_cnaasPremium', '_mortalityRisk', '_breakEvenPrice', '_isLocalRace', '_herdExoticShare', '_expectedIndemnityPerDeath',
-  '_feedPlanTypes', '_feedMovementSummary', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', '_commercialHistoryNotice', '_subtabIcon', 'viewLiv', '_dashboardGmqStatus', '_kpiFinalProjection', '_kpiRevenueProjection', 'exportKpiPDF', 'exportPDF', 'getSaisieSubtabs', 'initSwipe',
+  '_feedPlanTypes', '_feedMovementSummary', 'stockSyntheseHtml', '_feedPlanDefaults', '_feedPlanVersionForDate', '_feedCycleMonth', '_feedPlanForDate', '_feedPlanHtml', '_feedMealIcon', '_feedTodayHtml', '_commercialHistoryNotice', '_subtabIcon', 'viewLiv', '_dashboardGmqStatus', '_kpiFinalProjection', '_kpiRevenueProjection', 'exportKpiPDF', 'exportPDF', 'getSaisieSubtabs', 'initSwipe',
   '_feedPlanEditorBase', '_nextFeedPlanDate', '_feedPlanEditorValidationError', 'openFeedPlanEditor', 'saveFeedPlanVersion',
   '_parcoursCreateId', '_deathReportDraftKey', '_deathReportOpen', '_deathReportInput', '_deathReportSave',
   '_parcoursDeathReportFlush', '_deathReportHtml',
@@ -616,6 +616,13 @@ for (const name of [
   assert.doesNotMatch(rendered,/exportKpiPDF|Lecture des ventes non confirmée|Suivi terrain/,
     'Commerciale cannot gain financial information or Founder/RGA actions');
   assert.doesNotMatch(rendered,/onclick="chTab\('saisie'\);chSub\('stock'\)"/);
+  dashboard.calcStockLocal=()=>null;
+  dashboard._feedStockStatus=()=>({heads:3,limit:null,unknownTypes:[]});
+  rendered=dashboard.viewDash();
+  assert.doesNotMatch(rendered,/Stock inconnu|Stock critique/, 'No ration does not create a stock emergency');
+  dashboard._feedActiveHeads=()=>0;
+  rendered=dashboard.viewDash();
+  assert.doesNotMatch(rendered,/Stock inconnu|Stock critique/, 'No active animals do not create a stock emergency');
 }
 const actualTaskBelongsToCurrentCycle=context._taskBelongsToCurrentCycle;
 const actualAppendRow=context.appendRow;
@@ -2132,6 +2139,118 @@ async function checkIncidentKpiFailure() {
   assert.match(c.S.msg,/synchronisation Sheets en attente/);
 }
 
+async function checkStockWriteRecovery() {
+  for (const scenario of ['Ripas','Maïs pilé','mirror','kpi','uncertain']) {
+    let fail=true;
+    const written=[], mirrorWritten=[], kpis=[];
+    const c=vm.createContext({
+      S:{user:'fondateur',fst:{date:'2026-10-02',mvts:[
+        {type:'Ripas',mode:'ajouter',kg:10},{type:'Maïs pilé',mode:'ajouter',kg:20}]}},
+      SID:{fondateur:'F',gerant:'G'},CYCLE:{dateDebut:'2026-10-01'},STOCK_MVTS:[],MOCK:{},
+      _cycleSetupPending:()=>false,r:()=>{},haptic:()=>{},addHistory:()=>{},saveMvts:()=>true,
+      normalizeCycleDate:value=>value,today:()=> '02/10/2026',todayISO:()=> '2026-10-02',isoToFr:()=> '02/10/2026',
+      _feedCanonicalType:value=>value,_feedActiveHeads:()=>1,_feedPlanForDate:()=>({totalPerHead:2}),
+      _feedStockSource:()=>[{type:'initial',kg:5}],
+      _feedStockStatus:movements=>{assert.equal(movements[0].type,'initial');return {items:[]};},
+      calcStockLocal:()=>1,lsSet:()=>true,_syncConfigApp:async()=>({ok:false}),setStatusMsg:()=>{},
+      setTimeout:()=>{},_flushOfflineWrites:()=>{},console,
+      appendRow:async (sid,range,values)=>{
+        if (range==='KPI_Mensuels!A:K') {
+          kpis.push(values[3]);
+          return scenario==='kpi'?{ok:false,err:'KPI indisponible'}:{ok:true};
+        }
+        if (fail&&((sid==='F'&&(values[1]===scenario||scenario==='uncertain'))||(sid==='G'&&scenario==='mirror'))) {
+          fail=false;return {ok:false,requiresReview:scenario==='uncertain',err:'panne simulée'};
+        }
+        if (sid==='F') written.push(values[1]);
+        if (sid==='G') mirrorWritten.push(values[1]);
+        return {ok:true};
+      }
+    });
+    let source='';
+    for (const line of html.slice(html.indexOf('function _submitActual(')).split('\n')) {
+      source+=line+'\n';
+      try {new vm.Script(source).runInContext(c);break;} catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+    let result=await c._submitActual('stock');
+    if (scenario==='uncertain') {
+      assert.equal(result.requiresReview,true);
+      assert.equal(c.S.fst._stockRequiresReview,true);
+      assert.equal((await c._submitActual('stock')).requiresReview,true, 'Uncertain writes cannot be blindly retried');
+      assert.deepEqual(written,[]);
+      assert.deepEqual(mirrorWritten,[]);
+      continue;
+    }
+    if (scenario==='Ripas'||scenario==='Maïs pilé') {
+      assert.equal(result.ok,false);
+      assert.equal(c.S.fst._stockPendingKpiNet,scenario==='Ripas'?0:10,
+        'Only confirmed arrivals are retained after a partial failure');
+      result=await c._submitActual('stock');
+    }
+    assert.equal(result.ok,true);
+    assert.deepEqual(kpis,[30],'A retry records each arrival once in the KPI total');
+    assert.deepEqual(written,['Ripas','Maïs pilé']);
+    if (scenario!=='mirror') assert.deepEqual(mirrorWritten,['Ripas','Maïs pilé'],
+      'A failed founder write does not create a duplicate in the manager workbook on retry');
+    assert.equal(c.STOCK_MVTS.length,2);
+    if (scenario==='mirror') assert.match(c.S.msg,/copie\(s\) miroir en échec/,
+      'A failed mirror is explicitly reported even after later movements succeed');
+    if (scenario==='kpi') {
+      assert.match(c.S.msg,/KPI non confirmé/);
+      assert.ok(!result.pending,'A non-queued KPI failure is not presented as pending synchronization');
+    }
+  }
+}
+
+function checkStockMovementDateAndPrecision() {
+  const quantity={value:'1'};
+  const c=vm.createContext({
+    S:{user:'fondateur',fst:{date:'2026-10-25',stockInput:'Ripas',mvts:[]}},
+    CYCLE:{alimentTypes:['Ripas','Son']},document:{getElementById:id=>id==='stk-kg-inp'?quantity:null},
+    _feedCanonicalType:value=>value,normalizeCycleDate:value=>value,todayISO:()=> '2026-10-27',
+    _feedPlanForDate:date=>({perHead:date==='2026-10-25'?{Ripas:1}:{}}),
+    _feedStockSource:()=>[],_feedActiveHeads:()=>1,
+    _feedStockStatus:(_movements,_heads,date)=>{assert.equal(date,'2026-10-27');return {items:[{type:'Son',kg:2,balanceKg:1.96}]};},
+    r:()=>{},setTimeout:()=>{},lsSet:()=>true,rebuildAlimList:()=>{},_syncConfigApp:()=>{}
+  });
+  let source='';
+  for (const line of html.slice(html.indexOf('function addStockLigne(')).split('\n')) {
+    source+=line+'\n';
+    try {new vm.Script(source).runInContext(c);break;} catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+  c.addStockLigne('consommer');
+  assert.match(c.S.msg,/déduit chaque jour/, 'The selected date determines whether a feed is in the ration');
+  c.S.fst.date='2026-10-27';c.S.fst.stockInput='Son';quantity.value='1.97';
+  c.addStockLigne('consommer');
+  assert.match(c.S.msg,/Stock insuffisant/, 'Rounded display values cannot authorize excess consumption');
+  quantity.value='1.96';c.addStockLigne('consommer');
+  assert.equal(c.S.fst.mvts.length,1);
+  const manager=vm.createContext({
+    todayISO:()=> '2026-10-27',_feedActiveHeads:()=>0,
+    _feedPlanForDate:()=>({phase:'M1'}),_feedStockSource:()=>[],
+    _feedStockStatus:(_movements,heads)=>({heads,weeks:null,unknownTypes:[],limit:null}),_hasStockData:()=>true,
+    _feedNextPurchaseText:context._feedNextPurchaseText,
+    _stockCoverageStatus:context._stockCoverageStatus,_escHtml:value=>value,isoToFr:()=> '27/10/2026',
+    _feedTodayHtml:()=> ''
+  });
+  source='';
+  for (const line of html.slice(html.indexOf('function _feedGerantPlanViewHtml(')).split('\n')) {
+    source+=line+'\n';
+    try {new vm.Script(source).runInContext(manager);break;} catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+  assert.match(manager._feedGerantPlanViewHtml(),/Aucune bête active/);
+  assert.doesNotMatch(manager._feedGerantPlanViewHtml(),/renseigner pour/);
+  manager._feedActiveHeads=()=>1;
+  assert.match(manager._feedGerantPlanViewHtml(),/Aucune ration prévue/);
+  assert.doesNotMatch(manager._feedGerantPlanViewHtml(),/al-r/, 'An absent ration is not a critical stock alert');
+}
+
 async function checkFieldBounds() {
   context.CYCLE = {dateDebut:'2026-10-01',nbBetes:2,poidsDepart:270,alimentTypes:['Ripas'],betes:[
     {id:'B01',dateIntro:'2026-10-01',poidsEntree:270},
@@ -2186,6 +2305,12 @@ async function checkFieldBounds() {
   assert.equal(context.S.fst.mvts.length,0);
   context.addStockLigne('corriger');
   assert.equal(context.S.fst.mvts.length,0,'Gérant direct addStockLigne call must not change stock');
+  context.S={user:'fondateur',fst:{date:'2026-09-30',mvts:[{type:'Ripas',mode:'ajouter',kg:1}]}};
+  context.doSubmit('stock');
+  assert.match(context.S.msg,/précéder le début du cycle/,'A stock entry cannot disappear after reload by predating the cycle');
+  context.S.fst.date='date invalide';
+  context.doSubmit('stock');
+  assert.match(context.S.msg,/date de stock valide/);
   context.S={user:'fondateur'};
   assert.equal(context._bilanValidationError({nb:0,stk:0,sem:'2',nou:'',inc:'',poi:''}),'');
   for (const summary of [{nb:'',stk:'0',sem:'2'},{nb:'1',stk:'-1',sem:'2'},{nb:'1',stk:'0',sem:'0'}]) assert.ok(context._bilanValidationError(summary));
@@ -2197,6 +2322,8 @@ async function checkFieldBounds() {
   assert.equal(context.bilanDejaFaitCetteSemaine('3'),false);
   assert.equal(context.yn('','nou','fb').includes('Requis'),false);
   assert.equal(context.yn('','nourris','fi').includes('Requis'),true);
+  checkStockMovementDateAndPrecision();
+  await checkStockWriteRecovery();
   return checkTypedWeighing();
 }
 
@@ -3278,7 +3405,7 @@ function checkInsuranceAndMortality() {
 }
 
 function checkManualOffPlanConsumption() {
-  const saved={CYCLE:context.CYCLE,STOCK_MVTS:context.STOCK_MVTS,todayISO:context.todayISO,plan:context._feedPlanForDate,m1:context.FEED_PLAN_MONTH_1,m2:context.FEED_PLAN_MONTH_2,feeds:context.FEED_PLAN_FEEDS,version:context.FEED_PLAN_VERSION,status:context._feedStockStatus,iso:context._feedIso,canon:context._feedCanonicalType,source:context._feedStockSource};
+  const saved={CYCLE:context.CYCLE,STOCK_MVTS:context.STOCK_MVTS,todayISO:context.todayISO,plan:context._feedPlanForDate,m1:context.FEED_PLAN_MONTH_1,m2:context.FEED_PLAN_MONTH_2,feeds:context.FEED_PLAN_FEEDS,version:context.FEED_PLAN_VERSION,status:context._feedStockStatus,iso:context._feedIso,canon:context._feedCanonicalType,source:context._feedStockSource,heads:context._feedActiveHeads,document:context.document};
   for (const name of ['_feedStockStatus','_feedIso','_feedCanonicalType','_feedStockSource']) {
     const start=html.indexOf('function '+name+'(');
     let source='';
@@ -3290,6 +3417,9 @@ function checkManualOffPlanConsumption() {
   assert.equal(mergedSource.filter(item=>item.type==='Ripas').length,1,'A recorded cycle opening is not duplicated');
   assert.equal(mergedSource.find(item=>item.type==='Maïs pilé').kg,50,
     'A feed with no movement row retains its configured initial stock');
+  context.CYCLE.stockLines.push({type:'Koray',kg:0});
+  assert.equal(context._feedStockSource().find(item=>item.type==='Koray').kg,0,
+    'An explicit zero opening remains known');
   context.STOCK_MVTS=[];
   context.CYCLE={dateDebut:'2026-10-25'};
   context.todayISO=()=> '2026-10-27';
@@ -3356,6 +3486,24 @@ function checkManualOffPlanConsumption() {
   const noHeadsStatus=context._feedStockStatus([{date:'2026-10-27',type:'Koray',mode:'ajouter',kg:10}],0,'2026-10-27');
   assert.equal(noHeadsStatus.items.find(item=>item.type==='Koray').planned,true);
   assert.equal(noHeadsStatus.limit,null,'No coverage can be calculated without active heads');
+  assert.equal(noHeadsStatus.weeks,null,'No animals must not become a zero-week stock emergency');
+  const noHeadsHtml=context._feedStockStatusHtml(noHeadsStatus);
+  assert.match(noHeadsHtml,/Koray : ~10 kg · couverture indisponible/);
+  assert.match(noHeadsHtml,/Aucune bête active/);
+  assert.doesNotMatch(noHeadsHtml,/Koray[^<]*hors ration/);
+  context._feedPlanForDate=()=>({perHead:{}});
+  const withoutRation=context._feedStockStatus([{date:'2026-10-27',type:'Son',mode:'corriger',kg:0}],1,'2026-10-27');
+  assert.equal(withoutRation.weeks,null,'No planned ration has no calculable coverage');
+  assert.ok(context._dashboardStockSummary(withoutRation).some(item=>item.type==='Son'&&item.remaining===0),
+    'A known empty off-ration ingredient remains visible');
+  context.CYCLE={dateDebut:'2026-10-25',stockLines:[{type:'Son <fin>',kg:1.96}]};
+  context.STOCK_MVTS=[];
+  context._feedPlanForDate=()=>({perHead:{Ripas:1}});
+  context._feedActiveHeads=()=>1;
+  context.document={body:{classList:{contains:()=>false}}};
+  const compact=context.stockSyntheseHtml(true);
+  assert.match(compact,/Son &lt;fin&gt;[\s\S]*1\.96 kg/, 'Sidebar and dashboard use the same precise stock balance');
+  assert.match(compact,/Ripas[\s\S]*indisponible/, 'Unknown stock is not shown as zero in the sidebar');
   context._feedPlanForDate=()=>({perHead:{Ripas:2,'Maïs pilé':1}});
   const partialSource=context._feedStockStatus([
     {date:'2026-10-25',type:'Ripas',mode:'corriger',kg:100,afterMeals:true}
@@ -3394,7 +3542,7 @@ function checkManualOffPlanConsumption() {
   const revised=context._feedStockStatus(inventories,1,'2026-10-30');
   assert.equal(revised.limit.days,4,'The future ration version is applied on its effective date');
   assert.equal(revised.limit.runout,'2026-11-04');
-  Object.assign(context,{CYCLE:saved.CYCLE,STOCK_MVTS:saved.STOCK_MVTS,todayISO:saved.todayISO,_feedPlanForDate:saved.plan,FEED_PLAN_MONTH_1:saved.m1,FEED_PLAN_MONTH_2:saved.m2,FEED_PLAN_FEEDS:saved.feeds,FEED_PLAN_VERSION:saved.version,_feedStockStatus:saved.status,_feedIso:saved.iso,_feedCanonicalType:saved.canon,_feedStockSource:saved.source});
+  Object.assign(context,{CYCLE:saved.CYCLE,STOCK_MVTS:saved.STOCK_MVTS,todayISO:saved.todayISO,_feedPlanForDate:saved.plan,FEED_PLAN_MONTH_1:saved.m1,FEED_PLAN_MONTH_2:saved.m2,FEED_PLAN_FEEDS:saved.feeds,FEED_PLAN_VERSION:saved.version,_feedStockStatus:saved.status,_feedIso:saved.iso,_feedCanonicalType:saved.canon,_feedStockSource:saved.source,_feedActiveHeads:saved.heads,document:saved.document});
   assert.ok(/mode === 'ajouter' && S\.user !== 'fondateur'/.test(html),'Only the Founder records feed arrivals');
 }
 
@@ -4521,7 +4669,9 @@ function checkSopViewStates() {
   assert.equal(sop.S.fs.sopStep,-1,'A deleted selected step cannot crash the checklist');
   assert.match(sop.S.msg,/protocole a changé/);
   Object.assign(sop,{
-    MOCK:{betes:2,gmq:0},calcSemaine:()=>3,calcStockLocal:()=>2,_hasStockData:()=>true,
+    MOCK:{betes:2,gmq:0},calcSemaine:()=>3,calcStockLocal:()=>2,_hasStockData:()=>true,_feedActiveHeads:()=>2,
+    _feedStockSource:()=>[],_feedStockStatus:()=>({heads:2,unknownTypes:['Ripas'],limit:null}),
+    _feedNextPurchaseText:context._feedNextPurchaseText,
     _stockCoverageStatus:context._stockCoverageStatus,_dashboardGmqStatus:()=>({available:false}),
     fl:(label,field)=>label+field,today:()=> '01/03/2026',
     navigator:{share:data=>{sop.shared=data.text;return Promise.resolve();}}
@@ -4620,6 +4770,7 @@ function checkDashboardStockSummary() {
     {type:'Ripas',kg:74,consumed:6,inventoryKg:null,inventoryDate:null,days:15,inPlan:true}
   ]});
   assert.doesNotMatch(single,/stock-page-dot/,'A single item needs no pagination');
+  assert.doesNotMatch(single,/stock-overview-totals/,'A single ingredient does not repeat identical totals');
   const dots=[0,1].map(()=>({current:false,setAttribute(){this.current=true;},removeAttribute(){this.current=false;}}));
   const slides=['Ripas','Maïs pilé'].map(type=>({getAttribute:()=>type}));
   const list={isConnected:true,clientWidth:300,scrollLeft:300,children:slides,style:{},

@@ -229,7 +229,7 @@ function createHandler(dependencies) {
       category: input.category,
       recurrence: input.recurrence || '',
       attendees: input.attendees || [],
-      concernedRoles: input.concernedRoles === undefined ? core.ROLES.slice() : input.concernedRoles,
+      concernedRoles: input.concernedRoles === undefined ? [] : input.concernedRoles,
       responses: {},
       meetUrl: input.meetUrl || '',
       cancelled: false,
@@ -519,6 +519,9 @@ function createHandler(dependencies) {
           && record.occurrenceDate === occurrenceDate;
       }) : null;
       const current = exceptionEntry ? recordFor(exceptionEntry) : selected;
+      if (!core.isVisibleToRole(current, role)) {
+        return { status: 403, error: 'Vous n’avez pas accès à cet événement.' };
+      }
       if (Number(body.expectedVersion) !== current.version) {
         return { status: 409, error: 'Cet événement a été modifié ailleurs; actualisez avant de continuer.' };
       }
@@ -810,15 +813,13 @@ function createHandler(dependencies) {
         const entries = await googleRead(session.role !== 'gerant');
         const records = entries.map(recordFor);
         const expanded = core.expandEvents(records, body.from, body.to);
-        const events = session.role === 'gerant' ? expanded.filter(function(event) {
-          return event.attendees.indexOf('gerant') >= 0;
-        }) : expanded;
         if (body.action === 'reminders') {
-          return res.status(200).json({ ok: true, events: events.filter(function(event) {
+          return res.status(200).json({ ok: true, events: expanded.filter(function(event) {
             return !event.cancelled && !event.seriesCancelled && !event.deleted
-              && event.concernedRoles.indexOf(session.role) >= 0;
+              && core.isVisibleToRole(event, session.role) && event.concernedRoles.indexOf(session.role) >= 0;
           }), timeZone: 'Africa/Dakar' });
         }
+        const events = expanded.filter(function(event) { return core.isVisibleToRole(event, role); });
         let writeBlocked = false;
         let warning = '';
         let uncertain = null;

@@ -229,6 +229,10 @@ async function deliverDue(options) {
         const remaining = Math.max(1, Math.floor((start - currentTime
           - (item.kind === 'day' ? DAY_MS - DAY_WINDOW_MS : 0)) / 1000));
         const payload = {tag:fingerprint,role:item.role};
+        if (item.kind !== 'daily') {
+          payload.title = typeof event.title === 'string'
+            ? event.title.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0,120) : '';
+        }
         if (item.kind === 'day') payload.lead = 'day';
         if (item.kind === 'daily') payload.kind = 'daily';
         await options.send(item.subscription, JSON.stringify(payload), {
