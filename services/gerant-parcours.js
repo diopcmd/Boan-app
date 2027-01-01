@@ -183,12 +183,25 @@
             label:id+' : « '+task.label+' », c’est fait ?',choices:choices});
         });
       });
+      (Array.isArray(answers.protocols)?answers.protocols:[]).forEach(function(entry){
+        if (!entry || entry.value!=='NON_VERIFIE' || entry.resolution==='third_party'
+          || typeof entry.eventId!=='string' || !entry.eventId.trim()
+          || typeof entry.animalId!=='string' || animalIds.indexOf(entry.animalId)<0) return;
+        var key=JSON.stringify([entry.eventId,entry.animalId]);
+        if (seenProtocols[key]) return;
+        seenProtocols[key]=true;
+        var label=typeof entry.label==='string' && entry.label.trim()?entry.label:'Contrôle';
+        questions.push({key:'protocol_review',eventId:entry.eventId,animalId:entry.animalId,eventLabel:label,
+          label:entry.animalId+' : « '+label+' » n’est plus dans les tâches, mais tu ne l’avais pas vérifié.',
+          choices:[['third_party','Confier la vérification à la direction']]});
+      });
     }
     return questions;
   }
 
   function answerForQuestion(answers, question) {
     answers=answers||{};
+    if (question && question.key==='protocol_review') return undefined;
     if (question && question.key==='weighing') {
       var entries=Array.isArray(answers.weighings)?answers.weighings:[];
       var entry=entries.filter(function(item){return item && item.id===question.animalId;})[0];

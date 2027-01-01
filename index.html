@@ -5332,11 +5332,12 @@ function _parcoursMonitorHtml() {
         return item && item.value==='NON' && ['reported_done','third_party'].indexOf(item.resolution)<0;
       })) attention.push('Action à suivre');
       if (Object.keys(answers).some(function(key){return answers[key]==='NON_VERIFIE';}) || tasks.some(function(item){
-        return item && (item.value==='NON_VERIFIE' || item.value==='OUI' || item.resolution==='reported_done');
+        return item && (item.value==='NON_VERIFIE' && item.resolution!=='third_party' || item.value==='OUI' || item.resolution==='reported_done');
       })) attention.push('Vérifications en attente');
       if (answers.resolutions && typeof answers.resolutions==='object' && Object.keys(answers.resolutions).some(function(key){
         return answers.resolutions[key]==='third_party';
       }) || tasks.some(function(item){return item && item.resolution==='third_party';})) attention.push('Action confiée à un tiers');
+      if (entry.status==='termine' && attention.indexOf('Vérifications en attente')>=0) status='Fiche envoyée';
       var entryKey=monitor.cycle+'|'+entry.day;
       var open=S._managerDetailsOpen&&Object.prototype.hasOwnProperty.call(S._managerDetailsOpen,entryKey)
         ?S._managerDetailsOpen[entryKey]:false;
@@ -5363,7 +5364,9 @@ function _parcoursMonitorHtml() {
           return '<div>Pesée déclarée '+_escHtml(item.id)+' : '+status+'</div>';
         }).join(''):'')
         +(Array.isArray(answers.protocols)?answers.protocols.filter(function(item){return item && typeof item.animalId==='string' && typeof item.label==='string' && ['OUI','NON','NON_VERIFIE'].indexOf(item.value)>=0;}).map(function(item){
-          var status=item.value==='OUI'||item.resolution==='reported_done'?'Oui · déclaration à vérifier':item.resolution==='third_party'?'Non · en attente d’un tiers':item.value==='NON_VERIFIE'?'Pas vérifié':'Non';
+          var status=item.value==='OUI'||item.resolution==='reported_done'?'Oui · déclaration à vérifier'
+            :item.resolution==='third_party'?(item.value==='NON_VERIFIE'?'Pas vérifié · confié à la direction':'Non · en attente d’un tiers')
+              :item.value==='NON_VERIFIE'?'Pas vérifié':'Non';
           return '<div>Acte déclaré '+_escHtml(item.label)+' · '+_escHtml(item.animalId)+' : '+status+'</div>';
         }).join(''):'')+'</div></details>';
     });
@@ -5915,7 +5918,12 @@ function _parcoursScreenAnswer(key, value) {
     return Promise.resolve({ok:true,input:true});
   }
   var answers = JSON.parse(JSON.stringify(screen.answers));
-  if (key === 'weighing') {
+  if (key === 'protocol_review') {
+    answers.protocols=(Array.isArray(answers.protocols)?answers.protocols:[]).map(function(item){
+      if (item && item.eventId===question.eventId && item.animalId===question.animalId && item.value==='NON_VERIFIE') item.resolution='third_party';
+      return item;
+    });
+  } else if (key === 'weighing') {
     answers.weighings=(Array.isArray(answers.weighings)?answers.weighings:[]).filter(function(item){return item && item.id!==question.animalId;});
     answers.weighings.push({id:question.animalId,value:value});
   } else if (key === 'protocol') {
@@ -7186,7 +7194,7 @@ function _parcoursScreenPage() {
       var isWeeklyQuestion=current.key.indexOf('weekly')===0;
       var questionSection=isFacilityQuestion?'Contrôle SOP · tous les 14 jours'
         :isWeeklyQuestion?'Point hebdomadaire':current.key==='weighing'?'Pesée planifiée'
-          :current.key==='protocol'?'Soin vétérinaire planifié':'Fiche quotidienne';
+          :current.key==='protocol'||current.key==='protocol_review'?'Soin vétérinaire planifié':'Fiche quotidienne';
       body=(screen.day!==screen.requestedDay?'<div class="al al-o">Fiche du '+_escHtml(isoToFr(screen.day))+' à terminer.</div>':'')
         +'<div class="stitle">'+questionSection+' · Question '+(screen.step+1)+' / '+questions.length+'</div>'
         +'<div class="manager-progress" role="progressbar" aria-label="Progression du questionnaire" aria-valuemin="0" aria-valuemax="'+questions.length+'" aria-valuenow="'+(screen.step+1)+'"><span style="width:'+Math.round((screen.step+1)/questions.length*100)+'%"></span></div>'

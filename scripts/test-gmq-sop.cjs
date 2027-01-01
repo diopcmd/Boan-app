@@ -169,6 +169,20 @@ assert.equal(gerantParcours.completionResult({...dailyAnswers,weighings:[{id:'SI
   {day:'2026-10-03',animals:['SIM01','SIM02','SIM03'],dueWeighings:['SIM01'],dueProtocols:[]}),null,'A declared weighing without a saved measurement cannot earn points');
 assert.equal(gerantParcours.completionResult({...dailyAnswers,protocols:[{eventId:'ACT',animalId:'SIM01',value:'OUI'}]},
   {day:'2026-10-03',animals:['SIM01','SIM02','SIM03'],dueWeighings:[],dueProtocols:[{id:'ACT',label:'Soin',animals:['SIM01']}]}),null,'A declared care act without a saved record cannot earn points');
+const unverifiedCare={...dailyAnswers,protocols:[{eventId:'ACT',animalId:'SIM01',label:'Contrôle',value:'NON_VERIFIE'}]};
+const noLongerDue={day:'2026-10-03',animals:['SIM01','SIM02','SIM03'],dueWeighings:[],dueProtocols:[]};
+assert.equal(gerantParcours.completionResult(unverifiedCare,noLongerDue),null,
+  'A task disappearing from the schedule does not erase its unverified answer');
+assert.equal(gerantParcours.completionResult({...unverifiedCare,protocol_review:'third_party'},noLongerDue),null,
+  'An unrelated answer cannot bypass the review');
+assert.deepEqual(gerantParcours.completionResult({...unverifiedCare,protocols:[{...unverifiedCare.protocols[0],resolution:'third_party'}]},noLongerDue),
+  {status:'complete',points:4},'An explicit delegation permits completion without claiming the care was done');
+assert.equal(gerantParcours.questionsForDay(unverifiedCare,noLongerDue.animals,noLongerDue.day,[],[{id:'ACT',label:'Contrôle',animals:['SIM01']}],false)
+  .filter(q=>q.key==='protocol_review').length,0,'A still-due task uses the normal verification question');
+assert.equal(gerantParcours.questionsForDay(unverifiedCare,noLongerDue.animals,noLongerDue.day,[],null,false)
+  .filter(q=>q.key==='protocol_review').length,0,'An unavailable schedule is not interpreted as an absent task');
+assert.equal(gerantParcours.questionsForDay(unverifiedCare,['SIM02'],noLongerDue.day,[],[],false)
+  .filter(q=>q.key==='protocol_review').length,0,'An animal no longer active does not block the current herd');
 assert.deepEqual(gerantParcours.completionResult({...dailyAnswers,weighings:[{id:'SIM01',value:'NON',resolution:'third_party'}]},
   {day:'2026-10-03',animals:['SIM01','SIM02','SIM03'],dueWeighings:['SIM01'],dueProtocols:[]}),{status:'complete',points:4},'A third-party dependency is not penalized');
 assert.equal(gerantParcours.completionResult({...dailyAnswers,headcount:''},{day:'2026-10-03',animals:[],lastDeathPending:true}),null,'A pending final death cannot earn points');
@@ -8868,6 +8882,19 @@ async function checkGerantTextDraft() {
     weeklyReopened.context='SIM_F|2026-10-01#2|2026-10-02';
     assert.equal(context._parcoursTextDraftValue(weeklyReopened,'weeklyIncidentDescription'),'',
       'Drafts from another cycle must not be reused');
+    const careReview={context:'SIM_F|2026-10-01#1|2026-10-03',day:'2026-10-03',animals:['SIM01'],
+      answers:{...dailyAnswers,headcount:'1',protocols:[{eventId:'ACT',animalId:'SIM01',label:'Contrôle',value:'NON_VERIFIE'}]},
+      weighings:[],protocols:[],sopDue:false};
+    careReview.step=gerantParcours.questionsForDay(careReview.answers,careReview.animals,careReview.day,[],[],false)
+      .findIndex(question=>question.key==='protocol_review');
+    context.GERANT_PARCOURS_SCREEN=careReview;
+    assert.ok(careReview.step>=0,'A disappeared unverified task offers an explicit review');
+    assert.equal((await context._parcoursScreenAnswer('protocol_review','third_party')).ok,true);
+    assert.deepEqual(JSON.parse(JSON.stringify(careReview.answers.protocols[0])),
+      {eventId:'ACT',animalId:'SIM01',label:'Contrôle',value:'NON_VERIFIE',resolution:'third_party'},
+      'Delegation preserves the original response and does not invent a care record');
+    assert.ok(!gerantParcours.questionsForDay(careReview.answers,careReview.animals,careReview.day,[],[],false)
+      .some(question=>question.key==='protocol_review'),'A delegated review does not repeat');
     storage.clear();
     screen=makeScreen();context.GERANT_PARCOURS_SCREEN=screen;
     context.localStorage.setItem=()=>{throw new Error('Stockage indisponible');};
@@ -8948,6 +8975,12 @@ async function checkGerantIncompleteDisplay() {
     assert.ok(!context._parcoursScreenPage().includes('>Terminer</button>'),'A declared weighing is not a recorded measurement');
     screen.weighings=[];delete screen.answers.weighings;screen.step=7;
     assert.ok(context._parcoursScreenPage().includes('>Terminer</button>'),'A complete verified report should offer explicit finalization');
+    screen.answers.protocols=[{eventId:'ACT',animalId:'SIM01',label:'Contrôle',value:'NON_VERIFIE'}];
+    const careReviewPage=context._parcoursScreenPage();
+    assert.match(careReviewPage,/n’est plus dans les tâches/);
+    assert.match(careReviewPage,/Confier la vérification à la direction/);
+    assert.ok(!careReviewPage.includes('>Terminer</button>'),'A disappeared unverified task remains actionable before finishing');
+    delete screen.answers.protocols;
     screen.answers.water='NON_VERIFIE';
     let reviewPage=context._parcoursScreenPage();
     assert.ok(!reviewPage.includes('>Terminer</button>'),'Unverified answers must not offer finalization');
@@ -9198,6 +9231,17 @@ async function checkGerantMonitor() {
       assert.ok(context._parcoursMonitorHtml().includes('<span class="manager-report-attention">'+expected+'</span>'),
         'Nested task warnings remain visible while details are collapsed');
     }
+    const monitorEntry=context.GERANT_PARCOURS_MONITOR.journal.days['2026-10-01#1|2026-10-02'];
+    monitorEntry.status='termine';
+    monitorEntry.payload.answers={protocols:[{animalId:'SIM01',label:'Contrôle',value:'NON_VERIFIE'}]};
+    assert.match(context._parcoursMonitorHtml(),/Fiche envoyée.*Vérifications en attente/,
+      'An old finished report with unchecked answers is not presented as fully verified');
+    monitorEntry.payload.answers.protocols[0].resolution='third_party';
+    const delegatedView=context._parcoursMonitorHtml();
+    assert.match(delegatedView,/Pas vérifié · confié à la direction/);
+    assert.match(delegatedView,/Action confiée à un tiers/);
+    assert.doesNotMatch(delegatedView,/Vérifications en attente/);
+    monitorEntry.status='brouillon';
     context.GERANT_PARCOURS_MONITOR.journal.days['2026-10-01#1|2026-10-02'].payload.answers=journalAnswers;
     assert.equal(reads,1);
     assert.ok(view.includes('Actualiser les réponses et les points'));
