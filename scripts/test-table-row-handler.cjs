@@ -36,7 +36,9 @@ async function main() {
     holdNextClear=false,clearStartedResolve=null,clearGatePromise=null,holdNextConfigWrite=false,
     configWriteStartedResolve=null,configWriteGatePromise=null,waitForConfigQueueWait=false,configQueueWaitResolve=null,
     redisUnavailable=false,cnaasRowCount=500,cnaasGrowths=0,failCnaasGrowth=false,loseCnaasGrowth=false,marketRowCount=200,marketGrowths=0,
-    changeCnaasGridOnRead=false,truncateCnaasRead=false;
+    changeCnaasGridOnRead=false,truncateCnaasRead=false,failArchiveRead=false,archiveSheetMissing=false,
+    wrongArchiveRange=false,wrongArchiveSourceRange=false,failFicheRow4=false,wrongFicheRow4=false,
+    loseOpeningResponse=false,loseCycleEventResponse=false;
   const source=fs.readFileSync(path.join(__dirname,'..','api','sheets.js'),'utf8')
     .replace(/^import .*;\r?\n/gm,'').replace('export default async function handler','async function handler');
   const context=vm.createContext({
@@ -115,8 +117,23 @@ async function main() {
           gridProperties:{rowCount:cnaasRowCount,columnCount:9}}},{properties:{sheetId:43,title:'Suivi_Marche',
           gridProperties:{rowCount:marketRowCount,columnCount:5}}}]})};
       }
+      if (String(url).includes('?fields=sheets(properties(title))')) {
+        return {ok:true,json:async()=>({sheets:[{properties:{title:'Config_Cycle'}}].concat(
+          archiveSheetMissing?[]:[{properties:{title:'Historique_Cycles'}}])})};
+      }
+      if (String(url).includes('?fields=sheets(properties(title,gridProperties(rowCount,columnCount)))')) {
+        return {ok:true,json:async()=>({sheets:[{properties:{title:'Config_Cycle',gridProperties:{rowCount:1000,columnCount:26}}}]
+          .concat(['Tresorerie_Ouvertures','Tresorerie_Operations'].filter(title=>sheets.F[title])
+            .map(title=>({properties:{title,gridProperties:{rowCount:10000,columnCount:12}}})))})};
+      }
       if (String(url).endsWith(':batchUpdate')) {
         const requestBody=JSON.parse(request.body);
+        if (requestBody.requests[0].addSheet) {
+          const title=requestBody.requests[0].addSheet.properties.title;
+          assert.ok(['Tresorerie_Ouvertures','Tresorerie_Operations'].includes(title));
+          sheets.F[title]=[];
+          return {ok:true,json:async()=>({replies:[{}]})};
+        }
         if (requestBody.requests[0].appendDimension.sheetId===43) {
           assert.deepEqual(requestBody.requests,[{appendDimension:{sheetId:43,dimension:'ROWS',length:100}}]);
           marketRowCount+=100;marketGrowths++;
@@ -188,6 +205,27 @@ async function main() {
       }
       assert.ok(match,'Only simulated Sheets calls are accepted: '+url);
       const sid=decodeURIComponent(match[1]),range=decodeURIComponent(match[2]),sheet=range.split('!')[0];
+      if (range==='Fiche_Quotidienne!A4:Z4'&&failFicheRow4) {
+        return {ok:false,json:async()=>({error:{message:'simulated fiche read failure'}})};
+      }
+      if (range==='Fiche_Quotidienne!A4:Z4'&&wrongFicheRow4) {
+        return {ok:true,json:async()=>({range:'Fiche_Quotidienne!A5:Z5',values:[]})};
+      }
+      if (['Tresorerie_Ouvertures!A:L:append','Tresorerie_Operations!A:L:append'].includes(range)&&request.method==='POST') {
+        sheets[sid][sheet].push(...JSON.parse(request.body).values);
+        if (sheet==='Tresorerie_Ouvertures'&&loseOpeningResponse) {loseOpeningResponse=false;throw new Error('simulated lost opening response');}
+        if (sheet==='Tresorerie_Operations'&&loseCycleEventResponse) {loseCycleEventResponse=false;throw new Error('simulated lost event response');}
+        return {ok:true,json:async()=>({updates:{updatedRows:1}})};
+      }
+      if (range==='Historique_Cycles!A2:AB'&&failArchiveRead) {
+        return {ok:false,json:async()=>({error:{message:'simulated archive failure'}})};
+      }
+      if (range==='Historique_Cycles!A2:AB'&&wrongArchiveRange) {
+        return {ok:true,json:async()=>({range:'Other!A2:AB200',values:[]})};
+      }
+      if (range==='Fiche_Quotidienne!A5:Z9999'&&wrongArchiveSourceRange) {
+        return {ok:true,json:async()=>({range:'Fiche_Quotidienne!A5:Z50',values:[]})};
+      }
       if (sheet==='Config_Cycle'&&request.method==='PUT') {
         cycles[sid]=JSON.parse(request.body).values[0];
         return {ok:true,json:async()=>({updatedRows:1})};
@@ -227,7 +265,7 @@ async function main() {
       }
       const matchRange=range.match(/!A(\d+)(?::[A-Z]+(\d+)?)?$/);
       assert.ok(matchRange,'Unexpected simulated range: '+range);
-      const start=Number(matchRange[1]),end=Number(matchRange[2]||(range.endsWith(':E')?table.length:start));
+      const start=Number(matchRange[1]),end=Number(matchRange[2]||(/:[A-Z]+$/.test(range)?table.length:start));
       if (request.method==='PUT') {
         table[start-1]=JSON.parse(request.body).values[0];
         writes++;
@@ -343,9 +381,14 @@ async function main() {
     let status,bodyResult;
     const response={setHeader(){},status(code){status=code;return this;},json(data){bodyResult=data;return this;}};
     await context.handler({method:'POST',headers:{origin:'https://boan-app-9u5e.vercel.app','x-session-token':token(role)},
-      body:Object.assign({sid:'F'},body)},response);
+      body:Object.assign({sid:'F',cycleLedgerVersion:1},body)},response);
     return {status:status,body:bodyResult};
   }
+  wrongArchiveSourceRange=true;
+  assert.equal((await callAction('fondateur',{action:'read',range:'Fiche_Quotidienne!A5:Z9999'})).status,502,
+    'A truncated source range cannot be accepted as a complete operational archive');
+  wrongArchiveSourceRange=false;
+  assert.equal((await callAction('fondateur',{action:'read',range:'Fiche_Quotidienne!A5:Z9999'})).status,200);
   const care=['01/10/2026','SIM01','Soin','','','','','','','',''];
   for (const sid of ['F','G']) {
     sheets[sid].Sante_Mortalite=Array.from({length:600},()=>[]);
@@ -639,6 +682,24 @@ async function main() {
   const nextCycle=Array(19).fill('');
   nextCycle[0]='2026-10-05';nextCycle[13]=JSON.stringify([{id:'SIM01'}]);nextCycle[18]=1;
   const transitionId='p_0123456789abcdef0123456789abcdef';
+  const opening={id:transitionId,date:'2026-10-05',number:1,available:100,
+    envelopes:{salaries:10,security:10,food:20,veterinary:10,wifi:0,utilities:0,transport:0}};
+  const openingWrite={action:'recordCycleOpening',range:'Tresorerie_Ouvertures!A:L',values:opening,cycleTransitionId:transitionId};
+  const openingRead={action:'readCycleOpening',range:'Tresorerie_Ouvertures!A1:L10000'};
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId,cycleLedgerVersion:0})).status,409,
+    'An older client cannot begin a transition without the financial opening protocol');
+  assert.equal((await callAction('fondateur',openingRead)).status,200,'An absent opening sheet is readable without creating it');
+  assert.equal(sheets.F.Tresorerie_Ouvertures,undefined);
+  assert.equal((await callAction('gerant',openingRead)).status,403);
+  assert.equal((await callAction('gerant',openingWrite)).status,403);
+  assert.equal((await callAction('rga',openingWrite)).status,403);
+  assert.notEqual((await callAction('fondateur',openingWrite)).status,200,'An opening requires an active transition');
+  cycles.G[18]='2';
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId})).status,409,
+    'Different active cycle identities across workbooks must block a transition');
+  cycles.G[18]=cycles.F[18];
   assert.equal((await callAction('fondateur',{action:'batchUpdateValues',data:[{range:'Config_Cycle!A1',values:[nextCycle]}],
     cycleTransitionId:transitionId})).status,409,'A cycle identity cannot change before its transition marker exists');
   const reusedCycle=nextCycle.slice();
@@ -646,6 +707,64 @@ async function main() {
   assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
     values:reusedCycle,cycleTransitionId:'p_1123456789abcdef0123456789abcdef'})).status,409,
     'A new transition cannot reuse an already-active date and cycle number');
+  const archivedCycle=Array(28).fill('');
+  archivedCycle[0]='05/10/2026';archivedCycle[27]=1;
+  sheets.F.Historique_Cycles=[[],archivedCycle];
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId})).status,409,
+    'A new transition cannot reuse an archived date and cycle number');
+  const legacyCycle=Array(15).fill('');
+  legacyCycle[0]='2026-10-05';legacyCycle[14]=1;
+  sheets.F.Historique_Cycles=[[],legacyCycle];
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId})).status,409,
+    'Legacy archives also prevent identity reuse');
+  legacyCycle[14]=2;
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId})).status,409,
+    'A short modern row must not be mistaken for an old archive whose last value is the cycle number');
+  archivedCycle[27]='';
+  sheets.F.Historique_Cycles=[[],archivedCycle];
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId})).status,409,
+    'An ambiguous archived identity must be reviewed rather than ignored');
+  failArchiveRead=true;
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId})).status,502,
+    'An unreadable archive prevents a new transition');
+  failArchiveRead=false;wrongArchiveRange=true;
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId})).status,502,
+    'A response for a different range cannot confirm the archive');
+  wrongArchiveRange=false;failArchiveRead=true;
+  archiveSheetMissing=true;
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId})).status,200,
+    'A confirmed absent archive sheet does not prevent the first cycle');
+  redis.delete('boanr:cycle-transition:F');
+  archiveSheetMissing=false;
+  failArchiveRead=false;
+  sheets.F.Historique_Cycles=[];
+  const beginChecked={action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId,cycleLedgerVersion:1};
+  const writesBeforeFicheChecks=writes,configBeforeFicheChecks=configWrites,clearsBeforeFicheChecks=clears;
+  for (const [sid,value] of [['F','18/12/2026'],['G',0],['G',false]]) {
+    sheets[sid].Fiche_Quotidienne=[[],[],[],[value]];
+    const result=await callAction('fondateur',beginChecked);
+    assert.equal(result.status,409,'An occupied row 4 in either workbook prevents a transition');
+    assert.match(result.body.error,new RegExp(sid==='F'?'Fondateur':'Gérant'));
+    assert.equal(redis.has('boanr:cycle-transition:F'),false,'A rejected transition must not persist a transition marker');
+    sheets[sid].Fiche_Quotidienne=[];
+  }
+  failFicheRow4=true;
+  assert.equal((await callAction('fondateur',beginChecked)).status,502,'An unreadable row 4 cannot be treated as empty');
+  failFicheRow4=false;wrongFicheRow4=true;
+  assert.equal((await callAction('fondateur',beginChecked)).status,502,'A response for another row cannot confirm row 4');
+  wrongFicheRow4=false;
+  assert.equal(writes,writesBeforeFicheChecks,'The blocked checks do not write table rows');
+  assert.equal(configWrites,configBeforeFicheChecks,'The blocked checks do not change configuration');
+  assert.equal(clears,clearsBeforeFicheChecks,'The blocked checks do not clear operational data');
+  assert.equal(redis.has('boanr:cycle-transition:F'),false);
   let markClearStarted;
   const clearStarted=new Promise(resolve=>{markClearStarted=resolve;});
   let releaseClear;
@@ -660,6 +779,11 @@ async function main() {
   assert.equal((await clearRequest).status,200);
   assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
     values:nextCycle,cycleTransitionId:transitionId})).status,200,'The persistent transition starts before archiving');
+  failArchiveRead=true;
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:nextCycle,cycleTransitionId:transitionId})).status,200,
+    'A previously registered transition can resume without repeating the archive collision check');
+  failArchiveRead=false;
   assert.equal((await callAction('fondateur',{action:'updateObjectives',updates:{gmqCible:100}})).status,409,
     'Objective updates cannot race a cycle transition');
   assert.equal((await call('fondateur','Incidents!A:G',incident,'fixture-transition-before-config','2026-10-01#1')).status,409,
@@ -681,6 +805,23 @@ async function main() {
     'A premature Config_App write leaves cycle submissions locked');
   assert.equal((await callAction('fondateur',{action:'batchUpdateValues',sid:'G',data:[{range:'Config_Cycle!A1',values:[nextCycle]}],
     cycleTransitionId:transitionId})).status,200,'The same transition can synchronize the second workbook');
+  assert.equal((await callAction('fondateur',{action:'batchUpdateValues',cycleTransitionId:transitionId,
+    data:[{range:'Config_App!A1',values:configAppValues}]})).status,409,
+    'A new transition stays locked until its financial opening is recorded');
+  assert.equal((await callAction('fondateur',{...openingWrite,values:{...opening,available:0}})).status,400,
+    'Declared envelopes cannot exceed the declared total');
+  assert.equal((await callAction('fondateur',{...openingWrite,values:{...opening,date:'2026-10-06'}})).status,409,
+    'An opening must identify the target cycle');
+  loseOpeningResponse=true;
+  assert.equal((await callAction('fondateur',openingWrite)).status,502,'An uncertain write is reported as an error');
+  assert.equal((await callAction('fondateur',openingWrite)).body.duplicate,true,
+    'Retrying the same transition after a lost response must not append twice');
+  assert.equal(sheets.F.Tresorerie_Ouvertures.length,2,'Only the header and one opening are stored');
+  assert.equal((await callAction('fondateur',{...openingWrite,values:{...opening,available:101}})).status,409,
+    'A different opening cannot reuse a cycle identity');
+  const readOpening=await callAction('rga',openingRead);
+  assert.equal(readOpening.status,200,JSON.stringify(readOpening.body));
+  assert.equal(readOpening.body.openings[0].envelopes.wifi,0,'Explicit zero survives the sheet round trip');
   const initialStockRows=[
     ['05/10/2026','Ripas',15,'','','',''],
     ['05/10/2026','Maïs pilé',8,'','','','']
@@ -719,6 +860,56 @@ async function main() {
   assert.equal(configWrite.status,200,JSON.stringify(configWrite.body));
   assert.equal((await call('fondateur','Incidents!A:G',['05/10/2026',...incident.slice(1)],'fixture-transition-released','2026-10-05#1')).status,200,
     'The final Config_App write releases the transition lock');
+  const today=context.dakarToday(),month=today.slice(0,7);
+  sheets.F.Tresorerie=[[],['legacy-allocation-00001','allocation',today,today+'T12:00:00.000Z',
+    'fondateur',month,'food',9999,'Ancien budget','','']];
+  const cycleRead={action:'readCycleTreasury',range:'Tresorerie_Operations!A1:L10000'};
+  const cycleEvent={id:'cycle-expense-fixture-01',kind:'expense',date:today,month,category:'food',amount:90,
+    label:'Aliment réel',cycle:'2026-10-05#1'};
+  const cycleWrite={action:'appendCycleTreasuryEvents',range:'Tresorerie_Operations!A:L',events:[cycleEvent]};
+  assert.equal((await callAction('rga',{action:'readTreasury',range:'Tresorerie!A1:K10000',cycleLedgerVersion:0})).status,409,
+    'An older client must not display legacy budget figures for an initialized cycle');
+  assert.equal((await callAction('rga',{action:'readTreasury',range:'Tresorerie!A1:K10000',cycleLedgerVersion:1})).status,200);
+  assert.equal((await callAction('gerant',cycleRead)).status,403);
+  assert.equal((await callAction('gerant',cycleWrite)).status,403);
+  assert.equal((await callAction('fondateur',{action:'appendTreasuryEvents',range:'Tresorerie!A:K',events:[cycleEvent]})).status,409,
+    'An older client cannot silently write new-cycle expenses into the legacy journal');
+  assert.equal((await callAction('rga',{...cycleWrite,events:[{...cycleEvent,cycle:'2026-10-05#2'}]})).status,409,
+    'Cycle identifiers cannot be borrowed from another cycle');
+  assert.equal((await callAction('rga',{...cycleWrite,events:[{...cycleEvent,amount:101}]})).status,409,
+    'The old journal cannot fund a new cycle');
+  loseCycleEventResponse=true;
+  assert.equal((await callAction('rga',cycleWrite)).status,502);
+  assert.equal((await callAction('rga',cycleWrite)).body.duplicate,true,
+    'An uncertain cycle expense is retried without duplication');
+  assert.equal(sheets.F.Tresorerie_Operations.length,2);
+  const result=await callAction('rga',cycleRead);
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  assert.equal(result.body.events[0].cycle,'2026-10-05#1');
+  assert.equal(sheets.F.Tresorerie.length,2,'Cycle operations do not change the legacy journal');
+  const secondTransition='p_2123456789abcdef0123456789abcdef',secondCycle=nextCycle.slice();
+  secondCycle[18]=2;
+  const archivedFirst=Array(28).fill('');archivedFirst[0]='2026-10-05';archivedFirst[27]=1;
+  sheets.F.Historique_Cycles=[[],archivedFirst];
+  assert.equal((await callAction('fondateur',{action:'beginCycleTransition',range:'Config_Cycle!A1:S1',
+    values:secondCycle,cycleTransitionId:secondTransition})).status,200,'A distinct cycle may start on the same day');
+  for(const sid of ['F','G']) {
+    assert.equal((await callAction('fondateur',{action:'batchUpdateValues',sid,cycleTransitionId:secondTransition,
+      data:[{range:'Config_Cycle!A1',values:[secondCycle]}]})).status,200);
+  }
+  const secondOpening={...opening,id:secondTransition,number:2,available:70,
+    envelopes:{salaries:0,security:0,food:70,veterinary:0,wifi:0,utilities:0,transport:0}};
+  assert.equal((await callAction('fondateur',{...openingWrite,values:secondOpening,cycleTransitionId:secondTransition})).status,200);
+  assert.equal((await callAction('fondateur',{action:'batchUpdateValues',cycleTransitionId:secondTransition,
+    data:[{range:'Config_App!A1',values:[['cycleDebut','"2026-10-05"'],['numCycle','2']]}]})).status,200);
+  const secondEvent={...cycleEvent,id:'cycle-expense-fixture-02',cycle:'2026-10-05#2',amount:71};
+  assert.equal((await callAction('rga',{...cycleWrite,events:[secondEvent]})).status,409,
+    'The second cycle cannot spend funds from the first');
+  secondEvent.amount=50;
+  assert.equal((await callAction('rga',{...cycleWrite,events:[secondEvent]})).status,200);
+  const both=await callAction('rga',cycleRead);
+  assert.deepEqual(Array.from(both.body.events,event=>event.cycle),['2026-10-05#1','2026-10-05#2'],
+    'The old cycle remains readable and separate from the new cycle');
 }
 
 main().then(()=>console.log('PASS: ordered Config_App writes, protected table allocation, cycle transition gating and recovery'))

@@ -42,6 +42,27 @@ async function readInternalSheetRows(sid, range, headers) {
   return result.values||[];
 }
 
+async function readArchivedCycleRows(sid, headers) {
+  try {
+    const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}/values/Historique_Cycles!A2:AB?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`,{headers:headers});
+    const result=await response.json();
+    if (!response.ok||!result||result.error
+      ||!/^'?Historique_Cycles'?!A2:AB(?:[1-9]\d*)?$/.test(String(result.range||''))
+      ||(result.majorDimension!==undefined&&result.majorDimension!=='ROWS')
+      ||(result.values!==undefined&&(!Array.isArray(result.values)||result.values.some(function(row){return !Array.isArray(row);})))) {
+      throw new Error('Lecture des archives de cycle invalide');
+    }
+    return result.values||[];
+  } catch (error) {
+    const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}?fields=sheets(properties(title))`,{headers:headers});
+    const result=await response.json();
+    if (!response.ok||!result||result.error||!Array.isArray(result.sheets)||!result.sheets.length
+      ||result.sheets.some(function(sheet){return !sheet||!sheet.properties||typeof sheet.properties.title!=='string';})
+      ||result.sheets.some(function(sheet){return sheet.properties.title==='Historique_Cycles';})) throw error;
+    return [];
+  }
+}
+
 function normalizeConfigAppRows(rows) {
   if (!Array.isArray(rows)||rows.length>200) return null;
   const keys=new Set(),normalized=[];
@@ -332,6 +353,123 @@ async function ensureTreasurySheets(sid, headers) {
   } catch (error) { return {ok:false,error:'Initialisation des journaux financiers impossible'}; }
 }
 
+async function cycleOpeningSheet(sid,headers,create,title) {
+  title=title||'Tresorerie_Ouvertures';
+  const base=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}`;
+  async function metadata() {
+    const response=await fetch(base+'?fields=sheets(properties(title,gridProperties(rowCount,columnCount)))',{headers});
+    const result=await response.json();
+    if (!response.ok||!result||result.error||!Array.isArray(result.sheets)||!result.sheets.length
+      ||result.sheets.some(function(sheet){return !sheet||!sheet.properties||typeof sheet.properties.title!=='string';})) {
+      throw new Error('Vérification des ouvertures financières impossible');
+    }
+    return result.sheets.find(function(sheet){return sheet.properties.title===title;});
+  }
+  let sheet=await metadata();
+  if (!sheet&&!create) return null;
+  if (!sheet) {
+    const response=await fetch(base+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests:[
+      {addSheet:{properties:{title:title,gridProperties:{rowCount:10000,columnCount:12}}}}
+    ]})});
+    const result=await response.json();
+    if (!response.ok||!result||result.error) throw new Error('Création du journal des ouvertures impossible');
+    sheet=await metadata();
+  }
+  const grid=sheet&&sheet.properties.gridProperties;
+  if (!grid||!Number.isInteger(grid.rowCount)||!Number.isInteger(grid.columnCount)
+    ||grid.rowCount<10000||grid.columnCount<12) throw new Error('Grille des ouvertures financières incompatible');
+  return base;
+}
+
+async function readCycleTreasuryEvents(sid,headers,openings,create) {
+  const title='Tresorerie_Operations',base=await cycleOpeningSheet(sid,headers,create,title);
+  if (!base) return [];
+  async function readRows() {
+    const response=await fetch(base+'/values/'+title+'!A1:L10000?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING',{headers});
+    const result=await response.json();
+    if (!response.ok||!result||result.error
+      ||String(result.range||'').replace(/^'([^']+)'!/,'$1!')!==title+'!A1:L10000'
+      ||(result.majorDimension!==undefined&&result.majorDimension!=='ROWS')
+      ||(result.values!==undefined&&(!Array.isArray(result.values)||result.values.length>10000
+        ||result.values.some(function(row){return !Array.isArray(row)||row.length>12;})))) {
+      throw new Error('Lecture des mouvements financiers par cycle invalide');
+    }
+    return result.values||[];
+  }
+  let rows=await readRows();
+  if (!rows.length&&create) {
+    const response=await fetch(base+'/values/'+title+'!A1:L1?valueInputOption=RAW',{
+      method:'PUT',headers,body:JSON.stringify({values:[treasuryLedger.CYCLE_EVENT_HEADERS]})
+    });
+    const result=await response.json();
+    if (!response.ok||!result||result.error||result.updatedRows!==1) throw new Error('En-têtes des mouvements par cycle non confirmés');
+    rows=await readRows();
+  }
+  return treasuryLedger.cycleEventsFromRows(rows,openings);
+}
+
+async function readCycleOpenings(sid,headers,create) {
+  const base=await cycleOpeningSheet(sid,headers,create);
+  if (!base) return [];
+  async function readRows() {
+    const response=await fetch(base+'/values/Tresorerie_Ouvertures!A1:L10000?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING',{headers});
+    const result=await response.json();
+    if (!response.ok||!result||result.error
+      ||String(result.range||'').replace(/^'([^']+)'!/,'$1!')!=='Tresorerie_Ouvertures!A1:L10000'
+      ||(result.majorDimension!==undefined&&result.majorDimension!=='ROWS')
+      ||(result.values!==undefined&&(!Array.isArray(result.values)||result.values.length>10000
+        ||result.values.some(function(row){return !Array.isArray(row)||row.length>12;})))) {
+      throw new Error('Lecture des ouvertures financières invalide');
+    }
+    return result.values||[];
+  }
+  let rows=await readRows();
+  if (!rows.length&&create) {
+    const response=await fetch(base+'/values/Tresorerie_Ouvertures!A1:L1?valueInputOption=RAW',{
+      method:'PUT',headers,body:JSON.stringify({values:[treasuryLedger.CYCLE_OPENING_HEADERS]})
+    });
+    const result=await response.json();
+    if (!response.ok||!result||result.error||result.updatedRows!==1) throw new Error('En-têtes des ouvertures non confirmés');
+    rows=await readRows();
+  }
+  return treasuryLedger.cycleOpeningsFromRows(rows);
+}
+
+async function recordCycleOpening(sid,headers,input,transition) {
+  if (!input||typeof input.id!=='string'||input.id!==transition.id) return {ok:false,status:400,error:'Identifiant d’ouverture invalide'};
+  let opening;
+  try {opening=treasuryLedger.cycleOpeningFromInput(input);}
+  catch (error) {return {ok:false,status:400,error:error.message};}
+  let current;
+  try {current=await readInternalSheetRows(sid,'Config_Cycle!A1:S1',headers);}
+  catch (error) {return {ok:false,status:502,error:'Cycle impossible à vérifier avant l’ouverture financière'};}
+  const row=current[0]||[];
+  if (cycleIdentityFingerprint(row)!==transition.value.row
+    ||projectionModule.normalizeSheetDay(row[0])!==opening.date||Number(row[18]||1)!==opening.number) {
+    return {ok:false,status:409,error:'Cycle différent de l’ouverture financière'};
+  }
+  return withFinancialLock(sid,'CycleOpening',async function(){
+    let existing;
+    try {existing=await readCycleOpenings(sid,headers,true);}
+    catch (error) {return {ok:false,status:502,error:error.message};}
+    function same(item) {
+      return item.id===input.id&&item.date===opening.date&&item.number===opening.number
+        &&item.available===opening.available&&JSON.stringify(item.envelopes)===JSON.stringify(opening.envelopes);
+    }
+    const found=existing.filter(function(item){return item.id===input.id||(item.date===opening.date&&item.number===opening.number);});
+    if (found.length) return found.length===1&&same(found[0])?{ok:true,duplicate:true}:
+      {ok:false,status:409,error:'Une ouverture différente existe déjà pour ce cycle'};
+    if (existing.length>=9999) return {ok:false,status:409,error:'Journal des ouvertures financières plein'};
+    const values=[input.id,opening.date,opening.number,opening.available].concat(
+      treasuryLedger.CATEGORIES.map(function(category){return opening.envelopes[category.id];}),[new Date().toISOString()]);
+    const result=await appendSheetRows(sid,'Tresorerie_Ouvertures!A:L',[values],headers);
+    if (!result.ok) return result;
+    try {existing=await readCycleOpenings(sid,headers,false);}
+    catch (error) {return {ok:false,status:502,error:error.message};}
+    return existing.some(same)?{ok:true}:{ok:false,status:502,error:'Ouverture financière non confirmée à la relecture'};
+  });
+}
+
 async function appendSheetRows(sid,range,rows,headers) {
   const parts=range.split('!');
   const url=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sid)}/values/${encodeURIComponent(parts[0])}!${parts[1]}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
@@ -447,6 +585,8 @@ function cycleTransitionMutationAllowed(action,sid,range,values,data,requests,bo
   }
   if (action==='ensureCycleFicheGrid') return range==='Fiche_Quotidienne!A5:Z9999';
   if (action==='ensureHistoryGrid') return range==='Historique_Cycles!A1:AC2';
+  if (action==='recordCycleOpening') return String(sid)===String(process.env.SID_FONDATEUR)
+    &&range==='Tresorerie_Ouvertures!A:L'&&values&&values.id===transitionId;
   if (action==='batchUpdateSpreadsheet') {
     return Array.isArray(requests)&&requests.length===1&&requests[0]&&requests[0].addSheet
       &&requests[0].addSheet.properties&&requests[0].addSheet.properties.title==='Config_App';
@@ -485,7 +625,7 @@ function isCycleTransitionScopedMutation(action,range,data,requests) {
   if (action==='updateObjectives'||action==='syncSopProjection') return true;
   const sheets=['Config_Cycle','Config_App','Fiche_Quotidienne','SOP_Check','Stock_Nourriture','Incidents',
     'Pesees','Pesees_Suivi','Sante_Mortalite','Hebdomadaire','KPI_Mensuels','KPI_Hebdo','Historique_Cycles',
-    'Ventes_Betes','Ventes_CNAAS','Suivi_Aliments','Suivi_Marche','Tresorerie','Tresorerie_Cycles','Epargne_Fondateur'];
+    'Ventes_Betes','Ventes_CNAAS','Suivi_Aliments','Suivi_Marche','Tresorerie','Tresorerie_Cycles','Epargne_Fondateur','Tresorerie_Ouvertures','Tresorerie_Operations'];
   if (action==='ensureCycleFicheGrid'||action==='ensureHistoryGrid') return true;
   if (action==='batchUpdateSpreadsheet') {
     return Array.isArray(requests)&&requests.some(function(request){
@@ -587,17 +727,30 @@ async function guardDeathSheetMutation(action,sid,range,values,data,headers) {
   return {ok:true};
 }
 
-async function appendTreasuryEventsUnlocked(sid,role,requested,headers) {
+async function appendTreasuryEventsUnlocked(sid,role,requested,headers,cycleMode) {
   role=role==='fondateur'?'fondateur':role==='rga'?'rga':'';
   if (!role||!Array.isArray(requested)||!requested.length||requested.length>20) return {ok:false,error:'Écritures de trésorerie invalides'};
   const today=dakarToday(),currentMonth=today.slice(0,7),now=new Date().toISOString();
-  let rows;
-  try { rows=await readInternalSheetRows(sid,'Tresorerie!A2:K10000',headers); }
+  let rows,openings,currentRow;
+  try {
+    rows=await readInternalSheetRows(sid,'Tresorerie!A2:K10000',headers);
+    openings=await readCycleOpenings(sid,headers,false);
+    currentRow=(await readInternalSheetRows(sid,'Config_Cycle!A1:S1',headers))[0]||[];
+  }
   catch (error) { return {ok:false,status:409,error:'Initialise d’abord le journal depuis le compte Fondateur'}; }
-  let existing;
-  try { existing=treasuryLedger.eventsFromRows(rows); }
+  let existing,allEvents,opening=null,cycleKey='';
+  try {
+    const legacy=treasuryLedger.eventsFromRows(rows);
+    cycleKey=projectionModule.normalizeSheetDay(currentRow[0])+'#'+Number(currentRow[18]||1);
+    opening=openings.find(function(item){return item.date+'#'+item.number===cycleKey;})||null;
+    if (!cycleMode&&opening) return {ok:false,status:409,error:'Actualise l’application pour utiliser le budget du cycle actif'};
+    if (cycleMode&&!opening) return {ok:false,status:409,error:'Ouverture financière du cycle actif introuvable'};
+    const cycleEvents=cycleMode?await readCycleTreasuryEvents(sid,headers,openings,true):[];
+    allEvents=legacy.concat(cycleEvents);
+    existing=cycleMode?cycleEvents.filter(function(event){return event.cycle===cycleKey;}):legacy;
+  }
   catch (error) { return {ok:false,status:409,error:error.message}; }
-  const ids=new Set(existing.map(function(event){return event.id;}));
+  const ids=new Set(allEvents.map(function(event){return event.id;}));
   const staged=[],stagedIds=new Set();
   for (const input of requested) {
     if (!input||typeof input!=='object'||Array.isArray(input)
@@ -607,6 +760,7 @@ async function appendTreasuryEventsUnlocked(sid,role,requested,headers) {
       return {ok:false,error:'Écriture de trésorerie invalide'};
     }
     stagedIds.add(input.id);
+    if (cycleMode&&input.cycle!==cycleKey) return {ok:false,status:409,error:'Cette écriture appartient à un autre cycle'};
     if (ids.has(input.id)) {
       const previous=existing.find(function(event){return event.id===input.id;});
       if (!previous||previous.kind!==input.kind||previous.category!==input.category||previous.amount!==input.amount
@@ -619,6 +773,9 @@ async function appendTreasuryEventsUnlocked(sid,role,requested,headers) {
     if (!treasuryLedger.isMonth(input.month)||!treasuryLedger.isDay(input.date)
       ||treasuryLedger.monthOf(input.date)!==input.month||!treasuryLedger.safeAmount(input.amount)) {
       return {ok:false,error:'Date, mois ou montant invalide'};
+    }
+    if (cycleMode&&(input.date<opening.date||input.kind==='opening'||input.kind==='opening_reversal')) {
+      return {ok:false,error:'Cette écriture est incompatible avec la date ou l’ouverture du cycle'};
     }
     const isCategory=treasuryLedger.CATEGORIES.some(function(category){return category.id===input.category;});
     if (!isCategory) return {ok:false,error:'Poste de dépense invalide'};
@@ -662,10 +819,12 @@ async function appendTreasuryEventsUnlocked(sid,role,requested,headers) {
   }
   if (!staged.length) return {ok:true,duplicate:true};
   const next=existing.concat(staged);
-  const projection=treasuryLedger.replay(next,currentMonth);
+  const projection=cycleMode?treasuryLedger.replayCycle(opening,next,currentMonth):treasuryLedger.replay(next,currentMonth);
   if (!projection.ok) return {ok:false,status:409,error:projection.error};
-  const result=await appendSheetRows(sid,'Tresorerie!A:K',staged.map(function(event){
-    return [event.id,event.kind,event.date,event.enteredAt,event.role,event.month,event.category,event.amount,event.label,event.reason,event.linkedId];
+  const result=await appendSheetRows(sid,cycleMode?'Tresorerie_Operations!A:L':'Tresorerie!A:K',staged.map(function(event){
+    const row=[event.id,event.kind,event.date,event.enteredAt,event.role,event.month,event.category,event.amount,event.label,event.reason,event.linkedId];
+    if (cycleMode) row.push(cycleKey);
+    return row;
   }),headers);
   return result.ok?{ok:true}:result;
 }
@@ -709,9 +868,9 @@ async function appendFounderSavingsUnlocked(sid,input,headers) {
   return result.ok?{ok:true}:result;
 }
 
-async function appendTreasuryEvents(sid,role,requested,headers) {
+async function appendTreasuryEvents(sid,role,requested,headers,cycleMode) {
   return withFinancialLock(sid,'Tresorerie',function(){
-    return appendTreasuryEventsUnlocked(sid,role,requested,headers);
+    return appendTreasuryEventsUnlocked(sid,role,requested,headers,cycleMode);
   });
 }
 
@@ -979,6 +1138,7 @@ export default async function handler(req, res) {
 
   if (['read', 'readCommercialHistory', 'append', 'appendTableRow', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'beginCycleTransition', 'updateObjectives', 'syncSopProjection', 'ensureHistoryGrid', 'ensureCycleFicheGrid', 'appendParcoursJournal', 'readRgaContact',
     'ensureTreasury', 'readTreasury', 'appendTreasuryEvents', 'readTreasuryAssignments', 'appendTreasuryAssignments', 'readFounderSavings', 'appendFounderSavings',
+    'readCycleOpening', 'recordCycleOpening', 'readCycleTreasury', 'appendCycleTreasuryEvents',
     'saveParcoursQuarantine', 'readParcoursQuarantine', 'saveStandaloneDeathReport', 'decideParcoursDeath'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
@@ -1071,9 +1231,12 @@ export default async function handler(req, res) {
         }
         return res.status(409).json({ok:false,error:'Une autre transition de cycle est déjà en cours'});
       }
+      if (req.body.cycleLedgerVersion!==1) {
+        return res.status(409).json({ok:false,error:'Actualise l’application et renseigne l’ouverture financière avant une nouvelle transition'});
+      }
       const cycleSids=[process.env.SID_FONDATEUR,process.env.SID_GERANT]
         .filter(function(target,index,all){return target&&all.indexOf(target)===index;});
-      let currentRows,incidentCopies;
+      let currentRows,incidentCopies,archivedRows,firstFicheRows;
       try {
         currentRows=await Promise.all(cycleSids.map(function(target){
           return readInternalSheetRows(target,'Config_Cycle!A1:S1',headers);
@@ -1081,8 +1244,41 @@ export default async function handler(req, res) {
         incidentCopies=await Promise.all(cycleSids.map(function(target){
           return readInternalSheetRows(target,'Incidents!A5:G500',headers);
         }));
+        archivedRows=await readArchivedCycleRows(process.env.SID_FONDATEUR,headers);
+        firstFicheRows=await Promise.all(cycleSids.map(function(target){
+          return readTableRowsStrict(target,'Fiche_Quotidienne',4,4,'Z',headers);
+        }));
       } catch (error) {
-        return res.status(502).json({ok:false,error:'Cycle ou signalements impossibles à vérifier; archivage non commencé'});
+        return res.status(502).json({ok:false,error:'Cycle, archives, signalements ou ligne 4 des fiches impossibles à vérifier; archivage non commencé'});
+      }
+      if (firstFicheRows.some(function(rows){
+        return rows.length>1||rows.some(function(row){
+          return !Array.isArray(row)||row.length>26||row.some(function(cell){
+            return cell!==null&&['string','number','boolean'].indexOf(typeof cell)<0;
+          });
+        });
+      })) {
+        return res.status(502).json({ok:false,error:'Lecture de la ligne 4 des fiches invalide; archivage non commencé'});
+      }
+      const occupiedFicheIndex=firstFicheRows.findIndex(function(rows){
+        return rows.some(function(row){return row.some(function(cell){
+          return cell!==null&&cell!==undefined&&cell!=='';
+        });});
+      });
+      if (occupiedFicheIndex>=0) {
+        const workbook=cycleSids[occupiedFicheIndex]===process.env.SID_FONDATEUR?'Fondateur':'Gérant';
+        return res.status(409).json({ok:false,error:'Fiche_Quotidienne ligne 4 non vide dans le classeur '+workbook+
+          ' : cette ligne est hors nettoyage et archive. Vérifie son contenu avant de démarrer le cycle.'});
+      }
+      const currentIdentities=currentRows.map(function(rows){
+        const row=rows[0]||[];
+        if (!row.some(function(cell){return cell!==''&&cell!==null&&cell!==undefined;})) return '';
+        const currentDay=projectionModule.normalizeSheetDay(row[0]),currentNumber=Number(row[18]||1);
+        return currentDay&&Number.isInteger(currentNumber)&&currentNumber>=1&&currentNumber<=999999
+          ?currentDay+'#'+currentNumber:null;
+      });
+      if (currentIdentities.some(function(identity){return identity===null||identity!==currentIdentities[0];})) {
+        return res.status(409).json({ok:false,error:'Cycles actuels illisibles ou différents entre les classeurs; vérification requise'});
       }
       if (currentRows.some(function(rows){
         const row=Array.isArray(rows)&&rows[0],currentDay=row&&projectionModule.normalizeSheetDay(row[0]);
@@ -1090,6 +1286,20 @@ export default async function handler(req, res) {
         return currentDay===day&&Number.isInteger(currentNumber)&&currentNumber===number;
       })) {
         return res.status(409).json({ok:false,error:'La date et le numéro du cycle sont déjà actifs dans un classeur'});
+      }
+      for (const row of archivedRows) {
+        if (!row.length||row.every(function(cell){return cell===''||cell===null||cell===undefined;})) continue;
+        const archivedDay=projectionModule.normalizeSheetDay(row[0]);
+        if (row.length<=15) {
+          return res.status(409).json({ok:false,error:'Une archive courte peut être ancienne ou tronquée; vérification requise avant la transition'});
+        }
+        const archivedNumber=Number(row[27]);
+        if (!archivedDay||!Number.isInteger(archivedNumber)||archivedNumber<1||archivedNumber>999999) {
+          return res.status(409).json({ok:false,error:'Une archive de cycle est illisible ou sans numéro; vérification requise avant la transition'});
+        }
+        if (archivedDay===day&&archivedNumber===number) {
+          return res.status(409).json({ok:false,error:'La date et le numéro sont déjà utilisés par un cycle archivé'});
+        }
       }
       if (incidentCopies.some(function(rows){
         return !Array.isArray(rows)||rows.some(function(row){
@@ -1100,7 +1310,7 @@ export default async function handler(req, res) {
       let reservation;
       try {
         reservation=await cycleMutationLease.store.reserve(cycleTransitionKey(),{
-          status:'pending',eventId:'cycle-transition:'+transitionId,row:targetIdentity
+          status:'pending',eventId:'cycle-transition:'+transitionId,row:targetIdentity,openingRequired:true
         },0);
       } catch (error) {
         return res.status(503).json({ok:false,error:'Transition du cycle impossible à enregistrer; archivage non commencé'});
@@ -1391,7 +1601,7 @@ export default async function handler(req, res) {
     }
 
     if (['append','write','clear','batchUpdateValues','batchUpdateSpreadsheet','ensureCycleFicheGrid','ensureHistoryGrid',
-      'appendTreasuryEvents','appendTreasuryAssignments','appendFounderSavings','updateObjectives','syncSopProjection'].indexOf(action)>=0
+      'appendTreasuryEvents','appendCycleTreasuryEvents','appendTreasuryAssignments','appendFounderSavings','recordCycleOpening','updateObjectives','syncSopProjection'].indexOf(action)>=0
       &&isCycleTransitionScopedMutation(action,range,data,requests)) {
       if (configAppQueueTicket) {
         configAppQueueAcquired=await configAppQueueStore.acquireOrdered(configAppQueueKey,configAppQueueTicket,10000,180);
@@ -1625,11 +1835,43 @@ export default async function handler(req, res) {
       const result = await ensureTreasurySheets(sid, headers);
       return res.status(result.ok ? 200 : 502).json(result);
 
+    } else if (action === 'readCycleOpening') {
+      try {return res.status(200).json({ok:true,openings:await readCycleOpenings(sid,headers,false)});}
+      catch (error) {return res.status(502).json({ok:false,error:error.message||'Lecture des ouvertures impossible'});}
+
+    } else if (action === 'readCycleTreasury') {
+      try {
+        const openings=await readCycleOpenings(sid,headers,false);
+        return res.status(200).json({ok:true,events:await readCycleTreasuryEvents(sid,headers,openings,false)});
+      } catch (error) {return res.status(502).json({ok:false,error:error.message||'Lecture des mouvements par cycle impossible'});}
+
+    } else if (action === 'recordCycleOpening') {
+      const state=await readCycleTransition(cycleTransitionStore);
+      if (!state.ok) return res.status(state.status).json({ok:false,error:state.error});
+      if (!state.active||state.active.id!==req.body.cycleTransitionId) {
+        return res.status(409).json({ok:false,error:'Transition de cycle requise pour l’ouverture financière'});
+      }
+      const result=await recordCycleOpening(sid,headers,values,state.active);
+      return res.status(result.ok?200:result.status||502).json(result);
+
     } else if (action === 'readTreasuryAssignments') {
       const result = await readTreasuryAssignments(sid, baseUrl, headers);
       return res.status(result.ok ? 200 : 502).json(result);
 
     } else if (action === 'readTreasury' || action === 'readFounderSavings') {
+      if (action==='readTreasury'&&req.body.cycleLedgerVersion!==1) {
+        let current,openings;
+        try {
+          current=(await readInternalSheetRows(sid,'Config_Cycle!A1:S1',headers))[0]||[];
+          openings=await readCycleOpenings(sid,headers,false);
+        } catch (error) {
+          return res.status(502).json({ok:false,error:'Version financière impossible à vérifier'});
+        }
+        const key=projectionModule.normalizeSheetDay(current[0])+'#'+Number(current[18]||1);
+        if (openings.some(function(item){return item.date+'#'+item.number===key;})) {
+          return res.status(409).json({ok:false,error:'Actualise l’application pour consulter le budget du cycle actif'});
+        }
+      }
       response = await fetch(baseUrl + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers });
       responseData = await response.json();
       if (!response.ok || !responseData || responseData.error) {
@@ -1637,8 +1879,8 @@ export default async function handler(req, res) {
       }
       return res.status(200).json({ok:true,values:responseData.values || []});
 
-    } else if (action === 'appendTreasuryEvents') {
-      const result = await appendTreasuryEvents(sid, sessionPayload.role, events, headers);
+    } else if (action === 'appendTreasuryEvents' || action === 'appendCycleTreasuryEvents') {
+      const result = await appendTreasuryEvents(sid, sessionPayload.role, events, headers,action==='appendCycleTreasuryEvents');
       return res.status(result.ok ? 200 : result.status || 400).json(result);
 
     } else if (action === 'appendTreasuryAssignments') {
@@ -1899,6 +2141,20 @@ export default async function handler(req, res) {
         }
         return res.status(502).json({ ok:false, error:'Lecture Google Sheets impossible' });
       }
+      const archiveSourceRanges=['Config_Cycle!A1:S1','Fiche_Quotidienne!A4:Z4','Fiche_Quotidienne!A5:Z9999','SOP_Check!A4:Z200',
+        'Stock_Nourriture!A5:Z500','Hebdomadaire!A4:Z200','KPI_Mensuels!A4:Z50','KPI_Hebdo!A4:Z50'];
+      if (archiveSourceRanges.indexOf(range)>=0
+        && ((responseData.majorDimension!==undefined&&responseData.majorDimension!=='ROWS')
+          ||typeof responseData.range!=='string'
+          ||responseData.range.replace(/^'([^']+)'!/,'$1!')!==range
+          ||(responseData.values!==undefined&&(!Array.isArray(responseData.values)
+            ||responseData.values.some(function(row){
+              return !Array.isArray(row)||row.length>(range==='Config_Cycle!A1:S1'?19:26)||row.some(function(cell){
+                return cell!==null&&['string','number','boolean'].indexOf(typeof cell)<0;
+              });
+            }))))) {
+        return res.status(502).json({ok:false,error:'Lecture des données à archiver invalide'});
+      }
       if (['Incidents','Sante_Mortalite'].indexOf(parts[0])>=0
         && ((responseData.majorDimension!==undefined&&responseData.majorDimension!=='ROWS')
           || (responseData.range!==undefined&&(typeof responseData.range!=='string'
@@ -2088,6 +2344,14 @@ export default async function handler(req, res) {
             ||projectionModule.normalizeSheetDay(configValue('cycleDebut'))!==targetDay
             ||Number(configValue('numCycle'))!==targetNumber) {
             return res.status(409).json({ok:false,error:'Config_App ne confirme pas le cycle des deux classeurs; verrou maintenu'});
+          }
+          if (transitionState.active.value.openingRequired===true) {
+            let openings;
+            try {openings=await readCycleOpenings(process.env.SID_FONDATEUR,headers,false);}
+            catch (error) {return res.status(503).json({ok:false,error:'Ouverture financière impossible à vérifier; verrou maintenu'});}
+            if (!openings.some(function(opening){
+              return opening.id===transitionState.active.id&&opening.date===targetDay&&opening.number===targetNumber;
+            })) return res.status(409).json({ok:false,error:'Ouverture financière du cycle non confirmée; verrou maintenu'});
           }
           let released=false;
           try {released=await cycleTransitionStore.release(cycleTransitionKey(),transitionState.active.raw);}
@@ -2564,6 +2828,23 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
     return ['fondateur','rga'].indexOf(role)>=0&&String(sid)===String(process.env.SID_FONDATEUR)
       &&range==='Tresorerie!A1:K10000'
       ? {ok:true} : {ok:false,err:'Lecture de la trésorerie non autorisée'};
+  }
+  if (action === 'readCycleOpening') {
+    return ['fondateur','rga'].indexOf(role)>=0&&String(sid)===String(process.env.SID_FONDATEUR)
+      &&range==='Tresorerie_Ouvertures!A1:L10000'
+      ? {ok:true} : {ok:false,err:'Lecture des ouvertures financières non autorisée'};
+  }
+  if (action === 'readCycleTreasury' || action === 'appendCycleTreasuryEvents') {
+    const read=action==='readCycleTreasury';
+    return ['fondateur','rga'].indexOf(role)>=0&&String(sid)===String(process.env.SID_FONDATEUR)
+      &&(read?range==='Tresorerie_Operations!A1:L10000'
+        :range==='Tresorerie_Operations!A:L'&&Array.isArray(extra.events)&&extra.events.length>0&&extra.events.length<=20)
+      ? {ok:true} : {ok:false,err:'Accès aux mouvements financiers par cycle non autorisé'};
+  }
+  if (action === 'recordCycleOpening') {
+    return role==='fondateur'&&String(sid)===String(process.env.SID_FONDATEUR)
+      &&range==='Tresorerie_Ouvertures!A:L'&&extra.values&&typeof extra.values==='object'&&!Array.isArray(extra.values)
+      ? {ok:true} : {ok:false,err:'Ouverture financière réservée au Fondateur'};
   }
   if (action === 'appendTreasuryEvents') {
     return ['fondateur','rga'].indexOf(role)>=0&&String(sid)===String(process.env.SID_FONDATEUR)

@@ -367,6 +367,7 @@ const context = vm.createContext({
   _nowDakar: () => ({year:2026,month:12,day:13,hour:12,minute:0,weekday:0}),
   todayISO: () => '2026-12-13',
   BoanWeightEstimation: weightEstimation, BoanSopProtocol:sopProtocolDefault, BoanGerantParcours:gerantParcours,
+  BoanTreasuryLedger:treasuryLedger,
   BoanCycleSales:require('../services/cycle-sales.js'),
   GERANT_LOCAL_DEATH_CACHE:{controller:null,raw:null,cycle:'',reports:[]},
   GERANT_LOCAL_DEATH_ERROR:'',
@@ -388,10 +389,10 @@ for (const name of [
   '_sopInlineSave', '_sopValider', 'buildHistoryFromSheets', '_mergeMirroredRows', '_readSharedRows',
   'loadLiveData', 'loadPesees', 'pickLatestCycleDate', '_refreshGmqFromPesees', '_refreshOnForeground',
   'refreshActorData', '_cycleClosureData', '_cycleClosureValidationError', '_cycleIndividualGain', '_archiveCycle', '_cycleArchiveId',
-  '_ouvrirModalInit', 'saveCycle', '_syncPendingCycleSetup', '_hasConfirmedCycleRevenue', '_cycleSaveValidationError',
+  '_ouvrirModalInit', '_verifyCycleFirstFicheRows', 'saveCycle', '_syncPendingCycleSetup', '_captureCycleOperationalArchive', '_prepareCycleTransitionArchives', '_cycleArchiveDetailHtml', '_hasConfirmedCycleRevenue', '_cycleSaveValidationError',
   '_configAppRows', '_configAppBaselineRead', '_configAppHasLocalChanges', '_configAppBaselineSave', '_configAppPinTransitionBaseline',
   '_syncConfigObjectives', '_syncConfigAppOnce', '_syncCycle', 'saveObjectifs',
-  '_openCycleInitModal', 'addModalStock', 'removeModalStock', '_ficheValidationError',
+  '_openCycleInitModal', '_previewCycleInventory', 'addModalStock', 'removeModalStock', '_ficheValidationError',
   '_peseeValidationError', 'addStockLigne', '_santeValidationError',
   '_typedWeighingDateError', '_balanceWeighingValidationError', '_tapeEstimateValidationError', '_typedWeighingGain',
   '_appendTypedWeighingRow', 'saveBalanceWeighing', 'saveTapeEstimate', 'loadTypedWeighingHistory',
@@ -1645,15 +1646,24 @@ async function checkWeighingMethodConfiguration() {
   const previous={cycle:context.CYCLE,user:context.S,sid:context.SID,enabled:context.GERANT_PARCOURS_ENABLED,
     ready:context._sessionReady,clear:context.sheetsProxyClear,write:context.sheetsProxyWriteMatrix,
     tab:context._configAppTabOk,floor:context._treasuryFloor,version:context.FEED_PLAN_VERSION,
-    read:context.readSheet,live:context.LIVE,store:context.lsSet,proxy:context.sheetsProxy};
+    read:context.readSheet,live:context.LIVE,store:context.lsSet,proxy:context.sheetsProxy,ledger:context.BoanTreasuryLedger};
   try {
+    context.BoanTreasuryLedger=treasuryLedger;
     const cycle={dateDebut:'2026-10-01',numCycle:2,nbBetes:1,poidsDepart:270,race:'Gobra',ration:6,
-      capital:0,objectifPrix:2000,dureeMois:8,peseeFreq:30,betes:[{id:'SIM01',race:'Gobra',poidsEntree:270}]};
+      capital:0,objectifPrix:2000,dureeMois:8,peseeFreq:30,betes:[{id:'SIM01',race:'Gobra',poidsEntree:270}],
+      financialOpening:{available:0,envelopes:Object.fromEntries(treasuryLedger.CATEGORIES.map(category=>[category.id,0]))}};
     context.CYCLE={initialized:false};
     context.GERANT_PARCOURS_ENABLED=true;
     assert.match(context._cycleSaveValidationError(cycle),/méthode de pesée/);
     cycle.peseeMethode='ruban';
     assert.equal(context._cycleSaveValidationError(cycle),'');
+    assert.match(context._cycleSaveValidationError({...cycle,capital:''}),/capital/i,
+      'An unspecified capital is not treated as an explicit zero');
+    assert.match(context._cycleSaveValidationError({...cycle,poidsDepart:''}),/poids de départ/i);
+    assert.match(context._cycleSaveValidationError({...cycle,nbBetes:''}),/nombre de bêtes/i);
+    assert.match(context._cycleSaveValidationError({...cycle,financialOpening:{...cycle.financialOpening,available:''}}),/ouverture financière/i,
+      'An empty declared balance must not be interpreted as zero');
+    assert.match(context._cycleSaveValidationError({...cycle,financialOpening:{available:0,envelopes:{...cycle.financialOpening.envelopes,food:1}}}),/dépasse/i);
     context.CYCLE={initialized:true,dateDebut:'01/10/2026',numCycle:2};
     assert.match(context._cycleSaveValidationError(cycle),/déjà utilisés/,'The outgoing cycle identity cannot be reused');
     assert.equal(context._cycleSaveValidationError({...cycle,numCycle:3}),'','A different cycle number is allowed on the same day');
@@ -1697,7 +1707,7 @@ async function checkWeighingMethodConfiguration() {
     context._sessionReady=previous.ready;context.sheetsProxyClear=previous.clear;context.sheetsProxyWriteMatrix=previous.write;
     context.sheetsProxy=previous.proxy;
     context._configAppTabOk=previous.tab;context._treasuryFloor=previous.floor;context.FEED_PLAN_VERSION=previous.version;
-    context.readSheet=previous.read;context.LIVE=previous.live;context.lsSet=previous.store;
+    context.readSheet=previous.read;context.LIVE=previous.live;context.lsSet=previous.store;context.BoanTreasuryLedger=previous.ledger;
   }
   await checkRgaConfigMerge();
 }
@@ -1840,6 +1850,9 @@ function checkConfigTransitionBaseline() {
 
 function checkResetEntry() {
   checkConfigTransitionBaseline();
+  const treasuryReadPending=context._treasuryReadPending,treasuryState=context.TREASURY_LEDGER_STATE;
+  context._treasuryReadPending=()=>null;
+  context.TREASURY_LEDGER_STATE={busy:false,assignmentPending:null};
   const animals=[{id:'A',poidsEntree:300},{id:'B',poidsEntree:250},{id:'C',poidsEntree:400}];
   const weights=[{id:'A',date:'2026-12-10',poids:310},{id:'A',date:'2026-12-15',poids:325},
     {id:'B',date:'2026-12-15',poids:280}];
@@ -1860,7 +1873,7 @@ function checkResetEntry() {
   context.lsGet = key => saved[key] || null;
   context.S = {user:'fondateur',_clotureData:{},_cycleSaveInProgress:false,_clotureOpen:true};
   context.CYCLE = {initialized:true,dateDebut:'2026-09-01',numCycle:2};
-  context.MODAL = {open:false,data:{}};
+  context.MODAL = {open:false,data:{},cycleEffectsAccepted:true};
   context._openCycleInitModal = () => { context.MODAL.open=true; context.S._clotureOpen=false; };
   context.r = () => {};
   const initialCycle = JSON.stringify(context.CYCLE);
@@ -1921,6 +1934,9 @@ function checkResetEntry() {
   context.CYCLE.stockLines = [{type:'Ripas',kg:200}];
   context.CYCLE.alimentTypes = ['Ripas'];
   context.CYCLE.betes = [{id:'C2-001'}];
+  context.CYCLE.nbBetes = 4;
+  context.CYCLE.poidsDepart = 270;
+  context.CYCLE.capital = 1450000;
   context.closeSB = () => {};
   context.rebuildAlimList = () => {};
   context.setTimeout = () => {};
@@ -1930,6 +1946,9 @@ function checkResetEntry() {
   const oldCycle = JSON.stringify(context.CYCLE);
   openDraft();
   assert.equal(context.MODAL.data.stockLines.length,0,'The new cycle starts with a fresh inventory');
+  assert.equal(context.MODAL.data.nbBetes,'','The new herd size must be entered rather than copied');
+  assert.equal(context.MODAL.data.poidsDepart,'','The new entry weight must be entered rather than copied');
+  assert.equal(context.MODAL.data.capital,'','The new capital must be entered rather than copied');
   context.MODAL.data.stockLines.push({type:'Ripas',kg:20});
   context.MODAL.data._msi = 'Maïs pilé';
   context.addModalStock();
@@ -1937,6 +1956,68 @@ function checkResetEntry() {
   assert.equal(JSON.stringify(context.CYCLE),oldCycle,'Draft stock changes must not mutate the active cycle');
   assert.equal(context.MODAL.data.stockLines[0].type,'Maïs pilé');
   assert.equal(syncs,0,'Draft stock changes must not synchronize before confirmation');
+  context._treasuryReadPending=treasuryReadPending;
+  context.TREASURY_LEDGER_STATE=treasuryState;
+  return checkFirstCycleEntry();
+}
+
+async function checkFirstCycleEntry() {
+  let opened=0;
+  const first=vm.createContext({
+    S:{user:'fondateur',_resetGoCheck:true,_resetPwd:'fixture'},CYCLE:{initialized:false},
+    document:{getElementById:()=>null},fetch:async()=>({json:async()=>({ok:true})}),
+    _openCycleInitModal:()=>{opened++;},r:()=>{}
+  });
+  let source='';
+  for (const line of html.slice(html.indexOf('function confirmResetWithPwd(')).split('\n')) {
+    source+=line+'\n';
+    try {new vm.Script(source).runInContext(first);break;} catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+  first.confirmResetWithPwd();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(opened,1,'The first cycle uses the same clean initialization as later cycles');
+  const keys=['S','SID','CYCLE','MODAL','LIVE','STOCK_MVTS','lsGet','lsSet','r','_LIVE_LOADING',
+    '_offlineWrites','_treasuryReadPending','TREASURY_LEDGER_STATE','_cycleSaveValidationError',
+    '_configAppPinTransitionBaseline','_cycleClosureData','_sessionReady','_parcoursCreateId','sheetsProxy'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  let sessionCalls=0,row4={F:[],G:[[0]]},failRow4=false;
+  try {
+    Object.assign(context,{
+      S:{user:'fondateur'},SID:{fondateur:'F',gerant:'G'},CYCLE:{initialized:false,dateDebut:'',numCycle:1},
+      MODAL:{open:true,cycleEffectsAccepted:true,data:{dateDebut:'2026-11-01',numCycle:1,financialOpening:{
+        available:0,envelopes:{salaries:0,security:0,food:0,veterinary:0,wifi:0,utilities:0,transport:0}}}},
+      LIVE:{},STOCK_MVTS:[],_LIVE_LOADING:false,r:()=>{},lsGet:()=>null,
+      lsSet:(key)=>key!=='_cycleConfigPending',
+      _offlineWrites:()=>[],_treasuryReadPending:()=>null,TREASURY_LEDGER_STATE:{},
+      _cycleSaveValidationError:()=>'',_configAppPinTransitionBaseline:()=>true,_cycleClosureData:()=>({}),
+      _parcoursCreateId:()=>'opening_fixture_000001',
+      sheetsProxy:async(action,sid,range)=>{
+        assert.equal(action,'read');assert.equal(range,'Fiche_Quotidienne!A4:Z4');
+        return failRow4?{ok:false,error:'Panne simulée'}:{ok:true,values:row4[sid]};
+      },
+      _sessionReady:()=>{sessionCalls++;return Promise.resolve(true);}
+    });
+    const before=JSON.stringify(context.CYCLE);
+    context.saveCycle();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(context.S.msg,/ligne 4 non vide.*Gérant/);
+    assert.equal(JSON.stringify(context.CYCLE),before,'A blocked first cycle must not reset local state');
+    assert.equal(sessionCalls,0,'The initial row check does not start a transition');
+    row4={F:[],G:[]};
+    failRow4=true;
+    context.saveCycle();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(context.S.msg,/ligne 4.*non confirmée/i);
+    assert.equal(JSON.stringify(context.CYCLE),before,'An unreadable first row cannot reset local state');
+    failRow4=false;
+    context.saveCycle();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(context.S.msg,/Conservation locale du nouveau cycle impossible/);
+    assert.equal(JSON.stringify(context.CYCLE),before,'A first cycle cannot reset local state without durable recovery');
+    assert.equal(sessionCalls,0,'No remote transition starts when local persistence fails');
+  } finally {keys.forEach(key=>{context[key]=previous[key];});}
 }
 
 function checkFiche() {
@@ -2670,21 +2751,25 @@ async function checkPendingArchiveBeforeReplacement() {
   const keys=['S','CYCLE','MODAL','LIVE','MOCK','STOCK_MVTS','lsGet','lsSet','r','todayISO',
     '_cycleClosureData','_cycleClosureValidationError','_cycleSaveValidationError',
     '_cycleIndividualGain','_parcoursArchiveCycleScore','_archiveCycle','_cycleConfigRow','_parcoursCreateId','sheetsProxy',
-    '_configAppPinTransitionBaseline'];
+    '_configAppPinTransitionBaseline','_treasuryReadPending','TREASURY_LEDGER_STATE','SID'];
   const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
   const pending={dateDebut:'2026-11-01',numCycle:1,capital:123};
   const saved={_cycleToArchive:pending};
   const attempts=[];
   try {
     Object.assign(context,{
-      S:{user:'fondateur'},CYCLE:{initialized:true,dateDebut:'2026-11-01',numCycle:1,capital:456},
-      MODAL:{data:{}},LIVE:{loaded:false,pesees:[],deceased:[],sold:[],ventes:[],alimPrix:[]},
+      S:{user:'fondateur'},SID:{fondateur:'F'},CYCLE:{initialized:true,dateDebut:'2026-11-01',numCycle:1,capital:456},
+      MODAL:{open:true,data:{dateDebut:'2026-12-15',numCycle:2,financialOpening:{available:0,
+        envelopes:Object.fromEntries(treasuryLedger.CATEGORIES.map(category=>[category.id,0]))}},cycleEffectsAccepted:true},
+      LIVE:{loaded:false,pesees:[],deceased:[],sold:[],ventes:[],alimPrix:[]},
       MOCK:{},STOCK_MVTS:[],lsGet:key=>saved[key]||null,lsSet:(key,value)=>{saved[key]=value;},
       r:()=>{},todayISO:()=> '2026-12-15',_cycleClosureData:()=>({recetteVente:'0'}),
       _cycleClosureValidationError:()=>'',_cycleSaveValidationError:()=>'',_cycleIndividualGain:()=>null,
       _cycleConfigRow:()=>Array(19).fill(''),_parcoursCreateId:()=> 'p_0123456789abcdef0123456789abcdef',
       _configAppPinTransitionBaseline:()=>true,
-      sheetsProxy:async()=>({ok:true}),
+      _treasuryReadPending:()=>null,TREASURY_LEDGER_STATE:{busy:false,assignmentPending:null},
+      sheetsProxy:async (action,sid,range)=>action==='read'
+        ?{ok:true,values:range==='Config_Cycle!A1:S1'?[['2026-11-01']]:[]}:{ok:true},
       _parcoursArchiveCycleScore:async()=>({ok:true}),
       _archiveCycle:async snap=>{attempts.push(snap);return {ok:false,err:'simulation'};}
     });
@@ -2860,7 +2945,8 @@ function checkCycleResetClearsSubmissions() {
   assert.equal(context.WEIGHING_UI.history.records.length,0);
   assert.equal(context.WEIGHING_UI.history.requestId,8,'Pending history responses from the previous cycle must be ignored');
   assert.equal(context.WEIGHING_UI.message,'');
-  const saveSource=html.slice(html.indexOf('function saveCycle('),html.indexOf('function saveCycle(')+12000);
+  const saveStart=html.indexOf('function saveCycle(');
+  const saveSource=html.slice(saveStart,html.indexOf('\nfunction ',saveStart));
   const setupSource=html.slice(html.indexOf('function _syncPendingCycleSetup('),html.indexOf('function _openCycleInitModal('));
   assert.ok(!setupSource.includes("'Incidents!A5:Z200'"),'A new cycle must not clear the incidents sheet');
   const resetRanges=setupSource.slice(setupSource.indexOf('var dataRanges=['),setupSource.indexOf('var clearTasks=[]'));
@@ -2876,8 +2962,8 @@ function checkCycleResetClearsSubmissions() {
   assert.ok(setupSource.indexOf("sheetsProxy('ensureCycleFicheGrid'")<setupSource.indexOf('var dataRanges=['),
     'Cycle setup must extend both fiche grids before clearing operational data');
   assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')>=0,'saveCycle must clear activity markers');
-  assert.ok(saveSource.indexOf('_clearCycleActivityMarkers()')<saveSource.indexOf("lsSet('_cycleConfigPending', {cycle:CYCLE,stage:'config'"),
-    'Markers must be cleared before the Config_Cycle/Config_App setup stage is replayed');
+  assert.ok(saveSource.indexOf("preparedCycle[key]=''")<saveSource.indexOf("lsSet('_cycleConfigPending',{cycle:preparedCycle,stage:'config'"),
+    'The persisted cycle must already contain cleared activity markers before it can be replayed');
 }
 
 async function checkArchiveRecovery() {
@@ -2890,15 +2976,20 @@ async function checkArchiveRecovery() {
   try {
     Object.assign(context,{
       S:{user:'fondateur'},SID:{fondateur:'F'},CYCLE:{},
-      lsGet:key=>store[key]||null,lsSet:(key,value)=>{store[key]=value;},
+      lsGet:key=>store[key]||null,lsSet:(key,value)=>{store[key]=JSON.parse(JSON.stringify(value));return true;},
       _cycleConfigRow:()=>[],_sessionReady:async()=>true,
-      sheetsProxy:async(action)=>action==='beginCycleTransition'&&store._cycleConfigPending.stage==='archive'
-        ?{ok:true}:{ok:false,error:'Arrêt fictif après archive'},
-      _parcoursArchiveCycleScore:async()=>({ok:true}),
-      _archiveCycle:async()=>{archiveCalls++;return failArchive?{ok:false,err:'Panne fictive'}:{ok:true};}
+      sheetsProxy:async(action,sid,range)=>action==='beginCycleTransition'&&store._cycleConfigPending.stage!=='archive'
+        ?{ok:false,error:'Arrêt fictif après archive'}
+        :action==='read'?{ok:true,values:range==='Config_Cycle!A1:S1'?[['2026-10-01']]:[]}:{ok:true},
+      _parcoursArchiveCycleScore:async snap=>{snap.gerantScore={through:'2026-10-31'};return {ok:true};},
+      _archiveCycle:async()=>{
+        assert.equal(store._cycleConfigPending.archives[0].gerantScore.through,'2026-10-31',
+          'The final score must be persisted before an uncertain archive write');
+        archiveCalls++;return failArchive?{ok:false,err:'Panne fictive'}:{ok:true};
+      }
     });
     await assert.rejects(context._syncPendingCycleSetup(),/Panne fictive/);
-    assert.equal(store._cycleConfigPending.archives[0],snapshot,'A failed retry must preserve its snapshot');
+    assert.equal(store._cycleConfigPending.archives[0].dateDebut,snapshot.dateDebut,'A failed retry must preserve its snapshot');
     failArchive=false;
     await assert.rejects(context._syncPendingCycleSetup(),/Arrêt fictif après archive/);
     assert.equal(archiveCalls,2,'A retry must archive the retained snapshot before changing the cycle');
@@ -2906,7 +2997,7 @@ async function checkArchiveRecovery() {
     store._cycleTransitionPending=pending;
     failArchive=true;
     await assert.rejects(context._syncPendingCycleSetup(),/Panne fictive/);
-    assert.equal(store._cycleConfigPending.archives[0],snapshot,'The matching transition can recover a lost local list');
+    assert.equal(store._cycleConfigPending.archives[0].dateDebut,snapshot.dateDebut,'The matching transition can recover a lost local list');
     store._cycleConfigPending={...pending,archives:undefined};
     store._cycleTransitionPending=null;
     await assert.rejects(context._syncPendingCycleSetup(),/Archive du cycle manquante/);
@@ -2914,6 +3005,203 @@ async function checkArchiveRecovery() {
   } finally {
     keys.forEach(key=>{context[key]=previous[key];});
   }
+  await checkDetailedCycleArchive();
+  await checkCycleOpeningRecovery();
+  await checkCycleStagePersistence();
+  await checkCycleInventoryPreview();
+}
+
+async function checkCycleStagePersistence() {
+  const keys=['S','SID','CYCLE','lsGet','lsSet','sheetsProxy','sheetsProxyWriteMatrix','sheetsProxyClear',
+    '_sessionReady','_clearSheetReadCache','_cycleConfigRow','_syncConfigApp'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const cycle={dateDebut:'2026-11-01',numCycle:2,stockLines:[],financialOpening:{
+    date:'2026-11-01',number:2,available:0,
+    envelopes:{salaries:0,security:0,food:0,veterinary:0,wifi:0,utilities:0,transport:0}}};
+  try {
+    for (const [start,failedStage] of [['config','config'],['config','clear'],['clear','stock'],['stock','configApp']]) {
+      const store={_cycleConfigPending:{cycle,stage:start,transitionId:'opening_fixture_000001'}},calls=[];
+      let writes=0;
+      Object.assign(context,{
+        S:{user:'fondateur'},SID:{fondateur:'F'},CYCLE:{},
+        lsGet:key=>store[key]||null,
+        lsSet:(key,value)=>{
+          if(key==='_cycleConfigPending'&&value&&value.stage===failedStage
+            &&(start!==failedStage||writes===0)) {writes++;return false;}
+          store[key]=JSON.parse(JSON.stringify(value));return true;
+        },
+        _sessionReady:async()=>true,_clearSheetReadCache:()=>{},_cycleConfigRow:()=>[],
+        sheetsProxy:async(action)=>{calls.push(action);return {ok:true};},
+        sheetsProxyWriteMatrix:async()=>{calls.push('write');return {ok:true};},
+        sheetsProxyClear:async()=>{calls.push('clear');return {ok:true};},
+        _syncConfigApp:async()=>{calls.push('configApp');return {ok:true};}
+      });
+      await assert.rejects(context._syncPendingCycleSetup(),/Conservation locale/);
+      assert.equal(store._cycleConfigPending.stage,start,'The last confirmed stage remains available for retry');
+      if(failedStage==='config') assert.equal(calls.length,0,'No remote operation starts without a durable transition');
+      if(failedStage==='clear') assert.ok(!calls.includes('clear'),'Clearing cannot start before its stage is saved');
+      if(failedStage==='stock') assert.ok(!calls.includes('recordCycleOpening'),'The opening waits for a durable stock stage');
+      if(failedStage==='configApp') assert.ok(!calls.includes('configApp'),'The transition stays locked until the final stage is saved');
+    }
+    const firstCycle={...cycle,numCycle:1,financialOpening:{...cycle.financialOpening,number:1}};
+    const store={_cycleConfigPending:{cycle:firstCycle,stage:'config',transitionId:'opening_fixture_000001'}};
+    const calls=[],stages=[];
+    Object.assign(context,{
+      S:{user:'fondateur'},SID:{fondateur:'F',gerant:'G'},CYCLE:{},
+      lsGet:key=>store[key]||null,
+      lsSet:(key,value)=>{store[key]=JSON.parse(JSON.stringify(value));if(key==='_cycleConfigPending') stages.push(value.stage);return true;},
+      _sessionReady:async()=>true,_clearSheetReadCache:()=>{},_cycleConfigRow:()=>[],
+      sheetsProxy:async(action,sid,range,input,extra)=>{calls.push({action,sid,range,input,extra});return {ok:true};},
+      sheetsProxyWriteMatrix:async(sid,range)=>{calls.push({action:'write',sid,range});return {ok:true};},
+      sheetsProxyClear:async(sid,range)=>{calls.push({action:'clear',sid,range});return {ok:true};},
+      _syncConfigApp:async()=>{calls.push({action:'configApp'});return {ok:true};}
+    });
+    await context._syncPendingCycleSetup();
+    assert.deepEqual(stages,['config','clear','stock','configApp'],'A first cycle persists every recovery stage');
+    assert.equal(calls[0].action,'beginCycleTransition');
+    assert.equal(calls[0].extra.cycleLedgerVersion,1);
+    assert.deepEqual(calls.filter(item=>item.action==='write'&&item.range==='Config_Cycle!A1').map(item=>item.sid),['F','G']);
+    assert.equal(calls.filter(item=>item.action==='clear').length,10,'Only the operational and Founder KPI ranges are cleared');
+    assert.ok(calls.filter(item=>item.action==='clear').every(item=>
+      /^(Fiche_Quotidienne|SOP_Check|Stock_Nourriture|Hebdomadaire|KPI_Mensuels|KPI_Hebdo)!/.test(item.range)));
+    const openingIndex=calls.findIndex(item=>item.action==='recordCycleOpening');
+    assert.equal(calls[openingIndex].input.available,0,'A confirmed zero opening is transmitted');
+    assert.ok(openingIndex>calls.map(item=>item.action).lastIndexOf('clear'));
+    assert.ok(openingIndex<calls.findIndex(item=>item.action==='configApp'),'The opening precedes transition completion');
+  } finally {keys.forEach(key=>{context[key]=previous[key];});}
+}
+
+async function checkCycleInventoryPreview() {
+  const keys=['S','SID','MODAL','sheetsProxy','r'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]])),requests=[];
+  let invalidFinancialHeader=false;
+  try {
+    Object.assign(context,{
+      S:{user:'fondateur'},SID:{fondateur:'F',gerant:'G'},MODAL:{open:true},r:()=>{},
+      sheetsProxy:async(action,sid,range)=>{
+        requests.push({action,sid,range});
+        if(range==='Incidents!A5:H200') return {ok:false,error:'Lecture refusée'};
+        if(action==='readTreasury'||action==='readFounderSavings') return {ok:true,values:[[invalidFinancialHeader?'unexpected':'ID'],[0],['']]};
+        return {ok:true,values:[[''],[0],[false],['valeur']]};
+      }
+    });
+    await context._previewCycleInventory();
+    const items=context.MODAL.cycleInventory.items;
+    assert.equal(items.length,26);
+    assert.ok(requests.every(item=>['read','readTreasury','readFounderSavings','readCommercialHistory'].includes(item.action)),
+      'The inventory cannot send a mutating action');
+    assert.equal(items.find(item=>item.range==='Fiche_Quotidienne!A5:Z9999').count,3,
+      'Zero and false remain populated values');
+    assert.equal(items.filter(item=>item.range==='Fiche_Quotidienne!A4:Z4'&&item.status==='À vérifier').length,2,
+      'Both workbooks expose the daily fiche row outside the reset');
+    assert.equal(items.find(item=>item.range==='Tresorerie!A1:K10000').count,1,'The financial header is not a data row');
+    assert.match(items.find(item=>item.range==='Incidents!A5:H200').error,/Lecture refusée/,
+      'An unreadable sheet is not presented as empty');
+    assert.ok(requests.some(item=>item.range==='Suivi_Marche!A4:E'));
+    assert.ok(requests.some(item=>item.range==='Suivi_Aliments!A4:C'));
+    invalidFinancialHeader=true;
+    await context._previewCycleInventory();
+    assert.match(context.MODAL.cycleInventory.items.find(item=>item.range==='Tresorerie!A1:K10000').error,/En-tête financier non confirmé/);
+  } finally {keys.forEach(key=>{context[key]=previous[key];});}
+}
+
+async function checkCycleOpeningRecovery() {
+  const keys=['S','SID','CYCLE','lsGet','lsSet','sheetsProxy','_sessionReady','_clearSheetReadCache','_syncConfigApp','_cycleConfigRow'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const cycle={dateDebut:'2026-11-01',numCycle:2,stockLines:[],financialOpening:{
+    date:'2026-11-01',number:2,available:50,
+    envelopes:{salaries:10,security:0,food:20,veterinary:0,wifi:0,utilities:0,transport:0}}};
+  const store={_cycleConfigPending:{cycle,stage:'stock',transitionId:'opening_fixture_000001'}};
+  let recorded=null,attempts=0,configCalls=0;
+  try {
+    Object.assign(context,{
+      S:{user:'fondateur'},SID:{fondateur:'F'},CYCLE:{},
+      lsGet:key=>store[key]||null,lsSet:(key,value)=>{store[key]=JSON.parse(JSON.stringify(value));return true;},
+      _sessionReady:async()=>true,_clearSheetReadCache:()=>{},_cycleConfigRow:()=>[],
+      sheetsProxy:async(action,sid,range,input)=>{
+        assert.equal(action,'recordCycleOpening');
+        attempts++;
+        if(!recorded) {recorded=JSON.parse(JSON.stringify(input));throw new Error('Réponse perdue');}
+        assert.deepEqual(JSON.parse(JSON.stringify(input)),recorded);
+        return {ok:true,duplicate:true};
+      },
+      _syncConfigApp:async()=>{configCalls++;return {ok:true};}
+    });
+    await assert.rejects(context._syncPendingCycleSetup(),/Réponse perdue/);
+    assert.equal(store._cycleConfigPending.stage,'stock');
+    assert.equal(configCalls,0,'The transition remains locked until the opening is confirmed');
+    await context._syncPendingCycleSetup();
+    assert.equal(attempts,2);
+    assert.equal(configCalls,1);
+    assert.equal(store._cycleConfigPending.stage,'configApp');
+    await context._syncPendingCycleSetup();
+    assert.equal(attempts,2,'A later config-only retry does not append another opening');
+  } finally {keys.forEach(key=>{context[key]=previous[key];});}
+}
+
+async function checkDetailedCycleArchive() {
+  const keys=['SID','lsSet','sheetsProxy','CYCLE','LIVE','STOCK_MVTS','_feedCostFromMovements'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const calls=[],saved={};
+  let badRead=false,oversize=false,sourceDay='2026-10-01',sourceNumber=1;
+  try {
+    context.SID={fondateur:'F',gerant:'G'};
+    context.lsSet=(key,value)=>{saved[key]=JSON.parse(JSON.stringify(value));return true;};
+    context.sheetsProxy=async(action,sid,range)=>{
+      calls.push({action,sid,range});
+      if(action==='ensureCycleFicheGrid') return {ok:true};
+      if(range==='Config_Cycle!A1:S1') {
+        const row=Array(19).fill('');row[0]=sourceDay;row[18]=sourceNumber;
+        return {ok:true,values:[row]};
+      }
+      if(badRead&&sid==='G') return {ok:false,error:'Lecture interrompue'};
+      return {ok:true,values:[[sid,range,oversize?'x'.repeat(46000):'<test>']]};
+    };
+    const snapshot={dateDebut:'2026-10-01',numCycle:1};
+    await context._prepareCycleTransitionArchives([snapshot],{dateDebut:'2026-11-01'},'transition');
+    assert.equal(calls.filter(item=>item.action==='ensureCycleFicheGrid').length,2);
+    assert.equal(calls.filter(item=>item.action==='read').length,12);
+    assert.equal(snapshot.operationalArchive.workbooks.length,2);
+    assert.equal(saved._cycleConfigPending.archives[0].operationalArchive.workbooks[1].workbook,'gerant');
+    assert.ok(!calls.some(item=>/Suivi_Marche|Suivi_Aliments/.test(item.range)));
+    const rendered=context._cycleArchiveDetailHtml(snapshot.operationalArchive);
+    assert.match(rendered,/&lt;test&gt;/);
+    assert.doesNotMatch(rendered,/<test>/);
+    const sourceProxy=context.sheetsProxy,archiveCells=[['Snapshot cycle JSON']];
+    context.CYCLE={prixAlim:0};context.LIVE={alimPrix:[]};context.STOCK_MVTS=[];
+    context._feedCostFromMovements=()=>0;
+    let appends=0;
+    context.sheetsProxy=async(action,sid,range,row)=>{
+      if(action==='ensureHistoryGrid') return {ok:true};
+      if(action==='read'&&range==='Historique_Cycles!AC1:AC200') return {ok:true,values:archiveCells};
+      if(action==='appendTableRow') {
+        appends++;archiveCells.push([row[28]]);
+        return {ok:false,error:'Réponse perdue'};
+      }
+      throw new Error('Action inattendue : '+action);
+    };
+    assert.equal((await context._archiveCycle(snapshot,'transition')).ok,false);
+    assert.equal((await context._archiveCycle(snapshot,'transition')).alreadyArchived,true,
+      'A lost response must recover the same detailed archive without a duplicate');
+    assert.equal(appends,1);
+    assert.equal(JSON.parse(archiveCells[1][0]).snapshot.operationalArchive.workbooks[1].workbook,'gerant');
+    context.sheetsProxy=sourceProxy;
+    calls.length=0;
+    await context._prepareCycleTransitionArchives([snapshot],{dateDebut:'2026-11-01'},'transition');
+    assert.equal(calls.length,0,'A retry keeps the original captured data');
+    const mismatch={dateDebut:'2026-10-02',numCycle:2};
+    await assert.rejects(context._captureCycleOperationalArchive(mismatch,'transition'),/Cycle sortant différent/);
+    badRead=true;sourceDay='2026-10-02';sourceNumber=2;
+    const incomplete={dateDebut:'2026-10-02',numCycle:2};
+    await assert.rejects(context._captureCycleOperationalArchive(incomplete,'transition'),/Données à archiver illisibles/);
+    assert.equal(incomplete.operationalArchive,undefined);
+    badRead=false;oversize=true;sourceDay='2026-10-03';sourceNumber=3;
+    const large={dateDebut:'2026-10-03',numCycle:3};
+    await assert.rejects(context._captureCycleOperationalArchive(large,'transition'),/trop volumineuse/);
+    assert.equal(large.operationalArchive,undefined,'Oversized archives never advance to cleanup');
+    context.lsSet=()=>false;
+    await assert.rejects(context._prepareCycleTransitionArchives([snapshot],{},'transition'),/Conservation locale/);
+  } finally {keys.forEach(key=>{context[key]=previous[key];});}
 }
 
 function checkSimulatorDefaults() {
@@ -3151,6 +3439,24 @@ async function checkTreasuryLedger() {
   assert.equal(namedEnvelopes.ok,true,'Water/electricity and transport are valid tracked envelope categories');
   assert.equal(namedEnvelopes.month.categories.utilities.remaining,15000);
   assert.equal(namedEnvelopes.month.categories.transport.remaining,22000);
+  const declared={date:'2026-12-01',number:1,available:500,
+    envelopes:{salaries:50,security:50,food:100,veterinary:0,wifi:0,utilities:0,transport:0}};
+  const actualExpense=event('cycle-food','expense','2026-12-01','food',120);
+  const cycleBudget=treasuryLedger.replayCycle(declared,[actualExpense],'2026-12');
+  assert.equal(cycleBudget.ok,true);
+  assert.equal(cycleBudget.month.available,380,'The opening total is the actual initial budget, not an extra legacy allocation');
+  assert.equal(cycleBudget.month.categories.food.poolUsed,20);
+  assert.equal(cycleBudget.month.poolBalance,330,'Security and the unallocated amount form the shared pool');
+  assert.equal(treasuryLedger.replayCycle(declared,[actualExpense],'2027-01').month.available,380,'Remaining amounts roll into the next month');
+  assert.equal(treasuryLedger.replayCycle({...declared,number:2,available:50,
+    envelopes:{salaries:0,security:0,food:50,veterinary:0,wifi:0,utilities:0,transport:0}},[],'2026-12').month.available,50,
+    'A second cycle starting the same day uses its own base');
+  assert.equal(treasuryLedger.replayCycle(declared,[event('too-expensive','expense','2026-12-01','food',501)],'2026-12').ok,false);
+  const cycleRow=[actualExpense.id,actualExpense.kind,actualExpense.date,actualExpense.enteredAt,actualExpense.role,
+    actualExpense.month,actualExpense.category,actualExpense.amount,actualExpense.label,'','','2026-12-01#1'];
+  assert.equal(treasuryLedger.cycleEventsFromRows([treasuryLedger.CYCLE_EVENT_HEADERS,cycleRow],[declared])[0].cycle,'2026-12-01#1');
+  assert.throws(()=>treasuryLedger.cycleEventsFromRows([treasuryLedger.CYCLE_EVENT_HEADERS,cycleRow,cycleRow],[declared]),/incompatible/);
+  assert.throws(()=>treasuryLedger.cycleEventsFromRows([treasuryLedger.CYCLE_EVENT_HEADERS,[...cycleRow.slice(0,11),'2026-12-01#2']],[declared]),/introuvable/);
   const entries=[
     event('salary-allocation','allocation','2026-12-01','salaries',100000),
     event('security-allocation','allocation','2026-12-01','security',50000),
@@ -3493,6 +3799,8 @@ async function checkTreasuryPendingRetry() {
     finish({ok:false,status:409,error:'Refus'});
     assert.equal((await switching).ok,false);
     assert.equal(storage.size,2,'A role change must not remove either role’s pending operation');
+    assert.equal(context._treasuryReadPending('rga').input.id,'switch-fixture-00000001',
+      'The founder can verify the RGA pending write stored on the same device');
     context.S={user:'rga'};
     storage.clear();
     let sent=false;
@@ -3539,13 +3847,15 @@ async function checkTreasuryCycleLoading() {
     const storage=new Map();
     const rows=[['allocation-test-000001','allocation','2026-12-01','2026-12-01T12:00:00.000Z','fondateur','2026-12','food',100000,'Budget']];
     Object.assign(context,{
-      S:{user:'rga',sessionToken:'fixture'},SID:{fondateur:'F'},CYCLE:{dateDebut:'2026-12-01'},
+      S:{user:'rga',sessionToken:'fixture'},SID:{fondateur:'F'},CYCLE:{dateDebut:'2026-12-01',numCycle:1},
       fmt:value=>String(Math.round(Number(value)||0)),todayISO:()=> '2026-12-18',
       BoanTreasuryLedger:treasuryLedger,r:()=>{},
       TREASURY_LEDGER_STATE:{loaded:false,loading:false,busy:false,error:'',warning:'',events:[],assignments:[],savings:[],month:''},
       localStorage:{getItem:key=>storage.has(key)?storage.get(key):null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
       sheetsProxy:async(action,sid,range,input,extra)=>{
         if(action==='readTreasuryAssignments') return {ok:true,values:[['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le']]};
+        if(action==='readCycleOpening') return {ok:true,openings:[]};
+        if(action==='readCycleTreasury') return {ok:true,events:[]};
         if(action==='readTreasury') return {ok:true,values:rows};
         if(action==='appendTreasuryEvents') {
           const event=extra.events[0];
@@ -3581,7 +3891,7 @@ async function checkTreasuryCycleLoading() {
     assert.doesNotMatch(rendered,/Dépenses enregistrées|38000 FCFA|0 FCFA/,
       'A failed read must not display stale or invented totals');
     let resolveRead;
-    context.sheetsProxy=(action)=>action==='readTreasury'?new Promise(resolve=>{resolveRead=resolve;}):Promise.resolve(action==='readTreasuryAssignments'?{ok:true,values:[['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le']]}:{ok:true});
+    context.sheetsProxy=(action)=>action==='readTreasury'?new Promise(resolve=>{resolveRead=resolve;}):Promise.resolve(action==='readTreasuryAssignments'?{ok:true,values:[['ID','Action','ID ouverture','Début cycle','Numéro cycle','Saisi le']]}:action==='readCycleOpening'?{ok:true,openings:[]}:action==='readCycleTreasury'?{ok:true,events:[]}:{ok:true});
     const loading=context._loadTreasuryLedger(true);
     await Promise.resolve();
     rendered=context._treasuryRender();
@@ -3597,6 +3907,40 @@ async function checkTreasuryCycleLoading() {
     assert.match(rendered,/Dépenses enregistrées · cycle<\/div><div[^>]*>20000 FCFA/);
     assert.match(rendered,/Ventes encaissées − dépenses du cycle[\s\S]*?30000 FCFA/,
       'Refreshing reads expenses recorded on another device');
+    state.cycleOpenings=[{date:'2026-12-01',number:1,available:500,
+      envelopes:{salaries:0,security:0,food:100,veterinary:0,wifi:0,utilities:0,transport:0}}];
+    state.events.push({id:'cycle-expense-00000001',kind:'expense',date:'2026-12-18',enteredAt:'2026-12-18T12:00:00.000Z',
+      role:'rga',month:'2026-12',category:'food',amount:120,label:'Aliment réel',reason:'',linkedId:'',cycle:'2026-12-01#1'});
+    rendered=context._treasuryRender();
+    assert.match(rendered,/Solde disponible déclaré : 500 FCFA/);
+    assert.match(rendered,/Non affecté : 400 FCFA/);
+    assert.match(rendered,/sans addition aux anciens mouvements/);
+    assert.match(rendered,/Dépenses enregistrées · cycle<\/div><div[^>]*>120 FCFA/,
+      'A new cycle must ignore legacy test expenses in the same month');
+    assert.match(rendered,/Ventes encaissées − dépenses du cycle[\s\S]*?49880 FCFA/);
+    let remoteEvent=null,attempts=0;
+    context.sheetsProxy=async(action,sid,range,input,extra)=>{
+      if(action==='appendCycleTreasuryEvents') {
+        attempts++;
+        const sent=extra.events[0];
+        assert.equal(sent.cycle,'2026-12-01#1');
+        if(!remoteEvent) {
+          remoteEvent={...sent,enteredAt:'2026-12-18T12:00:00.000Z',role:'rga',reason:'',linkedId:''};
+          throw new Error('Réponse perdue');
+        }
+        assert.equal(sent.id,remoteEvent.id);
+        return {ok:true,duplicate:true};
+      }
+      if(action==='readCycleTreasury') return {ok:true,events:[state.events.find(event=>event.cycle),remoteEvent]};
+      throw new Error('Action inattendue '+action);
+    };
+    const newExpense={id:'cycle-expense-retry-001',kind:'expense',date:'2026-12-18',
+      month:'2026-12',category:'food',amount:30,label:'Nouvel aliment'};
+    assert.equal((await context._treasuryAppend(newExpense)).ok,false);
+    assert.equal((await context._treasuryRetryPending()).ok,true);
+    assert.equal(attempts,2,'A lost acknowledgement retries the same cycle operation');
+    assert.equal(state.events.filter(event=>event.id===newExpense.id).length,1);
+    assert.equal(context._treasuryCycleExpenses(state.events,'2026-12-01','2026-12-18',[],1),150);
   } finally { keys.forEach(key=>{context[key]=saved[key];}); }
 }
 
@@ -3662,6 +4006,8 @@ async function checkTreasurySavingsUI() {
     context.fetch=async()=>({status:409,json:async()=>({error:'Solde insuffisant'})});
     const proxyResult=await actualSheetsProxy('appendFounderSavings','F','Epargne_Fondateur!A:I',{});
     assert.equal(proxyResult.status,409,'Explicit server rejections remain distinguishable from uncertain network failures');
+    const cycleResult=await actualSheetsProxy('appendCycleTreasuryEvents','F','Tresorerie_Operations!A:L',null,{events:[]});
+    assert.equal(cycleResult.status,409,'A rejected cycle budget operation is not mistaken for an uncertain write');
   } finally {
     keys.forEach(key=>{context[key]=saved[key];});
   }
@@ -6113,6 +6459,7 @@ async function checkOfflineCycleReplay() {
     _offlineCycleScoped:()=>false,console:{error:()=>{}},
     sheetsProxy:async()=>({ok:true,row:5}),_clearSheetReadCache:()=>{},
     _cycleSetupPending:()=>false,setStatusMsg:message=>statuses.push(message),r:()=>{},
+    _treasuryReadPending:()=>null,TREASURY_LEDGER_STATE:{busy:false,assignmentPending:null},
     document:{querySelector:()=>badge},
     _replayOfflineWrite:async()=>{replayCount++;raw='[]';return {ok:true};}
   });
@@ -6160,6 +6507,39 @@ async function checkOfflineCycleReplay() {
   assert.equal(guarded._offlineWrites().length,0,'An absent queue is empty');
   raw=JSON.stringify([{id:'one',sid:'F',range:'Incidents!A:G',vals:['x']}]);
   assert.equal(guarded._offlineWrites().length,1,'A valid queue remains readable after recovery');
+  const pendingRaw=raw;
+  guarded.saveCycle();
+  assert.match(guarded.S.msg,/saisies sont en attente/i,'A new cycle must wait for this device’s queued writes');
+  assert.equal(raw,pendingRaw,'Blocking a transition must not discard queued writes');
+  raw='[]';
+  guarded._treasuryReadPending=()=>({input:{id:'pending'},uncertain:true});
+  guarded.saveCycle();
+  assert.match(guarded.S.msg,/trésorerie.*vérifier/i,'An uncertain financial operation blocks a new transition');
+  guarded._treasuryReadPending=role=>role==='rga'?{input:{id:'pending'},uncertain:true}:null;
+  guarded.saveCycle();
+  assert.match(guarded.S.msg,/trésorerie.*vérifier/i,'A pending RGA financial operation on the same device blocks a founder transition');
+  guarded._treasuryReadPending=()=>{throw new Error('inaccessible');};
+  guarded.saveCycle();
+  assert.match(guarded.S.msg,/Impossible de vérifier les opérations de trésorerie/i);
+  guarded._treasuryReadPending=()=>null;
+  guarded.TREASURY_LEDGER_STATE.busy=true;
+  guarded.saveCycle();
+  assert.match(guarded.S.msg,/trésorerie.*cours/i,'An in-flight financial operation blocks a new transition');
+  guarded.TREASURY_LEDGER_STATE.busy=false;
+  guarded.TREASURY_LEDGER_STATE.savingsPending={id:'pending'};
+  guarded.saveCycle();
+  assert.match(guarded.S.msg,/trésorerie.*vérifier/i,'An uncertain savings operation blocks a new transition');
+  guarded.TREASURY_LEDGER_STATE.savingsPending=null;
+  guarded.MODAL={open:true,cycleEffectsAccepted:false};
+  guarded.saveCycle();
+  assert.match(guarded.S.msg,/confirme les données remplacées/i,'A new transition requires explicit review');
+  raw=pendingRaw;
+  guarded.CYCLE={initialized:true,dateDebut:'2026-10-01'};
+  guarded.MODAL={open:true};
+  guarded._cycleClosureData=()=>({});
+  guarded._cycleClosureValidationError=()=>'Clôture à vérifier';
+  guarded.saveCycle(true);
+  assert.equal(guarded.S._clotureError,'Clôture à vérifier','An already-started transition is not blocked by the initial queue check');
   assert.equal((await guarded._flushOfflineWrites()).sent,1,'The recovered queue can be replayed');
   assert.equal(replayCount,1);
   guarded.LIVE.source='live';
@@ -8887,6 +9267,18 @@ function checkCycleAndAccessPresentation() {
     assert.match(rendered,new RegExp('aria-valuenow="'+step+'"'));
     assert.match(rendered,step===4?/onclick="saveCycle\(\)"/:/MODAL\.step\+\+/);
   }
+  ui.MODAL.step=2;
+  ui.MODAL.data.capital=0;
+  assert.match(ui.pageModal(),/Capital investi \(FCFA\)<\/label><input[^>]*value="0"/,
+    'An explicitly entered zero capital must not display a fictitious default');
+  ui.MODAL.step=4;
+  assert.equal(ui.MODAL.data.betes[0].poidsEntree,'','Animals cannot inherit a fictitious default weight');
+  assert.match(ui.pageModal(),/Données remplacées et conservées/);
+  assert.match(ui.pageModal(),/<button disabled onclick="saveCycle\(\)"/,
+    'Starting a new cycle requires acknowledging the data changes');
+  ui.MODAL.cycleEffectsAccepted=true;
+  assert.match(ui.pageModal(),/<button\s+onclick="saveCycle\(\)"/,
+    'The founder can start after acknowledging the data changes');
   assert.match(ui.pagePwdManager(),/for="pwd-mgr-current-inp"/);
   assert.match(ui.pagePwdManager(),/&lt;erreur&gt;/);
   ui.S._pwdMgrStep='choose';

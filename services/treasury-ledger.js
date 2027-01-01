@@ -18,6 +18,9 @@
     {id:'debt_repayment',label:'Épargne pour le remboursement des dettes'}
   ];
   var EVENT_COLUMNS=11;
+  var CYCLE_OPENING_HEADERS=['ID','Début cycle','Numéro cycle','Solde déclaré',
+    'Salaires','Sécurité','Aliment','Vétérinaire','Wifi','Eau et électricité','Transport','Saisi le'];
+  var CYCLE_EVENT_HEADERS=['ID','Type','Date réelle','Saisi le','Rôle','Mois','Poste','Montant FCFA','Libellé','Motif','Écriture liée','Cycle'];
 
   function isMonth(value){return typeof value==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(value);}
   function isDay(value){
@@ -29,6 +32,48 @@
   function safeAmount(value){
     var number=Number(value);
     return Number.isSafeInteger(number)&&number>0?number:null;
+  }
+  function nonnegativeAmount(value){
+    if(typeof value!=='number'&&(typeof value!=='string'||!/^\d+$/.test(value.trim()))) return null;
+    var number=Number(value);
+    return Number.isSafeInteger(number)&&number>=0?number:null;
+  }
+  function cycleOpeningFromInput(input){
+    if(!input||typeof input!=='object'||Array.isArray(input)||!isDay(input.date)
+      ||!Number.isSafeInteger(Number(input.number))||Number(input.number)<1||Number(input.number)>999999
+      ||!input.envelopes||typeof input.envelopes!=='object'||Array.isArray(input.envelopes)) {
+      throw new Error('Ouverture financière invalide');
+    }
+    var available=nonnegativeAmount(input.available),envelopes={};
+    if(available===null||Object.keys(input.envelopes).length!==CATEGORIES.length) throw new Error('Renseigne tous les soldes, y compris zéro');
+    var allocated=0;
+    CATEGORIES.forEach(function(category){
+      if(!Object.prototype.hasOwnProperty.call(input.envelopes,category.id)) throw new Error('Poste financier manquant : '+category.label);
+      var value=nonnegativeAmount(input.envelopes[category.id]);
+      if(value===null) throw new Error('Renseigne un montant valide pour '+category.label);
+      if(value>available-allocated) throw new Error('Le total des enveloppes dépasse le solde déclaré');
+      allocated+=value;
+      envelopes[category.id]=value;
+    });
+    return {date:input.date,number:Number(input.number),available:available,envelopes:envelopes};
+  }
+  function cycleOpeningsFromRows(rows){
+    var entries=nonemptyRows(rows,'des ouvertures de cycle'),ids={},cycles={};
+    if(!entries.length||entries[0].index!==0||JSON.stringify(entries[0].row)!==JSON.stringify(CYCLE_OPENING_HEADERS)) {
+      throw new Error('En-têtes des ouvertures de cycle invalides');
+    }
+    return entries.slice(1).map(function(item){
+      var row=item.row,envelopes={};
+      if(row.length!==12||typeof row[0]!=='string'||!/^[a-zA-Z0-9_-]{16,80}$/.test(row[0])
+        ||!isTimestamp(row[11])) throw new Error('Ouverture de cycle invalide à la ligne '+(item.index+1));
+      CATEGORIES.forEach(function(category,index){envelopes[category.id]=row[index+4];});
+      var opening=cycleOpeningFromInput({date:row[1],number:row[2],available:row[3],envelopes:envelopes});
+      var key=opening.date+'#'+opening.number;
+      if(ids[row[0]]||cycles[key]) throw new Error('Ouverture de cycle en double : '+key);
+      ids[row[0]]=true;cycles[key]=true;
+      opening.id=row[0];opening.enteredAt=row[11];
+      return opening;
+    });
   }
   function isTimestamp(value){
     return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(value)&&isFinite(Date.parse(value));
@@ -68,6 +113,45 @@
         if(!validTreasuryEvent(event)) throw new Error('Ligne de trésorerie invalide ('+(index+1)+')');
         return event;
       });
+  }
+  function cycleEventsFromRows(rows,openings){
+    var entries=nonemptyRows(rows,'des mouvements par cycle'),ids={};
+    if(!entries.length||entries[0].index!==0||JSON.stringify(entries[0].row)!==JSON.stringify(CYCLE_EVENT_HEADERS)
+      ||!Array.isArray(openings)) throw new Error('En-têtes des mouvements par cycle invalides');
+    return entries.slice(1).map(function(item){
+      var row=item.row,match=typeof row[11]==='string'&&/^(\d{4}-\d{2}-\d{2})#([1-9]\d*)$/.exec(row[11]);
+      if(row.length!==12||!match) throw new Error('Cycle financier invalide à la ligne '+(item.index+1));
+      var opening=openings.filter(function(candidate){return candidate.date===match[1]&&candidate.number===Number(match[2]);});
+      if(opening.length!==1) throw new Error('Ouverture financière introuvable pour '+row[11]);
+      var event=eventsFromRows([row.slice(0,11)])[0];
+      if(!event||ids[event.id]||event.date<opening[0].date||event.kind==='opening'||event.kind==='opening_reversal') {
+        throw new Error('Mouvement financier incompatible à la ligne '+(item.index+1));
+      }
+      ids[event.id]=true;event.cycle=row[11];
+      return event;
+    });
+  }
+  function cycleEventsFromData(events,openings){
+    if(!Array.isArray(events)) throw new Error('Mouvements financiers par cycle invalides');
+    return cycleEventsFromRows([CYCLE_EVENT_HEADERS].concat(events.map(function(event){
+      if(!event||typeof event!=='object'||Array.isArray(event)) throw new Error('Mouvement financier par cycle invalide');
+      return [event.id,event.kind,event.date,event.enteredAt,event.role,event.month,event.category,
+        event.amount,event.label,event.reason,event.linkedId,event.cycle];
+    })),openings);
+  }
+  function replayCycle(opening,events,targetMonth){
+    if(!opening||!Array.isArray(events)) return {ok:false,error:'Ouverture de cycle indisponible'};
+    var validated;
+    try {validated=cycleOpeningFromInput(opening);} catch(error) {return {ok:false,error:error.message};}
+    if(targetMonth<validated.date.slice(0,7)) return {ok:false,error:'Mois antérieur à l’ouverture du cycle'};
+    var total=CATEGORIES.reduce(function(sum,category){return sum+validated.envelopes[category.id];},0);
+    var seed=CATEGORIES.map(function(category){
+      var amount=validated.envelopes[category.id]+(category.id==='security'?validated.available-total:0);
+      return {id:'cycle_opening_seed_'+category.id,kind:'allocation',date:validated.date,
+        enteredAt:'2000-01-01T00:00:00.000Z',role:'fondateur',month:validated.date.slice(0,7),
+        category:category.id,amount:amount,label:'Solde initial déclaré',reason:'',linkedId:''};
+    }).filter(function(event){return event.amount>0;});
+    return replay(seed.concat(events),targetMonth);
   }
   function compareEvents(a,b){
     return a.date<b.date?-1:a.date>b.date?1:
@@ -227,6 +311,9 @@
     return result;
   }
   return {CATEGORIES:CATEGORIES,SAVINGS_CATEGORIES:SAVINGS_CATEGORIES,EVENT_COLUMNS:EVENT_COLUMNS,
+    CYCLE_OPENING_HEADERS:CYCLE_OPENING_HEADERS,CYCLE_EVENT_HEADERS:CYCLE_EVENT_HEADERS,
+    cycleOpeningFromInput:cycleOpeningFromInput,cycleOpeningsFromRows:cycleOpeningsFromRows,
+    cycleEventsFromRows:cycleEventsFromRows,cycleEventsFromData:cycleEventsFromData,replayCycle:replayCycle,
     isMonth:isMonth,isDay:isDay,monthOf:monthOf,safeAmount:safeAmount,eventsFromRows:eventsFromRows,
     replay:replay,savingsFromRows:savingsFromRows,savingsBalances:savingsBalances};
 });
