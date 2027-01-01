@@ -874,7 +874,7 @@ async function run() {
 
   const priorTz = process.env.TZ;
   process.env.TZ = 'America/Los_Angeles';
-  const fixedInstant = '2027-01-01T00:30:00.000Z';
+  let fixedInstant = '2027-01-01T00:30:00.000Z';
   class FixedDate extends Date {
     constructor() {
       if (arguments.length) super(...arguments);
@@ -884,12 +884,21 @@ async function run() {
   }
   const requests = [];
   const mount = { innerHTML: '' };
+  let agendaTimer;
+  let refreshedAgenda = '';
+  const agendaSection = { set outerHTML(value) { refreshedAgenda = value; } };
   let fixtureResponses = {};
   let fixtureVersion = 1;
   let failRsvp = false;
   let delayRsvp = false;
   let releaseRsvp;
-  let fixtureExtraEvents = [];
+  let fixtureExtraEvents = [
+    { id:'past-day', title:'Terminé hier', date:'2026-12-31', start:'23:00', end:'00:00', category:'Client' },
+    { id:'past-now', title:'Terminé maintenant', date:'2027-01-01', start:'00:00', end:'00:30', category:'Client' },
+    { id:'ongoing', title:'En cours', date:'2027-01-01', start:'00:00', end:'01:00', category:'Client' },
+    { id:'midnight', title:'Jusqu’à minuit', date:'2027-01-01', start:'23:00', end:'00:00', category:'Client' },
+    { id:'adjacent', title:'Mois suivant', date:'2027-02-01', start:'09:00', end:'10:00', category:'Client' }
+  ];
   class FixtureFormData {
     constructor(form) { this.values = form; }
     get(name) { return this.values[name] || null; }
@@ -899,7 +908,12 @@ async function run() {
   const serviceSource = fs.readFileSync(path.join(__dirname, '..', 'services', 'calendrier.js'), 'utf8');
   const browser = vm.createContext({
     window: fakeWindow,
-    document: { getElementById: function(id) { return id === 'calendar-content' ? mount : null; } },
+    document: {
+      getElementById: function(id) { return id === 'calendar-content' ? mount : null; },
+      querySelector: function(selector) {
+        return selector === '#calendar-content .calendar-mobile-agenda' ? agendaSection : null;
+      }
+    },
     Intl: Intl,
     Date: FixedDate,
     Promise: Promise,
@@ -921,7 +935,7 @@ async function run() {
       return { ok: true, json: async function() {
         return {
           ok: true, role: fakeWindow.S.user === 'commerciale' ? 'fallou' : fakeWindow.S.user, events: [{
-            id: 'ui-event', title: 'UI', date: payload.from, occurrenceDate: payload.from,
+            id: 'ui-event', title: 'UI', date: '2027-01-01', occurrenceDate: '2027-01-01',
             start: '09:00', end: '10:00', category: 'Réunion', creatorRole: fixtureOwner,
             version: fixtureVersion, recurring: false, cancelled: false,
             attendees: fixtureOwner === 'fondateur' ? [fakeWindow.S.user === 'gerant' ? 'gerant' : 'rga'] : ['fondateur'],
@@ -931,7 +945,15 @@ async function run() {
       } };
     },
     console: console,
-    setTimeout: setTimeout,
+    setTimeout: function(callback, delay) {
+      if (delay < 1000) return setTimeout(callback, delay);
+      agendaTimer = { callback: callback, delay: delay };
+      return agendaTimer;
+    },
+    clearTimeout: function(timer) {
+      if (timer === agendaTimer) agendaTimer = null;
+      else clearTimeout(timer);
+    },
     windowConfirm: function() { return true; }
   });
   browser.window.confirm = function() { return true; };
@@ -955,11 +977,28 @@ async function run() {
     'an invitee gets a subtle in-calendar mark while their presence is pending');
   assert.match(mount.innerHTML, /class="calendar-day-indicators"/, 'days with events show compact markers');
   assert.match(mount.innerHTML, /class="calendar-mobile-agenda"[\s\S]*class="calendar-agenda-event"[\s\S]*UI/,
-    'the mobile agenda includes events on the visible adjacent-month days');
+    'the mobile agenda includes upcoming events');
   assert.match(mount.innerHTML, /Présence à confirmer/, 'the mobile agenda identifies pending invitations');
+  const initialAgenda = mount.innerHTML.split('<section class="calendar-mobile-agenda"')[1].split('</section>')[0];
+  assert.doesNotMatch(initialAgenda, /Terminé hier|Terminé maintenant/, 'finished events are excluded at their end time');
+  assert.match(mount.innerHTML.split('<section class="calendar-mobile-agenda"')[0], /Terminé hier|Terminé maintenant/,
+    'finished events remain visible in the calendar grid');
+  assert.match(initialAgenda, /En cours/);
+  assert.match(initialAgenda, /Jusqu’à minuit/);
+  assert.match(initialAgenda, /Mois suivant/, 'upcoming events on visible adjacent-month days remain in the agenda');
+  assert.equal(agendaTimer.delay, 30 * 60 * 1000, 'refresh is scheduled for the next event end');
+  fixedInstant = '2027-01-01T01:00:00.000Z';
+  agendaTimer.callback();
+  assert.doesNotMatch(refreshedAgenda, /En cours/, 'the agenda refreshes when an event ends without a page reload');
+  assert.match(refreshedAgenda, /Jusqu’à minuit/);
+  fixedInstant = '2027-01-02T00:00:00.000Z';
+  agendaTimer.callback();
+  assert.doesNotMatch(refreshedAgenda, /Jusqu’à minuit/, 'midnight ends on the following day');
+  assert.match(refreshedAgenda, /Mois suivant/);
+  fixedInstant = '2027-01-01T00:30:00.000Z';
   browser.window.BoanCalendar.filter('Formation');
   assert.doesNotMatch(mount.innerHTML, /class="calendar-agenda-event"/, 'the mobile agenda respects the category filter');
-  assert.match(mount.innerHTML, /Aucun événement pour cette période/);
+  assert.match(mount.innerHTML, /Aucun événement à venir pour cette période/);
   browser.window.BoanCalendar.filter('');
   fixtureExtraEvents = [{
     id: 'weekend', title: 'Rendez-vous dimanche', date: '2027-01-03', start: '14:00', end: '15:00',
@@ -977,7 +1016,7 @@ async function run() {
   fixtureExtraEvents = [];
   browser.window.BoanCalendar.setView('Mois');
   await new Promise(function(resolve) { setTimeout(resolve, 0); });
-  const eventDay = requests.filter(function(item) { return item.action === 'list'; }).pop().from;
+  const eventDay = '2027-01-01';
   assert.ok(mount.innerHTML.includes('BoanCalendar.openDay(\'' + eventDay + '\')'),
     'occupied dates open their events rather than the creation form');
   browser.window.BoanCalendar.openDay(eventDay);

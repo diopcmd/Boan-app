@@ -10,6 +10,7 @@
   var views = ['Jour', 'Semaine de travail', 'Semaine', 'Mois'];
   var loadSequence = 0;
   var modalOpen = false;
+  var agendaTimer = null;
   var state = {
     view: 'Mois',
     cursor: dakarToday(),
@@ -364,11 +365,15 @@
     return html + '</div>';
   }
 
-  function renderMobileAgenda() {
+  function eventEndTime(event) {
+    return Date.parse(event.date + 'T' + event.end + ':00Z') + (event.end === '00:00' ? 86400000 : 0);
+  }
+
+  function renderMobileAgenda(now) {
     var dates = period();
     var groups = '';
     for (var day = dates.from; day <= dates.to; day = addDays(day, 1)) {
-      var items = visibleEvents(day);
+      var items = visibleEvents(day).filter(function(event) { return eventEndTime(event) > now; });
       if (!items.length) continue;
       groups += '<div class="calendar-agenda-day"><h3>'
         + escapeHtml(formatDate(day, { weekday: 'long', day: 'numeric', month: 'long' })) + '</h3>'
@@ -389,8 +394,30 @@
       + '<div class="calendar-mobile-agenda-header"><h2>À l’agenda</h2><span>Événements affichés</span></div>'
       + (groups || '<p class="calendar-agenda-empty">'
         + (state.loading ? 'Chargement des événements…' : state.error
-          ? 'Les événements ne sont pas disponibles.' : 'Aucun événement pour cette période.')
+          ? 'Les événements ne sont pas disponibles.' : 'Aucun événement à venir pour cette période.')
         + '</p>') + '</section>';
+  }
+
+  function scheduleAgendaRefresh(now) {
+    clearTimeout(agendaTimer);
+    agendaTimer = null;
+    if (state.view === 'Jour') return;
+    var dates = period();
+    var nextEnd = Infinity;
+    state.events.forEach(function(event) {
+      if (event.date < dates.from || event.date > dates.to || (state.filter && event.category !== state.filter)) return;
+      var end = eventEndTime(event);
+      if (end > now && end < nextEnd) nextEnd = end;
+    });
+    if (nextEnd === Infinity) return;
+    agendaTimer = setTimeout(function() {
+      agendaTimer = null;
+      var section = document.querySelector('#calendar-content .calendar-mobile-agenda');
+      if (!section) return;
+      var currentTime = Date.now();
+      section.outerHTML = renderMobileAgenda(currentTime);
+      scheduleAgendaRefresh(currentTime);
+    }, Math.min(Math.max(0, nextEnd - Date.now()), 2147483647));
   }
 
   function renderTimeGrid() {
@@ -629,6 +656,7 @@
         + '" onclick="BoanCalendar.setView(\'' + view + '\')">' + escapeHtml(view) + '</button>';
     }).join('');
     var dates = period();
+    var agendaNow = Date.now();
     var grid = state.view === 'Mois' ? renderMonth() : renderTimeGrid();
     mount.innerHTML = '<div class="calendar-app"><div class="calendar-toolbar">' + (state.role !== 'gerant' ? '<button type="button" class="btn-pri" aria-label="Nouvel événement" onclick="BoanCalendar.newAt(\''
       + state.cursor + '\',9)"' + (state.writeBlocked ? ' disabled' : '') + '><span class="calendar-create-long">Nouvel événement</span><span class="calendar-create-short" aria-hidden="true">+ Événement</span></button>'
@@ -651,8 +679,9 @@
           + '<button type="button" class="btn-sec" onclick="BoanCalendar.resolve()">J’ai vérifié la feuille et débloquer</button></div>' : '')
       + (state.loading ? '<div class="calendar-loading" role="status">Chargement du calendrier…</div>' : '')
       + '<div class="calendar-scroll" aria-label="Calendrier ' + escapeHtml(titleText()) + '">' + grid + '</div>'
-      + (state.view !== 'Jour' ? renderMobileAgenda() : '')
+      + (state.view !== 'Jour' ? renderMobileAgenda(agendaNow) : '')
       + renderEditor() + '<p class="calendar-timezone">Horaires affichés en heure de Dakar (Africa/Dakar).</p></div>';
+    scheduleAgendaRefresh(agendaNow);
     if (focusedName) {
       var restored = mount.querySelector('.calendar-editor [name="' + focusedName + '"]');
       if (restored) {
