@@ -20,7 +20,7 @@ Vérifier les noms et la présence des valeurs dans **Settings → Environment V
 - `SESSION_SECRET` : secret de session d'au moins 32 caractères aléatoires.
 - `SID_FONDATEUR`, `SID_GERANT` : identifiants des classeurs utilisés.
 - `SA_PRIVATE_KEY`, `SA_CLIENT_EMAIL` : clé et adresse du compte de service Google ; représenter les sauts de ligne de la clé avec `\n`.
-- `UPSTASH_REDIS_REST_URL` et `UPSTASH_REDIS_REST_TOKEN`, ou `KV_REST_API_URL` et `KV_REST_API_TOKEN` : Redis requis pour les verrous et déduplications protégés. Les écritures concernées échouent en cas d'indisponibilité ; aucun mode non verrouillé n'est utilisé.
+- `UPSTASH_REDIS_REST_URL` et `UPSTASH_REDIS_REST_TOKEN`, ou `KV_REST_API_URL` et `KV_REST_API_TOKEN` : Redis requis pour les connexions, verrous et déduplications protégés. Les nouvelles connexions et les écritures concernées échouent en cas d'indisponibilité ; les jetons existants ne sont pas invalidés. Aucun mode non verrouillé n'est utilisé.
 - `ALLOWED_ORIGINS` : optionnel, origines HTTPS exactes séparées par des virgules ; ne jamais utiliser de wildcard.
 - `ANTHROPIC_API_KEY` : optionnel, service IA.
 

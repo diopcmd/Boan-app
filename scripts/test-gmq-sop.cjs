@@ -5759,9 +5759,11 @@ async function checkAuthPasswordIntegration() {
     + '\nglobalThis.authHandler=authHandler;';
   const secret = 'test-session-secret-at-least-32-characters';
   const credential = passwordHash.hashPassword('founder-password');
+  const authAttempts = new Map();
   const authContext = vm.createContext({
     Buffer: Buffer,
     createHmac: require('node:crypto').createHmac,
+    randomUUID: require('node:crypto').randomUUID,
     timingSafeEqual: require('node:crypto').timingSafeEqual,
     createSign: () => ({ update: () => {}, sign: () => 'simulation-signature' }),
     passwordHash: passwordHash,
@@ -5776,13 +5778,29 @@ async function checkAuthPasswordIntegration() {
       SID_RGA: 'SIM-RGA',
       SID_FALLOU: 'SIM-COMMERCIAL',
       SA_PRIVATE_KEY: 'SIM-PRIVATE-KEY',
-      SA_CLIENT_EMAIL: 'sim@example.invalid'
+      SA_CLIENT_EMAIL: 'sim@example.invalid',
+      UPSTASH_REDIS_REST_URL: 'https://auth-redis.example.invalid',
+      UPSTASH_REDIS_REST_TOKEN: 'fixture-token'
     } },
-    fetch: async (url) => ({
-      json: async () => String(url).includes('oauth2.googleapis.com')
+    fetch: async (url, request = {}) => {
+      if (String(url).includes('auth-redis.example.invalid')) {
+        const command = JSON.parse(request.body);
+        const key = command[3], action = command[5], id = command[6];
+        const state = authAttempts.get(key) || { failures:0, pending:new Set() };
+        authAttempts.set(key, state);
+        let result;
+        if (action === 'start') {
+          result = state.failures >= 5 ? 0 : state.failures + state.pending.size >= 5 ? 2 : 1;
+          if (result === 1) state.pending.add(id);
+        } else if (!state.pending.delete(id)) result = -1;
+        else if (action === 'success') { state.failures = 0; result = 1; }
+        else result = ++state.failures;
+        return {ok:true, json:async()=>({result})};
+      }
+      return { json: async () => String(url).includes('oauth2.googleapis.com')
         ? { access_token: 'SIM-TOKEN', expires_in: 3600 }
-        : { values: [['fondateur', credential, '', '']] }
-    })
+        : { values: [['fondateur', credential, '', '']] } };
+    }
   });
   installSecurityHelpers(authContext);
   new vm.Script(source).runInContext(authContext);
@@ -5804,8 +5822,11 @@ async function checkAuthPasswordIntegration() {
 
   const accepted = await login('fondateur','founder-password');
   assert.equal(accepted.status, 200, JSON.stringify(accepted));
-  const failedWithoutRedis=await login('fondateur','wrong-password');
-  assert.equal(failedWithoutRedis.status,401,'Failed credentials remain rate-limit compatible without Redis');
+  const redisUrl=authContext.process.env.UPSTASH_REDIS_REST_URL;
+  delete authContext.process.env.UPSTASH_REDIS_REST_URL;
+  const failedWithoutRedis=await login('fondateur','founder-password');
+  assert.equal(failedWithoutRedis.status,503,'Login fails closed without Redis');
+  authContext.process.env.UPSTASH_REDIS_REST_URL=redisUrl;
   for (const [name,password,role,sids] of [
     ['fondateur','founder-password','fondateur',{fondateur:'SIM-FOUNDER',gerant:'SIM-MANAGER'}],
     ['gerant','gerant-password','gerant',{fondateur:'SIM-FOUNDER',gerant:'SIM-MANAGER'}],

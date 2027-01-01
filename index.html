@@ -11559,7 +11559,7 @@ function confirmResetWithPwd() {
   .then(function(res){ return res.json(); })
   .then(function(data){
     if (!data.ok) {
-      S._resetPwdError = 'Mot de passe incorrect';
+      S._resetPwdError = data.error || 'Mot de passe incorrect';
       r(); return;
     }
     // Tout OK — si cycle existant, ouvrir d'abord le formulaire de clôture
@@ -11949,7 +11949,7 @@ function pwdMgrVerifyFounder() {
   })
   .then(function(r){ return r.json(); })
   .then(function(data){
-    if (!data.ok) { S._pwdMgrError = 'Mot de passe incorrect'; r(); return; }
+    if (!data.ok) { S._pwdMgrError = data.error || 'Mot de passe incorrect'; r(); return; }
     S._pwdMgrStep  = 'choose';
     S._pwdMgrError = '';
     r();

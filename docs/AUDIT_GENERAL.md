@@ -78,16 +78,16 @@ Les corrections T01, T02 et T19 sont dans le commit `49de6b4`, présent sur `ori
   - **Preuve :** simulations des lignes 500 et 501, dimensions invalides ou modifiées, réponse tronquée, dates de cycle et seuil UTC. Le déploiement et les services restent à vérifier dans T06.
   - **Point de départ :** [api/cron.js](../api/cron.js).
 
-- [ ] **T03 — Limitation effective des connexions (A13) — Décision préalable.** Définir les seuils et fenêtres, les alias, l'adresse source fiable, le comportement si Redis manque ou tombe en panne, et le risque de blocage sur connexion partagée. Le compteur actuel ne bloque pas une connexion correcte.
-  - **Terminé quand :** la politique retenue est documentée puis appliquée avant la vérification des identifiants, testée en concurrence, avec erreurs et reprise clairement signalées ; les protections d'hébergement sont vérifiées séparément.
+- [ ] **T03 — Limitation effective des connexions (A13) — Validation externe.** La modification locale bloque un compte quinze minutes après cinq échecs, y compris par ses alias reconnus ; Redis indisponible bloque les nouvelles connexions. Les réservations concurrentes expirent après deux minutes. La limite par compte peut être déclenchée par un tiers ; il n'y a pas de limite IP fiable dans cette politique.
+  - **Terminé quand :** la modification est déployée et vérifiée avec Redis réel et des comptes de test, et les protections d'hébergement sont vérifiées séparément. Les simulations locales ne prouvent pas la compatibilité avec le service Redis distant.
   - **Point de départ :** [api/auth.js](../api/auth.js).
 
 - [ ] **T04 — Notifications de vente incertaines (A15) — Validation externe.** Une procédure provisoire figure ci-dessous ; la valider avec les responsables et les services autorisés, notamment pour les anciennes réservations expirables et les ventes dont l'appartenance au cycle ne peut être prouvée.
   - **Terminé quand :** la procédure de diagnostic et de reprise est documentée et testée ; les cas d'arrêt avant envoi, réponse perdue, refus explicite et identité de cycle ambiguë restent distingués. Valider ensuite avec les services autorisés.
   - **Point de départ :** [api/notify-immediate.js](../api/notify-immediate.js).
 
-- [ ] **T05 — Révocation des sessions (A08) — Décision préalable.** Décider si et quand un changement de mot de passe doit invalider les sessions déjà ouvertes, et comment l'utilisateur est invité à se reconnecter.
-  - **Terminé quand :** la politique choisie et sa gestion des pannes sont documentées, appliquées si nécessaire, puis couvertes par des tests de changement de mot de passe et de session existante. La correction actuelle confirme l'écriture du mot de passe mais ne révoque pas ces sessions.
+- [ ] **T05 — Révocation des sessions (A08) — Risque accepté.** Le choix retenu est de conserver les sessions déjà ouvertes jusqu'à leur expiration, même après un changement de mot de passe. Une session compromise peut donc rester utilisable pendant ce délai.
+  - **Terminé quand :** le responsable confirme que ce risque reste acceptable et dispose d'une procédure de réaction en cas de compromission. La correction actuelle confirme l'écriture du mot de passe mais ne révoque pas ces sessions.
 
 - [x] **T19 — Capacité CNAAS dans l'application (A12) — Correction présente sur `origin/main`.** La lecture et la recherche couvrent la grille complète ; le serveur alloue une ligne libre et ajoute 100 lignes lorsque la grille est pleine, sous son verrou d'allocation. La Commerciale reste limitée à la colonne A en lecture.
   - **Preuve :** simulations de consultation et validation ligne 501, protections d'écriture après 500, échec et réponse perdue lors de l'extension ou de l'écriture, et concurrence. La lecture n'est pas un instantané atomique ; les modifications directes Sheets contournent les verrous et leur expiration reste une limite. Le déploiement et les services réels restent à vérifier dans T06–T07.
