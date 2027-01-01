@@ -162,6 +162,10 @@ Le parcours guidé utilise la fenêtre de 18 h à 2 h Dakar et conserve les rép
 
 Si une pesée ou un soin reste en attente sur le téléphone, la fiche ne peut pas être certifiée tant que les sources ne sont pas vérifiées. Le bouton « Réessayer » relance la file locale avant de relire les données ; conserver les données du téléphone et contacter la direction si l'envoi reste bloqué.
 
+Une réponse « Je n'ai pas vérifié » doit être corrigée avant de terminer : l'écran indique la question concernée et permet d'y revenir. Des réponses envoyées ne signifient pas que la fiche est terminée.
+
+Lors de l'envoi du parcours, la lecture du cycle est retentée une fois en cas d'erreur réseau, HTTP 429 ou 5xx. Si elle échoue encore, aucune écriture du journal n'est effectuée et les réponses restent en attente. Le journal serveur indique uniquement le rôle du classeur, le type d'erreur et, lorsqu'il est disponible, le statut HTTP ; il ne contient ni identifiant de classeur ni réponse. Ce diagnostic ne détermine pas à lui seul la cause d'une erreur passée.
+
 Un décès signalé suspend provisoirement l'animal des tâches et de la ration ; la RGA statue après synchronisation. Le contact d'urgence propose un appel ou WhatsApp, sans envoi automatique. Une file locale, une projection partielle ou une copie en quarantaine ne prouvent pas que la RGA a reçu une alerte. Les anciennes écritures d'un autre cycle sont conservées et peuvent être copiées en quarantaine sans être réinjectées automatiquement.
 
 La checklist terrain et la SOP Véto sont distinctes. Les étapes SOP sont configurables et projetées depuis `Config_App` vers les classeurs via l'action protégée de projection ; les copies ne sont pas atomiques et les statuts issus de l'historique local ne sont pas certifiés. Les actes confirmés doivent rester associés à leur animal et à leur étape. Les contenus et échéances sanitaires sont indicatifs et doivent être validés par un vétérinaire. Les indications du protocole sont accessibles à la demande dans « Informations sur le protocole » ; les alertes opérationnelles restent visibles.

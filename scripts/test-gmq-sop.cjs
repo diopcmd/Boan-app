@@ -423,7 +423,7 @@ for (const name of [
   '_parcoursTextDraftKey', '_parcoursTextDraftSubject', '_parcoursTextDraftValue', '_parcoursTextChanged',
   '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput', '_parcoursMarkInputUncertain',
   '_parcoursScreenRebase', '_parcoursRetrySources',
-  '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationKey', '_parcoursRationOpen', '_parcoursRationRefresh', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
+  '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenReview', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationKey', '_parcoursRationOpen', '_parcoursRationRefresh', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
   '_parcoursScreenWaitWeighing', '_parcoursRefreshWeighingMethod', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursExtraCompletedAnimals', '_parcoursExtraPendingAnimals', '_parcoursPreviousTapeValues', '_parcoursExtraWeighingSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing', '_parcoursWeatherRefresh',
   'toggleLight', 'applyLight', 'fetchMeteo',
   'saveMvts', '_parcoursInventoryTypes', '_parcoursInventoryKey', '_parcoursInventoryOpen', '_parcoursInventoryChanged',
@@ -5841,6 +5841,7 @@ async function checkSheetsHandlerProjection() {
   let googleRead = { ok:true, json:async () => ({ values:sheetRows }) };
   const sheetsContext = vm.createContext({
     Buffer: Buffer,
+    setTimeout:callback=>callback(),
     createSign: () => ({ update: () => {}, sign: () => 'simulation-signature' }),
     createHmac: require('node:crypto').createHmac,
     timingSafeEqual: require('node:crypto').timingSafeEqual,
@@ -6179,7 +6180,7 @@ async function checkSheetsHandlerProjection() {
   assert.equal(context._parcoursPhone(body.contact.whatsapp),'221781234567');
   const appended=[],journalRows=[],projectedRows=[],projectedSheetRows={},managerSheetRows={};
   let failNextJournalAppend=false,failNextFichePut='',failNextWeeklyUpdate='',failManagerRead=false,scoreDatesTyped=false,simulateLegacyScore=false;
-  let failFounderIncidentPut='',managerCycleRow=null,cycleReadFailure=false;
+  let failFounderIncidentPut='',managerCycleRow=null,cycleReadFailure=false,managerCycleFailures=0,managerCycleStatus=503;
   const redisValues=new Map();
   const scoreCycleRow=Array(19).fill('');
   scoreCycleRow[0]='2026-10-01';scoreCycleRow[1]='1';scoreCycleRow[13]=JSON.stringify([{id:'SIM01'}]);scoreCycleRow[18]='1';
@@ -6231,6 +6232,10 @@ async function checkSheetsHandlerProjection() {
     if(range==='Parcours_Gerant!A1:E50000') return {ok:true,json:async()=>({values:journalRows.slice()})};
     const formattedDates=String(url).includes('dateTimeRenderOption=FORMATTED_STRING');
     if(range==='Config_Cycle!A1:S1') {
+      if(manager && managerCycleFailures>0) {
+        managerCycleFailures--;
+        return {ok:false,status:managerCycleStatus,json:async()=>({error:{message:'Private simulated error'}})};
+      }
       if(cycleReadFailure) return {ok:false,json:async()=>({error:{message:'Simulated cycle read failure'}})};
       const row=(manager&&managerCycleRow?managerCycleRow:scoreCycleRow).slice();
       if(scoreDatesTyped&&(!formattedDates||simulateLegacyScore)) row[0]=46376;
@@ -6356,6 +6361,25 @@ async function checkSheetsHandlerProjection() {
   assert.equal((await sendJournal(mirrorRetry)).status,200,'A retry completes the missing manager projection');
   assert.equal(projectedSheetRows.Fiche_Quotidienne.filter(row=>row[0]==='14/10/2026').length,1);
   assert.equal(managerSheetRows.Fiche_Quotidienne.filter(row=>row[0]==='14/10/2026').length,1);
+  const transientDraft=['fixture_transient_cycle_read','2026-10-01#1','2026-10-15','brouillon',JSON.stringify({answers:dailyAnswers})];
+  managerCycleFailures=1;
+  assert.equal((await sendJournal(transientDraft)).status,200,'A temporary cycle read failure is retried before sending');
+  const persistentDraft=['fixture_persistent_cycle_read','2026-10-01#1','2026-10-16','brouillon',JSON.stringify({answers:dailyAnswers})];
+  const savedConsole=sheetsContext.console,cycleLogs=[];
+  sheetsContext.console={error:(...args)=>cycleLogs.push(args)};
+  managerCycleFailures=2;
+  assert.equal((await sendJournal(persistentDraft)).status,502,'Persistent read failures still fail closed');
+  assert.ok(!journalRows.some(row=>row[0]===persistentDraft[0]),'A failed cycle verification cannot write the journal');
+  managerCycleStatus=403;managerCycleFailures=2;
+  assert.equal((await sendJournal(persistentDraft)).status,502);
+  assert.equal(managerCycleFailures,1,'Permission failures must not be retried');
+  assert.ok(cycleLogs.some(args=>args[1]&&args[1].classeur==='gerant'&&args[1].status===403),
+    'Operators can distinguish workbook and HTTP failure');
+  assert.doesNotMatch(JSON.stringify(cycleLogs),/Private simulated error|SIM-GERANT|SIM-FOUNDER/,
+    'Diagnostics must not contain Google error text or workbook IDs');
+  if (savedConsole===undefined) delete sheetsContext.console;
+  else sheetsContext.console=savedConsole;
+  managerCycleFailures=0;managerCycleStatus=503;
   const founderRow=['06/10/2026','1','NON','OUI','OUI','NON',''];
   projectedSheetRows.Fiche_Quotidienne.push(founderRow);
   const conflictEvent=['fixture_conflicting_fiche_01','2026-10-01#1','2026-10-06','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
@@ -8681,7 +8705,31 @@ async function checkGerantIncompleteDisplay() {
     screen.weighings=[];delete screen.answers.weighings;screen.step=7;
     assert.ok(context._parcoursScreenPage().includes('>Terminer</button>'),'A complete verified report should offer explicit finalization');
     screen.answers.water='NON_VERIFIE';
-    assert.ok(!context._parcoursScreenPage().includes('>Terminer</button>'),'Unverified answers must not offer finalization');
+    let reviewPage=context._parcoursScreenPage();
+    assert.ok(!reviewPage.includes('>Terminer</button>'),'Unverified answers must not offer finalization');
+    assert.ok(reviewPage.includes('Vérifier cette réponse'),'The unverified answer has a direct review action');
+    screen.pending=1;screen.revision=0;context.ONLINE=true;
+    let finishFlush;
+    context._parcoursFlush=()=>new Promise(resolve=>{finishFlush=resolve;});
+    context._parcoursRead=async()=>({ok:true,data:{journal:{days:{[screen.cycle+'|'+screen.day]:{
+      status:'brouillon',payload:{answers:{...screen.answers}}}},conflicts:[]},pending:0,confirmed:true}});
+    const syncing=context._parcoursScreenSync(screen);
+    context._parcoursScreenReview();
+    assert.equal(gerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,[],[],false)[screen.step].key,'water');
+    finishFlush({sent:1,pending:0});
+    await syncing;
+    assert.equal(gerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,[],[],false)[screen.step].key,'water',
+      'A background sync must not move the manager away from the answer being reviewed');
+    assert.match(context._parcoursScreenPage(),/Réponses envoyées · fiche non terminée/);
+    screen.pending=1;
+    const syncingBack=context._parcoursScreenSync(screen);
+    context._parcoursScreenBack();
+    assert.equal(gerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,[],[],false)[screen.step].key,'evening');
+    finishFlush({sent:1,pending:0});
+    await syncingBack;
+    assert.equal(gerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,[],[],false)[screen.step].key,'evening',
+      'A background sync must not undo the Back button');
+    screen.step=7;context.ONLINE=false;
     screen.answers.water='OUI';
     let savedCycleTotal=null,savedScoreExemptRanges=null;
     context._parcoursSaveFinished=async(day,answers,animals,weighings,protocols,late,cycleTotal,scoreExemptRanges)=>{

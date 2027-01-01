@@ -6227,7 +6227,14 @@ function _parcoursScreenSync(screen) {
     if (!result || result.error) return finish(result||{ok:false});
     return _parcoursRead().then(function(read){
       if (_parcoursScreenCurrent(screen) && read && read.ok) {
-        if (!screen.busy && screen.revision===revision) _parcoursScreenApply(screen,read.data);
+        if (!screen.busy && screen.revision===revision) {
+          var step=screen.step, answers=JSON.stringify(screen.answers);
+          _parcoursScreenApply(screen,read.data);
+          if (!screen.finished && !screen.conflict && JSON.stringify(screen.answers)===answers) {
+            var questions=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
+            screen.step=Math.min(step,questions.length);
+          }
+        }
         else {screen.pending=read.data.pending||0;screen.confirmed=!!read.data.confirmed;}
       }
       return finish(result);
@@ -6247,6 +6254,17 @@ function _parcoursScreenBack() {
   var screen = GERANT_PARCOURS_SCREEN;
   if (!_parcoursScreenCurrent(screen) || screen.busy || screen.finished || screen.conflict) return;
   screen.step=Math.max(0,screen.step-1);
+  r();
+}
+function _parcoursScreenReview() {
+  var screen=GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.busy || screen.finished || screen.conflict) return;
+  var questions=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
+  var index=questions.findIndex(function(question){
+    return BoanGerantParcours.answerForQuestion(screen.answers,question)==='NON_VERIFIE';
+  });
+  if (index<0) return;
+  screen.step=index;
   r();
 }
 function _parcoursScreenRetry() {
@@ -6897,6 +6915,9 @@ function _parcoursScreenPage() {
           dueWeighings:screen.weighings,dueProtocols:screen.protocols,sopDue:screen.sopDue,lastDeathPending:screen.lastDeathPending,late:screen.day!==screen.requestedDay}):null;
         var unrecordedMeasurement=(Array.isArray(screen.answers.weighings)?screen.answers.weighings:[]).some(function(item){return item&&(item.value==='OUI'||item.resolution==='reported_done');})
           || (Array.isArray(screen.answers.protocols)?screen.answers.protocols:[]).some(function(item){return item&&(item.value==='OUI'||item.resolution==='reported_done');});
+        var unverifiedQuestion=questions.find(function(question){
+          return BoanGerantParcours.answerForQuestion(screen.answers,question)==='NON_VERIFIE';
+        });
         body=screen.lastDeathPending
           ?'<div class="stitle">Décision de la direction attendue</div><div>Aucune bête n’est active pour les tâches. Appelle la direction; cette journée ne rapporte ni ne retire de points.</div>'
           :'<div class="stitle">Fiche du jour</div><div>Tes réponses sont enregistrées.</div>'
@@ -6906,7 +6927,10 @@ function _parcoursScreenPage() {
               +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(_LIVE_LOADING||GERANT_PARCOURS_RETRYING?'disabled ':'')+'onclick="_parcoursRetrySources()">Réessayer</button>'
             :'')
           +(reward?'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenFinish()">Terminer</button>'
-            :(screen.weighings===null||screen.protocols===null||screen.sopDue===null?'':'<div class="al al-o">'+(unrecordedMeasurement?'Il manque une mesure ou un soin. Appelle la RGA.':'Vérifie chaque réponse pour terminer.')+'</div>')
+            :(screen.weighings===null||screen.protocols===null||screen.sopDue===null?'':unverifiedQuestion
+              ?'<div class="al al-o">À vérifier : '+_escHtml(unverifiedQuestion.label)+'</div>'
+                +'<button type="button" class="btn-sec" style="width:100%;min-height:48px" onclick="_parcoursScreenReview()">Vérifier cette réponse</button>'
+              :'<div class="al al-o">'+(unrecordedMeasurement?'Il manque une mesure ou un soin. Appelle la RGA.':'Vérifie chaque réponse pour terminer.')+'</div>')
               +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursScreenBack()">Retour</button>');
       }
     } else if (current.key==='weighing' && ['balance','ruban'].indexOf(screen.weighingMethod)<0) {
@@ -6936,7 +6960,7 @@ function _parcoursScreenPage() {
         +(screen.day!==screen.requestedDay?'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenAskUnknown()">Je ne sais plus</button>':'')
         +(screen.step>0?'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenBack()">Retour</button>':'');
     }
-    body+='<div style="margin-top:12px;font-size:12px">'+(screen.pending?'Gardé sur ce téléphone. Envoi en attente.':screen.confirmed?'Envoyé':'Envoi à vérifier')+'</div>';
+    body+='<div style="margin-top:12px;font-size:12px">'+(screen.pending?'Gardé sur ce téléphone. Envoi en attente.':screen.confirmed?'Réponses envoyées · fiche non terminée':'Envoi à vérifier')+'</div>';
   }
   if (screen && screen.pending && screen.syncError) {
     body+='<div class="al al-o">Envoi à vérifier : '+_escHtml(screen.syncError)+'</div>'

@@ -26,20 +26,51 @@ function isMissingParcoursJournal(responseData, range) {
     && /Unable to parse range:\s*'?Parcours_Gerant'?!/i.test(message);
 }
 
+function internalSheetReadError(kind, status) {
+  const error=new Error('Lecture interne impossible');
+  error.readKind=kind;
+  if (Number.isInteger(status) && status>=100 && status<=599) error.httpStatus=status;
+  return error;
+}
+
 async function readInternalSheetRows(sid, range, headers) {
   const parts=String(range||'').split('!');
   if (parts.length!==2) throw new Error('Plage interne invalide');
   const encoded=encodeURIComponent(parts[0])+'!'+parts[1];
-  const response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${encoded}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`,{headers:headers});
-  const result=await response.json();
-  if (!response.ok||!result||result.error
+  let response;
+  try {
+    response=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${encoded}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`,{headers:headers});
+  } catch (error) { throw internalSheetReadError('network'); }
+  if (!response.ok) throw internalSheetReadError('http',response.status);
+  let result;
+  try { result=await response.json(); }
+  catch (error) { throw internalSheetReadError('invalid_response'); }
+  if (!result||result.error
     ||(range==='Ventes_Betes!L1:L3'&&(!/^'?Ventes_Betes'?!L1:L3$/.test(String(result.range||''))
       ||(result.majorDimension!==undefined&&result.majorDimension!=='ROWS')))
     ||(result.values===undefined&&(typeof result.range!=='string'||!result.range))
     ||(result.values!==undefined&&(!Array.isArray(result.values)||result.values.some(row=>!Array.isArray(row))))) {
-    throw new Error('Lecture interne impossible');
+    throw internalSheetReadError('invalid_response');
   }
   return result.values||[];
+}
+
+async function readParcoursCycleRows(sid, role, headers) {
+  for (let attempt=0;attempt<2;attempt++) {
+    try { return await readInternalSheetRows(sid,'Config_Cycle!A1:S1',headers); }
+    catch (error) {
+      const retryable=error.readKind==='network'
+        || (error.readKind==='http' && (error.httpStatus===429 || error.httpStatus>=500));
+      if (attempt===0 && retryable) {
+        await new Promise(function(resolve){setTimeout(resolve,250);});
+        continue;
+      }
+      console.error('[parcours] lecture du cycle impossible', {
+        classeur:role, type:error.readKind||'unknown', status:error.httpStatus||null
+      });
+      throw error;
+    }
+  }
 }
 
 async function readArchivedCycleRows(sid, headers) {
@@ -1998,7 +2029,7 @@ export default async function handler(req, res) {
         let cycles;
         try {
           cycles=await Promise.all([sid,managerSid].filter(function(target,index,all){return all.indexOf(target)===index;})
-            .map(function(target){return readInternalSheetRows(target,'Config_Cycle!A1:S1',headers);}));
+            .map(function(target){return readParcoursCycleRows(target,target===managerSid&&target!==sid?'gerant':'fondateur',headers);}));
         } catch (error) {
           return res.status(502).json({ok:false,error:'Cycle impossible à vérifier; réponses conservées sur le téléphone'});
         }
