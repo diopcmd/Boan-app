@@ -373,6 +373,7 @@ const context = vm.createContext({
   GERANT_LOCAL_DEATH_ERROR:'',
   GERANT_DEATH_REPORT_UI:{open:false,form:null,error:'',saved:false},
   GERANT_QUARANTINE:{running:null,sent:{},error:''},
+  GERANT_PARCOURS_GROUP_JOB:null,GERANT_PARCOURS_GROUP_NOTICE:'',
   FONDATEUR_QUARANTINE:null,
   GERANT_RATION_SYNC: {loading:false,error:'',versions:null,key:''},
   GERANT_PARCOURS_INVENTORY: {open:false},
@@ -423,7 +424,9 @@ for (const name of [
   '_parcoursTextDraftKey', '_parcoursTextDraftSubject', '_parcoursTextDraftValue', '_parcoursTextChanged',
   '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput', '_parcoursMarkInputUncertain',
   '_parcoursScreenRebase', '_parcoursRetrySources',
-  '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_parcoursAppendCareRow', '_parcoursScreenSaveCare', '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenReview', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationKey', '_parcoursRationOpen', '_parcoursRationRefresh', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
+  '_parcoursScreenTextAnswer', '_parcoursWeighingNext', '_parcoursWeighingBack', '_parcoursScreenSaveWeighing', '_appendMirroredRows', '_parcoursAppendCareRow', '_parcoursScreenSaveCare',
+  '_parcoursGroupKey', '_parcoursGroupPersist', '_parcoursGroupOpen', '_parcoursGroupSelect', '_parcoursGroupSelectAll', '_parcoursGroupDescription', '_parcoursGroupSave',
+  '_parcoursScreenPick', '_parcoursScreenBack', '_parcoursScreenReview', '_parcoursScreenRetry', '_parcoursScreenAskUnknown', '_parcoursScreenConfirmUnknown', '_parcoursScreenResolveWeighing', '_parcoursScreenResolveProtocol', '_parcoursRationKey', '_parcoursRationOpen', '_parcoursRationRefresh', '_parcoursRationHtml', '_parcoursScreenPage', '_parcoursPhone', '_parcoursEmergencyOpen', '_escHtml',
   '_parcoursScreenWaitWeighing', '_parcoursRefreshWeighingMethod', '_parcoursOpenExtra', '_parcoursCloseExtra', '_parcoursExtraHtml', '_parcoursExtraAnimalSelect', '_parcoursExtraCompletedAnimals', '_parcoursExtraPendingAnimals', '_parcoursPreviousTapeValues', '_parcoursExtraWeighingSelect', '_parcoursSaveExtraCare', '_parcoursSaveExtraWeighing', '_parcoursWeatherRefresh',
   'toggleLight', 'applyLight', 'fetchMeteo',
   'saveMvts', '_parcoursInventoryTypes', '_parcoursInventoryKey', '_parcoursInventoryOpen', '_parcoursInventoryChanged',
@@ -6788,7 +6791,7 @@ async function checkOfflineCycleReplay() {
     const screen={context:'fixture',day:'2026-10-03',weighingMethod:'balance',step:0,answers:{},animals:['B01'],
       weighingInput:kind==='weighing'?form:null,careInput:kind==='care'?form:null};
     const inFlight=vm.createContext({
-      GERANT_PARCOURS_SCREEN:screen,CYCLE:{dateDebut:'2026-10-01'},SID:{fondateur:'F',gerant:'G'},
+      GERANT_PARCOURS_SCREEN:screen,GERANT_PARCOURS_GROUP_JOB:null,CYCLE:{dateDebut:'2026-10-01'},SID:{fondateur:'F',gerant:'G'},
       S:{},lsSet:(key,value)=>{if(outcome==='draft-failure') return false;draft=value;return true;},
       lsGet:()=>draft,
       OFFLINE_WRITES_ERROR:guarded.OFFLINE_WRITES_ERROR,
@@ -6801,7 +6804,7 @@ async function checkOfflineCycleReplay() {
       _parcoursAppendCareRow:()=>new Promise((resolve,fail)=>{finish=resolve;reject=fail;})
     });
     const method=kind==='weighing'?'_parcoursScreenSaveWeighing':'_parcoursScreenSaveCare';
-    for (const name of ['_parcoursInputDraftKey','_parcoursPersistInput','_parcoursRestoreInput','_parcoursMarkInputUncertain',method]) {
+    for (const name of ['_parcoursInputDraftKey','_parcoursGroupKey','_parcoursPersistInput','_parcoursRestoreInput','_parcoursMarkInputUncertain',method]) {
       new vm.Script(context[name].toString()).runInContext(inFlight);
     }
     const saving=inFlight[method]();
@@ -7812,6 +7815,7 @@ async function checkGerantFacilityEmergency() {
   }
   await checkGerantGuidedWeighing();
   await checkGerantGuidedCare();
+  await checkGerantGroupedCare();
   await checkGerantTextDraft();
   await checkOfflineDeathDuringSave();
   await checkInterruptedSheetWrite();
@@ -8459,7 +8463,8 @@ async function checkGerantGuidedWeighing() {
 async function checkGerantGuidedCare() {
   const previous={screen:context.GERANT_PARCOURS_SCREEN,current:context._parcoursScreenCurrent,service:context.BoanGerantParcours,
     sid:context.SID,save:context._parcoursScreenSave,append:context.appendRow,appendCare:context._parcoursAppendCareRow,load:context.loadLiveData,
-    dateError:context._typedWeighingDateError,render:context.r,offline:context._offlineWrites,get:context.lsGet,set:context.lsSet};
+    dateError:context._typedWeighingDateError,render:context.r,offline:context._offlineWrites,get:context.lsGet,set:context.lsSet,
+    session:context.S,online:context.ONLINE,timer:context.setTimeout,replay:context._replayOfflineWrite};
   const rows=[];
   const drafts={};
   try {
@@ -8468,6 +8473,58 @@ async function checkGerantGuidedCare() {
     context.lsGet=key=>drafts[key]||null;context.lsSet=(key,value)=>{if(value===null)delete drafts[key];else drafts[key]=value;return true;};
     context._typedWeighingDateError=()=>'';
     context.appendRow=async(sid,range,row)=>{rows.push({sid,range,row:Array.from(row)});return {ok:true,pending:false};};
+    for (const [write,range] of [
+      [()=>context._parcoursAppendCareRow(['fixture']),'Sante_Mortalite!A:K'],
+      [()=>context._appendTypedWeighingRow(['fixture']),'Pesees_Suivi!A:I']
+    ]) {
+      let active=0,overlapped=false;
+      const calls=[];
+      context.appendRow=async(sid,actualRange)=>{
+        active++;
+        if (active>1) overlapped=true;
+        calls.push({sid,range:actualRange});
+        await Promise.resolve();
+        active--;
+        return {ok:true};
+      };
+      assert.equal((await write()).ok,true);
+      assert.equal(overlapped,false,'Mirrored cycle writes must not compete for the same lock');
+      assert.equal(calls.length,2);
+      assert.ok(calls.every(call=>call.range===range));
+    }
+    context.S={sessionToken:'SIM'};context.ONLINE=true;context.setTimeout=callback=>callback();
+    const queuedBusy={id:'fixture_busy',sid:'SIM_F',range:'Sante_Mortalite!A:K',vals:['fixture']};
+    let replayed=0;
+    context._offlineWrites=()=>[queuedBusy];
+    context._replayOfflineWrite=async item=>{assert.equal(item.id,queuedBusy.id);replayed++;return {ok:true};};
+    context.appendRow=async sid=>sid==='SIM_F'
+      ?{ok:true,pending:true,pendingId:queuedBusy.id,err:'Un signalement, une décision ou un changement de cycle est en cours'}
+      :{ok:true};
+    assert.equal((await context._parcoursAppendCareRow(['fixture'])).pending,false);
+    assert.equal(replayed,1,'A confirmed lock conflict retries the same queued operation once');
+    let afterReviewCalls=0;
+    context._replayOfflineWrite=async()=>({ok:false,requiresReview:true,err:'Réponse incertaine'});
+    context.appendRow=async()=>{afterReviewCalls++;return {ok:true,pending:true,pendingId:queuedBusy.id,err:'Un signalement, une décision ou un changement de cycle est en cours'};};
+    assert.equal((await context._parcoursAppendCareRow(['fixture'])).requiresReview,true);
+    assert.equal(afterReviewCalls,1,'An uncertain retry stops the other mirror');
+    context._replayOfflineWrite=async item=>{assert.equal(item.id,queuedBusy.id);replayed++;return {ok:true};};
+    context.appendRow=async sid=>sid==='SIM_F'
+      ?{ok:true,pending:true,pendingId:queuedBusy.id,err:'Connexion indisponible'}
+      :{ok:true};
+    assert.equal((await context._parcoursAppendCareRow(['fixture'])).pending,true);
+    assert.equal(replayed,1,'Other failures remain pending without an unsafe retry');
+    context.appendRow=async sid=>sid==='SIM_F'
+      ?{ok:true,pending:true,pendingId:queuedBusy.id,requiresReview:true,err:'Un signalement, une décision ou un changement de cycle est en cours'}
+      :{ok:true};
+    assert.equal((await context._parcoursAppendCareRow(['fixture'])).requiresReview,true);
+    assert.equal(replayed,1,'An uncertain write is never retried automatically');
+    const callsBeforeSessionChange=[];
+    context.appendRow=async sid=>{callsBeforeSessionChange.push(sid);context.S.sessionToken='NEW';return {ok:true};};
+    assert.equal((await context._parcoursAppendCareRow(['fixture'])).requiresReview,true);
+    assert.deepEqual(callsBeforeSessionChange,['SIM_F'],'A changed session must not send the second copy');
+    context.S.sessionToken='SIM';
+    context.appendRow=async(sid,range,row)=>{rows.push({sid,range,row:Array.from(row)});return {ok:true,pending:false};};
+    context._offlineWrites=previous.offline;
     context._parcoursScreenSave=async(screen,answers)=>{screen.answers=answers;return {ok:true};};
     context.loadLiveData=async()=>{};
     function setup() {
@@ -8547,7 +8604,194 @@ async function checkGerantGuidedCare() {
     context.GERANT_PARCOURS_SCREEN=previous.screen;context._parcoursScreenCurrent=previous.current;context.BoanGerantParcours=previous.service;
     context.SID=previous.sid;context._parcoursScreenSave=previous.save;context.appendRow=previous.append;context._parcoursAppendCareRow=previous.appendCare;context.loadLiveData=previous.load;
     context._typedWeighingDateError=previous.dateError;context.r=previous.render;context._offlineWrites=previous.offline;context.lsGet=previous.get;context.lsSet=previous.set;
+    context.S=previous.session;context.ONLINE=previous.online;context.setTimeout=previous.timer;context._replayOfflineWrite=previous.replay;
   }
+}
+
+async function checkGerantGroupedCare() {
+  const keys=['S','SID','ONLINE','GERANT_PARCOURS_SCREEN','GERANT_PARCOURS_GROUP_JOB','GERANT_PARCOURS_GROUP_NOTICE',
+    '_parcoursScreenCurrent','_parcoursScreenSaveCare','_parcoursScreenOpen','_parcoursPersistInput',
+    '_parcoursScreenSave','appendRow','loadLiveData','_typedWeighingDateError','_offlineWrites',
+    'fetch','sheetsProxy','lsGet','lsSet','document','r','BoanGerantParcours'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const drafts={};
+  try {
+    Object.assign(context,{
+      S:{user:'gerant',sessionToken:'SIM'},SID:{fondateur:'SIM_F',gerant:'SIM_G'},ONLINE:true,
+      GERANT_PARCOURS_GROUP_JOB:null,GERANT_PARCOURS_GROUP_NOTICE:'',BoanGerantParcours:gerantParcours,
+      document:{getElementById:()=>null},r:()=>{},
+      lsGet:key=>drafts[key]||null,lsSet:(key,value)=>{drafts[key]=JSON.parse(JSON.stringify(value));return true;},
+      _parcoursScreenCurrent:screen=>screen===context.GERANT_PARCOURS_SCREEN,
+      _parcoursPersistInput:()=>true
+    });
+    function setup() {
+      const screen={context:'SIM_F|2026-10-01#1|2026-10-03',cycle:'2026-10-01#1',day:'2026-10-03',requestedDay:'2026-10-03',
+        animals:['SIM01','SIM02','SIM03'],weighings:[],sopDue:false,
+        protocols:[{id:'ACT',label:'Contrôle',animals:['SIM01','SIM02','SIM03']}],
+        answers:{headcount:'3',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'},
+        busy:false,loading:false,finished:false,conflict:false,confirmed:true,pending:0};
+      screen.step=gerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,[],screen.protocols,false)
+        .findIndex(question=>question.key==='protocol');
+      context.GERANT_PARCOURS_SCREEN=screen;
+      return screen;
+    }
+    let screen=setup(),saved=[];
+    context._parcoursGroupOpen();
+    assert.deepEqual(Array.from(screen.careGroup.selected),[],'No animal is selected without confirmation');
+    context._parcoursGroupSelectAll();
+    context._parcoursGroupSelect(1,false);
+    context._parcoursGroupDescription('Contrôle effectué');
+    assert.deepEqual(Array.from(screen.careGroup.selected),['SIM01','SIM03']);
+    screen.careGroup=null;context._parcoursGroupOpen();
+    assert.deepEqual(Array.from(screen.careGroup.selected),['SIM01','SIM03'],'The explicit selection survives reopening');
+    assert.equal(screen.careGroup.description,'Contrôle effectué');
+    context._parcoursScreenSaveCare=async()=>{
+      const active=context.GERANT_PARCOURS_SCREEN,form=active.careInput;
+      saved.push({id:form.id,description:form.description});
+      active.answers.protocols=(active.answers.protocols||[]).concat([{eventId:form.eventId,animalId:form.id,value:'OUI'}]);
+      active.careInput=null;
+      return {ok:true};
+    };
+    context._parcoursScreenOpen=async()=>{
+      const current=context.GERANT_PARCOURS_SCREEN;
+      context.GERANT_PARCOURS_SCREEN={...current,answers:JSON.parse(JSON.stringify(current.answers)),careGroup:null,careInput:null};
+      return {ok:true};
+    };
+    assert.equal((await context._parcoursGroupSave()).ok,true);
+    assert.deepEqual(saved,[{id:'SIM01',description:'Contrôle effectué'},{id:'SIM03',description:'Contrôle effectué'}],
+      'Only explicitly selected animals receive the entered observation');
+    assert.equal(context.GERANT_PARCOURS_GROUP_JOB,null);
+    screen=setup();saved=[];Object.keys(drafts).forEach(key=>delete drafts[key]);
+    context._parcoursGroupOpen();context._parcoursGroupSelectAll();context._parcoursGroupDescription('Contrôle');
+    context._parcoursScreenOpen=async()=>{
+      const current=context.GERANT_PARCOURS_SCREEN;
+      context.GERANT_PARCOURS_SCREEN={...current,protocols:[{id:'ACT',label:'Contrôle modifié',animals:current.animals}],
+        answers:JSON.parse(JSON.stringify(current.answers)),careGroup:null,careInput:null};
+      return {ok:true};
+    };
+    assert.equal((await context._parcoursGroupSave()).ok,false);
+    assert.deepEqual(saved,[{id:'SIM01',description:'Contrôle'}],
+      'A changed task label stops later animal writes');
+    assert.equal(context.GERANT_PARCOURS_GROUP_JOB,null);
+    context._parcoursScreenOpen=async()=>({ok:true});
+    screen=setup();saved=[];Object.keys(drafts).forEach(key=>delete drafts[key]);
+    context._parcoursGroupOpen();context._parcoursGroupSelectAll();context._parcoursGroupDescription('Contrôle');
+    context._parcoursScreenSaveCare=async()=>{
+      saved.push(context.GERANT_PARCOURS_SCREEN.careInput.id);
+      return {ok:true,pending:true};
+    };
+    assert.equal((await context._parcoursGroupSave()).ok,false);
+    assert.deepEqual(saved,['SIM01'],'An unconfirmed write stops the batch before other animals');
+    assert.deepEqual(Array.from(drafts[context._parcoursGroupKey(screen,'ACT')].selected),['SIM01','SIM02','SIM03'],
+      'Unconfirmed animals remain in the saved selection');
+    screen=setup();saved=[];Object.keys(drafts).forEach(key=>delete drafts[key]);
+    context._parcoursGroupOpen();context._parcoursGroupSelectAll();context._parcoursGroupDescription('Contrôle');
+    context._parcoursScreenSaveCare=async()=>{
+      saved.push(context.GERANT_PARCOURS_SCREEN.careInput.id);
+      context.S.sessionToken='NEW';
+      return {ok:true};
+    };
+    assert.equal((await context._parcoursGroupSave()).ok,false);
+    assert.deepEqual(saved,['SIM01'],'A session change stops later submissions');
+    context.S.sessionToken='SIM';
+    screen=setup();Object.keys(drafts).forEach(key=>delete drafts[key]);
+    context._parcoursGroupOpen();context._parcoursGroupSelectAll();context._parcoursGroupDescription('Contrôle effectué');
+    const written=[];
+    context._parcoursScreenSaveCare=previous._parcoursScreenSaveCare;
+    context._parcoursPersistInput=previous._parcoursPersistInput;
+    context._offlineWrites=()=>[];
+    context._typedWeighingDateError=()=>'';
+    context.appendRow=async(sid,range,row)=>{written.push({sid,range,row:Array.from(row)});return {ok:true};};
+    context._parcoursScreenSave=async(active,answers)=>{active.answers=answers;return {ok:true};};
+    context.loadLiveData=async()=>{};
+    context._parcoursScreenOpen=async()=>({ok:true});
+    assert.equal((await context._parcoursGroupSave()).ok,true);
+    assert.deepEqual(written.map(item=>item.row[1]),['SIM01','SIM01','SIM02','SIM02','SIM03','SIM03']);
+    assert.deepEqual(written.map(item=>item.sid),['SIM_F','SIM_G','SIM_F','SIM_G','SIM_F','SIM_G']);
+    assert.ok(written.every(item=>item.row[3]==='Contrôle effectué'),
+      'Each animal receives the explicitly entered observation in both workbooks');
+    screen=setup();written.length=0;Object.keys(drafts).forEach(key=>delete drafts[key]);
+    context._parcoursGroupOpen();context._parcoursGroupSelectAll();context._parcoursGroupDescription('Contrôle effectué');
+    context.appendRow=async(sid,range,row)=>{
+      written.push({sid,range,row:Array.from(row)});
+      return sid==='SIM_G'?{ok:true,pending:true}:{ok:true};
+    };
+    assert.equal((await context._parcoursGroupSave()).ok,false);
+    assert.deepEqual(written.map(item=>item.row[1]),['SIM01','SIM01'],
+      'A pending mirror blocks writes for the remaining animals');
+    assert.equal(drafts[context._parcoursGroupKey(screen,'ACT')].inFlight.id,'SIM01');
+    screen=setup();
+    context._parcoursGroupOpen();
+    assert.equal((await context._parcoursGroupSave()).requiresReview,true,
+      'Reopening after an interrupted write must not send it again');
+    screen.careGroup=null;
+    screen.careInput={id:'SIM01',eventId:'ACT',date:screen.day,description:'Contrôle effectué'};
+    assert.equal((await context._parcoursScreenSaveCare()).requiresReview,true,
+      'An individual entry must not bypass an interrupted group write');
+    assert.equal(written.length,2);
+    screen=setup();written.length=0;Object.keys(drafts).forEach(key=>delete drafts[key]);
+    context._parcoursGroupOpen();context._parcoursGroupSelectAll();context._parcoursGroupDescription('Contrôle effectué');
+    context.appendRow=async(sid,range,row)=>{
+      written.push({sid,range,row:Array.from(row)});
+      return sid==='SIM_G'?{ok:false,requiresReview:true,err:'Réponse incertaine'}:{ok:true};
+    };
+    assert.equal((await context._parcoursGroupSave()).ok,false);
+    assert.equal(drafts['parcours_input_'+screen.context].needsReview,true,
+      'An uncertain mirror must be preserved for review rather than submitted again');
+    assert.deepEqual(written.map(item=>item.row[1]),['SIM01','SIM01']);
+    screen=setup();written.length=0;Object.keys(drafts).forEach(key=>delete drafts[key]);
+    context._parcoursGroupOpen();context._parcoursGroupDescription('Contrôle effectué');
+    assert.equal((await context._parcoursGroupSave()).ok,false,'An empty selection does not write');
+    assert.equal(written.length,0);
+    context._parcoursGroupSelectAll();
+    context.ONLINE=false;
+    assert.equal((await context._parcoursGroupSave()).ok,false,'Grouped writes require a connection');
+    assert.equal(written.length,0);
+    context.ONLINE=true;
+    context.lsSet=()=>false;
+    assert.equal((await context._parcoursGroupSave()).ok,false,'An unpersisted selection does not write');
+    assert.equal(written.length,0);
+    context.lsSet=(key,value)=>{drafts[key]=JSON.parse(JSON.stringify(value));return true;};
+    screen=setup();written.length=0;Object.keys(drafts).forEach(key=>delete drafts[key]);
+    context._parcoursGroupOpen();context._parcoursGroupSelectAll();context._parcoursGroupDescription('Contrôle effectué');
+    context.appendRow=async(sid,range,row)=>{written.push({sid,range,row:Array.from(row)});return {ok:true};};
+    context._parcoursScreenSave=async(active,answers)=>{active.answers=answers;active.confirmed=false;active.pending=1;return {ok:true};};
+    assert.equal((await context._parcoursGroupSave()).ok,false,'An unconfirmed journal stops the group');
+    assert.equal(written.length,2);
+    assert.equal(drafts[context._parcoursGroupKey(screen,'ACT')].inFlight.id,'SIM01');
+    const proxyContext=vm.createContext({S:{sessionToken:'SIM'},
+      fetch:async()=>({status:409,json:async()=>({ok:false,error:'Écriture incertaine',requiresReview:true})})});
+    let proxySource='';
+    for (const line of html.slice(html.indexOf('function sheetsProxy(')).split('\n')) {
+      proxySource+=line+'\n';
+      try {new vm.Script(proxySource).runInContext(proxyContext);break;} catch(error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+    const proxyResult=await proxyContext.sheetsProxy('appendTableRow','SIM_F','Sante_Mortalite!A:K',[]);
+    assert.equal(proxyResult.requiresReview,true,'The Sheets proxy preserves the review requirement');
+    assert.equal(proxyResult.status,409);
+    let attempts=0;
+    const appendContext=vm.createContext({
+      ONLINE:true,S:{sessionToken:'SIM'},TABLE_RANGES:{Sante_Mortalite:{start:5,end:200}},
+      _sessionReady:async()=>true,sheetsProxy:async()=>({ok:true}),
+      _enqueueOfflineWrite:()=>({id:'SIM_OP'}),
+      _sendOfflineTableWrite:async()=>++attempts===1?{ok:false,missingSheet:true,error:'Feuille absente'}
+        :{ok:false,requiresReview:true,error:'Écriture incertaine'},
+      sheetsProxyBatchUpdateSpreadsheet:async()=>({ok:true}),
+      _offlinePendingResult:()=>{throw new Error('Review requirement was lost');}
+    });
+    let appendSource='';
+    for (const line of html.slice(html.indexOf('function appendRow(')).split('\n')) {
+      appendSource+=line+'\n';
+      try {new vm.Script(appendSource).runInContext(appendContext);break;} catch(error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+    const retryResult=await appendContext.appendRow('SIM_F','Sante_Mortalite!A:K',[]);
+    assert.equal(retryResult.requiresReview,true,'A missing-sheet retry preserves an uncertain result');
+    assert.equal(retryResult.pendingId,'SIM_OP');
+  } finally { Object.assign(context,previous); }
 }
 
 async function checkGerantTextDraft() {
@@ -8687,14 +8931,14 @@ async function checkGerantIncompleteDisplay() {
     screen.answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'};
     screen.animals=['SIM01'];screen.weighings=null;screen.protocols=null;screen.cycle='2026-10-01#1';screen.step=7;
     screen.finished=false;screen.uncertain=false;screen.error='';screen.conflict=false;screen.loading=false;
-    assert.ok(context._parcoursScreenPage().includes('Pas de connexion. Les pesées, les soins et la liste de contrôle sont à vérifier.'));
+    assert.ok(context._parcoursScreenPage().includes('Pas de connexion. Les tâches restent à vérifier.'));
     context.ONLINE=true;
     const unavailablePage=context._parcoursScreenPage();
-    assert.ok(unavailablePage.includes('Impossible de vérifier les pesées, les soins et la liste de contrôle.'));
+    assert.ok(unavailablePage.includes('On ne peut pas vérifier les tâches pour le moment.'));
     assert.ok(unavailablePage.includes('Réessayer'));
     assert.ok(unavailablePage.includes('_parcoursRetrySources()'),'Retry must send pending source writes before refreshing');
     context._parcoursHasPendingSourceWrites=()=>true;
-    assert.match(context._parcoursScreenPage(),/Des saisies sont en attente sur ce téléphone/);
+    assert.match(context._parcoursScreenPage(),/Certaines informations ne sont pas encore envoyées/);
     assert.ok(!unavailablePage.includes('Vérifie chaque réponse pour terminer.'),'Unavailable sources are not missing answers');
     assert.ok(!unavailablePage.includes('>Terminer</button>'),'Unavailable sources must not be treated as verified');
     context.ONLINE=false;

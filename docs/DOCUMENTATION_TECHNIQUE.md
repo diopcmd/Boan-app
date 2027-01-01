@@ -162,6 +162,10 @@ Le parcours guidé utilise la fenêtre de 18 h à 2 h Dakar et conserve les rép
 
 Si une pesée ou un soin reste en attente sur le téléphone, la fiche ne peut pas être certifiée tant que les sources ne sont pas vérifiées. Le bouton « Réessayer » relance la file locale avant de relire les données ; conserver les données du téléphone et contacter la direction si l'envoi reste bloqué.
 
+Les copies d'un soin ou d'une pesée sont envoyées successivement pour ne pas se disputer le verrou du cycle. En cas de conflit explicite sur ce verrou, une tentative automatique utilise le même identifiant de file ; les autres échecs restent visibles et ne sont pas considérés comme confirmés.
+
+Pour un contrôle commun, le gérant choisit explicitement les bêtes et décrit ce qu'il a fait ; aucune bête n'est présélectionnée. L'enregistrement groupé nécessite une connexion et crée une trace distincte par bête. Il vérifie la confirmation du journal entre chaque bête et s'arrête si les données changent ou si un envoi est incertain. Une interruption pendant l'envoi conserve un marqueur local et bloque une nouvelle saisie du même contrôle jusqu'à vérification par la direction ; les bêtes restantes ne sont pas déclarées traitées.
+
 Une réponse « Je n'ai pas vérifié » doit être corrigée avant de terminer : l'écran indique la question concernée et permet d'y revenir. Des réponses envoyées ne signifient pas que la fiche est terminée.
 
 Lors de l'envoi du parcours, la lecture du cycle est retentée une fois en cas d'erreur réseau, HTTP 429 ou 5xx. Si elle échoue encore, aucune écriture du journal n'est effectuée et les réponses restent en attente. Le journal serveur indique uniquement le rôle du classeur, le type d'erreur et, lorsqu'il est disponible, le statut HTTP ; il ne contient ni identifiant de classeur ni réponse. Ce diagnostic ne détermine pas à lui seul la cause d'une erreur passée.

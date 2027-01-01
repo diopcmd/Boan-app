@@ -4644,13 +4644,14 @@ function sheetsProxy(action, sid, range, values, extra) {
     body: JSON.stringify(Object.assign({ action: action, sid: sid, range: range, values: values }, extra || {}))
   })
   .then(function(res){ return res.json().then(function(data){
-    if(['appendFounderSavings','appendTreasuryEvents','appendCycleTreasuryEvents'].indexOf(action)>=0 && data && data.error) data.status=res.status;
+    if(['appendFounderSavings','appendTreasuryEvents','appendCycleTreasuryEvents','appendTableRow'].indexOf(action)>=0 && data && data.error) data.status=res.status;
     return data;
   }); })
   .then(function(data){
     if (!data || data.error) {
       return { ok:false, error:(data && data.error) ? data.error : 'Erreur proxy Sheets',
-        status:data&&data.status };
+        status:data&&data.status, retryable:!!(data&&data.retryable),
+        requiresReview:!!(data&&data.requiresReview), missingSheet:!!(data&&data.missingSheet) };
     }
     return data;
   })
@@ -5483,6 +5484,8 @@ function _parcoursSetCurrentWeighingMethod(method) {
 
 var GERANT_PARCOURS_SCREEN = null;
 var GERANT_PARCOURS_RETRYING = false;
+var GERANT_PARCOURS_GROUP_JOB = null;
+var GERANT_PARCOURS_GROUP_NOTICE = '';
 var GERANT_PARCOURS_EMERGENCY = false;
 var GERANT_PARCOURS_RATION = false;
 var GERANT_RATION_SYNC = {loading:false,error:'',versions:null,key:''};
@@ -5804,11 +5807,11 @@ function _parcoursRestoreInput(screen) {
     form.error='Envoi à vérifier auprès de la direction avant toute nouvelle saisie.';
   }
 }
-function _parcoursMarkInputUncertain(screen,kind) {
+function _parcoursMarkInputUncertain(screen,kind,message) {
   var form=kind==='care'?screen.careInput:screen.weighingInput;
   screen.busy=false;form.pending=true;form.needsReview=true;
   var saved=_parcoursPersistInput(screen,kind);
-  form.error='Envoi à vérifier. '+OFFLINE_WRITES_ERROR
+  form.error=(message||('Envoi à vérifier. '+OFFLINE_WRITES_ERROR))
     +(saved?'':' Garde cette page ouverte et appelle la direction.');
   r();
 }
@@ -6049,12 +6052,59 @@ function _parcoursScreenSaveWeighing() {
     return {ok:false,err:error&&error.message||'Pesée à vérifier'};
   });
 }
+function _appendMirroredRows(sids, range, row) {
+  var results=[], token=S&&S.sessionToken, user=S&&S.user,
+    founder=SID.fondateur, manager=SID.gerant, cycle=_offlineCycleKey();
+  function current() {
+    return S && S.sessionToken===token && S.user===user && SID.fondateur===founder
+      && SID.gerant===manager && _offlineCycleKey()===cycle;
+  }
+  function retryBusy(result) {
+    if (!result || !result.ok || !result.pending || !result.pendingId || result.requiresReview
+      || String(result.err||'').indexOf('Un signalement, une décision ou un changement de cycle est en cours')<0) return Promise.resolve(result);
+    return new Promise(function(resolve){setTimeout(resolve,250);}).then(function(){
+      if (!ONLINE || !token || !current()) return result;
+      var writes=_offlineWrites();
+      var item=writes&&writes.filter(function(entry){return entry.id===result.pendingId;})[0];
+      if (!item) return result;
+      return _replayOfflineWrite(item).then(function(retried){return retried&&(retried.ok||retried.requiresReview)?retried:result;},function(error){
+        console.error('[parcours] reprise automatique impossible',error);
+        return result;
+      });
+    });
+  }
+  return sids.reduce(function(chain,sid){
+    return chain.then(function(){
+      if (results.length && results[results.length-1] && results[results.length-1].requiresReview) {
+        results.push({ok:false,requiresReview:true,err:'Une copie doit être vérifiée avant de continuer'});
+        return;
+      }
+      if (!current()) {
+        results.push({ok:false,requiresReview:true,err:'Contexte modifié pendant l’envoi ; vérification nécessaire'});
+        return;
+      }
+      return appendRow(sid,range,row).then(retryBusy).then(function(result){results.push(result);});
+    });
+  },Promise.resolve()).then(function(){return results;});
+}
 function _parcoursAppendCareRow(row) {
   if (!SID.fondateur) return Promise.resolve({ok:false,err:'Classeur Fondateur indisponible'});
   var sids=[SID.fondateur,SID.gerant].filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
-  return Promise.all(sids.map(function(sid){return appendRow(sid,'Sante_Mortalite!A:K',row);})).then(function(results){
-    if (!results[0] || !results[0].ok) return results[0]||{ok:false,err:'Soin non enregistré'};
+  return _appendMirroredRows(sids,'Sante_Mortalite!A:K',row).then(function(results){
+    if (results.some(function(result){return result&&result.requiresReview;})) {
+      return {ok:false,requiresReview:true,err:'Une copie du soin doit être vérifiée par la direction.'};
+    }
+    if (!results[0] || !results[0].ok) {
+      if (results.slice(1).some(function(result){return result&&result.ok;})) return {ok:false,requiresReview:true,err:'Une copie du soin doit être vérifiée par la direction.'};
+      return results[0]||{ok:false,err:'Soin non enregistré'};
+    }
+    if (results.slice(1).some(function(result){return !result||!result.ok;})) {
+      return {ok:false,requiresReview:true,err:'Une copie du soin doit être vérifiée par la direction.'};
+    }
     return {ok:true,pending:results.some(function(result){return !result||!result.ok||result.pending;})};
+  }).catch(function(error){
+    console.error('[parcours] copie du soin impossible',error);
+    return {ok:false,requiresReview:true,err:'Une copie du soin doit être vérifiée par la direction.'};
   });
 }
 function _parcoursScreenSaveCare() {
@@ -6066,6 +6116,13 @@ function _parcoursScreenSaveCare() {
   if (priorDraft && priorDraft.needsReview===true) {
     form.error='Une saisie précédente doit être vérifiée par la direction avant de continuer.';r();
     return Promise.resolve({ok:false,err:form.error});
+  }
+  var groupDraft=lsGet(_parcoursGroupKey(screen,form.eventId));
+  if (groupDraft && groupDraft.inFlight
+    && (!GERANT_PARCOURS_GROUP_JOB || GERANT_PARCOURS_GROUP_JOB.context!==screen.context
+      || GERANT_PARCOURS_GROUP_JOB.eventId!==form.eventId || GERANT_PARCOURS_GROUP_JOB.remaining[0]!==form.id)) {
+    form.error='Un envoi groupé doit être vérifié par la direction avant de continuer.';r();
+    return Promise.resolve({ok:false,requiresReview:true,err:form.error});
   }
   var question=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question || question.key!=='protocol' || question.animalId!==form.id || question.eventId!==form.eventId || form.date!==screen.day) {
@@ -6086,6 +6143,10 @@ function _parcoursScreenSaveCare() {
     if (GERANT_PARCOURS_SCREEN===screen && screen.careInput===form && !_offlineWrites()) {
       _parcoursMarkInputUncertain(screen,'care');
       return {ok:false,err:form.error};
+    }
+    if (GERANT_PARCOURS_SCREEN===screen && screen.careInput===form && result && result.requiresReview) {
+      _parcoursMarkInputUncertain(screen,'care',result.err);
+      return {ok:false,requiresReview:true,err:form.error};
     }
     if (GERANT_PARCOURS_SCREEN===screen && screen.careInput===form && result && result.ok && result.pending) {
       screen.busy=false;form.pending=true;form.error='Soin gardé sur ce téléphone. Envoi en attente.';_parcoursPersistInput(screen,'care');r();return result;
@@ -6110,6 +6171,162 @@ function _parcoursScreenSaveCare() {
       else if (_parcoursScreenCurrent(screen)) {screen.busy=false;form.error=error&&error.message||'Soin à vérifier';r();}
     }
     return {ok:false,err:error&&error.message||'Soin à vérifier'};
+  });
+}
+function _parcoursGroupKey(screen, eventId) {
+  return 'parcours_group_'+encodeURIComponent(screen.context)+'_'+encodeURIComponent(eventId);
+}
+function _parcoursGroupPersist(screen) {
+  var group=screen&&screen.careGroup;
+  if (!group) return false;
+  var key=_parcoursGroupKey(screen,group.eventId),previous=lsGet(key);
+  if (previous && previous.inFlight) group.inFlight=previous.inFlight;
+  var draft={selected:group.selected.slice(),description:group.description};
+  if (group.inFlight) draft.inFlight=group.inFlight;
+  if (!lsSet(key,draft) || JSON.stringify(lsGet(key))!==JSON.stringify(draft)) {
+    group.error='Impossible de garder cette sélection sur cet appareil. Contacte la direction.';
+    return false;
+  }
+  return true;
+}
+function _parcoursGroupOpen() {
+  var screen=GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.busy || screen.finished || screen.conflict || GERANT_PARCOURS_GROUP_JOB) return;
+  var questions=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
+  var current=questions[screen.step];
+  if (!current || current.key!=='protocol') return;
+  var candidates=questions.filter(function(question){
+    return question.key==='protocol' && question.eventId===current.eventId
+      && BoanGerantParcours.answerForQuestion(screen.answers,question)!=='OUI';
+  }).map(function(question){return question.animalId;});
+  if (candidates.length<2) return;
+  var saved=lsGet(_parcoursGroupKey(screen,current.eventId));
+  var selected=saved&&Array.isArray(saved.selected)?saved.selected.filter(function(id,index,all){
+    return candidates.indexOf(id)>=0 && all.indexOf(id)===index;
+  }):[];
+  screen.careGroup={eventId:current.eventId,label:current.eventLabel,animals:candidates,selected:selected,
+    description:saved&&typeof saved.description==='string'?saved.description:'',
+    inFlight:saved&&saved.inFlight||null,
+    error:saved&&saved.inFlight?'Un envoi doit être vérifié par la direction avant de continuer.':''};
+  _parcoursGroupPersist(screen);
+  r();
+}
+function _parcoursGroupSelect(index, selected) {
+  var screen=GERANT_PARCOURS_SCREEN,group=screen&&screen.careGroup;
+  if (!_parcoursScreenCurrent(screen) || !group || screen.busy || GERANT_PARCOURS_GROUP_JOB
+    || !Number.isInteger(index) || index<0 || index>=group.animals.length) return;
+  var id=group.animals[index];
+  group.selected=group.selected.filter(function(item){return item!==id;});
+  if (selected) group.selected.push(id);
+  group.error='';
+  var saved=_parcoursGroupPersist(screen),status=document.getElementById('parcours-group-status');
+  if (status) status.textContent=saved?'':group.error;
+}
+function _parcoursGroupSelectAll() {
+  var screen=GERANT_PARCOURS_SCREEN,group=screen&&screen.careGroup;
+  if (!_parcoursScreenCurrent(screen) || !group || screen.busy || GERANT_PARCOURS_GROUP_JOB) return;
+  group.selected=group.animals.slice();
+  group.error='';
+  _parcoursGroupPersist(screen);
+  r();
+}
+function _parcoursGroupDescription(value) {
+  var screen=GERANT_PARCOURS_SCREEN,group=screen&&screen.careGroup;
+  if (!_parcoursScreenCurrent(screen) || !group || screen.busy || GERANT_PARCOURS_GROUP_JOB || typeof value!=='string') return;
+  group.description=value;
+  group.error='';
+  var saved=_parcoursGroupPersist(screen),status=document.getElementById('parcours-group-status');
+  if (status) status.textContent=saved?'':group.error;
+}
+function _parcoursGroupSave() {
+  var screen=GERANT_PARCOURS_SCREEN,group=screen&&screen.careGroup;
+  if (!_parcoursScreenCurrent(screen) || !group || screen.busy || screen.finished || screen.conflict || GERANT_PARCOURS_GROUP_JOB) return Promise.resolve({ok:false});
+  var previous=lsGet(_parcoursGroupKey(screen,group.eventId));
+  if (group.inFlight || (previous && previous.inFlight)) {
+    group.error='Un envoi doit être vérifié par la direction avant de continuer.';r();
+    return Promise.resolve({ok:false,requiresReview:true,err:group.error});
+  }
+  if (!ONLINE) {
+    group.error='Connecte-toi pour enregistrer plusieurs bêtes à la fois.';r();
+    return Promise.resolve({ok:false,err:group.error});
+  }
+  if (!group.selected.length || group.selected.some(function(id,index,all){return group.animals.indexOf(id)<0 || all.indexOf(id)!==index;})
+    || !group.description.trim() || group.description.length>500) {
+    group.error='Choisis au moins une bête et écris ce que tu as fait.';r();return Promise.resolve({ok:false});
+  }
+  if (!_parcoursGroupPersist(screen)) {r();return Promise.resolve({ok:false});}
+  var job={token:S.sessionToken,sid:SID.fondateur,managerSid:SID.gerant,context:screen.context,
+    day:screen.day,requestedDay:screen.requestedDay,cycle:screen.cycle,eventId:group.eventId,label:group.label,
+    description:group.description.trim(),remaining:group.selected.slice(),total:group.selected.length,key:_parcoursGroupKey(screen,group.eventId)};
+  GERANT_PARCOURS_GROUP_NOTICE='';
+  GERANT_PARCOURS_GROUP_JOB=job;
+  function current() {
+    return GERANT_PARCOURS_GROUP_JOB===job && S.user==='gerant' && S.sessionToken===job.token
+      && SID.fondateur===job.sid && SID.gerant===job.managerSid;
+  }
+  function next() {
+    if (!current()) return Promise.resolve({ok:false,error:'La session a changé. Vérifie les informations avec la direction.'});
+    if (!job.remaining.length) return Promise.resolve({ok:true});
+    var active=GERANT_PARCOURS_SCREEN;
+    if (!active || active.context!==job.context || active.day!==job.day || active.cycle!==job.cycle
+      || active.loading || active.finished || active.conflict || !_parcoursScreenCurrent(active)) {
+      return Promise.resolve({ok:false,error:'Les tâches ont changé. Vérifie les informations avant de continuer.'});
+    }
+    var id=job.remaining[0];
+    var questions=BoanGerantParcours.questionsForDay(active.answers,active.animals,active.day,active.weighings,active.protocols,active.sopDue);
+    var index=questions.findIndex(function(question){
+      return question.key==='protocol' && question.eventId===job.eventId && question.animalId===id
+        && question.eventLabel===job.label
+        && BoanGerantParcours.answerForQuestion(active.answers,question)!=='OUI';
+    });
+    if (index<0) return Promise.resolve({ok:false,error:'Une tâche a changé. Vérifie les informations avant de continuer.'});
+    active.step=index;
+    active.careInput={id:id,eventId:job.eventId,label:job.label,date:job.day,description:job.description,error:''};
+    if (!_parcoursPersistInput(active,'care')) return Promise.resolve({ok:false,error:'Impossible de garder la saisie. Contacte la direction.'});
+    var started={selected:job.remaining.slice(),description:job.description,inFlight:{id:id}};
+    if (!lsSet(job.key,started) || JSON.stringify(lsGet(job.key))!==JSON.stringify(started)) {
+      return Promise.resolve({ok:false,error:'Impossible de garder la progression. Contacte la direction avant de continuer.'});
+    }
+    r();
+    return _parcoursScreenSaveCare().then(function(result){
+      if (!result || !result.ok || result.pending) return {ok:false,error:'Une information reste à vérifier. Les autres bêtes n’ont pas été enregistrées.'};
+      if (!current()) return {ok:false,error:'La session a changé. Vérifie les informations avec la direction.'};
+      return Promise.resolve(active.syncPromise).then(function(sync){
+        if (sync && (sync.ok===false || sync.error || sync.pending)) return {ok:false,error:'Un envoi reste à vérifier. Les autres bêtes n’ont pas été enregistrées.'};
+        return _parcoursScreenOpen(job.requestedDay).then(function(opened){
+          if (!opened || !opened.ok) return {ok:false,error:'Impossible de vérifier les tâches restantes. Contacte la direction.'};
+          var openedScreen=GERANT_PARCOURS_SCREEN;
+          return Promise.resolve(openedScreen&&openedScreen.syncPromise).then(function(openSync){
+            if (!current() || !openedScreen || openedScreen.context!==job.context || openedScreen.day!==job.day
+              || openedScreen.cycle!==job.cycle || !_parcoursScreenCurrent(openedScreen)
+              || openedScreen.conflict || !openedScreen.confirmed || openedScreen.pending
+              || (openSync && (openSync.ok===false || openSync.error || openSync.pending))
+              || !(openedScreen.answers.protocols||[]).some(function(answer){
+                return answer && answer.eventId===job.eventId && answer.animalId===id && answer.value==='OUI';
+              })) return {ok:false,error:'Un envoi reste à vérifier. Les autres bêtes n’ont pas été enregistrées.'};
+            var remaining=job.remaining.slice(1);
+            var draft={selected:remaining,description:job.description};
+            if (!lsSet(job.key,draft) || JSON.stringify(lsGet(job.key))!==JSON.stringify(draft)) {
+              return {ok:false,error:'Impossible de garder la progression. Contacte la direction avant de continuer.'};
+            }
+            job.remaining=remaining;
+            return next();
+          });
+        });
+      });
+    });
+  }
+  r();
+  return next().catch(function(error){
+    console.error('[parcours] enregistrement groupé impossible',error);
+    return {ok:false,error:'Impossible de terminer l’enregistrement. Contacte la direction.'};
+  }).then(function(result){
+    if (GERANT_PARCOURS_GROUP_JOB===job) GERANT_PARCOURS_GROUP_JOB=null;
+    if (S.user==='gerant' && S.sessionToken===job.token && SID.fondateur===job.sid && SID.gerant===job.managerSid) {
+      GERANT_PARCOURS_GROUP_NOTICE=result.ok?'Informations enregistrées.':result.error;
+      r();
+    }
+    return result;
   });
 }
 function _parcoursScreenResolve(field, value) {
@@ -6821,6 +7038,13 @@ function _parcoursScreenPage() {
   header+='<div class="cnt manager-home-intro" style="padding-bottom:0"><section class="founder-hero" aria-label="Espace gérant">'
     +'<div class="founder-hero-top"><div><div class="founder-eyebrow">Espace gérant</div><h2>Suivi du jour</h2></div>'
     +'<button type="button" class="founder-pdf" onclick="_parcoursRationOpen()">Ration du jour</button></div></section></div>';
+  if (GERANT_PARCOURS_GROUP_JOB && S.user==='gerant' && S.sessionToken===GERANT_PARCOURS_GROUP_JOB.token) {
+    var groupJob=GERANT_PARCOURS_GROUP_JOB;
+    return header+'<main class="cnt manager-home"><div class="card manager-flow-card" role="status">Enregistrement en cours… '
+      +(groupJob.total-groupJob.remaining.length)+' / '+groupJob.total+'. Garde cette page ouverte.</div>'+emergencyButton+'</main>';
+  }
+  if (GERANT_PARCOURS_GROUP_NOTICE) header+='<div class="cnt"><div class="al al-o" role="status">'+_escHtml(GERANT_PARCOURS_GROUP_NOTICE)
+    +' <button type="button" class="btn-sec" onclick="GERANT_PARCOURS_GROUP_NOTICE=\'\';r()">Compris</button></div></div>';
   if (LIVE._salesError) header+='<div class="cnt"><div class="al al-o">'+_escHtml(LIVE._salesError)+' — statut vendu à vérifier</div></div>';
   if (typeof BoanGerantParcours === 'undefined') return header+'<main class="cnt"><div class="al al-r">Impossible de continuer. Appelle la direction.</div>'+emergencyButton+'</main>';
   var day = BoanGerantParcours.questionnaireDay(Date.now());
@@ -6857,6 +7081,21 @@ function _parcoursScreenPage() {
   else if (screen.confirmUnknown) body='<div class="stitle">Fiche de la veille</div><div>Tu ne connais plus cette réponse ?</div>'
     +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenConfirmUnknown()">Oui, passer à aujourd’hui</button>'
     +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="GERANT_PARCOURS_SCREEN.confirmUnknown=false;r()">Retour</button>';
+  else if (screen.careGroup) {
+    var group=screen.careGroup;
+    body='<div class="stitle">Plusieurs bêtes</div><h2 style="font-size:22px;line-height:1.3;margin:0 0 16px">'+_escHtml(group.label)+'</h2>'
+      +'<div>Choisis les bêtes pour lesquelles tu as fait ce contrôle.</div>'
+      +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursGroupSelectAll()">Sélectionner toutes les bêtes</button>'
+      +group.animals.map(function(id,index){
+        return '<label style="display:flex;align-items:center;gap:12px;min-height:48px"><input type="checkbox" style="width:24px;height:24px"'
+          +(group.selected.indexOf(id)>=0?' checked':'')+' onchange="_parcoursGroupSelect('+index+',this.checked)"> '+_escHtml(id)+'</label>';
+      }).join('')
+      +'<label>Qu’as-tu fait pour ces bêtes ?<textarea rows="3" maxlength="500" style="width:100%;min-height:88px;margin-top:8px;padding:12px;font:inherit"'
+      +' oninput="_parcoursGroupDescription(this.value)">'+_escHtml(group.description)+'</textarea></label>'
+      +'<div id="parcours-group-status" role="status">'+_escHtml(group.error||'')+'</div>'
+      +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" onclick="_parcoursGroupSave()">Enregistrer pour les bêtes choisies</button>'
+      +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="GERANT_PARCOURS_SCREEN.careGroup=null;r()">Retour</button>';
+  }
   else if (screen.weighingInput) {
     var measurement=screen.weighingInput;
     var inputStyle='width:100%;min-height:48px;margin:6px 0 12px;padding:8px;font-size:18px';
@@ -6872,8 +7111,9 @@ function _parcoursScreenPage() {
   }
   else if (screen.careInput) {
     var care=screen.careInput;
-    body='<div class="stitle">'+_escHtml(care.id)+'</div><h2 style="font-size:22px;line-height:1.3;margin:0 0 16px">Quel soin a été fait ?</h2>'
-      +'<textarea rows="3" maxlength="500" style="width:100%;min-height:88px;margin-top:8px;padding:12px;font:inherit" oninput="_parcoursInputChanged(\'care\',\'description\',this.value)">'+_escHtml(care.description)+'</textarea>'
+    body='<div class="stitle">'+_escHtml(care.id)+'</div><h2 style="font-size:22px;line-height:1.3;margin:0 0 16px">Qu’as-tu fait ?</h2>'
+      +'<div>'+_escHtml(care.label)+'</div>'
+      +'<textarea aria-label="Soin effectué" rows="3" maxlength="500" style="width:100%;min-height:88px;margin-top:8px;padding:12px;font:inherit" oninput="_parcoursInputChanged(\'care\',\'description\',this.value)">'+_escHtml(care.description)+'</textarea>'
       +(care.error?'<div class="al al-r">'+_escHtml(care.error)+'</div>':'')
       +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy||care.pending?'disabled ':'')+'onclick="_parcoursScreenSaveCare()">Enregistrer</button>'
       +'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy||care.pending?'disabled ':'')+'onclick="GERANT_PARCOURS_SCREEN.careInput=null;_parcoursPersistInput(GERANT_PARCOURS_SCREEN,\'care\');r()">Retour</button>';
@@ -6922,8 +7162,8 @@ function _parcoursScreenPage() {
           ?'<div class="stitle">Décision de la direction attendue</div><div>Aucune bête n’est active pour les tâches. Appelle la direction; cette journée ne rapporte ni ne retire de points.</div>'
           :'<div class="stitle">Fiche du jour</div><div>Tes réponses sont enregistrées.</div>'
           +((screen.weighings===null||screen.protocols===null||screen.sopDue===null)
-            ?'<div class="al al-o">'+(ONLINE?'Impossible de vérifier les pesées, les soins et la liste de contrôle.':'Pas de connexion. Les pesées, les soins et la liste de contrôle sont à vérifier.')+'</div>'
-              +(_parcoursHasPendingSourceWrites()?'<div class="al al-o">Des saisies sont en attente sur ce téléphone. Réessaie leur envoi avant de terminer.</div>':'')
+            ?'<div class="al al-o">'+(ONLINE?'On ne peut pas vérifier les tâches pour le moment.':'Pas de connexion. Les tâches restent à vérifier.')+' Tes réponses restent sur cet appareil.</div>'
+              +(_parcoursHasPendingSourceWrites()?'<div class="al al-o">Certaines informations ne sont pas encore envoyées. Appuie sur Réessayer.</div>':'')
               +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(_LIVE_LOADING||GERANT_PARCOURS_RETRYING?'disabled ':'')+'onclick="_parcoursRetrySources()">Réessayer</button>'
             :'')
           +(reward?'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenFinish()">Terminer</button>'
@@ -6957,13 +7197,17 @@ function _parcoursScreenPage() {
             +'<div id="parcours-text-status" role="status" style="font-size:12px">'+_escHtml(screen.textDraftError||'Appuie sur Continuer pour valider.')+'</div>'
             +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenTextAnswer(\''+current.key+'\',document.getElementById(\'parcours-answer-text\').value)">Continuer</button>'
           :current.choices.map(function(choice,index){return '<button type="button" class="btn-sec manager-choice" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenPick('+index+')">'+_escHtml(choice[1])+'</button>';}).join(''))
+        +(current.key==='protocol' && questions.filter(function(question){return question.key==='protocol' && question.eventId===current.eventId
+          && BoanGerantParcours.answerForQuestion(screen.answers,question)!=='OUI';}).length>1
+          ?'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursGroupOpen()">Faire pour plusieurs bêtes</button>':'')
         +(screen.day!==screen.requestedDay?'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenAskUnknown()">Je ne sais plus</button>':'')
         +(screen.step>0?'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenBack()">Retour</button>':'');
     }
-    body+='<div style="margin-top:12px;font-size:12px">'+(screen.pending?'Gardé sur ce téléphone. Envoi en attente.':screen.confirmed?'Réponses envoyées · fiche non terminée':'Envoi à vérifier')+'</div>';
+    body+='<div style="margin-top:12px;font-size:12px">'+(screen.pending?'Réponses gardées sur cet appareil. Envoi en attente.':screen.confirmed?'Réponses envoyées · fiche non terminée':'Envoi à vérifier')+'</div>';
   }
   if (screen && screen.pending && screen.syncError) {
-    body+='<div class="al al-o">Envoi à vérifier : '+_escHtml(screen.syncError)+'</div>'
+    body+='<div class="al al-o">L’envoi n’a pas encore réussi. Tes réponses restent sur cet appareil. Si cela continue, appelle la direction.'
+      +'<details><summary>Détails pour la direction</summary>'+_escHtml(screen.syncError)+'</details></div>'
       +(ONLINE?'<button type="button" class="btn-sec" style="width:100%;min-height:48px" onclick="_parcoursScreenSync(GERANT_PARCOURS_SCREEN)">Réessayer l’envoi</button>':'');
   }
   var scorePanel=screen&&screen.journal?_parcoursScorePanel(screen.cycle,normalizeCycleDate(CYCLE.dateDebut),screen.journal,!screen.confirmed||screen.pending>0):'';
@@ -7295,7 +7539,9 @@ function appendRow(sid, range, vals) {
           return createMissingSheet('Unable to parse range: '+sheetName+'!').then(function(created){
             return created&&created.created
               ? _sendOfflineTableWrite(item).then(function(retry){
-                return retry.ok?retry:_offlinePendingResult(item,retry.error);
+                return retry.ok?retry:retry.requiresReview
+                  ? {ok:false,pending:true,requiresReview:true,pendingId:item.id,err:retry.error}
+                  : _offlinePendingResult(item,retry.error);
               })
               : _offlinePendingResult(item,writeResult.error);
           });
@@ -8639,7 +8885,7 @@ function closeTypedWeighing() {
 function _appendTypedWeighingRow(values) {
   var sids=[SID.gerant,SID.fondateur].filter(function(sid,index,all){return sid&&all.indexOf(sid)===index;});
   if (!SID.fondateur||!sids.length) return Promise.resolve({ok:false,err:'Classeur Fondateur indisponible'});
-  return Promise.all(sids.map(function(sid){return appendRow(sid,'Pesees_Suivi!A:I',values);}))
+  return _appendMirroredRows(sids,'Pesees_Suivi!A:I',values)
     .then(function(results){
       var founderIndex=sids.indexOf(SID.fondateur);
       var founderResult=results[founderIndex];
