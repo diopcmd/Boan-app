@@ -5930,6 +5930,9 @@ function _parcoursScreenApply(screen, data) {
   });
   screen.confirmed = !!data.confirmed;
   screen.pending = data.pending || 0;
+  screen.dayPending = Array.isArray(data.pendingEvents) ? data.pendingEvents.filter(function(row){
+    return Array.isArray(row) && row[1]===screen.cycle && row[2]===screen.day;
+  }).length : screen.pending;
   screen.manualCorrection=Array.isArray(data.manualReview)&&data.manualReview.some(function(row){return row[1]===screen.cycle&&row[2]===screen.day;});
   screen.reviewed=Array.isArray(data.reviewed)&&data.reviewed.some(function(row){return row[1]===screen.cycle&&row[2]===screen.day;});
   screen.manualConfirmed=Array.isArray(data.reviewedChoices)&&data.reviewedChoices.some(function(choice){
@@ -6083,6 +6086,7 @@ function _parcoursScreenOpen(day) {
     _parcoursScreenRebase(screen);
     _parcoursRestoreInput(screen);
     if (screen.pending && ONLINE && !screen.conflict) _parcoursScreenSync(screen);
+    else _parcoursScreenAutoFinish(screen);
     r();
     return {ok:true};
   }).catch(function(error){
@@ -6134,6 +6138,17 @@ function _parcoursScreenFinish() {
     if (_parcoursScreenCurrent(screen)) {screen.busy=false;screen.error=error&&error.message||'Fin à vérifier';r();}
     return {ok:false,error:error&&error.message||'Fin à vérifier'};
   });
+}
+function _parcoursScreenAutoFinish(screen) {
+  if (!_parcoursScreenCurrent(screen) || !ONLINE || !screen.confirmed
+    || (screen.dayPending===undefined?screen.pending:screen.dayPending)
+    || screen.loading || screen.busy || screen.syncing || screen.finished || screen.conflict || screen.copyReviewNeeded
+    || screen.weighings===null || screen.protocols===null || screen.sopDue===null) return;
+  var questions=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
+  if (screen.step<questions.length || !BoanGerantParcours.completionResult(screen.answers,{day:screen.day,animals:screen.animals,
+    dueWeighings:screen.weighings,dueProtocols:screen.protocols,sopDue:screen.sopDue,lastDeathPending:screen.lastDeathPending,
+    late:screen.day!==screen.requestedDay})) return;
+  _parcoursScreenFinish();
 }
 function _parcoursAcceptReviewCopy() {
   var screen=GERANT_PARCOURS_SCREEN;
@@ -6702,7 +6717,7 @@ function _parcoursScreenSync(screen) {
   screen.syncing=true;
   screen.syncAgain=false;
   var revision=screen.revision;
-  function finish(result) {
+  function finish(result,verified) {
     if (!_parcoursScreenCurrent(screen)) return result;
     screen.syncing=false;
     screen.syncPromise=null;
@@ -6711,6 +6726,7 @@ function _parcoursScreenSync(screen) {
     screen.syncAgain=false;
     r();
     if (retry && ONLINE && !screen.conflict && (!screen.finished || screen.pending)) _parcoursScreenSync(screen);
+    else if (verified) _parcoursScreenAutoFinish(screen);
     return result;
   }
   var syncPromise=_parcoursFlush().then(function(result){
@@ -6734,7 +6750,7 @@ function _parcoursScreenSync(screen) {
         }
         else {screen.pending=read.data.pending||0;screen.confirmed=!!read.data.confirmed;}
       }
-      return finish(result);
+      return finish(result,!!(read && read.ok && !screen.busy && screen.revision===revision));
     });
   }).catch(function(error){ return finish({ok:false,error:error&&error.message||'Synchronisation en attente'}); });
   screen.syncPromise=syncPromise;
@@ -7366,7 +7382,7 @@ function _parcoursScreenPage() {
   else if (screen.finished) {
     if (screen.uncertain) body='<div class="stitle">Fiche incomplète</div><div>Une réponse était inconnue.</div>';
     else {
-      body=screen.confirmed&&!screen.pending
+      body=screen.confirmed&&!(screen.dayPending===undefined?screen.pending:screen.dayPending)
         ?'<div class="stitle">Fiche terminée</div><div style="font-size:20px;font-weight:700">Merci pour ton travail.</div><div>Fiche envoyée.</div>'
           +(screen.reviewed&&!screen.manualConfirmed?'<div>La direction a conservé la fiche envoyée. Tes autres réponses restent sur ce téléphone.</div>':'')
         :'<div class="stitle">Réponses enregistrées</div><div>Gardées sur ce téléphone. Envoi à vérifier.</div>';
@@ -16445,7 +16461,7 @@ function viewDash(){
     })()
     +'</div>'
     +(S.user==='fondateur'?_founderDashboardInputs(_dernPeseeJours):'')
-    +(S.user==='fondateur'?_parcoursMonitorHtml()+_parcoursQuarantineHtml(true):'')
+    +(S.user==='fondateur'?_parcoursMonitorHtml():'')
     +(S.user==='gerant'
       ?'<button type="button" onclick="S._guideOpen=true;r();if(Date.now()-_lastAutoRefresh>60000){loadLiveData();}" '
         +'style="width:100%;padding:13px 16px;border-radius:12px;margin-bottom:8px;cursor:pointer;'
@@ -16579,6 +16595,17 @@ function getSaisieSubtabs(){
     return [['fiche','Fiche du jour'],['sop','SOP · 14 jours'],['stock','Ratio'],['inc','Incident'],['pesee','Pesée'],['sante','Santé'],['bilan','Bilan'],['protocole','SOP Véto']];
   }
   return [['fiche','Fiche du jour'],['stock','Ratio'],['pesee','Pesée'],['sante','Santé'],['inc','Incident'],['sop','SOP · 14 jours'],['bilan','Bilan']];
+}
+
+function _parcoursArchiveHtml() {
+  if (S.user!=='fondateur' || S.sub!=='fiche') return '';
+  var open=!!S._parcoursArchiveOpen;
+  var button='<button type="button" class="btn-sec" aria-expanded="'+(open?'true':'false')
+    +'" onclick="S._parcoursArchiveOpen=!S._parcoursArchiveOpen;r()">'
+    +(open?'Masquer les anciennes saisies':'Anciennes saisies')+'</button>';
+  if (!open) return button;
+  _parcoursMonitorOpen();
+  return button+_parcoursQuarantineHtml(false);
 }
 
 function viewSaisie(){
@@ -17091,7 +17118,7 @@ function viewSaisie(){
     +'<summary style="padding:12px 0;color:#a8bca9;font-size:13px;font-weight:600;cursor:pointer">Historique des pesées et estimations</summary>'
     +_typedWeighingHistoryHtml()
     +'</details>'+_typedWeighingModalHtml();
-  return '<div class="cnt workspace-page workspace-saisie"><header class="workspace-intro"><div class="workspace-intro-kicker">Suivi du terrain</div><h1>Saisie</h1><p>Enregistrez et consultez les informations du cycle.</p></header><div class="subtabs">'+stabs+'</div>'+form+'</div>';
+  return '<div class="cnt workspace-page workspace-saisie"><header class="workspace-intro"><div class="workspace-intro-kicker">Suivi du terrain</div><h1>Saisie</h1><p>Enregistrez et consultez les informations du cycle.</p></header><div class="subtabs">'+stabs+'</div>'+form+_parcoursArchiveHtml()+'</div>';
 }
 
 function _sopEdit(i,expectedId){

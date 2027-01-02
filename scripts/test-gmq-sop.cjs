@@ -436,7 +436,7 @@ for (const name of [
   'openParcoursDeathDecision', '_parcoursDeathActionHtml', '_parcoursEnsureConfirmedDeathRow', '_parcoursCloseDeathIncidentOnSid', 'submitParcoursDeathDecision',
   '_parcoursNoHerdExemptRanges', '_parcoursScoreThrough', '_parcoursScoreSnapshot', '_parcoursScorePanel',
   '_normCell', '_frDateLoose', '_cycleSetupPending', '_closeIncidentOnSid', 'submitCloseInc',
-  '_parcoursHasPendingSourceWrites', '_parcoursWeighingRows', '_parcoursScreenContext', '_parcoursScreenCurrent', '_parcoursScreenNext', '_parcoursScreenApply', '_parcoursScreenOpen', '_parcoursScreenSave', '_parcoursScreenFinish', '_parcoursScreenAnswer', '_parcoursScreenResolve', '_parcoursScreenSync',
+  '_parcoursHasPendingSourceWrites', '_parcoursWeighingRows', '_parcoursScreenContext', '_parcoursScreenCurrent', '_parcoursScreenNext', '_parcoursScreenApply', '_parcoursScreenOpen', '_parcoursScreenSave', '_parcoursScreenFinish', '_parcoursScreenAutoFinish', '_parcoursScreenAnswer', '_parcoursScreenResolve', '_parcoursScreenSync',
   '_parcoursTextDraftKey', '_parcoursTextDraftSubject', '_parcoursTextDraftValue', '_parcoursTextChanged',
   '_parcoursInputDraftKey', '_parcoursPersistInput', '_parcoursInputChanged', '_parcoursRestoreInput', '_parcoursMarkInputUncertain',
   '_parcoursScreenRebase', '_parcoursRetrySources',
@@ -535,7 +535,9 @@ for (const name of [
     calcSemaine:()=>2, calcStockLocal:()=>0, _feedActiveHeads:()=>3, _hasStockData:()=>false, _dashboardLatestDate:()=>null,
     _nowDakar:()=>({year:2026,month:10,day:10,weekday:6}), today:()=>'10/10/2026',
     bilanDejaFaitCetteSemaine:()=>false, _gmqLabel:()=>'GMQ moyen', gc:()=>'', sparkline:()=>'',
-    _parcoursMonitorHtml:()=>'<div>Suivi terrain</div>', _parcoursQuarantineHtml:()=>'', _venteCnaasBannerHtml:()=>'<div>Alerte CNAAS</div>',
+    _parcoursMonitorHtml:()=>'<div>Suivi terrain</div>',
+    _parcoursQuarantineHtml:()=>{throw new Error('Le tableau de bord ne doit pas charger les copies');},
+    _venteCnaasBannerHtml:()=>'<div>Alerte CNAAS</div>',
     _treasuryCycleSnapshot:()=>({value:{balance:125000}}), _treasuryMoney:value=>value+' FCFA',
     _escHtml:value=>String(value), setTimeout:()=>{}, animateCounters:()=>{},
     _getVenteCnaasPendingTasks:()=>[], _isPendingDeathIncident:()=>false,
@@ -563,6 +565,8 @@ for (const name of [
   assert.ok(rendered.indexOf('Indicateurs Cycle')<rendered.indexOf('Saisies du gérant'));
   assert.match(rendered,/Ventes encaissées − dépenses du cycle/);
   assert.match(rendered,/Alerte CNAAS/);
+  assert.doesNotMatch(rendered,/Copies à vérifier|Copies non intégrées aux fiches/,
+    'The quarantine panel is not displayed on the dashboard');
   assert.match(rendered,/Stock inconnu/);
   assert.match(rendered,/Non envoyé/);
   dashboard.MOCK.gmq=1.2;
@@ -642,6 +646,33 @@ for (const name of [
   dashboard._feedActiveHeads=()=>0;
   rendered=dashboard.viewDash();
   assert.doesNotMatch(rendered,/Stock inconnu|Stock critique/, 'No active animals do not create a stock emergency');
+}
+{
+  let monitorReads=0,archiveReads=0;
+  const archive=vm.createContext({
+    S:{user:'fondateur',sub:'fiche',fi:{}}, MOCK:{betes:4},
+    todayISO:()=>'2026-10-10',_subtabIcon:()=>'',formProgress:()=>'',countFilled:()=>0,
+    calBadge:()=>'',ficheDejaSoumise:()=>false,fl:()=>'',yn:()=>'',msgHtml:()=> '',
+    _parcoursMonitorOpen:()=>{monitorReads++;},
+    _parcoursQuarantineHtml:()=>{archiveReads++;return '<section>Copies à vérifier</section>';}
+  });
+  for (const name of ['getSaisieSubtabs','_parcoursArchiveHtml','viewSaisie']) {
+    let source='';
+    for (const line of html.slice(html.indexOf('function '+name+'(')).split('\n')) {
+      source+=line+'\n';
+      try { new vm.Script(source).runInContext(archive); break; } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+  }
+  assert.match(archive.viewSaisie(),/Anciennes saisies/);
+  assert.equal(archiveReads,0,'The archive is loaded only when opened');
+  archive.S._parcoursArchiveOpen=true;
+  assert.match(archive.viewSaisie(),/Copies à vérifier/);
+  assert.equal(monitorReads,1,'Decisions still load the manager journal');
+  assert.equal(archiveReads,1);
+  archive.S.user='gerant';
+  assert.equal(archive._parcoursArchiveHtml(),'','Only the founder can access the archive');
 }
 const actualTaskBelongsToCurrentCycle=context._taskBelongsToCurrentCycle;
 const actualAppendRow=context.appendRow;
@@ -4661,7 +4692,7 @@ function checkSopViewStates() {
     formProgress:()=>'',countFilled:()=>0,calBadge:()=>'',_sopCurrentStatus:()=>null,
     _sopStatusLabel:()=>'',fl:()=>'',yn:()=>'',msgHtml:()=>'',r:()=>{}
   });
-  for (const name of ['normalizeCycleDate','parseISO','_escHtml','_sopActiveBeteIds','_subtabIcon','getSaisieSubtabs','viewSaisie','_sopValider']) {
+  for (const name of ['normalizeCycleDate','parseISO','_escHtml','_sopActiveBeteIds','_subtabIcon','getSaisieSubtabs','_parcoursArchiveHtml','viewSaisie','_sopValider']) {
     const start=html.indexOf('function '+name+'(');
     assert.ok(start>=0,name+' must exist');
     let source='';
@@ -7391,6 +7422,9 @@ async function checkGerantParcoursController() {
   assert.equal(localDraft.pending,1);
   assert.equal(localDraft.journal.days['2026-10-01#1|2026-10-03'].payload.answers.water,'OUI');
   assert.equal(localDraft.journal.days['2026-10-01#1|2026-10-01'].status,'incertain','The last shared snapshot remains visible');
+  const pendingRemoteRead=await first.load();
+  assert.equal(pendingRemoteRead.pendingEvents.length,1);
+  assert.equal(pendingRemoteRead.pendingEvents[0][2],'2026-10-03','A successful read retains the date of each pending event');
   assert.equal((await first.flush('2026-10-01#1')).sent,1);
   await first.load();
   const confirmedRemote=remote.slice();
@@ -7805,7 +7839,91 @@ async function checkGerantParcoursAdapter() {
   }
 }
 
+async function checkAutomaticParcoursFinish() {
+  const keys=['GERANT_PARCOURS_SCREEN','ONLINE','BoanGerantParcours','_parcoursScreenCurrent',
+    '_parcoursScreenRebase','_parcoursSaveDraft','_parcoursSaveFinished','_parcoursScoreSnapshot',
+    '_parcoursFlush','_parcoursRead','r'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const cycle='2026-10-01#1',day='2026-10-03';
+  const answers={headcount:'1',morning:'OUI',afternoon:'OUI',evening:'OUI',water:'OUI',enclosure:'OUI',incident:'NON'};
+  const screen={cycle,day,requestedDay:day,animals:['SIM01'],answers:{},weighings:[],protocols:[],sopDue:false,
+    step:0,revision:0,loading:false,busy:false,syncing:false,finished:false,conflict:false,pending:0,confirmed:true};
+  const oldPending=['fixture_old_pending_0001','2026-09-01#1','2026-09-02','brouillon','{"answers":{}}'];
+  let local,remote,finishes=0,failSync=false,hasOldPending=false;
+  function data(entry,pending,confirmed) {
+    const pendingEvents=hasOldPending?[oldPending]:[];
+    if (pending) pendingEvents.push([entry.id,cycle,day,entry.status,JSON.stringify(entry.payload)]);
+    return {journal:{days:{[cycle+'|'+day]:entry},conflicts:[]},pending:pendingEvents.length,pendingEvents,confirmed};
+  }
+  try {
+    Object.assign(context,{GERANT_PARCOURS_SCREEN:screen,ONLINE:true,BoanGerantParcours:gerantParcours,
+      _parcoursScreenCurrent:item=>item===screen,_parcoursScreenRebase:()=>true,r:()=>{},
+      _parcoursScoreSnapshot:()=>({points:4,scoreExemptRanges:[]}),
+      _parcoursSaveDraft:async(currentDay,submitted)=>{
+        local={id:'fixture_auto_draft_00001',cycle,day:currentDay,status:'brouillon',payload:{answers:submitted}};
+        return {ok:true,data:data(local,1,false)};
+      },
+      _parcoursSaveFinished:async(currentDay,submitted)=>{
+        finishes++;
+        local={id:'fixture_auto_finished_001',cycle,day:currentDay,status:'termine',
+          payload:{answers:submitted,reward:{status:'complete',points:4}}};
+        return {ok:true,data:data(local,1,false)};
+      },
+      _parcoursFlush:async()=>{
+        if (failSync) return {error:'Réseau indisponible',pending:1};
+        remote=local;
+        return {sent:1,pending:0};
+      },
+      _parcoursRead:async()=>({ok:true,data:data(remote,0,true)})
+    });
+    await context._parcoursScreenSave(screen,answers);
+    await new Promise(resolve=>setImmediate(resolve));
+    if (screen.syncPromise) await screen.syncPromise;
+    assert.equal(finishes,1,'A complete, synchronized draft is finalized automatically');
+    assert.equal(screen.finished,true);
+    assert.equal(screen.confirmed,true,'The final event is also synchronized');
+    assert.equal(screen.pending,0);
+
+    Object.assign(screen,{answers:{},finished:false,confirmed:true,pending:0,revision:0,step:0,syncing:false});
+    failSync=true;
+    await context._parcoursScreenSave(screen,answers);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(finishes,1,'A failed synchronization cannot finalize the draft');
+    assert.equal(screen.finished,false);
+    assert.match(screen.syncError,/Réseau indisponible/);
+
+    failSync=false;
+    await context._parcoursScreenSync(screen);
+    await new Promise(resolve=>setImmediate(resolve));
+    if (screen.syncPromise) await screen.syncPromise;
+    assert.equal(finishes,2,'Retrying a successful synchronization finalizes the saved draft');
+
+    Object.assign(screen,{answers:{},finished:false,confirmed:true,pending:0,dayPending:0,revision:0,step:0,syncing:false});
+    hasOldPending=true;
+    await context._parcoursScreenSave(screen,answers);
+    await new Promise(resolve=>setImmediate(resolve));
+    if (screen.syncPromise) await screen.syncPromise;
+    assert.equal(finishes,3,'An older cycle pending on the phone does not prevent validation of today’s synced report');
+    assert.equal(screen.dayPending,0);
+    assert.equal(screen.pending,1,'The unrelated pending event is still retained');
+
+    Object.assign(screen,{answers:{...answers,water:'NON_VERIFIE'},finished:false,confirmed:true,pending:0,step:7});
+    context._parcoursScreenAutoFinish(screen);
+    assert.equal(finishes,3,'An unverified answer cannot be finalized');
+    screen.answers=answers;screen.step=0;
+    context._parcoursScreenAutoFinish(screen);
+    assert.equal(finishes,3,'The report is not finalized while an earlier answer is being reviewed');
+    screen.step=7;screen.conflict=true;
+    context._parcoursScreenAutoFinish(screen);
+    assert.equal(finishes,3,'An unresolved conflict cannot be finalized');
+    screen.conflict=false;context.ONLINE=false;
+    context._parcoursScreenAutoFinish(screen);
+    assert.equal(finishes,3,'An offline report stays saved instead of being automatically finalized');
+  } finally { Object.assign(context,previous); }
+}
+
 async function checkGerantParcoursScreen() {
+  await checkAutomaticParcoursFinish();
   const previous={enabled:context.GERANT_PARCOURS_ENABLED,controller:context.GERANT_PARCOURS,screen:context.GERANT_PARCOURS_SCREEN,
     user:context.S,sid:context.SID,cycle:context.CYCLE,live:context.LIVE,online:context.ONLINE,storage:context.localStorage,
     window:context.window,service:context.BoanGerantParcours,proxy:context.sheetsProxy,today:context.todayISO,render:context.r,

@@ -974,7 +974,8 @@
         return {journal:journal,safetyJournal:raw,reviewed:reviewed,
           reviewedChoices:verified.filter(isReleasedConflictChoice),
           manualReview:manualReview,confirmed:missing.length===0,
-          pending:pending.length,error:missing.length?'Réponses locales absentes du journal partagé':''};
+          pending:pending.length,pendingEvents:pending.map(function(row){return row.slice();}),
+          error:missing.length?'Réponses locales absentes du journal partagé':''};
     }
 
     function addReviewMarker(payload,cycle,day) {
