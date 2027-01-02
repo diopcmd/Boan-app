@@ -853,6 +853,12 @@
     var queue = createQueue(options.storage, options.append, options.namespace);
     var lastRemote = null, decisions = [], loadVersion = 0;
 
+    function requireConnection() {
+      if (typeof options.isOnline === 'function' && !options.isOnline()) {
+        throw new Error('Connexion requise pour une nouvelle saisie');
+      }
+    }
+
     function conflictRows(journal) {
       var rows=[];
       journal.conflicts.forEach(function(conflict){
@@ -863,6 +869,7 @@
     }
 
     function saveDraft(cycle, day, answers) {
+      requireConnection();
       if (!answers || typeof answers !== 'object' || Array.isArray(answers)) throw new TypeError('Réponses invalides');
       var data={answers:answers};
       addReviewMarker(data,cycle,day);
@@ -875,6 +882,7 @@
     }
 
     function saveUnknown(cycle, day, answers, question, animalId, eventId) {
+      requireConnection();
       if (!answers || typeof answers !== 'object' || Array.isArray(answers)
         || typeof question !== 'string' || !/^[a-zA-Z_]{1,80}$/.test(question)
         || (['weighing','protocol'].indexOf(question)>=0 && (typeof animalId!=='string' || !animalId.trim() || animalId.length>128))
@@ -892,6 +900,8 @@
     }
 
     function saveFinished(cycle, day, answers, assessmentOptions, late, metadata) {
+      try { requireConnection(); }
+      catch (error) { return Promise.resolve({ok:false,error:error.message}); }
       var result=completionResult(answers,Object.assign({},assessmentOptions,{day:day,late:late}));
       if (!result) return Promise.resolve({ok:false,error:'Fiche incomplète'});
       return load().then(function(loaded){
@@ -916,6 +926,7 @@
         if (assessmentOptions && typeof assessmentOptions.sopDue==='boolean') payload.sopDue=assessmentOptions.sopDue;
         var serialized=JSON.stringify(payload);
         if (serialized.length>12000) return {ok:false,error:'Réponses trop volumineuses'};
+        requireConnection();
         var row=[options.createId(),cycle,day,'termine',serialized];
         readJournal([row]);
         queue.enqueue(row);

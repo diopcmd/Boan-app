@@ -33,7 +33,7 @@ async function main() {
   const cycles={F:Array(19).fill(''),G:Array(19).fill('')};
   cycles.F[0]=cycles.G[0]='2026-10-01';cycles.F[18]=cycles.G[18]='1';
   let writes=0,configWrites=0,sopWrites=0,clears=0,lastSopUpdates=null,failNextSopWrite=false,loseNextResponse=false,loseNextConfigResponse=false,tamperNextConfigWrite=false,lastConfigRanges=[],
-    holdNextClear=false,clearStartedResolve=null,clearGatePromise=null,holdNextConfigWrite=false,
+    holdNextClear=false,failNextClear=false,clearStartedResolve=null,clearGatePromise=null,holdNextConfigWrite=false,
     configWriteStartedResolve=null,configWriteGatePromise=null,waitForConfigQueueWait=false,configQueueWaitResolve=null,
     redisUnavailable=false,cnaasRowCount=500,cnaasGrowths=0,failCnaasGrowth=false,loseCnaasGrowth=false,marketRowCount=200,marketGrowths=0,
     changeCnaasGridOnRead=false,truncateCnaasRead=false,failArchiveRead=false,archiveSheetMissing=false,
@@ -196,6 +196,10 @@ async function main() {
       }
       if (String(url).endsWith(':clear')) {
         clears++;
+        if (failNextClear) {
+          failNextClear=false;
+          return {ok:false,json:async()=>({})};
+        }
         if (holdNextClear) {
           holdNextClear=false;
           clearStartedResolve();
@@ -765,6 +769,20 @@ async function main() {
   assert.equal(configWrites,configBeforeFicheChecks,'The blocked checks do not change configuration');
   assert.equal(clears,clearsBeforeFicheChecks,'The blocked checks do not clear operational data');
   assert.equal(redis.has('boanr:cycle-transition:F'),false);
+  for (const update of [
+    {range:'Config_Cycle!A1:S2',values:[nextCycle]},
+    {range:'Config_Cycle!A1',values:[nextCycle,nextCycle]}
+  ]) {
+    assert.equal((await callAction('fondateur',{action:'batchUpdateValues',data:[update]})).status,403,
+      'A multi-row cycle update cannot bypass the transition check');
+  }
+  assert.equal(configWrites,configBeforeFicheChecks,'Rejected cycle ranges do not write configuration');
+  assert.equal((await callAction('fondateur',{action:'clear',range:'Config_Cycle!A1:S1'})).status,403,
+    'The active cycle identity cannot be cleared directly');
+  failNextClear=true;
+  const failedClear=await callAction('fondateur',{action:'clear',range:'Fiche_Quotidienne!A5:Z9999'});
+  assert.equal(failedClear.body.ok,false,'An unsuccessful HTTP response cannot confirm a clear');
+  assert.match(failedClear.body.error,/non confirmé/i);
   let markClearStarted;
   const clearStarted=new Promise(resolve=>{markClearStarted=resolve;});
   let releaseClear;

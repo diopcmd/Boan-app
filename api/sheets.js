@@ -2363,7 +2363,10 @@ export default async function handler(req, res) {
         body: '{}',
       });
       responseData = await response.json();
-      return res.status(200).json({ ok: !responseData.error, error: responseData.error?.message });
+      return res.status(200).json({
+        ok: response.ok && !(responseData && responseData.error),
+        error: responseData?.error?.message || (!response.ok ? 'Effacement Google non confirmé' : undefined),
+      });
 
     } else if (action === 'batchUpdateValues'||action==='syncSopProjection') {
       const batchUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate?valueInputOption=${configAppSync||action==='syncSopProjection'?'RAW':'USER_ENTERED'}`;
@@ -2891,6 +2894,9 @@ function isPeseesSuiviHeader(role, range, values) {
     && JSON.stringify(row)===JSON.stringify(['Date','Heure','Bete ID','Type','Poids kg','TP cm','LC cm','Observation','Cycle debut']);
 }
 function canWriteBatchRange(role, sid, sheet, range, values) {
+  if (sheet==='Config_Cycle'
+    && (!/^Config_Cycle![A-Z]+1(?::[A-Z]+1)?$/.test(range)
+      || !Array.isArray(values) || values.length!==1 || !Array.isArray(values[0]))) return false;
   if(role==='fondateur') return true;
   if(role==='rga'&&String(sid)===String(process.env.SID_FONDATEUR)) {
     if(sheet==='Config_Cycle'&&['Config_Cycle!A1','Config_Cycle!G1','Config_Cycle!M1',
@@ -3196,6 +3202,9 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   }
 
   if (action === 'clear') {
+    if (sheet==='Config_Cycle') {
+      return {ok:false,err:'La configuration du cycle ne peut pas être effacée'};
+    }
     var allowedRgaProtocolClear = role === 'rga'
       && String(sid) === String(process.env.SID_FONDATEUR)
       && range === 'SOP_Protocol!A5:G55';

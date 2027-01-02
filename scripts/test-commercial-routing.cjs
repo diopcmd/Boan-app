@@ -346,7 +346,7 @@ async function checkCommercialRouting() {
     let readError=false, writes=0;
     const calls=[];
     const tables=vm.createContext({
-      ONLINE:true,TABLE_RANGES:{Sante_Mortalite:{start:5,end:200},Incidents:{start:5,end:200}},
+      ONLINE:true,S:{user:'gerant',sessionToken:'SIM'},TABLE_RANGES:{Sante_Mortalite:{start:5,end:200},Incidents:{start:5,end:200}},
       _sessionReady:async()=>true,
       sheetsProxy:async(action,sid,range)=>{
         calls.push({action,sid,range});
@@ -688,6 +688,7 @@ async function checkCommercialRouting() {
     let finish,submitted,task;
     const late=vm.createContext({
       S:{user:'fondateur',fv:{date:'2026-12-15',id:'SIM-B',race:'Gobra',poids:310,prixKg:2000,acheteur:'Fictif'}},
+      ONLINE:true,
       SID:{fondateur:'F'},CYCLE:{dateDebut:'2026-12-13',numCycle:1,betes:[]},
       LIVE:{ventes:[],sold:[]},MOCK:{betes:2,treso:0},BoanCycleSales:cycleSales,
       _cycleSetupPending:()=>false,_saleValidationError:()=>'',isoToFr:()=> '15/12/2026',

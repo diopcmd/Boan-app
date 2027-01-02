@@ -15,6 +15,7 @@ npm ci
 node scripts/test-gmq-sop.cjs
 node scripts/test-table-row-write.cjs
 node scripts/test-table-row-handler.cjs
+node scripts/test-online-direct-saves.cjs
 node scripts/test-parcours-death-report.cjs
 node scripts/test-parcours-quarantine.cjs
 node scripts/test-commercial-routing.cjs

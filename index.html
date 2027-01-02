@@ -1535,7 +1535,31 @@ body.light .ai-secondary{background:#d1e3cc;border-color:#b1c9ab;color:#285332}
 .cycle-dialog .fg label{font-weight:600;line-height:1.4}
 .cycle-dialog .fg input,.cycle-dialog .fg select{min-height:44px}
 .cycle-dialog .frow>*{min-width:0}
-.cycle-animal{border:1px solid #34523b}
+.cycle-herd-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+.cycle-herd-heading h3{margin:0;color:#edf5eb;font-size:17px}
+.cycle-herd-heading p{margin:5px 0 0;color:#afc5ae;font-size:12px;line-height:1.45}
+.cycle-herd-count{flex-shrink:0;padding:6px 10px;border:1px solid #496b4d;border-radius:20px;background:#1d3824;color:#d9ebd4;font-size:12px;font-weight:700}
+.cycle-herd-bulk,.cycle-animal,.cycle-herd-empty{border:1px solid #34523b;border-radius:12px;background:#192f20}
+.cycle-herd-bulk{padding:14px;margin-bottom:16px}
+.cycle-herd-label{display:block;margin:0 0 8px;color:#c5d8c2;font-size:12px;font-weight:700}
+.cycle-herd-races{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.cycle-dialog .cycle-herd-races button,.cycle-dialog .cycle-herd-apply,.cycle-dialog .cycle-herd-stepper button{min-width:0;min-height:40px;padding:8px 5px;border:1px solid #49684c;border-radius:8px;background:#203d29;color:#dcebdd;font-size:12px;box-shadow:none}
+.cycle-dialog .cycle-herd-races button.is-selected{border-color:#d5b57d;background:#4b4429;color:#fff4d8}
+.cycle-herd-bulk-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.cycle-herd-control label,.cycle-animal-fields label{display:block;margin-bottom:5px;color:#b9cfb8;font-size:11px;font-weight:600}
+.cycle-herd-control input,.cycle-animal-fields input,.cycle-animal-custom input{min-height:40px;padding:8px 10px;border-color:#49684c;background:#102419;color:#f2f8ef;font-size:14px}
+.cycle-dialog .cycle-herd-apply{width:100%;margin-top:6px}
+.cycle-animal{padding:14px;margin-bottom:8px}
+.cycle-animal-id{display:block;margin-bottom:10px;color:#e3c28c;font-size:14px;font-weight:700}
+.cycle-animal-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.cycle-animal-custom{margin-top:10px}
+.cycle-herd-empty{padding:16px;color:#bed0bb;font-size:13px;line-height:1.5;text-align:center}
+.cycle-herd-actions{display:flex;align-items:center;gap:8px;margin-top:14px}
+.cycle-herd-stepper{display:flex;align-items:center;gap:7px;flex-shrink:0}
+.cycle-dialog .cycle-herd-stepper button{width:40px;font-size:18px}
+.cycle-herd-stepper span{min-width:20px;text-align:center;font-weight:700}
+.cycle-herd-actions>.btn-sec{min-width:0;min-height:40px;padding:8px;font-size:13px}
+.cycle-dialog .cycle-herd-remove{margin-top:8px;padding:9px;border:1px solid #744c49;border-radius:8px;background:transparent;color:#eab6af;font-size:12px;box-shadow:none}
 .cycle-dialog-title{font-size:19px;font-weight:700;line-height:1.25}
 .cycle-dialog-sub{font-size:12px;color:#bdcfbb;margin-top:5px}
 .cycle-steps{display:flex;gap:6px;margin-top:14px}
@@ -1548,6 +1572,25 @@ body.light .cycle-dialog .modal-foot{background:#dce9d8;border-color:#b3c9af}
 body.light .cycle-dialog-sub{color:#48644c}
 body.light .cycle-step{background:#adc5a8}
 body.light .cycle-step.is-active{background:#6d8250}
+body.light .cycle-herd-heading h3{color:#203b29}
+body.light .cycle-herd-heading p,body.light .cycle-herd-empty{color:#48644c}
+body.light .cycle-herd-count{background:#dcebd8;border-color:#b3c9af;color:#31563a}
+body.light .cycle-herd-bulk,body.light .cycle-animal,body.light .cycle-herd-empty{background:#f8fbf6;border-color:#c4d6be}
+body.light .cycle-herd-label,body.light .cycle-herd-control label,body.light .cycle-animal-fields label{color:#48644c}
+body.light .cycle-dialog .cycle-herd-races button,body.light .cycle-dialog .cycle-herd-apply,body.light .cycle-dialog .cycle-herd-stepper button{background:#e5f0e2;border-color:#b8cdb2;color:#31563a}
+body.light .cycle-dialog .cycle-herd-races button.is-selected{background:#e8dfc7;border-color:#a98d59;color:#534321}
+body.light .cycle-herd-control input,body.light .cycle-animal-fields input,body.light .cycle-animal-custom input{background:#fff;border-color:#b8cdb2;color:#203b29}
+body.light .cycle-animal-id{color:#795c2d}
+body.light .cycle-dialog .cycle-herd-remove{border-color:#d6b7b2;color:#863c35}
+.cycle-start-note{margin-top:16px;padding:14px;border:1px solid #6c6045;border-radius:12px;background:#302d20;color:#ede5d3;font-size:12px;line-height:1.55}
+.cycle-start-note strong{display:block;margin-bottom:6px;color:#f5e4bd;font-size:13px}
+.cycle-start-note p+p{margin-top:8px}
+.cycle-start-note details{margin-top:10px}
+.cycle-start-note summary{cursor:pointer;color:#e4c990}
+.cycle-start-consent{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:12px;line-height:1.45}
+.cycle-start-consent input{width:auto;flex-shrink:0;margin-top:2px}
+body.light .cycle-start-note{background:#f8f2e5;border-color:#d9c8a4;color:#51452f}
+body.light .cycle-start-note strong,body.light .cycle-start-note summary{color:#6b542b}
 .cycle-confirm{max-width:380px;max-height:calc(100vh - 40px);overflow-y:auto;text-align:left;background:#192d1e;border-color:#36563d;color:#edf3e9}
 .cycle-confirm-title{font-size:22px;font-weight:700;margin-bottom:8px}
 .cycle-confirm-intro{font-size:12px;color:#b1c6b1;margin-bottom:12px}
@@ -2141,6 +2184,10 @@ function _feedPlanEditorValidationError(draft) {
 }
 function saveFeedPlanVersion() {
   if (S.user!=='fondateur') return Promise.resolve({ok:false,err:'Réservé au Fondateur'});
+  if (!ONLINE) {
+    FEED_PLAN_EDITOR.error='Connexion requise pour enregistrer. Le brouillon est conservé.';
+    r();return Promise.resolve({ok:false,err:FEED_PLAN_EDITOR.error});
+  }
   if (FEED_PLAN_EDITOR.saving) return Promise.resolve({ok:false,err:'Enregistrement déjà en cours'});
   var validation=_feedPlanEditorValidationError(FEED_PLAN_EDITOR);
   if (validation) { FEED_PLAN_EDITOR.error=validation; r(); return Promise.resolve({ok:false,err:validation}); }
@@ -3162,6 +3209,7 @@ function _syncContactBridge(contact) {
 }
 function _saveContactType(type) {
   if (!_isContactEditable()) return;
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour enregistrer. Le brouillon est conservé.'); return; }
   type = String(type || '').toUpperCase();
   var d = _ensureContactDraft(type);
   if (!d.name && !d.organisation && !d.tel1 && !d.tel2 && !d.whatsapp && !d.referenceCode) {
@@ -3199,6 +3247,7 @@ function _saveContactType(type) {
 }
 function _disableContactType(type) {
   if (!_isContactEditable()) return;
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour modifier un contact.'); return; }
   type = String(type || '').toUpperCase();
   var contact = _findContactByType(type, false);
   if (!contact) {
@@ -3226,6 +3275,7 @@ function _disableContactType(type) {
 }
 function _reactivateContactType(type) {
   if (!_isContactEditable()) return;
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour modifier un contact.'); return; }
   type = String(type || '').toUpperCase();
   var contact = _findContactByType(type, true);
   if (!contact) {
@@ -3251,6 +3301,21 @@ function _reactivateContactType(type) {
   if (!SID.fondateur) { applyDone(false, 'SID fondateur absent'); return; }
   var p = contact.rowIndex ? _updateContactInSheet(contact) : _persistContactToSheet(contact);
   p.then(function(res){ applyDone(!!(res && res.ok), res && res.err); }).catch(function(e){ applyDone(false, e && e.message); });
+}
+function _goNoGoToggle(key) {
+  if (['cash','betes','contrats','infra','securite'].indexOf(key)<0 || ['fondateur','rga'].indexOf(S.user)<0) return;
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour modifier le Go/No-Go.'); return; }
+  if (!CYCLE.gonogo) CYCLE.gonogo={};
+  CYCLE.gonogo[key]=!CYCLE.gonogo[key];
+  lsSet('cycle',CYCLE);
+  r();
+}
+function _goNoGoCnaasInput(value) {
+  if (['fondateur','rga'].indexOf(S.user)<0) return;
+  S._cnaasDraft=String(value);
+  if (!ONLINE) { S.msg='err:Connexion requise ; numéro conservé en brouillon.'; return; }
+  CYCLE.numCnaas=S._cnaasDraft.trim();
+  lsSet('cycle',CYCLE);
 }
 // Affecte en toute sécurité une valeur à un chemin d'état de la forme "S.fsa.id"
 // sans passer inp.value dans eval (protection XSS client)
@@ -3995,6 +4060,7 @@ function resetFiche() {
   r();
 }
 function resetSop() {
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour réinitialiser le contrôle SOP.'); return; }
   var td = todayISO();
   S.fs = {date:td,des:'',stk:'',san:'',sopStep:-1};
   S._sopInlineIdx = null;
@@ -4090,7 +4156,7 @@ window.addEventListener('online', function() {
 });
 window.addEventListener('offline', function() {
   console.log('[offline] Mode hors-ligne activé');
-  setStatusMsg('⚠️ Hors ligne — les prochaines saisies seront conservées localement en attente', 0);
+  setStatusMsg('⚠️ Hors ligne — reconnectez-vous pour les nouvelles saisies. Les données en attente sont conservées.', 0);
 });
 
 // ── STANDARDIZED ERROR HANDLER ──
@@ -4876,6 +4942,10 @@ function _deathReportInput(field,value) {
 function _deathReportSave() {
   var ui=GERANT_DEATH_REPORT_UI,form=ui&&ui.form;
   if (!ui.open||!form||ui.saved||ui.busy||ui.draftBlocked||S.user!=='gerant') return {ok:false};
+  if (!ONLINE) {
+    ui.error='Connexion requise pour enregistrer. Le brouillon reste sur ce téléphone.';
+    r();return {ok:false,error:ui.error};
+  }
   try {
     var cycle=BoanGerantParcours.cycleKey(normalizeCycleDate(CYCLE.dateDebut),CYCLE.numCycle);
     if (form.sid!==SID.fondateur||form.cycle!==cycle) throw new Error('Le classeur ou le cycle a changé. Contacte la RGA et demande une vérification.');
@@ -4983,13 +5053,14 @@ function _parcoursController() {
   if (!GERANT_PARCOURS_ENABLED || !S || S.user !== 'gerant' || !S.sessionToken || !SID.fondateur
     || typeof BoanGerantParcours === 'undefined') return null;
   if (!GERANT_PARCOURS.controller || GERANT_PARCOURS.sid !== SID.fondateur || GERANT_PARCOURS.token !== S.sessionToken) {
-    var sid = SID.fondateur;
+    var sid = SID.fondateur, token = S.sessionToken;
     GERANT_PARCOURS.controller = BoanGerantParcours.createController({
       storage:localStorage,
       namespace:sid,
       createId:_parcoursCreateId,
+      isOnline:function(){return ONLINE && !!S && S.user==='gerant' && S.sessionToken===token && SID.fondateur===sid;},
       append:function(row,reviewed){
-        if (!ONLINE) return Promise.resolve({ok:false,error:'Hors ligne'});
+        if (!ONLINE || !S || S.user!=='gerant' || S.sessionToken!==token || SID.fondateur!==sid) return Promise.resolve({ok:false,error:'Connexion ou session indisponible'});
         return sheetsProxy('appendParcoursJournal',sid,'Parcours_Gerant!A:E',row,
           reviewed&&reviewed.length?{reviewedCopies:reviewed}:undefined);
       },
@@ -5023,6 +5094,7 @@ function _parcoursRead() {
     .catch(function(error){return {ok:false,error:error && error.message || 'Lecture du parcours impossible'};});
 }
 function _parcoursSaveDraft(day, answers) {
+  if (!ONLINE) return Promise.resolve({ok:false,error:'Connexion requise pour une nouvelle saisie'});
   var controller = _parcoursController();
   if (!controller) return Promise.resolve({ok:false,error:'Parcours indisponible'});
   try {
@@ -5036,6 +5108,7 @@ function _parcoursSaveDraft(day, answers) {
   }
 }
 function _parcoursSaveFinished(day, answers, animals, weighings, protocols, late, cycleTotal, scoreExemptRanges, sopDue) {
+  if (!ONLINE) return Promise.resolve({ok:false,error:'Connexion requise pour une nouvelle saisie'});
   var controller=_parcoursController();
   if (!controller) return Promise.resolve({ok:false,error:'Parcours indisponible'});
   try {
@@ -5054,6 +5127,7 @@ function _parcoursSaveFinished(day, answers, animals, weighings, protocols, late
   }
 }
 function _parcoursSaveUnknown(day, answers, question, animalId, eventId) {
+  if (!ONLINE) return Promise.resolve({ok:false,error:'Connexion requise pour une nouvelle saisie'});
   var controller = _parcoursController();
   if (!controller) return Promise.resolve({ok:false,error:'Parcours indisponible'});
   try {
@@ -6182,6 +6256,11 @@ function _parcoursScreenAnswer(key, value) {
   var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
   if (!question || question.key !== key || !question.choices.some(function(choice){ return choice[0] === value; })) {
     return Promise.resolve({ok:false,error:'Réponse invalide'});
+  }
+  if (!ONLINE) {
+    screen.error='Connexion requise pour une nouvelle saisie. Les réponses déjà enregistrées sont conservées.';
+    if ((value==='3' && /^facility_[a-z]+_severity$/.test(key)) || (key==='incidentType' && value==='deces')) _parcoursEmergencyOpen();
+    r();return Promise.resolve({ok:false,error:screen.error});
   }
   if (key==='weighing' && value==='OUI' && ['balance','ruban'].indexOf(screen.weighingMethod)<0) {
     return Promise.resolve({ok:false,error:'Méthode de pesée non définie'});
@@ -7361,7 +7440,7 @@ function _parcoursScreenPage() {
   }
   var body = '';
   if (!screen || screen.loading) body='<div>Chargement…</div>';
-  else if (screen.error) body='<div class="al al-r">Impossible de continuer. Réessaie ou appelle la RGA.</div><button type="button" class="btn-sec" onclick="_parcoursScreenRetry()">Réessayer</button>';
+  else if (screen.error) body='<div class="al al-r">'+_escHtml(screen.error)+'</div><button type="button" class="btn-sec" onclick="_parcoursScreenRetry()">Réessayer</button>';
   else if (screen.conflict) body='<div class="al al-o">'
     +(screen.unlinkedConflict?'La direction doit comparer un autre brouillon de ta fiche.'
       :screen.manualCorrection?'La direction a choisi une autre version. Une correction manuelle est nécessaire avant de continuer.'
@@ -7768,24 +7847,27 @@ var _cycleContinueAfterPendingSync = false;
 
 function appendRow(sid, range, vals) {
   if (!sid) return Promise.resolve({ok:false, err:'SID spreadsheet non configuré — vérifier les variables SID_* dans Vercel'});
+  if (!ONLINE) return Promise.resolve({ok:false,err:'Connexion requise pour une nouvelle saisie. Les données en attente sont conservées.'});
+  var entryToken=S&&S.sessionToken,entryUser=S&&S.user;
+  function entryReady() { return ONLINE && S && S.sessionToken===entryToken && S.user===entryUser; }
   var sheetName = range.split('!')[0];
   if (sheetName==='Stock_Nourriture' && vals[6]==='INVENTAIRE_SOIR') {
-    var inventoryWrite=_enqueueOfflineWrite(sid,range,vals,null);
-    if (!inventoryWrite) return Promise.resolve({ok:false,err:'File locale inaccessible ou invalide ; conservez les données et contactez la direction'});
-    if (!ONLINE) return Promise.resolve(_offlinePendingResult(inventoryWrite,'appareil hors ligne'));
     return _sessionReady().then(function(ready){
-      if (!ready) return _offlinePendingResult(inventoryWrite,'session indisponible');
+      if (!ready || !entryReady()) return {ok:false,err:'Connexion et session requises pour une nouvelle saisie'};
+      var inventoryWrite=_enqueueOfflineWrite(sid,range,vals,null);
+      if (!inventoryWrite) return {ok:false,err:'File locale inaccessible ou invalide ; conservez les données et contactez la direction'};
       return _replayOfflineWrite(inventoryWrite).then(function(result){
         if (result&&result.ok) return result;
         if (!ONLINE || /fetch|network|connexion|timeout/i.test(result&&result.err||'')) {
           return _offlinePendingResult(inventoryWrite,result&&result.err);
         }
         return {ok:false,err:result&&result.err||'Relevé non confirmé; envoi à vérifier'};
+      }).catch(function(error){
+        console.error('[stock] envoi du relevé à vérifier',error);
+        return _offlinePendingResult(inventoryWrite,error.message);
       });
     }).catch(function(error){
-      console.error('[stock] envoi du relevé à vérifier',error);
-      return !ONLINE || /fetch|network|connexion|timeout/i.test(error.message)
-        ? _offlinePendingResult(inventoryWrite,error.message) : {ok:false,err:error.message||'Envoi du relevé à vérifier'};
+      return {ok:false,err:error.message||'Session indisponible'};
     });
   }
   if (sheetName==='Ventes_Betes'||sheetName==='Suivi_Aliments') {
@@ -7813,10 +7895,6 @@ function appendRow(sid, range, vals) {
     }).catch(function(e){return{ok:false,err:e.message};});
   }
 
-  function queueWithoutTarget(error) {
-    var item = _enqueueOfflineWrite(sid, range, vals, null);
-    return item ? _offlinePendingResult(item, error) : {ok:false,err:'File locale inaccessible ou invalide ; conservez les données et contactez la direction'};
-  }
   function createMissingSheet(error) {
     var message = String(error||'');
     if (message.indexOf('Unable to parse range')===-1 && message.indexOf('not found')===-1) {
@@ -7833,6 +7911,7 @@ function appendRow(sid, range, vals) {
       }).catch(function(){return {created:false};});
   }
   function allocateAndWrite(sheetCreated) {
+    var item;
     var readRange = sheetName==='Sante_Mortalite'?'Sante_Mortalite!A5:L200'
       :sheetName==='Incidents'?'Incidents!A5:H200'
       :sheetName+'!A'+tr.start+':A'+tr.end;
@@ -7841,13 +7920,11 @@ function appendRow(sid, range, vals) {
       if (!readResult.ok) {
         return createMissingSheet(readResult.error).then(function(created){
           if (created && created.created && !sheetCreated) return allocateAndWrite(true);
-          if (!ONLINE || /fetch|network|connexion|timeout/i.test(readResult.error||'')) {
-            return queueWithoutTarget(readResult.error);
-          }
           return {ok:false,err:readResult.error||'Erreur lecture'};
         });
       }
-      var item = _enqueueOfflineWrite(sid,range,vals,null);
+      if (!entryReady()) return {ok:false,err:'Connexion et session requises pour une nouvelle saisie'};
+      item = _enqueueOfflineWrite(sid,range,vals,null);
       if (!item) return {ok:false,err:'File locale inaccessible ou invalide ; conservez les données et contactez la direction'};
       return _sendOfflineTableWrite(item).then(function(writeResult){
         if (writeResult.ok) return writeResult;
@@ -7867,22 +7944,21 @@ function appendRow(sid, range, vals) {
           : _offlinePendingResult(item,writeResult.error);
       });
     }).catch(function(error){
-      return queueWithoutTarget(error && error.message || error);
+      return item ? _offlinePendingResult(item,error && error.message || 'Envoi à vérifier')
+        : {ok:false,err:error && error.message || 'Lecture préalable impossible'};
     });
   }
-  if (!ONLINE) return Promise.resolve(queueWithoutTarget('appareil hors ligne'));
   return _sessionReady().then(function(sessionReady){
-    if (!sessionReady) return queueWithoutTarget('session indisponible');
+    if (!sessionReady || !entryReady()) return {ok:false,err:'Connexion et session requises pour une nouvelle saisie'};
     if (sheetName !== 'Pesees_Suivi') return allocateAndWrite(false);
     return ensureTypedWeighingSheet(sid).then(function(ready){
       if (!ready||!ready.ok) {
-        if (!ONLINE || /fetch|network|connexion|timeout/i.test(ready&&ready.err||'')) return queueWithoutTarget(ready&&ready.err||'initialisation hors ligne');
         return {ok:false,err:ready&&ready.err||'Feuille de suivi des pesées indisponible'};
       }
       return allocateAndWrite(false);
     });
   }).catch(function(error){
-    return queueWithoutTarget(error && error.message || error);
+    return {ok:false,err:error && error.message || 'Session indisponible'};
   });
 }
 
@@ -9515,6 +9591,10 @@ function _saleValidationError(form) {
 }
 
 function doSubmit(type) {
+  if (!ONLINE) {
+    S.msg='err:Connexion requise pour une nouvelle saisie. Les données en attente sont conservées.';
+    r();return Promise.resolve({ok:false,err:S.msg.slice(4)});
+  }
   if (type==='sante' && S.user==='gerant' && S.fsa.dec==='OUI') {
     _deathReportOpen(true);
     return Promise.resolve({ok:false,err:'Signalement à compléter'});
@@ -9737,6 +9817,10 @@ function _updateVenteTotal() {
 }
 
 function _submitActual(type) {
+  if (!ONLINE) {
+    S.sending=false;S.msg='err:Connexion requise pour une nouvelle saisie. Les données en attente sont conservées.';r();
+    return Promise.resolve({ok:false,err:S.msg.slice(4)});
+  }
   if (type==='sante' && S.user==='gerant' && S.fsa.dec==='OUI') {
     S.sending=false;S.msg='err:Complète le signalement de décès et contacte la RGA. Cette fiche santé n’a pas été envoyée.';r();
     return Promise.resolve({ok:false,err:'Signalement de décès à compléter'});
@@ -10368,6 +10452,7 @@ function updateDureeMois(v) {
     r();
     return;
   }
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour modifier la durée du cycle.'); return; }
   v = parseInt(v);
   if (isNaN(v) || v < 1 || v > 60) return;
   CYCLE.dureeMois = v; lsSet('cycle', CYCLE); r();
@@ -10389,6 +10474,7 @@ function updateDureeMois(v) {
   });
 }
 function updatePeseeFreq(v) {
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour modifier la fréquence des pesées.'); return; }
   v = parseInt(v);
   if (isNaN(v) || v <= 0) return;
   CYCLE.peseeFreq = v; lsSet('cycle', CYCLE); r();
@@ -11335,7 +11421,7 @@ function pageClotureCycle() {
     +'<div style="font-size:10px;color:#88aa88">kg/j GMQ</div>'
     +'</div>'
     +'</div>'
-    +'<div style="font-size:10px;color:#556855;margin-top:8px;text-align:center">Cycle '+_dureeJ+' jours — Foirail : '+(CYCLE.foirail||'N/A')+'</div>'
+    +'<div style="font-size:10px;color:#556855;margin-top:8px;text-align:center">Cycle '+_dureeJ+' jours — Foirail : '+_escHtml(CYCLE.foirail||'N/A')+'</div>'
     +'</div>'
 
     // ── Bloc 1 : VENTE (critique) ──
@@ -11606,7 +11692,7 @@ function _syncPendingCycleSetup() {
       return uniqueSids.reduce(function(chain,sid){
         return chain.then(function(){
           return sheetsProxyWriteMatrix(sid,'Config_Cycle!A1',cycleValues,transitionExtra).then(function(result){
-            if(!result||result.ok===false) {
+            if(!result||result.ok!==true) {
               var workbook=sid===SID.fondateur?'Fondateur':sid===SID.gerant?'Gérant':'autre';
               throw new Error('Classeur '+workbook+' — '+(result&& (result.error||result.err)||'Ecriture Config_Cycle échouée'));
             }
@@ -11625,7 +11711,7 @@ function _syncPendingCycleSetup() {
       return uniqueSids.reduce(function(chain,sid){
         return chain.then(function(){
           return sheetsProxy('ensureCycleFicheGrid',sid,'Fiche_Quotidienne!A5:Z9999',undefined,transitionExtra).then(function(result){
-            if(!result||result.ok===false) {
+            if(!result||result.ok!==true) {
               var workbook=sid===SID.fondateur?'Fondateur':sid===SID.gerant?'Gérant':'autre';
               throw new Error('Classeur '+workbook+' — '+(result&&(result.error||result.err)||'Préparation de la grille Fiche_Quotidienne échouée'));
             }
@@ -11653,7 +11739,7 @@ function _syncPendingCycleSetup() {
         return clearTasks.reduce(function(chain,task){
           return chain.then(function(){
             return task().then(function(result){
-              if(!result||result.ok===false) throw new Error(result&&(result.error||result.err)||'Nettoyage des données du cycle précédent échoué');
+              if(!result||result.ok!==true) throw new Error(result&&(result.error||result.err)||'Nettoyage des données du cycle précédent échoué');
             });
           });
         },Promise.resolve()).then(function(){
@@ -11682,7 +11768,7 @@ function _syncPendingCycleSetup() {
       var stockWrites=initialStockRows.length?stockSids.reduce(function(chain,sid){
         return chain.then(function(){
           return sheetsProxyWriteMatrix(sid,'Stock_Nourriture!A5',initialStockRows,transitionExtra).then(function(result){
-            if(!result||result.ok===false) throw new Error(result&&(result.error||result.err)||'Ecriture du stock initial échouée');
+            if(!result||result.ok!==true) throw new Error(result&&(result.error||result.err)||'Ecriture du stock initial échouée');
           });
         });
       },Promise.resolve()):Promise.resolve();
@@ -11889,6 +11975,8 @@ function pageModal(){
 
   var body='';
   if(MODAL.step===1){
+    var cycleRaceEntry=_cycleRaceEntry(MODAL.data);
+    var cycleRaceChoice=cycleRaceEntry.race||'Djakoré';
     body='<div style="font-size:13px;color:#88aa88;margin-bottom:14px">Ces données permettent le calcul automatique des semaines et des KPIs.</div>'
       +'<div class="frow">'
       +'<div class="fg"><label>Date de début du cycle</label><input type="date" value="'+(MODAL.data.dateDebut||todayISO())+'" oninput="MODAL.data.dateDebut=this.value"></div>'
@@ -11901,8 +11989,15 @@ function pageModal(){
       +'<div class="frow">'+'<div class="fg"><label>Durée du cycle (mois)</label><input type="number" inputmode="decimal" min="1" max="24" value="'+(MODAL.data.dureeMois||8)+'" oninput="MODAL.data.dureeMois=isNaN(parseInt(this.value))?MODAL.data.dureeMois:parseInt(this.value)"></div>'+'<div class="fg"><label>Fréquence pesée (jours)</label><select onchange="MODAL.data.peseeFreq=parseInt(this.value)">'+[7,14,21,30].map(function(v){return '<option value="'+v+'"'+((MODAL.data.peseeFreq||30)===v?' selected':'')+'>'+v+' j</option>';}).join('')+'</select></div>'+'</div>'+'<div class="fg"><label>Nom du responsable à alerter</label><input placeholder="Ex: Cheikh, Moussa..." value="'+(MODAL.data.contactUrgence||'Direction')+'" oninput="MODAL.data.contactUrgence=this.value"></div>'
       +'<div class="fg"><label>Méthode de pesée pour ce cycle</label><select onchange="MODAL.data.peseeMethode=this.value"><option value=""'+(!MODAL.data.peseeMethode?' selected':'')+'>Choisir</option><option value="balance"'+(MODAL.data.peseeMethode==='balance'?' selected':'')+'>Balance</option><option value="ruban"'+(MODAL.data.peseeMethode==='ruban'?' selected':'')+'>Ruban</option></select></div>'
       +'<div class="frow">'
-      +'<div class="fg"><label>Race</label><select onchange="MODAL.data.race=this.value"><option'+((!MODAL.data.race||MODAL.data.race==='Djakoré')?' selected':'')+'>Djakoré</option><option'+(MODAL.data.race==='Gobra'?' selected':'')+'>Gobra</option></select></div></div>'
-      +_feedPlanHtml(MODAL.data.dateDebut,MODAL.data.nbBetes,MODAL.data.dateDebut)+(function(){
+      +'<div class="fg"><label>Race</label><select onchange="_setCycleRace(this.value)">'
+      +'<option value="Djakoré"'+(cycleRaceChoice==='Djakoré'?' selected':'')+'>Djakoré</option>'
+      +'<option value="Gobra"'+(cycleRaceChoice==='Gobra'?' selected':'')+'>Gobra</option>'
+      +'<option value="Autre"'+(cycleRaceChoice==='Autre'?' selected':'')+'>Autre</option></select></div>'
+      +(cycleRaceChoice==='Autre'
+        ?'<div class="fg"><label>Préciser la race</label><input placeholder="Ex: Zébu Maure" value="'+_escHtml(cycleRaceEntry.raceCustom)+'" oninput="MODAL.data.race=\'Autre\';MODAL.data.raceCustom=this.value"></div>'
+        :'')
+      +'</div>'
+      +(function(){
   if (!MODAL.data.stockLines) MODAL.data.stockLines = [];
   var alims=['Maïs pilé','Ripas','Koray','Ruminant'];
   // Injecter datalist dans body
@@ -11945,10 +12040,17 @@ function pageModal(){
       +'<div class="fg"><label>Vétérinaire référent</label><input placeholder="Nom / contact" value="'+(MODAL.data.veterinaire||'')+'" oninput="MODAL.data.veterinaire=this.value"></div>'
       +'<div class="fg"><label>N° contrat assurance CNAAS <span style="font-size:10px;color:#888">(optionnel — active le Go/No-Go auto)</span></label><input placeholder="Ex: CNAAS-2025-00123" value="'+(MODAL.data.numCnaas||'')+'" oninput="MODAL.data.numCnaas=this.value.trim()"></div>';
   } else if(MODAL.step===3){
-    body='<div class="fg"><label>Foirail principal</label><select onchange="MODAL.data.foirail=this.value"><option'+((!MODAL.data.foirail||MODAL.data.foirail==='Thiès')?' selected':'')+'>Thiès</option><option'+(MODAL.data.foirail==='Tivaouane'?' selected':'')+'>Tivaouane</option><option'+(MODAL.data.foirail==='Diourbel'?' selected':'')+'>Diourbel</option></select></div>'
+    var foirailEntry=_cycleFoirailEntry(MODAL.data);
+    var foirailChoice=foirailEntry.choice||'Thiès';
+    body='<div class="fg"><label>Foirail principal</label><select onchange="_setCycleFoirail(this.value)">'
+      +['Thiès','Tivaouane','Diourbel','Autre'].map(function(name){
+        return '<option value="'+name+'"'+(foirailChoice===name?' selected':'')+'>'+name+'</option>';
+      }).join('')+'</select></div>'
+      +(foirailChoice==='Autre'
+        ?'<div class="fg"><label>Préciser le foirail</label><input placeholder="Nom du foirail" value="'+_escHtml(foirailEntry.custom)+'" oninput="MODAL.data.foirail=\'Autre\';MODAL.data.foirailCustom=this.value"></div>'
+        :'')
       +'<div class="fg"><label>Commission Commerciale (%)</label><input type="number" inputmode="decimal" value="'+(MODAL.data.commission||2)+'" oninput="MODAL.data.commission=isNaN(parseFloat(this.value))?MODAL.data.commission:parseFloat(this.value)"></div>';
   } else if(MODAL.step===4){
-    // Étape 4 — Registre des bêtes (redesign : boutons tap race, bulk, stepper)
     if (!MODAL.data.betes) MODAL.data.betes = [];
     if (!MODAL.data._addN) MODAL.data._addN = 1;
     // Générer les bêtes si le nb est défini et que la liste est vide
@@ -11958,8 +12060,8 @@ function pageModal(){
         var cycleNum = 'C'+(MODAL.data.numCycle||CYCLE.numCycle||1);
         MODAL.data.betes.push({
           id: cycleNum+'-'+(num<10?'00'+num:num<100?'0'+num:''+num),
-          race: MODAL.data.race||'Djakoré',
-          raceCustom: '',
+          race: _cycleRaceEntry(MODAL.data).race||'Djakoré',
+          raceCustom: _cycleRaceEntry(MODAL.data).raceCustom,
           poidsEntree: MODAL.data.poidsDepart||'',
           dateIntro: MODAL.data.dateDebut||todayISO()
         });
@@ -11967,99 +12069,77 @@ function pageModal(){
     }
     var _defPoids = MODAL.data.poidsDepart || '';
     var _addN = MODAL.data._addN || 1;
-    body = '<div style="font-size:12px;color:#88aa88;margin-bottom:10px">Appuyez sur la race de chaque bête. IDs générés automatiquement.</div>'
-      // ── Barre d'outils rapides ──
-      +'<div style="background:#0f2a0f;border-radius:10px;padding:10px 12px;margin-bottom:12px">'
-      +'<div style="font-size:11px;color:#88aa88;margin-bottom:6px">Appliquer à toutes :</div>'
-      +'<div style="display:flex;gap:6px;margin-bottom:10px">'
-      +'<button type="button" onclick="_setBulkRace(\'Djakoré\')" style="flex:1;padding:8px 4px;border-radius:8px;border:none;background:#1a4a1a;color:#4caf50;font-weight:700;font-size:13px;cursor:pointer">Tout Djakoré</button>'
-      +'<button type="button" onclick="_setBulkRace(\'Gobra\')" style="flex:1;padding:8px 4px;border-radius:8px;border:none;background:#1a2a4a;color:#5ab4ff;font-weight:700;font-size:13px;cursor:pointer">Tout Gobra</button>'
-      +'<button type="button" onclick="_setBulkRace(\'Autre\')" style="flex:1;padding:8px 4px;border-radius:8px;border:none;background:#2a2a1a;color:#C8A06A;font-weight:700;font-size:13px;cursor:pointer">Tout Autre…</button>'
+    body = '<div class="cycle-herd-heading"><div><h3>Votre troupeau</h3>'
+      +'<p>Les identifiants sont créés automatiquement. Vous pouvez ajuster chaque fiche.</p></div>'
+      +'<span class="cycle-herd-count">'+MODAL.data.betes.length+' bête'+(MODAL.data.betes.length===1?'':'s')+'</span></div>'
+      +'<div class="cycle-herd-bulk">'
+      +'<span class="cycle-herd-label">Appliquer à toutes les bêtes</span>'
+      +'<div class="cycle-herd-races">'
+      +'<button type="button" onclick="_setBulkRace(\'Djakoré\')">Djakoré</button>'
+      +'<button type="button" onclick="_setBulkRace(\'Gobra\')">Gobra</button>'
+      +'<button type="button" onclick="_setBulkRace(\'Autre\')">Autre…</button>'
       +'</div>'
       +(MODAL.data._bulkRaceAutreOpen
-        ?'<div class="fg" style="margin-bottom:8px"><label>Race pour toutes les bêtes</label>'
+        ?'<div class="fg" style="margin:10px 0 0"><label>Race pour toutes les bêtes</label>'
           +'<input placeholder="ex: Zébu Maure" value="'+_escHtml(MODAL.data._bulkRaceLabel||'')+'" '
           +'oninput="MODAL.data._bulkRaceLabel=this.value" '
           +'onblur="_applyBulkRaceLabel()" '
           +'onkeydown="if(event.key===\'Enter\'){_applyBulkRaceLabel();event.preventDefault();}"></div>'
         :''
       )
-      +'<div style="display:flex;align-items:center;gap:8px">'
-      +'<div style="font-size:12px;color:#88aa88;white-space:nowrap">Poids défaut :</div>'
-      +'<input type="number" inputmode="decimal" value="'+_defPoids+'" '
-      +'style="width:72px;padding:6px 8px;border-radius:6px;border:1px solid #2d6a2d;background:#1a2e1a;color:#fff;font-size:13px;text-align:center" '
+      +'<div class="cycle-herd-bulk-fields"><div class="cycle-herd-control">'
+      +'<label for="cycle-bulk-weight">Poids par défaut (kg)</label>'
+      +'<input id="cycle-bulk-weight" type="number" inputmode="decimal" value="'+_defPoids+'" '
       +'oninput="MODAL.data.poidsDepart=this.value===\'\'?\'\':parseFloat(this.value)">'
-      +'<button type="button" onclick="_resetAllPoids()" style="padding:6px 10px;border-radius:6px;border:1px solid #2d6a2d;background:#1a2e1a;color:#88aa88;font-size:12px;cursor:pointer">Réinitialiser tous →</button>'
+      +'<button type="button" class="cycle-herd-apply" onclick="_resetAllPoids()">Appliquer le poids</button>'
       +'</div>'
-      +'<div style="display:flex;align-items:center;gap:8px;margin-top:8px">'
-      +'<div style="font-size:12px;color:#88aa88;white-space:nowrap">Prix d\'achat :</div>'
-      +'<input type="number" inputmode="decimal" placeholder="FCFA" value="'+(MODAL.data._bulkPrixAchat||'')+'" '
-      +'style="width:96px;padding:6px 8px;border-radius:6px;border:1px solid #2d6a2d;background:#1a2e1a;color:#fff;font-size:13px;text-align:center" '
+      +'<div class="cycle-herd-control"><label for="cycle-bulk-price">Prix d’achat (FCFA)</label>'
+      +'<input id="cycle-bulk-price" type="number" inputmode="decimal" placeholder="FCFA" value="'+(MODAL.data._bulkPrixAchat||'')+'" '
       +'oninput="MODAL.data._bulkPrixAchat=this.value">'
-      +'<button type="button" onclick="_applyBulkPrixAchat()" style="padding:6px 10px;border-radius:6px;border:1px solid #2d6a2d;background:#1a2e1a;color:#88aa88;font-size:12px;cursor:pointer">Appliquer à toutes →</button>'
+      +'<button type="button" class="cycle-herd-apply" onclick="_applyBulkPrixAchat()">Appliquer le prix</button>'
+      +'</div></div>'
       +'</div>'
-      +'</div>'
-      // ── Liste des bêtes ──
-      + MODAL.data.betes.map(function(b,i){
+      +(MODAL.data.betes.length===0?'<div class="cycle-herd-empty">Aucune bête pour le moment.<br>Ajoutez-en ci-dessous ou renseignez l’effectif à l’étape Troupeau.</div>':'')
+      +MODAL.data.betes.map(function(b,i){
           var _isDja = b.race === 'Djakoré';
           var _isGob = b.race === 'Gobra';
           var _isAut = !_isDja && !_isGob;
-          return '<div class="cycle-animal" style="background:#1a2e1a;border-radius:8px;padding:10px;margin-bottom:6px">'
-            +'<div class="cycle-animal-row" style="display:flex;align-items:center;gap:6px;margin-bottom:6px">'
-            +'<span style="font-size:12px;font-weight:700;color:#C8A06A;white-space:nowrap;min-width:76px">'+_escHtml(b.id)+'</span>'
-            +'<button type="button" onclick="MODAL.data.betes['+i+'].race=\'Djakoré\';r()" '
-            +'style="flex:1;padding:7px 2px;border-radius:6px;border:2px solid '+(_isDja?'#4caf50':'#1a3a1a')+';'
-            +'background:'+(_isDja?'#1a4a1a':'#0f2a0f')+';color:'+(_isDja?'#4caf50':'#88aa88')+';font-size:12px;cursor:pointer;font-weight:'+(_isDja?'700':'400')+'">Djakoré</button>'
-            +'<button type="button" onclick="MODAL.data.betes['+i+'].race=\'Gobra\';r()" '
-            +'style="flex:1;padding:7px 2px;border-radius:6px;border:2px solid '+(_isGob?'#5ab4ff':'#1a2a3a')+';'
-            +'background:'+(_isGob?'#1a2a4a':'#0f1a2a')+';color:'+(_isGob?'#5ab4ff':'#88aa88')+';font-size:12px;cursor:pointer;font-weight:'+(_isGob?'700':'400')+'">Gobra</button>'
-            +'<button type="button" onclick="MODAL.data.betes['+i+'].race=\'Autre\';r()" '
-            +'style="flex:1;padding:7px 2px;border-radius:6px;border:2px solid '+(_isAut?'#C8A06A':'#2a2a1a')+';'
-            +'background:'+(_isAut?'#2a2010':'#1a1a0a')+';color:'+(_isAut?'#C8A06A':'#88aa88')+';font-size:12px;cursor:pointer;font-weight:'+(_isAut?'700':'400')+'">Autre</button>'
-            +'<input type="number" inputmode="decimal" value="'+b.poidsEntree+'" '
-            +'style="width:58px;padding:6px 4px;border-radius:6px;border:1px solid #2d4a2d;background:#0f2a0f;color:#fff;font-size:13px;text-align:center" '
-            +'oninput="var _v=parseFloat(this.value);if(!isNaN(_v))MODAL.data.betes['+i+'].poidsEntree=_v">'
-            +'<span style="font-size:11px;color:#556855;flex-shrink:0">kg</span>'
-            +'</div>'
-            +'<div style="display:flex;align-items:center;gap:6px">'
-            +'<span style="font-size:11px;color:#88aa88;min-width:76px">Prix d\'achat</span>'
-            +'<input type="number" inputmode="decimal" placeholder="FCFA" value="'+(b.prixAchat>0?b.prixAchat:'')+'" '
-            +'style="flex:1;padding:6px 8px;border-radius:6px;border:1px solid #2d4a2d;background:#0f2a0f;color:#fff;font-size:13px" '
-            +'oninput="var _v=parseFloat(this.value);MODAL.data.betes['+i+'].prixAchat=isNaN(_v)?\'\':_v">'
-            +'<span style="font-size:11px;color:#556855;flex-shrink:0">FCFA</span>'
+          return '<div class="cycle-animal">'
+            +'<span class="cycle-animal-id">'+_escHtml(b.id)+'</span>'
+            +'<span class="cycle-herd-label">Race</span><div class="cycle-herd-races">'
+            +'<button type="button" class="'+(_isDja?'is-selected':'')+'" aria-pressed="'+_isDja+'" onclick="MODAL.data.betes['+i+'].race=\'Djakoré\';r()">Djakoré</button>'
+            +'<button type="button" class="'+(_isGob?'is-selected':'')+'" aria-pressed="'+_isGob+'" onclick="MODAL.data.betes['+i+'].race=\'Gobra\';r()">Gobra</button>'
+            +'<button type="button" class="'+(_isAut?'is-selected':'')+'" aria-pressed="'+_isAut+'" onclick="MODAL.data.betes['+i+'].race=\'Autre\';r()">Autre</button>'
             +'</div>'
             +(_isAut
-              ?'<input placeholder="ex: Zébu Maure" value="'+_escHtml(b.raceCustom||'')+'" '
-                +'style="width:100%;box-sizing:border-box;padding:6px 10px;border-radius:6px;border:1px solid #2a2a0a;background:#1a1a0a;color:#fff;font-size:13px" '
-                +'onchange="MODAL.data.betes['+i+'].raceCustom=this.value">'
+              ?'<div class="cycle-animal-custom"><input aria-label="Préciser la race de '+_escHtml(b.id)+'" placeholder="ex: Zébu Maure" value="'+_escHtml(b.raceCustom||'')+'" '
+                +'onchange="MODAL.data.betes['+i+'].raceCustom=this.value"></div>'
               :''
             )
-            +'</div>';
+            +'<div class="cycle-animal-fields"><div><label for="cycle-animal-weight-'+i+'">Poids (kg)</label>'
+            +'<input id="cycle-animal-weight-'+i+'" type="number" inputmode="decimal" value="'+b.poidsEntree+'" '
+            +'oninput="var _v=parseFloat(this.value);if(!isNaN(_v))MODAL.data.betes['+i+'].poidsEntree=_v">'
+            +'</div><div><label for="cycle-animal-price-'+i+'">Prix d’achat (FCFA)</label>'
+            +'<input id="cycle-animal-price-'+i+'" type="number" inputmode="decimal" placeholder="FCFA" value="'+(b.prixAchat>0?b.prixAchat:'')+'" '
+            +'oninput="var _v=parseFloat(this.value);MODAL.data.betes['+i+'].prixAchat=isNaN(_v)?\'\':_v">'
+            +'</div></div></div>';
         }).join('')
-      // ── Ajouter / Supprimer groupés ──
-      +'<div style="display:flex;gap:6px;margin-top:8px;align-items:center">'
-      +'<button type="button" onclick="if(MODAL.data._addN>1){MODAL.data._addN--;r();}" style="width:36px;height:36px;border-radius:8px;border:1px solid #2d6a2d;background:#1a2e1a;color:#fff;font-size:20px;cursor:pointer;flex-shrink:0;line-height:1;padding:0">−</button>'
-      +'<span style="min-width:24px;text-align:center;color:#fff;font-weight:700;font-size:15px">'+_addN+'</span>'
-      +'<button type="button" onclick="MODAL.data._addN=(MODAL.data._addN||1)+1;r()" style="width:36px;height:36px;border-radius:8px;border:1px solid #2d6a2d;background:#1a2e1a;color:#fff;font-size:20px;cursor:pointer;flex-shrink:0;line-height:1;padding:0">+</button>'
-      +'<button type="button" onclick="addBeteModal(MODAL.data._addN)" class="btn-sec" style="flex:1">+ Ajouter '+_addN+' bête'+(_addN>1?'s':'')+'</button>'
+      +'<div class="cycle-herd-actions"><div class="cycle-herd-stepper">'
+      +'<button type="button" aria-label="Diminuer la quantité" onclick="if(MODAL.data._addN>1){MODAL.data._addN--;r();}">−</button>'
+      +'<span>'+_addN+'</span>'
+      +'<button type="button" aria-label="Augmenter la quantité" onclick="MODAL.data._addN=(MODAL.data._addN||1)+1;r()">+</button>'
+      +'</div><button type="button" onclick="addBeteModal(MODAL.data._addN)" class="btn-sec">+ Ajouter '+_addN+' bête'+(_addN>1?'s':'')+'</button>'
       +'</div>'
       +(MODAL.data.betes.length>0
-        ?'<button type="button" onclick="_removeLastBetes(MODAL.data._addN||1)" '
-          +'style="width:100%;margin-top:6px;padding:8px;border-radius:8px;border:1px solid #4a1a1a;background:#2a0a0a;color:#ff7070;font-size:13px;cursor:pointer">'
+        ?'<button type="button" class="cycle-herd-remove" onclick="_removeLastBetes(MODAL.data._addN||1)">'
           +'− Supprimer les '+_addN+' dernière'+(_addN>1?'s':'')+'</button>'
         :''
-      )
-      +'<div class="al al-g" style="margin-top:10px">✅ '+MODAL.data.betes.length+' bête(s) enregistrée(s) — modifiable après démarrage</div>';
-    body+='<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Données remplacées et conservées</summary>'
-      +'<div style="font-size:12px;line-height:1.6;margin-top:8px">'
-      +'<strong>Plages effacées dans chaque classeur configuré :</strong> Fiche_Quotidienne A5:Z9999, SOP_Check A4:Z200, Stock_Nourriture A5:Z500 et Hebdomadaire A4:Z200.'
-      +'<br><strong>Contrôle bloquant :</strong> Fiche_Quotidienne A4:Z4 ne doit renvoyer aucune valeur dans chaque classeur. Cette ligne ne sera ni archivée ni effacée automatiquement ; toute valeur ou lecture non confirmée impose une vérification. Les formules à résultat vide ne sont pas détectées.'
-      +'<br><strong>Effacées uniquement chez le Fondateur :</strong> KPI_Mensuels et KPI_Hebdo A4:Z50. Les valeurs hors de ces plages restent en place.'
-      +'<br><strong>Réécrites :</strong> Config_Cycle A1:S1, Config_App chez le Fondateur et l’en-tête Stock_Nourriture G4. Les stocks initiaux saisis sont ensuite inscrits dans Stock_Nourriture.'
-      +'<br><strong>Conservés :</strong> comptes, contacts, paramètres, modèle SOP, prix du marché et des aliments, ventes, pesées, santé, incidents et journaux financiers, y compris leurs éventuelles données de test.'
-      +'<br>Les incidents non clos antérieurs peuvent rester affichés dans le nouveau cycle. Les données conservées ne sont pas automatiquement reconnues comme fictives.'
-      +'<br>Lorsqu’un cycle sortant existe, il est archivé avant le nettoyage, sans les formules ni la mise en forme. Sauvegarde les classeurs et synchronise tous les appareils avant de continuer.'
-      +'<br>Le capital saisi ne modifie pas les soldes ni les enveloppes de trésorerie.</div>'
+      );
+    body+='<div class="cycle-start-note"><strong>Avant de démarrer</strong>'
+      +'<p>Le cycle précédent, s’il existe, est archivé. Les fiches, stocks et indicateurs du cycle sont ensuite réinitialisés.</p>'
+      +'<p>Les historiques, finances et incidents sont conservés, y compris les données de test.</p>'
+      +'<p>Sauvegarde les classeurs et synchronise les appareils avant de continuer. L’archive ne remplace pas une sauvegarde complète.</p>'
+      +'<details><summary>Vérifier les données (facultatif)</summary>'
       +'<button type="button" class="btn-sec" style="margin-top:8px" onclick="_previewCycleInventory()" '
       +(MODAL.cycleInventory&&MODAL.cycleInventory.loading?'disabled':'')+'>'
       +(MODAL.cycleInventory&&MODAL.cycleInventory.loading?'Lecture en cours…':'Inventaire en lecture seule')+'</button>'
@@ -12071,10 +12151,10 @@ function pageModal(){
         return '<div style="font-size:11px;margin-top:8px"><strong>Résultats indicatifs</strong> — seules les plages indiquées sont lues ; formules à résultat vide, données hors plage et appareils ne sont pas inventoriés. Une ligne conservée peut être fictive ou réelle. Vérifie les cellules et sauvegardes avant tout nettoyage distinct.'
           +(inventory.error?'<div role="alert">'+_escHtml(inventory.error)+'</div>':'')
           +'<ul>'+lines+'</ul></div>';
-      })(MODAL.cycleInventory):'')+'</details>'
-      +'<label style="display:flex;align-items:flex-start;gap:8px;margin-top:10px;font-size:12px">'
+      })(MODAL.cycleInventory):'')+'</details></div>'
+      +'<label class="cycle-start-consent">'
       +'<input type="checkbox" '+(MODAL.cycleEffectsAccepted?'checked ':'')+'onchange="MODAL.cycleEffectsAccepted=this.checked;r()">'
-      +'J’ai vérifié les données remplacées et conservées.</label>';
+      +'J’ai compris les données réinitialisées et conservées.</label>';
   }
 
   return '<div class="modal-overlay">'
@@ -12264,6 +12344,7 @@ function addStockLigne(mode){
     r();
     return;
   }
+  if (!ONLINE) { S.msg='err:Connexion requise pour ajouter un mouvement. Les champs sont conservés.'; r(); return; }
   mode = mode || (S.user==='fondateur' ? 'ajouter' : 'corriger');
   // Lire depuis le DOM pour la quantité, et S.fst pour le type (select + custom input)
   var customEl = document.getElementById('stk-type-custom');
@@ -13105,13 +13186,14 @@ function addBeteModal(count){
   if (!MODAL.data.betes) MODAL.data.betes = [];
   count = (typeof count === 'number' && count > 0) ? count : 1;
   var cycleNum = 'C'+(MODAL.data.numCycle||CYCLE.numCycle||1);
+  var cycleRace = _cycleRaceEntry(MODAL.data);
   for (var _bi=0; _bi<count; _bi++) {
     var num = MODAL.data.betes.length + 1;
     var id = cycleNum + '-' + (num < 10 ? '00'+num : num < 100 ? '0'+num : ''+num);
     MODAL.data.betes.push({
       id: id,
-      race: MODAL.data.race || 'Djakoré',
-      raceCustom: '',
+      race: cycleRace.race || 'Djakoré',
+      raceCustom: cycleRace.raceCustom,
       poidsEntree: MODAL.data.poidsDepart || '',
       dateIntro: MODAL.data.dateDebut || todayISO()
     });
@@ -13147,6 +13229,46 @@ function _removeLastBetes(n) {
 function _resetAllPoids() {
   var def = MODAL.data.poidsDepart || '';
   (MODAL.data.betes||[]).forEach(function(b){ b.poidsEntree = def; });
+  r();
+}
+
+function _cycleRaceEntry(data) {
+  var race = String(data&&data.race||'').trim();
+  var raceCustom = String(data&&data.raceCustom||'').trim();
+  if (race === 'Autre') return {race:'Autre',raceCustom:raceCustom};
+  if (race === 'Djakoré' || race === 'Gobra') return {race:race,raceCustom:''};
+  return race ? {race:'Autre',raceCustom:race} : {race:'',raceCustom:''};
+}
+
+function _cycleRaceName(data) {
+  var entry = _cycleRaceEntry(data);
+  return entry.race === 'Autre' ? entry.raceCustom : entry.race;
+}
+
+function _setCycleRace(race) {
+  var current = _cycleRaceEntry(MODAL.data);
+  MODAL.data.race = race;
+  MODAL.data.raceCustom = race === 'Autre' && current.race === 'Autre' ? current.raceCustom : '';
+  r();
+}
+
+function _cycleFoirailEntry(data) {
+  var foirail=String(data&&data.foirail||'').trim();
+  var custom=String(data&&data.foirailCustom||'').trim();
+  if (foirail==='Autre') return {choice:'Autre',custom:custom};
+  if (['Thiès','Tivaouane','Diourbel'].indexOf(foirail)>=0 || !foirail) return {choice:foirail,custom:''};
+  return {choice:'Autre',custom:foirail};
+}
+
+function _cycleFoirailName(data) {
+  var entry=_cycleFoirailEntry(data);
+  return entry.choice==='Autre' ? entry.custom : entry.choice;
+}
+
+function _setCycleFoirail(foirail) {
+  var current=_cycleFoirailEntry(MODAL.data);
+  MODAL.data.foirail=foirail;
+  MODAL.data.foirailCustom=foirail==='Autre' && current.choice==='Autre' ? current.custom : '';
   r();
 }
 
@@ -13387,7 +13509,10 @@ function _cycleSaveValidationError(data) {
   if (!normalizeCycleDate(data.dateDebut)) return 'Date de début du cycle invalide';
   if (!count || count < 1) return 'Le nombre de bêtes doit être supérieur à zéro';
   if (!(number(data.poidsDepart) > 0)) return 'Le poids de départ doit être supérieur à zéro';
-  if (!String(data.race||'').trim()) return 'La race des bêtes est requise';
+  if (!_cycleRaceName(data)) return 'Précisez la race des bêtes';
+  var foirail=_cycleFoirailName(data);
+  if (data.foirail==='Autre' && !foirail) return 'Précisez le nom du foirail';
+  if (foirail && /^[=+\-@]/.test(foirail)) return 'Le nom du foirail ne peut pas commencer par =, +, - ou @';
   if (!(number(data.ration) > 0)) return 'La ration journalière doit être supérieure à zéro';
   if (isNaN(number(data.capital)) || number(data.capital) < 0) return 'Le capital doit être renseigné';
   if (!(number(data.objectifPrix) > 0)) return 'L’objectif de prix doit être supérieur à zéro';
@@ -13406,6 +13531,9 @@ function _cycleSaveValidationError(data) {
   for (var i=0; i<betes.length; i++) {
     if (!String(betes[i].id||'').trim() || !String(betes[i].race||'').trim() || !(number(betes[i].poidsEntree) > 0)) {
       return 'Chaque bête doit avoir un identifiant, une race et un poids d’entrée';
+    }
+    if (betes[i].race === 'Autre' && !String(betes[i].raceCustom||'').trim()) {
+      return 'Précisez la race de '+betes[i].id;
     }
     if (ids[betes[i].id]) return 'Chaque bête doit avoir un identifiant unique';
     ids[betes[i].id] = true;
@@ -13449,6 +13577,11 @@ function saveCycle(archiveConfirmed,ficheChecked){
     r();
     return;
   }
+  if (!ONLINE) {
+    S.msg='err:Connexion requise pour le cycle. Les données en attente sont conservées.';
+    r();
+    return;
+  }
   if (_LIVE_LOADING) {
     S.msg='sync:Actualisation en cours — attends sa fin avant de changer de cycle.';
     r();
@@ -13467,7 +13600,8 @@ function saveCycle(archiveConfirmed,ficheChecked){
   }
   if (archiveConfirmed !== true) {
     try {
-      if (_treasuryReadPending() || _treasuryReadPending('rga') || TREASURY_LEDGER_STATE.busy || TREASURY_LEDGER_STATE.assignmentPending
+      if (_treasuryReadPending() || _treasuryReadPending('rga') || _treasuryDurableRead('assignment')
+        || _treasuryDurableRead('savings') || TREASURY_LEDGER_STATE.busy || TREASURY_LEDGER_STATE.assignmentPending
         || TREASURY_LEDGER_STATE.savingsPending) {
         S.msg='err:Une opération de trésorerie est en cours ou à vérifier sur cet appareil avant de changer de cycle.';
         r();
@@ -13481,7 +13615,7 @@ function saveCycle(archiveConfirmed,ficheChecked){
     }
   }
   if (archiveConfirmed !== true && !MODAL.cycleEffectsAccepted) {
-    S.msg='err:Vérifie et confirme les données remplacées et conservées avant de démarrer le cycle.';
+    S.msg='err:Confirme avoir compris les données réinitialisées et conservées avant de démarrer le cycle.';
     r();
     return;
   }
@@ -13504,6 +13638,7 @@ function saveCycle(archiveConfirmed,ficheChecked){
   }
   var validationError = _cycleSaveValidationError(MODAL.data);
   if (validationError) { S.msg = 'err:'+validationError; r(); return; }
+  if (MODAL.data.foirail) MODAL.data.foirail=_cycleFoirailName(MODAL.data);
   if (archiveConfirmed!==true&&ficheChecked!==true) {
     var ficheWorkbooks=[{sid:SID.fondateur,name:'Fondateur'}];
     if (SID.gerant&&SID.gerant!==SID.fondateur) ficheWorkbooks.push({sid:SID.gerant,name:'Gérant'});
@@ -13543,7 +13678,7 @@ function saveCycle(archiveConfirmed,ficheChecked){
   if (MODAL.data.betes) {
     MODAL.data.betes = MODAL.data.betes.map(function(b){
       return Object.assign({}, b, {
-        race: (b.race==='Autre' && b.raceCustom) ? b.raceCustom : b.race
+        race: (b.race==='Autre' && String(b.raceCustom||'').trim()) ? String(b.raceCustom).trim() : b.race
       });
     });
   }
@@ -13682,6 +13817,7 @@ function saveCycle(archiveConfirmed,ficheChecked){
   var activeCycleTransition=lsGet('_cycleTransitionPending');
   var cycleTransitionId=activeCycleTransition&&activeCycleTransition.transitionId||transitionId;
   var preparedCycle=Object.assign({},CYCLE,MODAL.data,{initialized:true});
+  preparedCycle.race=_cycleRaceName(MODAL.data);
   preparedCycle.dateDebut=normalizeCycleDate(preparedCycle.dateDebut||todayISO())||todayISO();
   preparedCycle.ration=6;
   preparedCycle.feedPlanVersion=FEED_PLAN_VERSION;
@@ -15356,6 +15492,7 @@ function _calcPxSeuil() {
 }
 function _simSet(key, val) {
   S[key] = val;
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour enregistrer les charges. La valeur reste en brouillon.'); return; }
   var sc = CYCLE.simCharges || {};
   sc[key] = val;
   CYCLE.simCharges = sc;
@@ -15637,7 +15774,6 @@ function _loadTreasuryLedger(force) {
     if(!results[5]||!results[5].ok||!Array.isArray(results[5].events)) throw new Error(results[5]&&results[5].error||'Lecture des mouvements par cycle impossible');
     var legacyEvents=BoanTreasuryLedger.eventsFromRows(results[0].values||[]);
     state.assignments=_treasuryParseAssignments(results[3].values,legacyEvents);
-    state.assignmentPending=null;
     state.savings=BoanTreasuryLedger.savingsFromRows(results[1].values||[]);
     state.cycleOpenings=results[4].openings;
     state.events=legacyEvents.concat(BoanTreasuryLedger.cycleEventsFromData(results[5].events,state.cycleOpenings));
@@ -15650,48 +15786,153 @@ function _loadTreasuryLedger(force) {
     state.loading=false;state.loaded=false;state.error=error&&error.message||'Lecture du journal financier impossible';r();
   });
 }
+function _treasuryDurableKey(kind) {
+  if (['assignment','savings'].indexOf(kind)<0 || !S || S.user!=='fondateur' || !SID.fondateur) {
+    throw new Error('Session financière Fondateur indisponible');
+  }
+  return 'boanr_treasury_'+kind+'_pending_v1_'+encodeURIComponent(SID.fondateur);
+}
+function _treasuryDurableRead(kind) {
+  var raw=localStorage.getItem(_treasuryDurableKey(kind));
+  if (raw===null) return null;
+  return _treasuryDurableValidate(kind,JSON.parse(raw));
+}
+function _treasuryDurableValidate(kind,pending) {
+  if (!pending || pending.version!==1) throw new Error('Opération financière locale invalide ; conservez les données');
+  var validId=function(id){return typeof id==='string' && /^[a-zA-Z0-9_-]{16,80}$/.test(id);};
+  if (kind==='assignment') {
+    var events=pending.events;
+    if (!Array.isArray(events)||!events.length||events.length>20 || events.some(function(event){
+      return !event||Object.keys(event).length!==5||!validId(event.id)||!validId(event.openingId)
+        ||['assign','revoke','exclude','unexclude'].indexOf(event.action)<0
+        ||!BoanTreasuryLedger.isDay(event.cycleStart)||!Number.isSafeInteger(event.cycleNumber)
+        ||event.cycleNumber<1||event.cycleNumber>999999;
+    })||new Set(events.map(function(event){return event.id;})).size!==events.length
+      ||events.some(function(event){return event.action!==events[0].action||event.cycleStart!==events[0].cycleStart||event.cycleNumber!==events[0].cycleNumber;})
+      ||pending.key!==JSON.stringify([events[0].action,events.map(function(event){return event.openingId;}),events[0].cycleStart,events[0].cycleNumber])) {
+      throw new Error('Rattachement local invalide ; conservez les données');
+    }
+  } else {
+    var input=pending.input;
+    if (!input||Object.keys(input).length!==6||!validId(input.id)
+      ||['opening','add','consume'].indexOf(input.kind)<0||!BoanTreasuryLedger.isDay(input.date)
+      ||!BoanTreasuryLedger.SAVINGS_CATEGORIES.some(function(category){return category.id===input.category;})
+      ||typeof input.amount!=='number'||!BoanTreasuryLedger.safeAmount(input.amount)||typeof input.label!=='string'||!input.label.trim()
+      ||input.label!==input.label.trim()||input.label.length>120) {
+      throw new Error('Épargne locale invalide ; conservez les données');
+    }
+  }
+  return pending;
+}
+function _treasuryDurableSave(kind,pending) {
+  _treasuryDurableValidate(kind,pending);
+  var key=_treasuryDurableKey(kind),raw=JSON.stringify(pending),existing=localStorage.getItem(key);
+  if (existing!==null && existing!==raw) throw new Error('Une autre opération est déjà conservée sur ce téléphone');
+  localStorage.setItem(key,raw);
+  if (localStorage.getItem(key)!==raw) throw new Error('Conservation locale non confirmée');
+  _treasuryDurableRead(kind);
+}
+function _treasuryDurableClear(kind,pending) {
+  var key=_treasuryDurableKey(kind),raw=JSON.stringify(pending);
+  if (localStorage.getItem(key)!==raw) throw new Error('Opération locale modifiée ; vérification nécessaire');
+  localStorage.removeItem(key);
+  if (localStorage.getItem(key)!==null) throw new Error('Confirmation locale impossible');
+}
+function _treasuryWithLock(kind,work) {
+  var state=TREASURY_LEDGER_STATE,session=S,sid=SID.fondateur,token=S&&S.sessionToken,name;
+  try { _treasuryDurableKey(kind);name='boanr_treasury_operation_lock_v1_'+encodeURIComponent(sid); }
+  catch(error) { _treasuryError(error.message);return Promise.resolve({ok:false,error:error.message}); }
+  if (typeof navigator==='undefined'||!navigator.locks||typeof navigator.locks.request!=='function') {
+    _treasuryError('Verrou local indisponible : utilise un navigateur compatible sans supprimer les données.');
+    return Promise.resolve({ok:false,error:state.error});
+  }
+  return Promise.resolve().then(function(){
+    return navigator.locks.request(name,{ifAvailable:true},function(lock){
+      if (!lock||state.busy) {
+        state.error='Une opération est déjà en cours sur cet appareil.';r();return {ok:false,error:state.error};
+      }
+      if (TREASURY_LEDGER_STATE!==state||S!==session||S.user!=='fondateur'||S.sessionToken!==token||SID.fondateur!==sid||!ONLINE) {
+        return {ok:false,error:'Connexion ou session modifiée ; opération conservée'};
+      }
+      return work();
+    });
+  }).catch(function(error){
+    if (TREASURY_LEDGER_STATE===state&&S===session&&SID.fondateur===sid) _treasuryError(error&&error.message||'Opération à vérifier');
+    return {ok:false,error:error&&error.message||'Opération à vérifier'};
+  });
+}
 function _treasurySetOpeningCycle(ids,action,cycleStart,cycleNumber) {
   var state=TREASURY_LEDGER_STATE,start=normalizeCycleDate(cycleStart===undefined?CYCLE.dateDebut:cycleStart),
     number=Number(cycleNumber===undefined?(CYCLE.numCycle||1):cycleNumber);
   if(state.busy) return Promise.resolve({ok:false,error:'Enregistrement déjà en cours'});
-  if(S.user!=='fondateur'||state.loading||!state.loaded||!Array.isArray(ids)||!ids.length
-    ||!BoanTreasuryLedger.isDay(start)||!Number.isSafeInteger(number)||number<1||['assign','revoke','exclude','unexclude'].indexOf(action)<0) {
+  if (!ONLINE) { _treasuryError('Connexion requise. Les opérations en attente sont conservées.');return Promise.resolve({ok:false}); }
+  if(S.user!=='fondateur'||state.loading||!Array.isArray(ids)||!ids.length||ids.length>20
+    ||ids.some(function(id){return typeof id!=='string'||!/^[a-zA-Z0-9_-]{16,80}$/.test(id);})
+    ||!BoanTreasuryLedger.isDay(start)||!Number.isSafeInteger(number)||number<1||number>999999
+    ||['assign','revoke','exclude','unexclude'].indexOf(action)<0) {
     _treasuryError('Rattachement indisponible : vérifie la session, le cycle et le journal.');return Promise.resolve({ok:false});
   }
   var labels={assign:'Rattacher au cycle',revoke:'Retirer le rattachement au cycle',
     exclude:'Confirmer que ces écritures ne concernent pas le cycle',unexclude:'Annuler cette exclusion du cycle'};
   if(!window.confirm(labels[action]+' '+number+' (début '+start+') : '+ids.length+' écriture(s) ?')) return Promise.resolve({ok:false,cancelled:true});
-  var key=JSON.stringify([action,ids,start,number]),pending=state.assignmentPending;
-  if(pending&&pending.key!==key) {
-    _treasuryError('Un rattachement reste à vérifier. Réessaie la même opération ou actualise le journal.');return Promise.resolve({ok:false});
-  }
-  if(!pending) {
-    pending={key:key,events:ids.map(function(id){return {id:_treasuryId(),action:action,openingId:id,cycleStart:start,cycleNumber:number};})};
-    state.assignmentPending=pending;
-  }
-  state.busy=true;state.error='';state.warning='';r();
-  return sheetsProxy('appendTreasuryAssignments',SID.fondateur,'Tresorerie_Cycles!A:F',null,{events:pending.events})
-    .then(function(result){
-      if(!result||!result.ok) throw new Error(result&&result.error||'Rattachement non confirmé');
-      state.assignmentPending=null;
-      state.busy=false;state.loaded=false;
-      return Promise.resolve(_loadTreasuryLedger(true)).then(function(){
-        if(!state.loaded) return {ok:false,error:state.error||'Relecture du rattachement impossible'};
-        var matches=ids.every(function(id){
-          var item=state.assignments.find(function(candidate){return candidate.openingId===id&&!candidate.excluded;});
-          var excluded=state.assignments.some(function(candidate){return candidate.openingId===id&&candidate.excluded
-            &&candidate.cycleStart===start&&candidate.cycleNumber===number;});
-          if(action==='assign') return !!item&&item.cycleStart===start&&item.cycleNumber===number;
-          if(action==='revoke') return !item;
-          return action==='exclude'?excluded:!excluded;
+  var key=JSON.stringify([action,ids,start,number]),sid=SID.fondateur,token=S.sessionToken,session=S;
+  function current(){return TREASURY_LEDGER_STATE===state&&S===session&&S.user==='fondateur'&&S.sessionToken===token&&SID.fondateur===sid;}
+  return _treasuryWithLock('assignment',function(){
+    var pending=_treasuryDurableRead('assignment');
+    if(!pending&&state.assignmentPending) {
+      pending={version:1,key:state.assignmentPending.key,events:state.assignmentPending.events};
+      _treasuryDurableSave('assignment',pending);
+    }
+    if(pending&&state.assignmentPending&&(state.assignmentPending.key!==pending.key
+      ||JSON.stringify(state.assignmentPending.events)!==JSON.stringify(pending.events))) {
+      throw new Error('Les rattachements en mémoire et sur ce téléphone diffèrent ; vérification nécessaire.');
+    }
+    if(pending&&pending.key!==key) throw new Error('Un rattachement précédent reste à vérifier sur ce téléphone.');
+    if(!pending) {
+      if(!state.loaded) throw new Error('Charge le journal avant un nouveau rattachement.');
+      pending={version:1,key:key,events:ids.map(function(id){return {id:_treasuryId(),action:action,openingId:id,cycleStart:start,cycleNumber:number};})};
+      _treasuryDurableSave('assignment',pending);
+    }
+    state.assignmentPending=pending;state.busy=true;state.error='';state.warning='';r();
+    return sheetsProxy('appendTreasuryAssignments',sid,'Tresorerie_Cycles!A:F',null,{events:pending.events})
+      .then(function(result){
+        if(!current()) throw new Error('Session modifiée ; rattachement conservé');
+        if(!result||result.ok!==true) throw new Error(result&&result.error||'Rattachement non confirmé');
+        return Promise.all([
+          sheetsProxy('readTreasuryAssignments',sid,'Tresorerie_Cycles!A1:F10000'),
+          sheetsProxy('readTreasury',sid,'Tresorerie!A1:K10000',null,{cycleLedgerVersion:1})
+        ]);
+      }).then(function(results){
+        if(!current()) throw new Error('Session modifiée ; rattachement conservé');
+        if(!results[0]||results[0].ok!==true||!Array.isArray(results[0].values)
+          ||!results[1]||results[1].ok!==true||!Array.isArray(results[1].values)) throw new Error('Relecture des journaux impossible');
+        var rows=results[0].values;
+        _treasuryParseAssignments(rows,BoanTreasuryLedger.eventsFromRows(results[1].values));
+        if(!pending.events.every(function(event){
+          var matches=rows.filter(function(row){return Array.isArray(row)&&row[0]===event.id;});
+          return matches.length===1&&matches[0].length===6&&matches[0][1]===event.action
+            &&matches[0][2]===event.openingId&&matches[0][3]===event.cycleStart&&Number(matches[0][4])===event.cycleNumber;
+        })) throw new Error('Rattachement absent ou contradictoire à la relecture');
+        _treasuryDurableClear('assignment',pending);
+        state.assignmentPending=null;state.busy=false;state.loaded=false;
+        return Promise.resolve().then(function(){return _loadTreasuryLedger(true);}).then(function(){
+          return {ok:true,warning:state.loaded?'':'Rattachement confirmé ; actualisation du journal nécessaire'};
+        }).catch(function(){
+          return {ok:true,warning:'Rattachement confirmé ; actualisation du journal nécessaire'};
         });
-        if(!matches) {
-          state.loaded=false;_treasuryError('Rattachement non confirmé à la relecture. Actualise le journal.');
-          return {ok:false,error:state.error};
-        }
-        return {ok:true};
+      }).catch(function(error){
+        if(current()) _treasuryError((error&&error.message||'Rattachement à vérifier')+' ; vérifie les opérations sur ce téléphone.');
+        return {ok:false,error:error&&error.message||'Rattachement à vérifier'};
       });
-    }).catch(function(error){_treasuryError(error&&error.message||'Rattachement à vérifier');return {ok:false,error:error&&error.message};});
+  });
+}
+function _treasuryRetryAssignment() {
+  try {
+    var pending=_treasuryDurableRead('assignment')||TREASURY_LEDGER_STATE.assignmentPending;
+    if (!pending) throw new Error('Aucun rattachement en attente');
+    var event=pending.events[0];
+    return _treasurySetOpeningCycle(pending.events.map(function(item){return item.openingId;}),event.action,event.cycleStart,event.cycleNumber);
+  } catch(error) { _treasuryError(error.message);return Promise.resolve({ok:false,error:error.message}); }
 }
 function _treasuryPendingKey(role) {
   role=role||S.user;
@@ -15735,6 +15976,7 @@ function _treasuryRetryPending() {
 }
 function _treasuryAppend(input,retry) {
   var state=TREASURY_LEDGER_STATE;
+  if (!ONLINE) { _treasuryError('Connexion requise. Les opérations en attente sont conservées.');return Promise.resolve({ok:false}); }
   if(state.loading) { _treasuryError('Attends la fin du chargement avant d’enregistrer.');return Promise.resolve({ok:false}); }
   if(state.busy) return Promise.resolve({ok:false,error:'Enregistrement déjà en cours'});
   var pending,wasUncertain,scopeKey;
@@ -15832,6 +16074,7 @@ function _treasuryAddExpense() {
 function _treasurySavingsAction() {
   var state=TREASURY_LEDGER_STATE;
   if(S.user!=='fondateur'||state.busy) return Promise.resolve({ok:false});
+  if (!ONLINE) { _treasuryError('Connexion requise. Les opérations en attente sont conservées.');return Promise.resolve({ok:false}); }
   if(state.loading) { _treasuryError('Attends la fin du chargement avant d’enregistrer.');return Promise.resolve({ok:false}); }
   var kind=document.getElementById('treasury-savings-kind');
   var category=document.getElementById('treasury-savings-category');
@@ -15844,46 +16087,71 @@ function _treasurySavingsAction() {
   var draft={kind:kind.value,category:category.value,amount:amount.value,label:label.value};
   state.savingsDraft=draft;state.savingsMessage='';state.openSection='savings';
   var value=BoanTreasuryLedger.safeAmount(amount.value);
-  if(!value||!draft.label.trim()||draft.label.trim().length>120){
+  if(!value||['opening','add','consume'].indexOf(draft.kind)<0
+    ||!BoanTreasuryLedger.SAVINGS_CATEGORIES.some(function(item){return item.id===draft.category;})
+    ||!draft.label.trim()||draft.label.trim().length>120){
     _treasuryError('Saisis un libellé et un montant valide.');return Promise.resolve({ok:false});
   }
-  var input={kind:draft.kind,date:state.savingsPending?state.savingsPending.date:todayISO(),category:draft.category,amount:value,label:draft.label.trim()};
-  if(state.savingsPending) {
-    var pending=state.savingsPending;
-    if(pending.kind!==input.kind||pending.date!==input.date||pending.category!==input.category
-      ||pending.amount!==input.amount||pending.label!==input.label) {
-      state.savingsDraft={kind:pending.kind,category:pending.category,amount:String(pending.amount),label:pending.label};
-      _treasuryError('Un mouvement précédent reste à vérifier. Sa saisie a été restaurée : réessaie sans la modifier.');
-      return Promise.resolve({ok:false});
+  return _treasurySavingsSubmit({kind:draft.kind,category:draft.category,amount:value,label:draft.label.trim()});
+}
+function _treasurySavingsSubmit(draft) {
+  var state=TREASURY_LEDGER_STATE,sid=SID.fondateur,token=S.sessionToken,session=S;
+  if(S.user!=='fondateur'||state.busy||state.loading) return Promise.resolve({ok:false});
+  if (!ONLINE) { _treasuryError('Connexion requise. Les opérations en attente sont conservées.');return Promise.resolve({ok:false}); }
+  function current(){return TREASURY_LEDGER_STATE===state&&S===session&&S.user==='fondateur'&&S.sessionToken===token&&SID.fondateur===sid;}
+  return _treasuryWithLock('savings',function(){
+    var pending=_treasuryDurableRead('savings'),input;
+    if(!pending&&state.savingsPending) {
+      pending={version:1,input:state.savingsPending};
+      _treasuryDurableSave('savings',pending);
     }
-    input.id=pending.id;
-  } else {
-    input.id=_treasuryId();
-    state.savingsPending=input;
-  }
-  state.busy=true;state.error='';state.warning='';r();
-  var warning='';
-  return sheetsProxy('appendFounderSavings',SID.fondateur,'Epargne_Fondateur!A:I',input)
-    .then(function(result){
-      if(!result||!result.ok) {
-        if(result && (result.status===400||result.status===409)) state.savingsPending=null;
-        throw new Error(result&&result.error||'Écriture d’épargne non confirmée');
+    if(pending&&state.savingsPending&&['id','kind','date','category','amount','label'].some(function(field){
+      return state.savingsPending[field]!==pending.input[field];
+    })) throw new Error('Les mouvements d’épargne en mémoire et sur ce téléphone diffèrent ; vérification nécessaire.');
+    if(pending) {
+      input=pending.input;
+      state.savingsPending=input;
+      if(draft&&(input.kind!==draft.kind||input.category!==draft.category||input.amount!==draft.amount||input.label!==draft.label)) {
+        state.savingsDraft={kind:input.kind,category:input.category,amount:String(input.amount),label:input.label};
+        throw new Error('Un mouvement précédent reste à vérifier. Sa saisie a été restaurée.');
       }
-      warning=result.warning||'';
-      return sheetsProxy('readFounderSavings',SID.fondateur,'Epargne_Fondateur!A1:I10000');
-    }).then(function(result){
-      if(!result||!result.ok) throw new Error(result&&result.error||'Relecture d’épargne impossible');
-      var savings=BoanTreasuryLedger.savingsFromRows(result.values||[]);
-      if(!savings.some(function(event){return event.id===input.id;})) throw new Error('Mouvement non retrouvé dans le journal après envoi');
-      state.savings=savings;state.savingsPending=null;
-      state.savingsDraft={kind:draft.kind,category:draft.category,amount:'',label:''};
-      state.busy=false;state.error='';state.warning=warning;state.savingsMessage='Mouvement enregistré et solde actualisé.';r();
-      return {ok:true};
-    }).catch(function(error){
-      _treasuryError((error&&error.message||'Écriture d’épargne à vérifier')+(state.savingsPending
-        ?' Ne recharge pas la page : réessaie sans modifier la saisie pour éviter un doublon.':' Vérifie la saisie avant de réessayer.'));
-      return {ok:false,error:state.error};
-    });
+    } else {
+      if(!draft||!state.loaded) throw new Error('Charge le journal avant un nouveau mouvement.');
+      input={id:_treasuryId(),kind:draft.kind,date:todayISO(),category:draft.category,amount:draft.amount,label:draft.label};
+      pending={version:1,input:input};
+      _treasuryDurableSave('savings',pending);
+      state.savingsPending=input;
+    }
+    state.busy=true;state.error='';state.warning='';r();
+    var warning='';
+    return sheetsProxy('appendFounderSavings',sid,'Epargne_Fondateur!A:I',input)
+      .then(function(result){
+        if(!current()) throw new Error('Session modifiée ; mouvement conservé');
+        if(!result||result.ok!==true) throw new Error(result&&result.error||'Écriture d’épargne non confirmée');
+        warning=result.warning||'';
+        return sheetsProxy('readFounderSavings',sid,'Epargne_Fondateur!A1:I10000');
+      }).then(function(result){
+        if(!current()) throw new Error('Session modifiée ; mouvement conservé');
+        if(!result||result.ok!==true||!Array.isArray(result.values)) throw new Error(result&&result.error||'Relecture d’épargne impossible');
+        var savings=BoanTreasuryLedger.savingsFromRows(result.values);
+        var matches=savings.filter(function(event){return event.id===input.id;});
+        if(matches.length!==1||matches[0].kind!==input.kind||matches[0].date!==input.date
+          ||matches[0].category!==input.category||matches[0].amount!==input.amount||matches[0].label!==input.label) {
+          throw new Error('Mouvement absent ou contradictoire à la relecture');
+        }
+        _treasuryDurableClear('savings',pending);
+        state.savings=savings;state.savingsPending=null;
+        state.savingsDraft={kind:input.kind,category:input.category,amount:'',label:''};
+        state.busy=false;state.error='';state.warning=warning;state.savingsMessage='Mouvement enregistré et solde actualisé.';r();
+        return {ok:true};
+      }).catch(function(error){
+        if(current()) _treasuryError((error&&error.message||'Écriture d’épargne à vérifier')+' ; vérifie les opérations sur ce téléphone.');
+        return {ok:false,error:error&&error.message||'Écriture d’épargne à vérifier'};
+      });
+  });
+}
+function _treasuryRetrySavings() {
+  return _treasurySavingsSubmit(null);
 }
 function _treasuryRequestReversal(id,kind) {
   TREASURY_LEDGER_STATE.cancelId=id;
@@ -16061,6 +16329,27 @@ function _treasuryRender() {
     } catch(error) {
       html+='<div class="card" role="alert">Saisies financières locales indisponibles : '+_escHtml(error.message)+'</div>';
     }
+  }
+  if(SID.fondateur && S.user==='fondateur') {
+    ['assignment','savings'].forEach(function(kind){
+      try {
+        var saved=_treasuryDurableRead(kind);
+        if(!saved&&kind==='assignment'&&state.assignmentPending) saved=_treasuryDurableValidate(kind,{
+          version:1,key:state.assignmentPending.key,events:state.assignmentPending.events});
+        if(!saved&&kind==='savings'&&state.savingsPending) saved=_treasuryDurableValidate(kind,{version:1,input:state.savingsPending});
+        if(!saved) return;
+        var details=kind==='assignment'
+          ?saved.events[0].action+' · cycle '+saved.events[0].cycleNumber+' ('+saved.events[0].cycleStart+') · '+saved.events.length+' écriture(s)'
+          :saved.input.kind+' · '+saved.input.date+' · '+saved.input.category+' · '+_treasuryMoney(saved.input.amount)+' · '+saved.input.label;
+        html+='<div class="card" role="alert" style="border-color:#a88b4a;margin-bottom:12px"><strong>'
+          +(kind==='assignment'?'Rattachement':'Mouvement d’épargne')+' à vérifier sur ce téléphone</strong>'
+          +'<div>'+_escHtml(details)+'</div><button class="treasury-action" onclick="'
+          +(kind==='assignment'?'_treasuryRetryAssignment()':'_treasuryRetrySavings()')+'" '
+          +(state.busy||state.loading?'disabled':'')+'>Vérifier et reprendre cette opération</button></div>';
+      } catch(error) {
+        html+='<div class="card" role="alert">Opération financière locale indisponible : '+_escHtml(error.message)+' — ne supprime pas les données.</div>';
+      }
+    });
   }
   if(state.error) html+='<div class="card treasury-alert treasury-alert-error" role="alert">'+_escHtml(state.error)
     +'<button class="treasury-action" onclick="_loadTreasuryLedger(true)">Réessayer</button></div>';
@@ -17128,6 +17417,7 @@ function _sopEdit(i,expectedId){
   r();
 }
 function _sopDel(i,expectedId){
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour modifier le protocole.'); return; }
   var current=_getSopProtocol()[i];
   if(!current||(expectedId&&current.id!==expectedId)) { setStatusMsg('err:Le protocole a changé — actualisez la liste'); return; }
   if(!CYCLE.sopProtocol) CYCLE.sopProtocol = _getSopProtocol();
@@ -17140,6 +17430,7 @@ function _sopDel(i,expectedId){
 }
 function _sopSave(isNew){
   if(!S._sopEd) return;
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour enregistrer. Le brouillon est conservé.'); return; }
   var steps=_getSopProtocol(), day=Number(S._sopEd.j), label=String(S._sopEd.label||'').trim();
   if(!Number.isInteger(day)||day<1||day>365||!label||['sante','pesee'].indexOf(S._sopEd.type)<0) {
     setStatusMsg('err:Renseignez un libellé et un jour entier entre 1 et 365'); return;
@@ -17166,6 +17457,7 @@ function _sopSave(isNew){
   setStatusMsg('ok:Modification locale — synchronisation de la configuration requise');
 }
 function _sopReset(){
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour réinitialiser le protocole.'); return; }
   if(!confirm('Réinitialiser le protocole SOP au standard ?')) return;
   CYCLE.sopProtocol = null;
   CYCLE._sopResetAt = todayISO(); // filtre tous les actes SOP antérieurs à ce jour
@@ -17432,6 +17724,7 @@ function saveObjectifs(){
     setStatusMsg('err:Seul le fondateur ou le RGA peut modifier les objectifs',4000);
     return;
   }
+  if (!ONLINE) { setStatusMsg('err:Connexion requise pour enregistrer les objectifs. Les modifications restent en brouillon.'); return; }
   if(!SID.fondateur) {
     setStatusMsg('err:Classeur Google requis non configuré',4000);
     return;
@@ -18279,7 +18572,7 @@ function viewLiv(){
     function ggRow(key,label,val,auto,hint){
       // Case à cocher uniforme — cliquable si editable et pas auto
       var onclick = (!auto && canEdit)
-        ? 'if(!CYCLE.gonogo)CYCLE.gonogo={};CYCLE.gonogo.'+key+'=!CYCLE.gonogo.'+key+';lsSet(\'cycle\',CYCLE);r()'
+        ? '_goNoGoToggle(\''+key+'\')'
         : '';
       var checkbox = '<div style="width:22px;height:22px;border-radius:5px;border:2px solid '+(val?'#2d6a2d':'#444')+';background:'+(val?'#2d6a2d':'transparent')+';display:flex;align-items:center;justify-content:center;flex-shrink:0;'+(onclick?'cursor:pointer;':'')+'">'        +(val?'<svg width="13" height="10" viewBox="0 0 13 10"><polyline points="1.5,5 5,8.5 11.5,1.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>':'')        +'</div>';
       return '<div onclick="'+onclick+'" style="display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #1a2e1a'+(onclick?';cursor:pointer':'')+'">'        +checkbox        +'<div style="flex:1">'        +'<div style="font-size:13px;color:#ccc">'+label+(auto?' <span style="font-size:9px;color:#7a9a7a;background:#1a2a1a;padding:1px 5px;border-radius:5px;letter-spacing:.03em">AUTO</span>':'')+'</div>'        +(hint?'<div style="font-size:10px;color:#7a9a7a;margin-top:2px">'+hint+'</div>':'')        +'</div>'        +'</div>';
@@ -18306,7 +18599,7 @@ function viewLiv(){
       +'</div>'
       +(canEdit&&!ggAssur?'<div class="card" style="padding:10px 14px">'
         +'<div style="font-size:10px;color:#7a9a7a;margin-bottom:6px">N° contrat CNAAS (déclenche confirmation auto)</div>'
-        +'<input type="text" placeholder="Ex: CNAAS-2024-00123" value="'+(CYCLE.numCnaas||'')+'" style="width:100%;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#C8A06A;font-size:12px;padding:7px 10px;box-sizing:border-box" oninput="CYCLE.numCnaas=this.value.trim();lsSet(\'cycle\',CYCLE)" onblur="r()">'
+        +'<input type="text" placeholder="Ex: CNAAS-2024-00123" value="'+_escHtml(typeof S._cnaasDraft==='string'?S._cnaasDraft:(CYCLE.numCnaas||''))+'" style="width:100%;background:#0a1a0a;border:1px solid #2a4a2a;border-radius:6px;color:#C8A06A;font-size:12px;padding:7px 10px;box-sizing:border-box" oninput="_goNoGoCnaasInput(this.value)" onblur="r()">'
         +'</div>':'')
       +'<div class="card">'
       +'<div class="stitle">✋ Manuel'+(canEdit?' — <span style="font-size:10px;color:#C8A06A">tap pour modifier</span>':'')+'</div>'
@@ -18711,7 +19004,7 @@ function viewLiv(){
           // Infos terrain compactes
           if (_foirail||_prixKgVif||_bcsEntr||_fournReg||_patho||_vaccins) {
             view += '<div style="font-size:10px;color:'+_subCol+';background:'+_detBg+';border-radius:6px;padding:6px 8px;line-height:1.7">';
-            if (_foirail)    view += '<span>📍 '+_foirail+'</span>  ';
+            if (_foirail)    view += '<span>📍 '+_escHtml(_foirail)+'</span>  ';
             if (_prixKgVif)  view += '<span>⚖️ '+_prixKgVif+' FCFA/kg vif</span>  ';
             if (_coutKg && _gainPoids!=='') view += '<span>🌾 '+fmt(_coutKg)+' FCFA/kg gain'+(_legacyGain?' estimé':'')+'</span>  ';
             if (_bcsEntr)    view += '<span>📊 BCS '+_bcsEntr+'</span>  ';
