@@ -361,11 +361,18 @@ async function main() {
 async function checkManagerCompletion() {
   const key=crypto.generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'});
   const cycle=Array(19).fill('');cycle[0]='01/12/2026';cycle[18]='2';
-  let managerCycle=cycle.slice(), journal=[], missing=false, unavailable=false, metadataHasJournal=false, metadataMalformed=false;
+  let managerCycle=cycle.slice(), journal=[], quarantineRows=[], quarantineLocked=false, missing=false, unavailable=false, metadataHasJournal=false, metadataMalformed=false;
   const managerEnv={...env,SA_PRIVATE_KEY:key,SA_CLIENT_EMAIL:'fixture@example.invalid',
     SID_FONDATEUR:'founder-fixture',SID_GERANT:'manager-fixture'};
   const handler=calendarHandler.createHandler({env:managerEnv,fetch:async(url)=>{
     if (url.includes('oauth2.googleapis.com')) return {ok:true,json:async()=>({access_token:'test',expires_in:3600})};
+    if (url.includes('redis.example.invalid')) return {ok:true,json:async()=>({result:quarantineLocked?'pending':null})};
+    if (url.includes('?fields=sheets.properties(sheetId,title)')) return {ok:true,json:async()=>({
+      sheets:[{properties:{title:'Quarantaine_Parcours'}}]
+    })};
+    if (url.includes('/values/Quarantaine_Parcours!A1:D1000')) return {ok:true,json:async()=>({
+      range:'Quarantaine_Parcours!A1:D1000',values:quarantineRows
+    })};
     if (url.includes('?fields=sheets.properties(title)')) return {ok:true,json:async()=>({
       sheets:metadataMalformed?[{}]:metadataHasJournal?[{properties:{title:'Parcours_Gerant'}}]:[]
     })};
@@ -389,6 +396,26 @@ async function checkManagerCompletion() {
   assert.equal(await handler.readManagerCompletion(now),false,'A completed earlier-cycle entry does not suppress the reminder');
   journal=[['event_id_12345678','2026-12-01#2','2026-12-24','brouillon','{}']];
   assert.equal(await handler.readManagerCompletion(now),false,'A draft is not considered completed');
+  const completed=['event_id_published_123','2026-12-01#2','2026-12-24','termine','{}'];
+  const conflict=['event_id_conflict_1234','2026-12-01#2','2026-12-24','brouillon','{"answers":{"water":"NON"}}'];
+  journal=[completed,conflict];
+  await assert.rejects(handler.readManagerCompletion(now),/incohérent/);
+  const choice={id:'decision_calendar_fixture',cycle:completed[1],day:completed[2],choix:'publiee',publiee:completed,copie:conflict};
+  quarantineRows=[['decision:'+choice.id,'decision',choice.cycle,JSON.stringify(choice)]];
+  assert.equal(await handler.readManagerCompletion(now),true,'A verified published-version decision resolves this exact conflict');
+  quarantineLocked=true;
+  await assert.rejects(handler.readManagerCompletion(now),/impossibles à vérifier/,'An uncertain quarantine write cannot unblock reminders');
+  quarantineLocked=false;
+  quarantineRows=[['decision:'+choice.id,'decision',choice.cycle,JSON.stringify({...choice,choix:'copie'})]];
+  await assert.rejects(handler.readManagerCompletion(now),/incohérent/,'A manual correction cannot confirm the report');
+  const confirmationId='correction_'+choice.id;
+  const confirmation={id:confirmationId,cycle:choice.cycle,day:choice.day,decisionId:choice.id,publiee:completed,copie:conflict};
+  quarantineRows.push(['correction:'+confirmationId,'correction',choice.cycle,JSON.stringify(confirmation)]);
+  assert.equal(await handler.readManagerCompletion(now),true,'A founder-confirmed manual correction releases this exact conflict');
+  quarantineRows=[['decision:'+choice.id,'decision',choice.cycle,JSON.stringify(choice)]];
+  journal=[completed,conflict,['event_id_new_conflict_01',completed[1],completed[2],'brouillon','{}']];
+  await assert.rejects(handler.readManagerCompletion(now),/incohérent/,'A later conflict remains unconfirmed');
+  journal=[completed];
   managerCycle=cycle.slice();managerCycle[18]='3';
   await assert.rejects(handler.readManagerCompletion(now),/incohérents/);
   managerCycle=cycle.slice();unavailable=true;

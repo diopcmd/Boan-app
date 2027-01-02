@@ -388,7 +388,7 @@ const context = vm.createContext({
   GERANT_DEATH_REPORT_UI:{open:false,form:null,error:'',saved:false},
   GERANT_QUARANTINE:{running:null,sent:{},error:''},
   GERANT_PARCOURS_GROUP_JOB:null,GERANT_PARCOURS_GROUP_NOTICE:'',
-  FONDATEUR_QUARANTINE:null,
+  FONDATEUR_QUARANTINE:null,GERANT_PARCOURS_DECISION:null,
   GERANT_RATION_SYNC: {loading:false,error:'',versions:null,key:''},
   GERANT_PARCOURS_INVENTORY: {open:false},
   _storeSoldCache:()=>{},
@@ -424,7 +424,9 @@ for (const name of [
   '_parcoursCreateId', '_deathReportDraftKey', '_deathReportOpen', '_deathReportInput', '_deathReportSave',
   '_parcoursDeathReportFlush', '_deathReportHtml',
   '_themeToggleButton', '_parcoursController', '_parcoursRead', '_parcoursSaveDraft', '_parcoursSaveFinished', '_parcoursSaveUnknown', '_parcoursFlush',
-  '_parcoursQuarantineSync', '_parcoursQuarantinePage', '_parcoursQuarantineRecordHtml', '_parcoursQuarantineHtml',
+  '_parcoursQuarantineSync', '_parcoursQuarantinePage', '_parcoursQuarantineRecordHtml', '_parcoursQuarantineHtml', '_parcoursSendConflictCopies',
+  '_parcoursDecisionButtons', '_parcoursDecisionPrepare', '_parcoursCorrectionPrepare', '_parcoursDecisionHtml', '_parcoursDecisionSave',
+  '_parcoursAcceptReviewCopy', '_parcoursEditReviewCopy', '_parcoursReviewCurrentAnswers',
   '_parcoursMonitorOpen', '_parcoursMonitorReload', '_parcoursMonitorHtml', '_isPendingDeathIncident', '_parcoursPendingDeathIds', '_parcoursRefusalMatches', '_pendingDeathIdsForHerd',
   '_contactPhoneForSheet', '_contactToRowVals', '_cloneContactRef', '_contactDefault', '_contactsNowLabel', '_parseContactTs', '_rgaDialNumber', '_rgaQuickContactsHtml', '_openRgaContactSettings', 'pageResetPwd', 'pageClotureCycle',
   '_parcoursMethodKey', '_parcoursMethodPending', '_parcoursMethodConfig', '_parcoursCheckCurrentWeighingMethod',
@@ -533,7 +535,7 @@ for (const name of [
     calcSemaine:()=>2, calcStockLocal:()=>0, _feedActiveHeads:()=>3, _hasStockData:()=>false, _dashboardLatestDate:()=>null,
     _nowDakar:()=>({year:2026,month:10,day:10,weekday:6}), today:()=>'10/10/2026',
     bilanDejaFaitCetteSemaine:()=>false, _gmqLabel:()=>'GMQ moyen', gc:()=>'', sparkline:()=>'',
-    _parcoursMonitorHtml:()=>'<div>Suivi terrain</div>', _venteCnaasBannerHtml:()=>'<div>Alerte CNAAS</div>',
+    _parcoursMonitorHtml:()=>'<div>Suivi terrain</div>', _parcoursQuarantineHtml:()=>'', _venteCnaasBannerHtml:()=>'<div>Alerte CNAAS</div>',
     _treasuryCycleSnapshot:()=>({value:{balance:125000}}), _treasuryMoney:value=>value+' FCFA',
     _escHtml:value=>String(value), setTimeout:()=>{}, animateCounters:()=>{},
     _getVenteCnaasPendingTasks:()=>[], _isPendingDeathIncident:()=>false,
@@ -5047,6 +5049,13 @@ function checkSheetsAuthorization() {
   const journalEntry=['fixture_event_123456789','2026-10-01#1','2026-10-02','brouillon','{"answers":{}}'];
   const quarantineEntry={kind:'parcours',id:journalEntry[0],cycle:journalEntry[1],payload:journalEntry};
   assert.equal(authorize('gerant','F','Quarantaine_Parcours!A:D','saveParcoursQuarantine',{values:quarantineEntry}).ok,true);
+  const decisionId='decision_fixture_event_other_1234';
+  const decisionEntry={kind:'decision',id:decisionId,cycle:journalEntry[1],payload:{
+    id:decisionId,cycle:journalEntry[1],day:journalEntry[2],choix:'publiee',
+    publiee:journalEntry,copie:['fixture_event_other_1234',...journalEntry.slice(1)]
+  }};
+  assert.equal(authorize('gerant','F','Quarantaine_Parcours!A:D','saveParcoursQuarantine',{values:decisionEntry}).ok,false);
+  assert.equal(authorize('fondateur','F','Quarantaine_Parcours!A:D','saveParcoursQuarantine',{values:decisionEntry}).ok,true);
   assert.equal(authorize('rga','F','Quarantaine_Parcours!A:D','saveParcoursQuarantine',{values:quarantineEntry}).ok,false);
   assert.equal(authorize('gerant','G','Quarantaine_Parcours!A:D','saveParcoursQuarantine',{values:quarantineEntry}).ok,false);
   assert.equal(authorize('gerant','F','Quarantaine_Parcours!A:D','readParcoursQuarantine',{values:0}).ok,false);
@@ -6196,6 +6205,7 @@ async function checkSheetsHandlerProjection() {
   assert.equal(context._parcoursPhone(body.contact.phone),'221771234567');
   assert.equal(context._parcoursPhone(body.contact.whatsapp),'221781234567');
   const appended=[],journalRows=[],projectedRows=[],projectedSheetRows={},managerSheetRows={};
+  let quarantineRows=[];
   let failNextJournalAppend=false,failNextFichePut='',failNextWeeklyUpdate='',failManagerRead=false,scoreDatesTyped=false,simulateLegacyScore=false;
   let failFounderIncidentPut='',managerCycleRow=null,cycleReadFailure=false,managerCycleFailures=0,managerCycleStatus=503;
   const redisValues=new Map();
@@ -6209,6 +6219,9 @@ async function checkSheetsHandlerProjection() {
     const manager=String(url).includes('/spreadsheets/SIM-GERANT/');
     const activeRows=manager?managerSheetRows:projectedSheetRows;
     const markerKey=manager?'manager':'founder';
+    if(String(url).includes('?fields=sheets.properties(sheetId,title)')) return {ok:true,json:async()=>({sheets:[
+      {properties:{sheetId:1,title:quarantineRows.length?'Quarantaine_Parcours':'Config_Cycle'}}
+    ]})};
     if(String(url).includes('?fields=sheets(properties(')) return {ok:true,json:async()=>({sheets:[
       {properties:{sheetId:1,title:'Incidents',gridProperties:{rowCount:1000,columnCount:8}}}
     ]})};
@@ -6244,6 +6257,7 @@ async function checkSheetsHandlerProjection() {
     }
     var match=String(url).match(/\/values\/([^?]+)/);
     var range=match?decodeURIComponent(match[1]):'';
+    if(range==='Quarantaine_Parcours!A1:D1000') return {ok:true,json:async()=>({range,values:quarantineRows})};
     scoreSourceReads.push(range);
     if(scoreDatesTyped && ['Config_Cycle!A1:S1','Incidents!A5:H200','Sante_Mortalite!A5:L200'].includes(range)) scoreTypedReadUrls.push(String(url));
     if(range==='Parcours_Gerant!A1:E50000') return {ok:true,json:async()=>({values:journalRows.slice()})};
@@ -6311,11 +6325,11 @@ async function checkSheetsHandlerProjection() {
   const founderPayload=JSON.stringify({login:'fondateur',role:'fondateur',exp:Date.now()+3600000});
   const founderToken=Buffer.from(founderPayload).toString('base64')+'.'
     +require('node:crypto').createHmac('sha256',secret).update(founderPayload).digest('hex');
-  async function sendJournal(entry,token) {
+  async function sendJournal(entry,token,reviewedCopies) {
     const result={};
     const res={setHeader:()=>{},status:function(code){result.status=code;return this;},json:function(value){result.body=value;return this;}};
     await sheetsContext.sheetsHandler({method:'POST',headers:{origin:'https://boan-app-9u5e.vercel.app','x-session-token':token||gerantToken},
-      body:{action:'appendParcoursJournal',sid:'SIM-FOUNDER',range:'Parcours_Gerant!A:E',values:entry}},res);
+      body:{action:'appendParcoursJournal',sid:'SIM-FOUNDER',range:'Parcours_Gerant!A:E',values:entry,reviewedCopies}},res);
     return result;
   }
   async function sendInventory(values,sid) {
@@ -6353,7 +6367,57 @@ async function checkSheetsHandlerProjection() {
   const completeA=['fixture_event_complete_phone_A','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
   const completeB=['fixture_event_complete_phone_B','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(completeA)).status,200);
+  const correctionCopy=['fixture_corrected_copy_001',completeA[1],completeA[2],'brouillon','{"answers":{"water":"NON"}}'];
+  const correctionDecisionId='decision_fixture_corrected_001';
+  const correctionDecision={id:correctionDecisionId,cycle:completeA[1],day:completeA[2],choix:'copie',publiee:completeA,copie:correctionCopy};
+  const correctionId='correction_'+correctionDecisionId;
+  const correction={id:correctionId,cycle:completeA[1],day:completeA[2],decisionId:correctionDecisionId,publiee:completeA,copie:correctionCopy};
+  quarantineRows=[['decision:'+correctionDecisionId,'decision',completeA[1],JSON.stringify(correctionDecision)],
+    ['correction:'+correctionId,'correction',completeA[1],JSON.stringify(correction)]];
+  const originalCount=projectedSheetRows.Fiche_Quotidienne[0][1],beforeProjectionRetry=projectedRows.length;
+  projectedSheetRows.Fiche_Quotidienne[0][1]='9';
+  const correctedRetry=await sendJournal(completeA);
+  assert.equal(correctedRetry.status,200,'A retry acknowledges an already manually corrected report');
+  assert.equal(correctedRetry.body.manualCorrection,true);
+  assert.equal(projectedRows.length,beforeProjectionRetry,'A retry cannot overwrite manual corrections');
+  assert.equal(projectedSheetRows.Fiche_Quotidienne[0][1],'9');
+  projectedSheetRows.Fiche_Quotidienne[0][1]=originalCount;
+  quarantineRows=[];
+  const draftDay='2026-10-10';
+  const selectedPublished=['fixture_end_to_end_draft_01',completeA[1],draftDay,'brouillon',
+    JSON.stringify({answers:{...dailyAnswers,water:'NON'}})];
+  const firstCopy=[...selectedPublished.slice(0,4),JSON.stringify({answers:{...dailyAnswers,water:'NON_VERIFIE'}})];
+  const firstChoiceId='decision_fixture_full_first_01';
+  const firstChoice={id:firstChoiceId,cycle:completeA[1],day:draftDay,choix:'publiee',publiee:selectedPublished,copie:firstCopy};
+  const selectedCopy=['fixture_selected_other_01',completeA[1],draftDay,'brouillon',JSON.stringify({answers:dailyAnswers})];
+  const selectedChoiceId='decision_fixture_full_draft_01';
+  const selectedChoice={id:selectedChoiceId,cycle:completeA[1],day:draftDay,choix:'copie',publiee:selectedPublished,copie:selectedCopy};
+  const selectedCorrectionId='correction_'+selectedChoiceId;
+  const selectedCorrection={id:selectedCorrectionId,cycle:completeA[1],day:draftDay,decisionId:selectedChoiceId,
+    publiee:selectedPublished,copie:selectedCopy};
+  quarantineRows=[['decision:'+firstChoiceId,'decision',completeA[1],JSON.stringify(firstChoice)],
+    ['decision:'+selectedChoiceId,'decision',completeA[1],JSON.stringify(selectedChoice)],
+    ['correction:'+selectedCorrectionId,'correction',completeA[1],JSON.stringify(selectedCorrection)]];
+  const journalLength=journalRows.length,appendedLength=appended.length,projectedLength=projectedRows.length;
+  journalRows.push(selectedPublished);
+  const selectedContinuation=['fixture_full_draft_next_01',completeA[1],draftDay,'brouillon',
+    JSON.stringify({answers:dailyAnswers,_review:{parent:selectedPublished[0],decisions:[firstChoiceId,selectedChoiceId].sort()}})];
+  assert.equal((await sendJournal(selectedContinuation,null,[firstCopy,selectedCopy])).status,200,
+    'A manager can continue a selected and confirmed unlinked draft');
+  const selectedFinish=['fixture_full_draft_finish_1',completeA[1],draftDay,'termine',
+    JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4},sopDue:false,
+      _review:{parent:selectedContinuation[0],decisions:[firstChoiceId,selectedChoiceId].sort()}})];
+  assert.equal((await sendJournal(selectedFinish,null,[firstCopy,selectedCopy])).status,200,
+    'The manager can explicitly finish the chosen copy and project it normally');
+  assert.ok(projectedSheetRows.Fiche_Quotidienne.some(row=>row[0]==='10/10/2026'));
+  journalRows.splice(journalLength);appended.splice(appendedLength);projectedRows.splice(projectedLength);
+  projectedSheetRows.Fiche_Quotidienne=projectedSheetRows.Fiche_Quotidienne.filter(row=>row[0]!=='10/10/2026');
+  managerSheetRows.Fiche_Quotidienne=managerSheetRows.Fiche_Quotidienne.filter(row=>row[0]!=='10/10/2026');
+  quarantineRows=[];
   assert.equal((await sendJournal(completeB)).status,409,'A second finish after the first is visible must be rejected');
+  const lateDraft=['fixture_late_draft_phone_01','2026-10-01#1','2026-10-03','brouillon','{"answers":{"water":"NON"}}'];
+  assert.equal((await sendJournal(lateDraft)).status,409,'A late draft cannot create a new shared conflict after completion');
+  assert.ok(!journalRows.some(row=>row[0]===lateDraft[0]),'The late answer remains on the phone');
   assert.equal(projectedSheetRows.Fiche_Quotidienne.length,1,'One completed day projects one existing fiche row');
   assert.equal(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').length,2);
   assert.ok(projectedRows.filter(item=>item.sheet==='Fiche_Quotidienne').every(item=>item.range==='Fiche_Quotidienne!A5:G5'),
@@ -6610,6 +6674,11 @@ async function checkSheetsHandlerProjection() {
   Array.from(redisValues.keys()).filter(key=>key.indexOf(':day:')>=0).forEach(key=>redisValues.delete(key));
   const afterLockExpiry=['fixture_event_complete_phone_C','2026-10-01#1','2026-10-03','termine',JSON.stringify({answers:dailyAnswers,reward:{status:'complete',points:4}})];
   assert.equal((await sendJournal(afterLockExpiry)).status,409,'An existing terminal journal event still blocks a second finish after lock expiry');
+  const uncertainDay=['fixture_event_uncertain_01','2026-10-01#1','2026-10-30','incertain','{"answers":{},"unknownQuestion":"morning"}'];
+  assert.equal((await sendJournal(uncertainDay)).status,200);
+  assert.equal((await sendJournal(uncertainDay)).body.duplicate,true,'An acknowledged uncertain report can be retried');
+  assert.equal((await sendJournal(['fixture_after_uncertain_01','2026-10-01#1','2026-10-30','brouillon','{"answers":{}}'])).status,409,
+    'A draft cannot be appended after an uncertain report');
   sheetsContext.process.env.UPSTASH_REDIS_REST_TOKEN='';
   const beforeUnavailableLock=journalRows.length;
   assert.equal((await sendJournal(['fixture_event_phone_A_02','2026-10-01#1','2026-10-02','brouillon','{}'])).status,503,
@@ -6973,7 +7042,7 @@ async function checkQuarantineUi() {
     context._parcoursQuarantineHtml();
     await Promise.resolve();
     const html=context._parcoursQuarantineHtml();
-    assert.match(html,/Anciennes saisies à vérifier/);
+    assert.match(html,/Copies à vérifier/);
     assert.match(html,/Copies non intégrées aux fiches/,
       'The review notice appears when quarantined copies are present');
     assert.match(html,/Parcours du 04\/10\/2026/,'Legacy journal rows show a readable date and status');
@@ -7016,9 +7085,51 @@ async function checkQuarantineUi() {
   } finally {keys.forEach(key=>{context[key]=saved[key];});}
 }
 
+async function checkConflictCopySend() {
+  const keys=['S','SID','ONLINE','GERANT_PARCOURS_SCREEN','_parcoursScreenCurrent','_parcoursController',
+    '_offlineCycleKey','_cycleSetupPending','sheetsProxy','r'];
+  const previous=Object.fromEntries(keys.map(key=>[key,context[key]]));
+  const rows=[['fixture_copy_conflict_01','2026-10-01#1','2026-10-02','brouillon','{"answers":{"water":"NON"}}']];
+  const original=JSON.stringify(rows),screen={cycle:rows[0][1],day:rows[0][2],conflict:true};
+  let calls=0;
+  try {
+    Object.assign(context,{S:{user:'gerant',sessionToken:'SIM'},SID:{fondateur:'F'},ONLINE:true,
+      GERANT_PARCOURS_SCREEN:screen,_parcoursScreenCurrent:()=>true,
+      _parcoursController:()=>({conflictCopies:()=>rows}),_offlineCycleKey:()=>screen.cycle,
+      _cycleSetupPending:()=>false,r:()=>{},sheetsProxy:async(action,sid,range,value)=>{
+        calls++;assert.equal(action,'saveParcoursQuarantine');assert.equal(value.kind,'conflit');
+        return {ok:true,confirmed:true};
+      }});
+    assert.equal((await context._parcoursSendConflictCopies()).ok,true);
+    assert.match(screen._conflictMessage,/transmises/);
+    assert.equal(JSON.stringify(rows),original,'Sending copies preserves local events');
+    context.ONLINE=false;
+    assert.equal((await context._parcoursSendConflictCopies()).ok,false);
+    assert.match(screen._conflictMessage,/Connecte-toi/);
+    assert.equal(calls,1);
+    context.ONLINE=true;
+    context._parcoursController=()=>({conflictCopies:()=>[]});
+    assert.equal((await context._parcoursSendConflictCopies()).ok,false);
+    assert.match(screen._conflictMessage,/Aucune copie/);
+    context._parcoursController=()=>({conflictCopies:()=>rows});
+    context.sheetsProxy=async()=>({ok:false,error:'Panne <test>'});
+    assert.equal((await context._parcoursSendConflictCopies()).ok,false);
+    assert.match(screen._conflictMessage,/Panne <test>/);
+    let finish;
+    context.sheetsProxy=()=>new Promise(resolve=>{finish=resolve;});
+    const request=context._parcoursSendConflictCopies();
+    await new Promise(resolve=>setImmediate(resolve));
+    context.S.sessionToken='NEW';
+    finish({ok:true,confirmed:true});
+    assert.equal((await request).ok,false,'A changed session cannot confirm the transfer');
+    assert.equal(JSON.stringify(rows),original);
+  } finally {Object.assign(context,previous);}
+}
+
 async function checkStandaloneDeathScreen() {
   await checkOfflineCycleReplay();
   await checkQuarantineUi();
+  await checkConflictCopySend();
   const keys=['S','SID','CYCLE','LIVE','MOCK','BoanGerantParcours','GERANT_PARCOURS_ENABLED','GERANT_PARCOURS_SCREEN',
     'GERANT_DEATH_REPORT_UI','GERANT_LOCAL_DEATH_CACHE','GERANT_LOCAL_DEATH_ERROR','GERANT_STANDALONE_DEATH_PENDING',
     'localStorage','window','_parcoursController','_parcoursEmergencyOpen','_parcoursDeathReportFlush','sheetsProxy',
@@ -7245,6 +7356,7 @@ async function checkGerantParcoursQueue() {
 }
 
 async function checkGerantParcoursController() {
+  await checkParcoursConflictDecision();
   function storage() {
     const saved={};
     return {getItem:key=>Object.prototype.hasOwnProperty.call(saved,key)?saved[key]:null,setItem:(key,value)=>{saved[key]=value;}};
@@ -7258,6 +7370,7 @@ async function checkGerantParcoursController() {
       readRemote:async()=>online?{ok:true,values:remote.slice()}:{ok:false}});
   }
   const first=makeController();
+  assert.throws(()=>first.conflictCopies('2026-10-01#1','2026-10-02'),/Journal partagé non vérifié/);
   first.saveDraft('2026-10-01#1','2026-10-02',{water:'OUI'});
   let loaded=await first.load();
   assert.equal(loaded.confirmed,false);
@@ -7299,6 +7412,10 @@ async function checkGerantParcoursController() {
   loaded=await first.load();
   assert.equal(loaded.journal.days['2026-10-01#1|2026-10-02'].payload.answers.water,'NON');
   assert.equal(loaded.journal.conflicts[0].reason,'completed');
+  const conflictCopies=first.conflictCopies('2026-10-01#1','2026-10-02');
+  assert.equal(conflictCopies.length,1);
+  assert.equal(JSON.parse(conflictCopies[0][4]).answers.water,'OUI','Only the conflicting local version is copied');
+  assert.equal(first.conflictCopies('2026-10-01#1','2026-10-03').length,0,'Other days are not transmitted');
   const finished=await first.saveFinished('2026-10-01#1','2026-10-03',dailyAnswers,{animals:['SIM01','SIM02','SIM03']},false);
   assert.equal(finished.ok,true);
   assert.equal(finished.row[3],'termine');
@@ -7314,6 +7431,124 @@ async function checkGerantParcoursController() {
   loaded=await first.load();
   assert.equal(loaded.confirmed,false,'A malformed shared journal cannot be presented as confirmed');
   assert.ok(loaded.error);
+}
+
+async function checkParcoursConflictDecision() {
+  const saved={},cycle='2026-10-01#1',day='2026-10-02';
+  const storage={getItem:key=>Object.prototype.hasOwnProperty.call(saved,key)?saved[key]:null,
+    setItem:(key,value)=>{saved[key]=value;}};
+  const published=['fixture_review_published_1',cycle,day,'termine','{"answers":{"water":"OUI"}}'];
+  let remote=[published],choices=[],online=true,decisionOnline=true,sequence=0;
+  const sent=[];
+  const controller=gerantParcours.createController({storage,namespace:'REVIEW',
+    createId:()=>('fixture_review_local_'+(++sequence)).padEnd(24,'0'),
+    readRemote:async()=>online?{ok:true,values:remote.slice()}:{ok:false,error:'Hors ligne'},
+    readDecisions:async copies=>decisionOnline?{ok:true,decisions:choices.filter(choice=>
+      copies.some(copy=>JSON.stringify(copy)===JSON.stringify(choice.copie)))}:{ok:false,error:'Décisions indisponibles'},
+    append:async row=>{sent.push(row);remote.push(row);return {ok:true};}});
+  const copy=controller.saveDraft(cycle,day,{water:'NON',incident:'OUI',incidentType:'deces',incidentId:'SIM01',incidentDescription:'Vérifier'});
+  const choice={id:'decision_local_fixture_01',cycle,day,choix:'publiee',publiee:published,copie:copy};
+  assert.equal((await controller.load()).journal.conflicts.length,1);
+  assert.equal((await controller.flush(cycle)).sent,0,'An undecided conflicting event is never appended');
+  choices=[choice];
+  let loaded=await controller.load();
+  assert.equal(loaded.journal.conflicts.length,0,'The exact approved conflict is removed from the manager view');
+  assert.equal(loaded.pending,0);
+  assert.equal(loaded.safetyJournal.conflicts.length,1,'The safety journal retains the incident');
+  assert.equal(controller.loadLocal().pendingEvents.length,1,'The original remains in local storage');
+  assert.equal((await controller.flush(cycle)).sent,0,'An approved discarded copy is not appended');
+  const next=controller.saveDraft(cycle,'2026-10-03',{water:'OUI'});
+  assert.equal((await controller.flush(cycle)).sent,1,'An unrelated new day can synchronize');
+  assert.deepEqual(sent,[next]);
+  assert.equal(controller.loadLocal().pendingEvents.length,1,'The reviewed original is still preserved');
+  const second=controller.saveDraft(cycle,day,{water:'NON_VERIFIE'});
+  loaded=await controller.load();
+  assert.equal(loaded.journal.conflicts.length,1,'A newly arrived conflicting copy remains blocked');
+  assert.equal(loaded.journal.conflicts[0].row[0],second[0]);
+  assert.equal((await controller.flush(cycle)).sent,0);
+  choices=[{...choice,choix:'copie'}];
+  assert.equal((await controller.load()).journal.conflicts.length,2,'Choosing the copy requires manual correction');
+  choices=[choice];
+  remote=[[...published.slice(0,4),'{"answers":{"water":"NON"}}'],next];
+  assert.equal((await controller.load()).journal.conflicts.length,2,'A changed published version invalidates the decision');
+  remote=[published,next];
+  decisionOnline=false;
+  loaded=await controller.load();
+  assert.equal(loaded.confirmed,false);
+  assert.equal(loaded.journal.conflicts.length,2,'A failed decision lookup never clears a conflict');
+  decisionOnline=true;online=false;
+  loaded=await controller.load();
+  assert.equal(loaded.journal.conflicts.length,2,'A lost connection restores the last unresolved conflicts');
+  assert.equal((await controller.flush(cycle)).sent,0);
+
+  const sharedOne=['fixture_same_shared_id_01',cycle,day,'brouillon','{ "answers": {"water":"NON"} }'];
+  const sharedTwo=['fixture_same_shared_id_01',cycle,day,'brouillon','{"answers":{"water":"NON"}}'];
+  const sharedChoice={id:'decision_shared_fixture_01',cycle,day,choix:'publiee',publiee:published,copie:sharedOne};
+  const sharedController=gerantParcours.createController({storage:{getItem:()=>null,setItem:()=>{}},
+    createId:()=> 'fixture_unused_id_12345',append:async()=>({ok:true}),
+    readRemote:async()=>({ok:true,values:[published,sharedOne,sharedTwo]}),
+    readDecisions:async()=>({ok:true,decisions:[sharedChoice]})});
+  const shared=await sharedController.load();
+  assert.equal(shared.journal.conflicts.length,1,'A decision cannot hide a different raw copy with the same id');
+  assert.equal(shared.journal.conflicts[0].row[4],sharedTwo[4]);
+
+  const newStore=new Map(),newStorage={getItem:key=>newStore.has(key)?newStore.get(key):null,
+    setItem:(key,value)=>newStore.set(key,value)};
+  const draft=['fixture_review_draft_001',cycle,day,'brouillon','{"answers":{"water":"OUI"}}'];
+  const duplicate=[...draft.slice(0,4),'{"answers":{"water":"NON"}}'];
+  const draftQueue=gerantParcours.createQueue(newStorage,async()=>({ok:true}),'DRAFT');
+  draftQueue.enqueue(duplicate);
+  let reviewSent=null,draftSequence=0;
+  const sharedDraft=[draft];
+  const firstDraftChoice={id:'decision_draft_fixture_01',cycle,day,choix:'publiee',publiee:draft,copie:duplicate};
+  let draftChoices=[firstDraftChoice];
+  const draftController=gerantParcours.createController({storage:newStorage,namespace:'DRAFT',
+    createId:()=>('fixture_new_draft_'+(++draftSequence)).padEnd(24,'0'),readRemote:async()=>({ok:true,values:sharedDraft.slice()}),
+    readDecisions:async copies=>({ok:true,decisions:draftChoices.filter(choice=>
+      copies.some(copy=>JSON.stringify(copy)===JSON.stringify(choice.copie)))}),
+    append:async(row,reviewed)=>{reviewSent=reviewed;sharedDraft.push(row);return {ok:true};}});
+  const unrelated=['fixture_unlinked_local_01',cycle,day,'brouillon','{"answers":{"water":"NON_VERIFIE"}}'];
+  draftQueue.enqueue(unrelated);
+  const unlinked=await draftController.load();
+  assert.equal(unlinked.journal.conflicts.length,1,'An unrelated local draft remains blocked after a decision');
+  assert.deepEqual(draftController.conflictCopies(cycle,day),[unrelated],'The manager can transmit the unrelated draft');
+  assert.equal((await draftController.flush(cycle)).sent,0,'The unrelated draft is never silently sent');
+  const unrelatedChoice={id:'decision_unlinked_fixture_1',cycle,day,choix:'publiee',publiee:draft,copie:unrelated};
+  draftChoices=[unrelatedChoice];
+  assert.notEqual((await draftController.load()).journal.conflicts.length,0,'An unlinked choice cannot bypass the original decision');
+  const localFinal=['fixture_unshared_finish_01',cycle,day,'termine','{"answers":{}}'];
+  const localAfter=['fixture_unshared_after_001',cycle,day,'brouillon','{"answers":{}}'];
+  const localAfterChoice={id:'decision_unshared_after_01',cycle,day,choix:'publiee',publiee:draft,copie:localAfter};
+  assert.equal(gerantParcours.verifiedConflictChoices(gerantParcours.readJournal([draft]),
+    gerantParcours.readJournal([draft,localFinal,localAfter]),[localAfterChoice],[localFinal,localAfter]).length,0,
+    'A conflict caused only by a local final event is not a shared conflict anchor');
+  draftChoices=[firstDraftChoice,unrelatedChoice];
+  assert.equal((await draftController.load()).journal.conflicts.length,0,'An exact choice releases the previously unlinked draft');
+  assert.deepEqual(draftQueue.read(),[duplicate,unrelated],'Both original local answers remain stored');
+  draftController.saveDraft(cycle,day,{water:'OUI'});
+  assert.equal((await draftController.flush(cycle)).sent,1);
+  assert.deepEqual(reviewSent,[duplicate,unrelated],'The server receives both reviewed copies to recheck under the cycle lock');
+  assert.equal((await draftController.load()).journal.conflicts.length,0,'The decision follows its validated continuation');
+  const continuedDraft=draftController.saveDraft(cycle,day,{water:'NON'});
+  assert.equal(JSON.parse(continuedDraft[4])._review.parent,sharedDraft[1][0]);
+  assert.equal((await draftController.flush(cycle)).sent,1,'Further answers remain synchronizable');
+  const completed=await draftController.saveFinished(cycle,day,fridayAnswers,{animals:['SIM01','SIM02','SIM03']},false);
+  assert.equal(completed.ok,true,JSON.stringify(completed));
+  assert.equal(JSON.parse(completed.row[4])._review.parent,continuedDraft[0]);
+  assert.equal((await draftController.flush(cycle)).sent,1);
+  assert.equal((await draftController.load()).journal.conflicts.length,0,'Finishing retains the reviewed decision');
+
+  let finishOld;
+  let reads=0;
+  const racing=gerantParcours.createController({storage:{getItem:()=>null,setItem:()=>{}},
+    createId:()=> 'fixture_unused_id_12345',append:async()=>({ok:true}),
+    readRemote:()=>++reads===1?new Promise(resolve=>{finishOld=resolve;}):Promise.resolve({ok:false,error:'Hors ligne'}),
+    readDecisions:async()=>({ok:true,decisions:[sharedChoice]})});
+  const oldLoad=racing.load();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal((await racing.load()).confirmed,false);
+  finishOld({ok:true,values:[published,sharedOne]});
+  assert.equal((await oldLoad).confirmed,false,'A late response cannot restore an obsolete decision');
 }
 
 async function checkParcoursIdempotencyStore() {
@@ -7547,8 +7782,9 @@ async function checkGerantParcoursAdapter() {
     assert.equal(read.data.confirmed,true);
     assert.equal(read.data.pending,0);
     assert.equal(read.data.journal.days['2026-10-01#1|2026-10-02'].payload.answers.water,'OUI');
-    assert.equal(calls[0].action,'appendParcoursJournal');
-    assert.equal(calls[0].sid,'F');
+    assert.equal(calls[0].action,'read','A fresh journal is checked before sending queued answers');
+    assert.equal(calls[1].action,'appendParcoursJournal');
+    assert.equal(calls[1].sid,'F');
     const callsBeforeDraft=calls.length;
     const savedOnline=await context._parcoursSaveDraft('2026-10-02',{water:'NON'});
     assert.equal(savedOnline.ok,true);
@@ -7556,6 +7792,10 @@ async function checkGerantParcoursAdapter() {
     assert.equal(savedOnline.data.pending,1);
     assert.equal(calls.length,callsBeforeDraft,'Saving an answer must not wait for a network read');
     assert.equal((await context._parcoursSaveDraft('2026-10-03',{water:'OUI'})).ok,false,'Future dates are refused');
+    const previousController=context._parcoursController();
+    context.S.sessionToken='NEW_SESSION';
+    assert.notEqual(context._parcoursController(),previousController,'Decision state cannot cross manager sessions');
+    assert.equal(context._parcoursController().loadLocal().pending,1,'Changing session preserves locally queued answers');
     context.S.user='rga';
     assert.equal((await context._parcoursSaveDraft('2026-10-02',{water:'NON'})).ok,false,'Only the Gérant can create drafts');
   } finally {
@@ -7589,6 +7829,7 @@ async function checkGerantParcoursScreen() {
     context.BoanGerantParcours=gerantParcours;
     context.sheetsProxy=async(action,sid,range,values)=>{
       if(action==='read') return {ok:true,values:remote.slice()};
+      if(action==='readParcoursDecisions') return {ok:true,decisions:[]};
       if(action==='appendParcoursJournal') {remote.push(values);return {ok:true};}
       return {ok:false,error:'unsupported'};
     };
@@ -7664,6 +7905,43 @@ async function checkGerantParcoursScreen() {
     assert.equal(context.GERANT_PARCOURS_SCREEN.finished,true,'A shared completed report wins over the new local draft');
     assert.equal(context.GERANT_PARCOURS_SCREEN.conflict,true);
     assert.equal(context.GERANT_PARCOURS_SCREEN.answers.morning,'NON');
+    const savedService=context.BoanGerantParcours;
+    context.BoanGerantParcours=Object.assign({},gerantParcours,{questionnaireDay:()=> '2026-10-02'});
+    assert.match(context._parcoursScreenPage(),/Vérifier la décision de la direction/);
+    context.GERANT_PARCOURS_SCREEN.manualCorrection=true;
+    assert.match(context._parcoursScreenPage(),/Une correction manuelle est nécessaire/);
+    context.GERANT_PARCOURS_SCREEN.conflict=false;
+    context.GERANT_PARCOURS_SCREEN.manualConfirmed=true;
+    assert.match(context._parcoursScreenPage(),/La direction a confirmé une correction manuelle/);
+    assert.match(context._parcoursScreenPage(),/fiche publiée reste la référence pour les points/);
+    context.GERANT_PARCOURS_SCREEN.conflict=true;
+    context.GERANT_PARCOURS_SCREEN.manualConfirmed=false;
+    const copiedPublished=['fixture_ui_published_draft',context.GERANT_PARCOURS_SCREEN.cycle,'2026-10-02','brouillon',
+      JSON.stringify({answers:{headcount:'2',water:'NON'}})];
+    const copiedSelected=[...copiedPublished.slice(0,4),JSON.stringify({answers:fridayAnswers})];
+    const copiedChoice={id:'decision_ui_selected_copy',cycle:copiedPublished[1],day:copiedPublished[2],choix:'copie',
+      correctionManuelle:true,publiee:copiedPublished,copie:copiedSelected};
+    context._parcoursScreenApply(context.GERANT_PARCOURS_SCREEN,{
+      journal:gerantParcours.readJournal([copiedPublished]),reviewed:[copiedSelected],reviewedChoices:[copiedChoice],
+      manualReview:[],confirmed:true,pending:0
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(context.GERANT_PARCOURS_SCREEN.answers)),fridayAnswers,
+      'The selected copy is prefilled without requiring the manager to retype it');
+    assert.equal(context.GERANT_PARCOURS_SCREEN.copyReviewNeeded,true);
+    assert.match(context._parcoursScreenPage(),/J’ai vérifié mes réponses/);
+    assert.match(context._parcoursScreenPage(),/Modifier une réponse/);
+    assert.equal((await context._parcoursScreenFinish()).ok,false,'The manager must review the selected answers before finishing');
+    const reviewQuestions=gerantParcours.questionsForDay(context.GERANT_PARCOURS_SCREEN.answers,context.GERANT_PARCOURS_SCREEN.animals,
+      '2026-10-02',context.GERANT_PARCOURS_SCREEN.weighings,context.GERANT_PARCOURS_SCREEN.protocols,context.GERANT_PARCOURS_SCREEN.sopDue);
+    const waterIndex=reviewQuestions.findIndex(question=>question.key==='water');
+    context._parcoursEditReviewCopy(waterIndex);
+    assert.equal(context.GERANT_PARCOURS_SCREEN.step,waterIndex,'The manager can select a particular answer to change');
+    context._parcoursReviewCurrentAnswers();
+    context._parcoursAcceptReviewCopy();
+    assert.equal(context.GERANT_PARCOURS_SCREEN.copyReviewNeeded,false);
+    assert.equal(JSON.parse(copiedPublished[4]).answers.water,'NON','The published draft is not overwritten by prefill');
+    context.BoanGerantParcours=savedService;
+    context.GERANT_PARCOURS_SCREEN.conflict=true;
     assert.equal((await context._parcoursScreenAnswer('afternoon','OUI')).ok,false,'Conflicts prevent further answers');
     context.GERANT_PARCOURS_SCREEN.conflict=false;
     context.GERANT_PARCOURS_SCREEN.finished=false;
@@ -9166,7 +9444,7 @@ async function checkGerantPreviousDraft() {
 async function checkGerantMonitor() {
   const previous={enabled:context.GERANT_PARCOURS_ENABLED,monitor:context.GERANT_PARCOURS_MONITOR,user:context.S,sid:context.SID,
     cycle:context.CYCLE,live:context.LIVE,service:context.BoanGerantParcours,proxy:context.sheetsProxy,today:context.todayISO,render:context.r,
-    readSheet:context.readSheet,cyclePending:context._cycleSetupPending,offlineWrites:context._offlineWrites};
+    readSheet:context.readSheet,cyclePending:context._cycleSetupPending,offlineWrites:context._offlineWrites,monitorOpen:context._parcoursMonitorOpen};
   try {
     let reads=0,cycleReads=0;
     context.GERANT_PARCOURS_ENABLED=true;
@@ -9242,6 +9520,79 @@ async function checkGerantMonitor() {
     assert.match(delegatedView,/Action confiée à un tiers/);
     assert.doesNotMatch(delegatedView,/Vérifications en attente/);
     monitorEntry.status='brouillon';
+    const monitorJournal=context.GERANT_PARCOURS_MONITOR.journal;
+    const monitorConflict=['fixture_monitor_conflict_1','2026-10-01#1','2026-10-02','brouillon',
+      JSON.stringify({answers:{water:'NON',incidentDescription:'<script>dangereux</script>'}})];
+    monitorJournal.conflicts=[{reason:'completed',row:monitorConflict,event:{
+      id:monitorConflict[0],cycle:monitorConflict[1],day:monitorConflict[2],status:monitorConflict[3],
+      payload:JSON.parse(monitorConflict[4])
+    }}];
+    const conflictView=context._parcoursMonitorHtml();
+    assert.match(conflictView,/Fiches à comparer/);
+    assert.match(conflictView,/Fiche retenue dans le journal/);
+    assert.match(conflictView,/Autre version à examiner/);
+    assert.match(conflictView,/Eau<\/strong><div>Non/);
+    assert.match(conflictView,/&lt;script&gt;dangereux&lt;\/script&gt;/);
+    assert.doesNotMatch(conflictView,/<script>dangereux<\/script>/);
+    assert.match(conflictView,/uniquement sur le téléphone/);
+    assert.match(conflictView,/Garder la fiche publiée/);
+    context._parcoursDecisionPrepare('journal',0,'copie');
+    assert.match(context._parcoursDecisionHtml(),/correction manuelle/);
+    assert.match(context._parcoursDecisionHtml(),/le gérant restera bloqué/);
+    let decisionCalls=0,decisionRecord;
+    const savedProxy=context.sheetsProxy,savedCreateId=context._parcoursCreateId;
+    context._parcoursCreateId=()=> 'fixture_decision_random_01';
+    context.sheetsProxy=async(action,sid,range,value)=>{
+      decisionCalls++;decisionRecord=JSON.parse(JSON.stringify(value));
+      assert.equal(action,'saveParcoursQuarantine');
+      return decisionCalls===1?{ok:false,error:'Copie non confirmée'}:{ok:true,confirmed:true};
+    };
+    assert.equal((await context._parcoursDecisionSave()).ok,false);
+    assert.match(context._parcoursDecisionHtml(),/Copie non confirmée/);
+    assert.equal((await context._parcoursDecisionSave()).ok,true);
+    assert.equal(decisionRecord.payload.choix,'copie');
+    assert.equal(decisionRecord.payload.copie[0],'fixture_monitor_conflict_1');
+    assert.match(context._parcoursDecisionHtml(),/Aucune fiche ni aucun point n’a été modifié/);
+    const savedQuarantine=context.FONDATEUR_QUARANTINE;
+    const terminalDecision=JSON.parse(JSON.stringify(decisionRecord));
+    terminalDecision.payload.publiee[3]='termine';
+    context.FONDATEUR_QUARANTINE={sid:context.SID.fondateur,token:context.S.sessionToken,offset:0,loading:false,error:'',
+      records:[terminalDecision],nextOffset:null};
+    context._parcoursCorrectionPrepare(0);
+    assert.match(context._parcoursDecisionHtml(),/L’application ne vérifie pas ces corrections/);
+    assert.match(context._parcoursDecisionHtml(),/points de cette fiche restent calculés à partir de la fiche publiée/);
+    let confirmationRecord;
+    context.sheetsProxy=async(action,sid,range,value)=>{
+      if (action==='saveParcoursQuarantine') {confirmationRecord=JSON.parse(JSON.stringify(value));return {ok:true,confirmed:true};}
+      return {ok:true,records:[terminalDecision],nextOffset:null};
+    };
+    assert.equal((await context._parcoursDecisionSave()).ok,true);
+    assert.equal(confirmationRecord.kind,'correction');
+    assert.equal(confirmationRecord.payload.decisionId,terminalDecision.id);
+    assert.match(context._parcoursDecisionHtml(),/Le gérant peut vérifier/);
+    context.FONDATEUR_QUARANTINE=savedQuarantine;
+    context.GERANT_PARCOURS_DECISION=null;
+    context.FONDATEUR_QUARANTINE={sid:context.SID.fondateur,token:context.S.sessionToken,offset:0,loading:false,error:'',
+      records:[{kind:'conflit',cycle:monitorConflict[1],payload:monitorConflict}],nextOffset:null};
+    assert.match(context._parcoursQuarantineHtml(false),/Choisir l’autre version/,
+      'The founder can compare and decide on an unrelated local draft');
+    context.FONDATEUR_QUARANTINE=savedQuarantine;
+    context.sheetsProxy=savedProxy;
+    context._parcoursCreateId=savedCreateId;
+    context.S.user='rga';
+    context._parcoursMonitorOpen=()=>context.GERANT_PARCOURS_MONITOR;
+    assert.doesNotMatch(context._parcoursMonitorHtml(),/Fiches à comparer/,'Only the founder sees conflict details');
+    context._parcoursMonitorOpen=previous.monitorOpen;
+    context.S.user='fondateur';
+    const savedDays=monitorJournal.days;
+    monitorJournal.days={};
+    monitorJournal.conflicts=[{reason:'duplicate_id',event:[
+      'fixture_monitor_conflict_2','2026-10-01#1','2026-10-02','brouillon','{"answers":{"water":"NON"}}'
+    ]}];
+    assert.match(context._parcoursMonitorHtml(),/Fiche retenue indisponible/,
+      'A conflicting shared row remains visible even if no canonical day can be identified');
+    monitorJournal.days=savedDays;
+    monitorJournal.conflicts=[];
     context.GERANT_PARCOURS_MONITOR.journal.days['2026-10-01#1|2026-10-02'].payload.answers=journalAnswers;
     assert.equal(reads,1);
     assert.ok(view.includes('Actualiser les réponses et les points'));
@@ -9336,7 +9687,7 @@ async function checkGerantMonitor() {
     context.GERANT_PARCOURS_ENABLED=previous.enabled;context.GERANT_PARCOURS_MONITOR=previous.monitor;context.S=previous.user;
     context.SID=previous.sid;context.CYCLE=previous.cycle;context.LIVE=previous.live;context.BoanGerantParcours=previous.service;
     context.sheetsProxy=previous.proxy;context.todayISO=previous.today;context.r=previous.render;context.readSheet=previous.readSheet;
-    context._cycleSetupPending=previous.cyclePending;context._offlineWrites=previous.offlineWrites;
+    context._cycleSetupPending=previous.cyclePending;context._offlineWrites=previous.offlineWrites;context._parcoursMonitorOpen=previous.monitorOpen;
   }
 }
 

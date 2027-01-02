@@ -127,6 +127,7 @@ async function checkCommercialRouting() {
     createSign:()=>({update(){},sign:()=> 'fictional-signature'}),
     process:{env},isAllowedOrigin:()=>true,
     projectionModule:projection,sheetWriterModule:require('../api/parcours-sheet-writer.cjs'),
+    quarantineModule:require('../api/parcours-quarantine.cjs'),
     tableRowWriteModule:require('../api/table-row-write.cjs'),
     idempotencyModule:require('../api/parcours-idempotency.cjs'),
     financialLockModule:require('../api/financial-lock.cjs'),
@@ -148,6 +149,9 @@ async function checkCommercialRouting() {
           } else result=0;
         }
         return {ok:true,json:async()=>({result:result})};
+      }
+      if (url.includes('?fields=sheets.properties(sheetId,title)')) {
+        return {ok:true,json:async()=>({sheets:[{properties:{title:'Config_Cycle'}}]})};
       }
       const match=/\/spreadsheets\/([^/]+)\/values\/([^?]+)/.exec(url);
       assert.ok(match,'Only simulated Sheets calls are accepted');

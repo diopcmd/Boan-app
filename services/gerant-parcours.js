@@ -673,7 +673,7 @@
       var signature = JSON.stringify(row);
       if (Object.prototype.hasOwnProperty.call(seen, row[0])) {
         if (seen[row[0]] === signature) duplicates++;
-        else conflicts.push({reason:'duplicate_id',event:row.slice()});
+        else conflicts.push({reason:'duplicate_id',event:row.slice(),row:row.slice()});
         return;
       }
       seen[row[0]] = signature;
@@ -681,13 +681,77 @@
       var previous = days[key];
       var event = {id:row[0],cycle:row[1],day:row[2],status:row[3],payload:payload};
       if (previous && (previous.status === 'termine' || previous.status === 'incertain')) {
-        conflicts.push({reason:'completed',event:event});
+        conflicts.push({reason:'completed',event:event,row:row.slice()});
         return;
       }
       event.history = previous ? previous.history.concat([{id:previous.id,status:previous.status,payload:previous.payload}]) : [];
       days[key] = event;
     });
     return {days:days,conflicts:conflicts,duplicates:duplicates};
+  }
+
+  function matchesJournalRow(row,event) {
+    if (!Array.isArray(row) || !event) return false;
+    if (Array.isArray(event)) return JSON.stringify(row)===JSON.stringify(event);
+    try {
+      return row[0]===event.id && row[1]===event.cycle && row[2]===event.day && row[3]===event.status
+        && JSON.stringify(JSON.parse(row[4]))===JSON.stringify(event.payload);
+    } catch (error) { return false; }
+  }
+
+  function verifiedConflictChoices(shared, journal, choices, localRows) {
+    var valid=(choices||[]).filter(function(choice){
+      if (!choice || typeof choice.id!=='string' || ['publiee','copie'].indexOf(choice.choix)<0
+        || !Array.isArray(choice.copie) || choice.cycle!==choice.copie[1] || choice.day!==choice.copie[2]) return false;
+      var current=shared.days[choice.cycle+'|'+choice.day];
+      if (!current) return false;
+      var history=(current.history||[]).concat([current]), position=-1;
+      history.forEach(function(entry,index){
+        if (matchesJournalRow(choice.publiee,{id:entry.id,cycle:choice.cycle,day:choice.day,status:entry.status,payload:entry.payload})) position=index;
+      });
+      if (position<0) return false;
+      for (var index=position+1;index<history.length;index++) {
+        var marker=history[index].payload&&history[index].payload._review;
+        if (!marker || marker.parent!==history[index-1].id || !Array.isArray(marker.decisions)
+          || marker.decisions.indexOf(choice.id)<0) return false;
+      }
+      return true;
+    });
+    var actual=valid.filter(function(choice){
+      if (valid.filter(function(other){return JSON.stringify(other.copie)===JSON.stringify(choice.copie);}).length!==1
+        || !journal.conflicts.some(function(conflict){return JSON.stringify(choice.copie)===JSON.stringify(conflict.row);})) return false;
+      var current=shared.days[choice.cycle+'|'+choice.day];
+      return current && current.status!=='brouillon'
+        || shared.conflicts.some(function(conflict){return JSON.stringify(choice.copie)===JSON.stringify(conflict.row);})
+        || Object.keys(shared.days).some(function(key){
+          var entry=shared.days[key];
+          return (entry.history||[]).concat([entry]).some(function(item){return item.id===choice.copie[0];});
+        });
+    });
+    var verified=valid.filter(function(choice){
+      if (actual.indexOf(choice)>=0) return true;
+      if (!(localRows||[]).some(function(row){return JSON.stringify(row)===JSON.stringify(choice.copie);})) return false;
+      var current=shared.days[choice.cycle+'|'+choice.day];
+      if (!current || current.status!=='brouillon' || !actual.some(function(anchor){
+        return isReleasedConflictChoice(anchor)&&anchor.cycle===choice.cycle&&anchor.day===choice.day;
+      })) return false;
+      if ((current.history||[]).concat([current]).some(function(entry){
+        return matchesJournalRow(choice.copie,{id:entry.id,cycle:choice.cycle,day:choice.day,status:entry.status,payload:entry.payload});
+      })) return false;
+      var marker=JSON.parse(choice.copie[4])._review;
+      var expected=valid.filter(function(other){
+        return other!==choice && isReleasedConflictChoice(other) && other.cycle===choice.cycle&&other.day===choice.day;
+      }).map(function(other){return other.id;}).sort();
+      return !marker || marker.parent!==current.id || !Array.isArray(marker.decisions)
+        || JSON.stringify(marker.decisions.slice().sort())!==JSON.stringify(expected);
+    });
+    return verified.filter(function(choice){
+      return verified.filter(function(other){return JSON.stringify(other.copie)===JSON.stringify(choice.copie);}).length===1;
+    });
+  }
+
+  function isReleasedConflictChoice(choice) {
+    return !!choice && (choice.choix==='publiee' || choice.choix==='copie' && choice.correctionManuelle===true);
   }
 
   function createQueue(storage, append, namespace) {
@@ -746,15 +810,23 @@
       writeState(state);
     }
 
-    function flush(activeCycle) {
+    function flush(activeCycle, reviewed, conflicts) {
       if (activeCycle !== undefined) cycleStart(activeCycle);
       if (flushing) return flushing;
       var sent = 0;
       function next() {
-        var entries = read();
+        var entries = read().filter(function(row){
+          return !(reviewed||[]).some(function(copy){return JSON.stringify(copy)===JSON.stringify(row);});
+        });
         var entry = entries.filter(function(item){ return activeCycle === undefined || item[1] === activeCycle; })[0];
         if (!entry) return {sent:sent,pending:entries.length,blocked:entries.length};
-        return Promise.resolve().then(function(){ return append(entry.slice()); }).then(function(result){
+        if ((conflicts||[]).some(function(conflict){
+          var event=conflict.event;
+          return Array.isArray(event)?event[1]===entry[1]&&event[2]===entry[2]
+            :event&&event.cycle===entry[1]&&event.day===entry[2];
+        })) return {sent:sent,pending:entries.length,error:'Fiche en conflit à vérifier par la direction'};
+        var reviewedForDay=(reviewed||[]).filter(function(copy){return copy[1]===entry[1]&&copy[2]===entry[2];});
+        return Promise.resolve().then(function(){ return append(entry.slice(),reviewedForDay); }).then(function(result){
           if (!result || result.ok !== true) return {sent:sent,pending:read().length,error:result && result.error || 'Synchronisation en attente'};
           var current = readState();
           current.pending = current.pending.filter(function(item){ return item[0] !== entry[0]; });
@@ -779,11 +851,22 @@
       throw new TypeError('Configuration du parcours invalide');
     }
     var queue = createQueue(options.storage, options.append, options.namespace);
-    var lastRemote = null;
+    var lastRemote = null, decisions = [], loadVersion = 0;
+
+    function conflictRows(journal) {
+      var rows=[];
+      journal.conflicts.forEach(function(conflict){
+        var row=conflict.row;
+        if (row && !rows.some(function(item){return JSON.stringify(item)===JSON.stringify(row);})) rows.push(row);
+      });
+      return rows;
+    }
 
     function saveDraft(cycle, day, answers) {
       if (!answers || typeof answers !== 'object' || Array.isArray(answers)) throw new TypeError('Réponses invalides');
-      var payload = JSON.stringify({answers:answers});
+      var data={answers:answers};
+      addReviewMarker(data,cycle,day);
+      var payload = JSON.stringify(data);
       if (payload.length > 12000) throw new RangeError('Réponses trop volumineuses');
       var row = [options.createId(),cycle,day,'brouillon',payload];
       readJournal([row]);
@@ -797,6 +880,7 @@
         || (['weighing','protocol'].indexOf(question)>=0 && (typeof animalId!=='string' || !animalId.trim() || animalId.length>128))
         || (question==='protocol' && (typeof eventId!=='string' || !eventId.trim() || eventId.length>128))) throw new TypeError('Réponses invalides');
       var payloadData={answers:answers,unknownQuestion:question};
+      addReviewMarker(payloadData,cycle,day);
       if (['weighing','protocol'].indexOf(question)>=0) payloadData.unknownAnimal=animalId;
       if (question==='protocol') payloadData.unknownAct=eventId;
       var payload = JSON.stringify(payloadData);
@@ -812,6 +896,9 @@
       if (!result) return Promise.resolve({ok:false,error:'Fiche incomplète'});
       return load().then(function(loaded){
         var key=cycle+'|'+day;
+        if (loaded.journal.conflicts.some(function(conflict){
+          return conflict.row[1]===cycle && conflict.row[2]===day;
+        })) return {ok:false,error:'Fiche en conflit à vérifier par la direction'};
         var existing=loaded.journal.days[key];
         if (existing && existing.status==='termine') return {ok:true,row:[existing.id,existing.cycle,existing.day,existing.status,JSON.stringify(existing.payload)],existing:true};
         if (existing && existing.status==='incertain') return {ok:false,error:'Fiche déjà déclarée incomplète'};
@@ -825,6 +912,7 @@
           catch (error) { return {ok:false,error:'Plages d’exemption invalides'}; }
         }
         var payload={answers:answers,reward:result};
+        addReviewMarker(payload,cycle,day);
         if (assessmentOptions && typeof assessmentOptions.sopDue==='boolean') payload.sopDue=assessmentOptions.sopDue;
         var serialized=JSON.stringify(payload);
         if (serialized.length>12000) return {ok:false,error:'Réponses trop volumineuses'};
@@ -835,7 +923,7 @@
       }).catch(function(error){return {ok:false,error:error&&error.message||'Finalisation impossible'};});
     }
 
-    function mergeRemote(remote) {
+    function mergeRemote(remote, choices) {
         var pending = queue.read();
         var pendingIds = {};
         var remoteEvents = {};
@@ -846,14 +934,66 @@
         var missing = queue.events().filter(function(entry){
           return !pendingIds[entry[0]] && remoteEvents[entry[0]] !== JSON.stringify(entry);
         });
-        return {journal:readJournal(remote.concat(missing,pending)),confirmed:missing.length===0,
+        var raw=readJournal(remote.concat(missing,pending)), shared=readJournal(remote);
+        var verified=verifiedConflictChoices(shared,raw,choices,missing.concat(pending));
+        var reviewed=verified.filter(isReleasedConflictChoice)
+          .map(function(choice){return choice.copie;});
+        var manualReview=verified.filter(function(choice){return choice.choix==='copie'&&!isReleasedConflictChoice(choice);})
+          .map(function(choice){return choice.copie;});
+        function kept(row) {
+          return !reviewed.some(function(copy){return JSON.stringify(copy)===JSON.stringify(row);});
+        }
+        missing=missing.filter(kept);
+        pending=pending.filter(kept);
+        var unlinked=[],parents={};
+        missing.concat(pending).forEach(function(row){
+          var key=row[1]+'|'+row[2],choices=verified.filter(function(choice){
+            return isReleasedConflictChoice(choice)&&choice.cycle===row[1]&&choice.day===row[2];
+          });
+          if (!choices.length || remote.some(function(item){return JSON.stringify(item)===JSON.stringify(row);})) return;
+          var current=shared.days[key],marker=JSON.parse(row[4])._review;
+          if (!Object.prototype.hasOwnProperty.call(parents,key)) parents[key]=current&&current.id;
+          var expected=choices.map(function(choice){return choice.id;}).sort();
+          if (!marker || marker.parent!==parents[key] || !Array.isArray(marker.decisions)
+            || JSON.stringify(marker.decisions.slice().sort())!==JSON.stringify(expected)) {
+            unlinked.push(row);
+          } else parents[key]=row[0];
+        });
+        function linked(row) {
+          return !unlinked.some(function(item){return JSON.stringify(item)===JSON.stringify(row);});
+        }
+        var journal=readJournal(remote.concat(missing.filter(linked),pending.filter(linked)));
+        journal.conflicts=journal.conflicts.filter(function(conflict){
+          return !reviewed.some(function(copy){return JSON.stringify(copy)===JSON.stringify(conflict.row);});
+        });
+        unlinked.forEach(function(row){
+          if (!journal.conflicts.some(function(conflict){return JSON.stringify(conflict.row)===JSON.stringify(row);})) {
+            journal.conflicts.push({reason:'unlinked_review',event:row.slice(),row:row.slice()});
+          }
+        });
+        return {journal:journal,safetyJournal:raw,reviewed:reviewed,
+          reviewedChoices:verified.filter(isReleasedConflictChoice),
+          manualReview:manualReview,confirmed:missing.length===0,
           pending:pending.length,error:missing.length?'Réponses locales absentes du journal partagé':''};
+    }
+
+    function addReviewMarker(payload,cycle,day) {
+      if (!lastRemote || !decisions.length) return;
+      var merged=mergeRemote(lastRemote,decisions);
+      var choices=merged.reviewedChoices.filter(function(choice){return choice.cycle===cycle&&choice.day===day;});
+      if (!choices.length) return;
+      if (merged.journal.conflicts.some(function(conflict){return conflict.row[1]===cycle&&conflict.row[2]===day;})) {
+        throw new Error('Fiche en conflit à vérifier par la direction');
+      }
+      var current=merged.journal.days[cycle+'|'+day];
+      if (!current) throw new Error('Fiche publiée indisponible');
+      payload._review={parent:current.id,decisions:choices.map(function(choice){return choice.id;}).sort()};
     }
 
     function loadLocal() {
       var pendingEvents=queue.read();
       if (lastRemote) {
-        var merged = mergeRemote(lastRemote);
+        var merged = mergeRemote(lastRemote,decisions);
         merged.confirmed = false;
         merged.pendingEvents = pendingEvents;
         return merged;
@@ -862,20 +1002,65 @@
         error:'Journal partagé non vérifié'};
     }
 
+    function conflictCopies(cycle, day) {
+      cycleStart(cycle);
+      parseDay(day);
+      if (!lastRemote) throw new Error('Journal partagé non vérifié');
+      var conflicts=mergeRemote(lastRemote,decisions).journal.conflicts;
+      return queue.events().filter(function(row){
+        if (row[1]!==cycle || row[2]!==day) return false;
+        return conflicts.some(function(conflict){
+          return JSON.stringify(conflict.row)===JSON.stringify(row);
+        });
+      }).map(function(row){return row.slice();});
+    }
+
     function load() {
+      var version=++loadVersion;
+      decisions=[];
+      function ensureCurrent() {
+        if (version!==loadVersion) throw new Error('Vérification remplacée; réessayez');
+      }
       return Promise.resolve().then(function(){ return options.readRemote(); }).then(function(result){
+        ensureCurrent();
         if (!result || result.ok !== true || !Array.isArray(result.values)) throw new Error('Journal partagé indisponible');
-        var merged=mergeRemote(result.values);
-        lastRemote=result.values.slice();
-        return merged;
+        var remote=result.values.slice(), initial=mergeRemote(remote,[]), copies=conflictRows(initial.journal);
+        var conflictDays=copies.map(function(row){return row[1]+'|'+row[2];});
+        queue.events().forEach(function(row){
+          if (conflictDays.indexOf(row[1]+'|'+row[2])<0
+            || remote.some(function(item){return JSON.stringify(item)===JSON.stringify(row);})
+            || copies.some(function(item){return JSON.stringify(item)===JSON.stringify(row);})) return;
+          copies.push(row);
+        });
+        lastRemote=remote;
+        if (!copies.length || typeof options.readDecisions!=='function') return initial;
+        return Promise.resolve(options.readDecisions(copies)).then(function(result){
+          ensureCurrent();
+          if (!result || result.ok!==true || !Array.isArray(result.decisions)) throw new Error(result&&result.error||'Décisions impossibles à vérifier');
+          decisions=result.decisions.slice();
+          return mergeRemote(lastRemote,decisions);
+        });
       }).catch(function(error){
-        lastRemote=null;
-        return {journal:readJournal(queue.events()),confirmed:false,pending:queue.read().length,
-          error:error && error.message || 'Journal partagé indisponible'};
+        if (version===loadVersion) decisions=[];
+        var fallback=lastRemote?mergeRemote(lastRemote,[]):{journal:readJournal(queue.events()),pending:queue.read().length};
+        fallback.confirmed=false;
+        fallback.error=error && error.message || 'Journal partagé indisponible';
+        return fallback;
       });
     }
 
-    return {saveDraft:saveDraft,saveUnknown:saveUnknown,saveFinished:saveFinished,load:load,loadLocal:loadLocal,flush:function(cycle){ cycleStart(cycle); return queue.flush(cycle); }};
+    return {saveDraft:saveDraft,saveUnknown:saveUnknown,saveFinished:saveFinished,load:load,loadLocal:loadLocal,conflictCopies:conflictCopies,
+      flush:function(cycle){
+        cycleStart(cycle);
+        if (typeof options.readDecisions!=='function') return queue.flush(cycle);
+        return load().then(function(loaded){
+          if (!loaded.confirmed || loaded.error) return {sent:0,pending:loaded.pending,error:loaded.error||'Journal partagé non confirmé',data:loaded};
+          return queue.flush(cycle,loaded.reviewed,loaded.journal.conflicts).then(function(result){
+            if (result.error) result.data=loaded;
+            return result;
+          });
+        });
+      }};
   }
 
   function createDeathReportQueue(storage, send, namespace) {
@@ -996,6 +1181,8 @@
     cycleScore: cycleScore,
     scoreThrough: scoreThrough,
     readJournal: readJournal,
+    verifiedConflictChoices: verifiedConflictChoices,
+    isReleasedConflictChoice: isReleasedConflictChoice,
     createQueue: createQueue,
     createDeathReportQueue: createDeathReportQueue,
     createController: createController

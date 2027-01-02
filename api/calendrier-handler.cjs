@@ -5,6 +5,7 @@ const idempotency = require('./parcours-idempotency.cjs');
 const core = require('./calendrier-core.cjs');
 const parcours = require('../services/gerant-parcours.js');
 const projection = require('./parcours-projection.cjs');
+const quarantine = require('./parcours-quarantine.cjs');
 
 const SHEET = 'Calendrier';
 const LEGACY_HEADERS = core.HEADERS.slice(0, 15);
@@ -781,10 +782,28 @@ function createHandler(dependencies) {
       throw new Error('Classeurs du cycle incohérents.');
     }
     const journal = parcours.readJournal(await readRows(founder,'Parcours_Gerant','A1:E50000',true));
-    if (journal.conflicts.some(function(conflict) {
+    const relevant=journal.conflicts.filter(function(conflict) {
       return conflict.reason === 'duplicate_id'
         || (conflict.event && conflict.event.cycle === cycles[0] && conflict.event.day === day);
-    })) throw new Error('Journal du parcours incohérent.');
+    });
+    if (relevant.length) {
+      const choices=[];
+      const direct=env.UPSTASH_REDIS_REST_URL||env.UPSTASH_REDIS_REST_TOKEN;
+      const decisionStore=env.CALENDAR_TEST_MODE==='1'?createStore():idempotency.createIdempotencyStore({
+        url:direct?env.UPSTASH_REDIS_REST_URL:env.KV_REST_API_URL,
+        token:direct?env.UPSTASH_REDIS_REST_TOKEN:env.KV_REST_API_TOKEN,fetch:request
+      });
+      for (let index=0;index<relevant.length;index+=20) {
+        const found=await quarantine.findDecisions({sid:founder,fetch:request,headers:headers,store:decisionStore},
+          relevant.slice(index,index+20).map(function(conflict){return conflict.row;}));
+        if (!found.ok) throw new Error('Décisions du parcours impossibles à vérifier.');
+        choices.push.apply(choices,found.decisions);
+      }
+      const reviewed=parcours.verifiedConflictChoices(journal,journal,choices).filter(parcours.isReleasedConflictChoice);
+      if (relevant.some(function(conflict) {
+        return !reviewed.some(function(choice){return JSON.stringify(choice.copie)===JSON.stringify(conflict.row);});
+      })) throw new Error('Journal du parcours incohérent.');
+    }
     const entry = journal.days[cycles[0] + '|' + day];
     return !!(entry && entry.status === 'termine');
   }

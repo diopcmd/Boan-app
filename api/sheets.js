@@ -1170,7 +1170,7 @@ export default async function handler(req, res) {
   if (['read', 'readCommercialHistory', 'append', 'appendTableRow', 'write', 'clear', 'batchUpdateSpreadsheet', 'batchUpdateValues', 'beginCycleTransition', 'updateObjectives', 'syncSopProjection', 'ensureHistoryGrid', 'ensureCycleFicheGrid', 'appendParcoursJournal', 'readRgaContact',
     'ensureTreasury', 'readTreasury', 'appendTreasuryEvents', 'readTreasuryAssignments', 'appendTreasuryAssignments', 'readFounderSavings', 'appendFounderSavings',
     'readCycleOpening', 'recordCycleOpening', 'readCycleTreasury', 'appendCycleTreasuryEvents',
-    'saveParcoursQuarantine', 'readParcoursQuarantine', 'saveStandaloneDeathReport', 'decideParcoursDeath'].indexOf(action) === -1) {
+    'saveParcoursQuarantine', 'readParcoursQuarantine', 'readParcoursDecisions', 'saveStandaloneDeathReport', 'decideParcoursDeath'].indexOf(action) === -1) {
     return res.status(400).json({ error: 'Action inconnue' });
   }
 
@@ -1500,11 +1500,15 @@ export default async function handler(req, res) {
       return res.status(result.status||200).json(result);
     }
 
-    if (action==='saveParcoursQuarantine' || action==='readParcoursQuarantine') {
+    if (action==='saveParcoursQuarantine' || action==='readParcoursQuarantine' || action==='readParcoursDecisions') {
       const options={sid:sid,fetch:fetch,headers:headers};
       let result;
       if (action==='readParcoursQuarantine') {
         result=await quarantineModule.list(options,values);
+      } else if (action==='readParcoursDecisions') {
+        try { options.store=createSheetsIdempotencyStore(); }
+        catch (error) { return res.status(503).json({ok:false,error:'Protection indisponible; décisions non vérifiées'}); }
+        result=await quarantineModule.findDecisions(options,values);
       } else {
         if (values.cycle) {
           const managerSid=process.env.SID_GERANT;
@@ -1523,8 +1527,47 @@ export default async function handler(req, res) {
           if (keys.some(function(key){return !key||key!==keys[0];})) {
             return res.status(409).json({ok:false,error:'Cycles illisibles ou différents; copie non transmise'});
           }
-          if (values.cycle===keys[0]) {
+          if (['conflit','decision','correction'].indexOf(values.kind)>=0 && values.cycle!==keys[0]) {
+            return res.status(409).json({ok:false,error:'Le cycle a changé; copie non transmise'});
+          }
+          if (['conflit','decision','correction'].indexOf(values.kind)<0 && values.cycle===keys[0]) {
             return res.status(409).json({ok:false,error:'Cette saisie appartient au cycle actuel; copie en quarantaine refusée'});
+          }
+        }
+        let decisionLease=null;
+        if (['decision','correction'].includes(values.kind)) {
+          decisionLease=await acquireParcoursCycleLease(sid);
+          if (!decisionLease.ok) return res.status(decisionLease.status).json({ok:false,error:decisionLease.error});
+        }
+        try {
+        if (['decision','correction'].includes(values.kind)) {
+          try {
+            const transition=await readCycleTransition(decisionLease.store);
+            if (!transition.ok) return res.status(transition.status).json({ok:false,error:transition.error});
+            if (transition.active) return res.status(409).json({ok:false,error:'Cycle en cours de modification; réessayez'});
+            const managerSid=process.env.SID_GERANT;
+            const targets=[sid,managerSid].filter(function(target,index,all){return target&&all.indexOf(target)===index;});
+            if (!managerSid) throw new Error('Classeur du gérant indisponible');
+            const cycles=await Promise.all(targets.map(function(target){
+              return readParcoursCycleRows(target,target===managerSid&&target!==sid?'gerant':'fondateur',headers);
+            }));
+            if (cycles.some(function(rows){
+              const row=rows[0],day=row&&projectionModule.normalizeSheetDay(row[0]),number=row&&Number(row[18]||1);
+              return !day || !Number.isInteger(number) || day+'#'+number!==values.cycle;
+            })) throw new Error('Le cycle a changé; actualisez avant de choisir.');
+            const journalRows=await readInternalSheetRows(sid,'Parcours_Gerant!A1:E50000',headers);
+            options.store=decisionLease.store;
+            options.fingerprintKey=process.env.SESSION_SECRET;
+            const recovery=await quarantineModule.recoverReview(options,values);
+            if (recovery) return res.status(recovery.status||200).json(recovery);
+            if (values.kind==='correction') {
+              await quarantineModule.verifyCorrection(options,values,journalRows);
+            } else {
+              await quarantineModule.verifyDecision(options,values,journalRows);
+            }
+            options.journalRows=journalRows;
+          } catch (error) {
+            return res.status(409).json({ok:false,error:error&&error.message||'Versions impossibles à vérifier'});
           }
         }
         try {
@@ -1539,6 +1582,7 @@ export default async function handler(req, res) {
         }
         options.fingerprintKey=process.env.SESSION_SECRET;
         result=await quarantineModule.save(options,values);
+        } finally { if (decisionLease) await releaseParcoursCycleLease(decisionLease); }
       }
       return res.status(result.status||200).json(result);
     }
@@ -2059,11 +2103,37 @@ export default async function handler(req, res) {
       if (sameId.some(function(row){return JSON.stringify(row.slice(0,5))!==serializedRow;})) {
         return res.status(409).json({ok:false,error:'Identifiant d’événement déjà utilisé'});
       }
+      let verifiedJournal;
+      try {
+        verifiedJournal=await quarantineModule.verifyReviewedAppend({sid:sid,fetch:fetch,headers:headers,store:cycleLease.store},
+          journalRows,event,req.body.reviewedCopies===undefined?[]:req.body.reviewedCopies);
+      } catch (error) {
+        return res.status(409).json({ok:false,error:error&&error.message||'Conflit du parcours à vérifier'});
+      }
       const journalAlreadyHasEvent=sameId.length>0;
-      const completedDay=event[3]==='termine'&&journalRows.some(function(row){
-        return row&&row[1]===event[1]&&row[2]===event[2]&&row[3]==='termine';
-      });
+      const currentDay=verifiedJournal.days[event[1]+'|'+event[2]];
+      const completedDay=currentDay && ['termine','incertain'].indexOf(currentDay.status)>=0;
       if (completedDay&&!journalAlreadyHasEvent) return res.status(409).json({ok:false,error:'Cette journée est déjà terminée'});
+      let manualCorrections;
+      try {
+        const correctionOptions={sid:sid,fetch:fetch,headers:headers,store:cycleLease.store};
+        manualCorrections=await quarantineModule.findManualCorrections(correctionOptions,event[1],event[2]);
+        const draftCorrections=manualCorrections.filter(function(choice){return choice.publiee[3]==='brouillon';});
+        if (draftCorrections.length) {
+          const copies=(req.body.reviewedCopies||[]).concat(draftCorrections.map(function(choice){return choice.copie;}));
+          await quarantineModule.verifyReviewedAppend(correctionOptions,journalRows,event,copies);
+        }
+      } catch (error) {
+        return res.status(409).json({ok:false,error:'Corrections manuelles impossibles à vérifier; fiches non modifiées'});
+      }
+      if (projections.length) {
+        if (manualCorrections.some(function(choice){return choice.publiee[3]!=='brouillon';})) {
+          if (journalAlreadyHasEvent && currentDay && currentDay.id===event[0]) {
+            return res.status(200).json({ok:true,duplicate:true,manualCorrection:true});
+          }
+          return res.status(409).json({ok:false,error:'Cette fiche a été corrigée manuellement; projection automatique refusée'});
+        }
+      }
       if (event[3]==='termine') {
         try {
           const payloadData=JSON.parse(event[4]);
@@ -2923,6 +2993,7 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
   if (action === 'saveParcoursQuarantine') {
     return ['gerant','fondateur'].indexOf(role)>=0 && String(sid)===String(process.env.SID_FONDATEUR)
       && range==='Quarantaine_Parcours!A:D'
+      && (extra.values && !['decision','correction'].includes(extra.values.kind) || role==='fondateur')
       && quarantineModule.validate(extra.values,[String(process.env.SID_FONDATEUR||''),String(process.env.SID_GERANT||'')])
       ? {ok:true} : {ok:false,err:'Copie en quarantaine non autorisée ou invalide'};
   }
@@ -2940,6 +3011,11 @@ function canWriteBatchRange(role, sid, sheet, range, values) {
     return role==='fondateur' && String(sid)===String(process.env.SID_FONDATEUR)
       && range==='Quarantaine_Parcours!A:D' && Number.isInteger(extra.values) && extra.values>=0
       ? {ok:true} : {ok:false,err:'Lecture de la quarantaine réservée au Fondateur'};
+  }
+  if (action === 'readParcoursDecisions') {
+    return role==='gerant' && String(sid)===String(process.env.SID_FONDATEUR)
+      && range==='Quarantaine_Parcours!A:D' && quarantineModule.validDecisionLookup(extra.values)
+      ? {ok:true} : {ok:false,err:'Lecture des décisions non autorisée ou invalide'};
   }
 
   if (action === 'appendParcoursJournal') {

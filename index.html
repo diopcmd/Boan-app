@@ -4816,7 +4816,7 @@ function _parcoursWeatherRefresh(force) {
       r();
     });
 }
-var GERANT_PARCOURS = {controller:null,sid:''};
+var GERANT_PARCOURS = {controller:null,sid:'',token:''};
 var GERANT_DEATH_REPORT_UI = {open:false,form:null,error:'',saved:false};
 function _parcoursCreateId() {
   if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') throw new Error('Sécurité du parcours indisponible');
@@ -4982,22 +4982,37 @@ function _deathReportHtml() {
 function _parcoursController() {
   if (!GERANT_PARCOURS_ENABLED || !S || S.user !== 'gerant' || !S.sessionToken || !SID.fondateur
     || typeof BoanGerantParcours === 'undefined') return null;
-  if (!GERANT_PARCOURS.controller || GERANT_PARCOURS.sid !== SID.fondateur) {
+  if (!GERANT_PARCOURS.controller || GERANT_PARCOURS.sid !== SID.fondateur || GERANT_PARCOURS.token !== S.sessionToken) {
     var sid = SID.fondateur;
     GERANT_PARCOURS.controller = BoanGerantParcours.createController({
       storage:localStorage,
       namespace:sid,
       createId:_parcoursCreateId,
-      append:function(row){
+      append:function(row,reviewed){
         if (!ONLINE) return Promise.resolve({ok:false,error:'Hors ligne'});
-        return sheetsProxy('appendParcoursJournal',sid,'Parcours_Gerant!A:E',row);
+        return sheetsProxy('appendParcoursJournal',sid,'Parcours_Gerant!A:E',row,
+          reviewed&&reviewed.length?{reviewedCopies:reviewed}:undefined);
       },
       readRemote:function(){
         if (!ONLINE) return Promise.resolve({ok:false,error:'Hors ligne'});
         return sheetsProxy('read',sid,'Parcours_Gerant!A1:E50000');
+      },
+      readDecisions:function(copies){
+        if (!ONLINE) return Promise.resolve({ok:false,error:'Hors ligne'});
+        var batches=[];
+        for (var index=0;index<copies.length;index+=20) batches.push(copies.slice(index,index+20));
+        return Promise.all(batches.map(function(batch){
+          return sheetsProxy('readParcoursDecisions',sid,'Quarantaine_Parcours!A:D',batch);
+        })).then(function(results){
+          var invalid=results.some(function(result){return !result || result.ok!==true || !Array.isArray(result.decisions);});
+          var failed=results.filter(function(result){return result && result.error;})[0];
+          return invalid?{ok:false,error:failed&&failed.error||'Décisions impossibles à vérifier'}
+            :{ok:true,decisions:results.reduce(function(all,result){return all.concat(result.decisions);},[])};
+        });
       }
     });
     GERANT_PARCOURS.sid = sid;
+    GERANT_PARCOURS.token = S.sessionToken;
   }
   return GERANT_PARCOURS.controller;
 }
@@ -5145,8 +5160,21 @@ function _parcoursQuarantinePage(offset) {
     state.loading=false;state.error=error&&error.message||'Quarantaine impossible à lire';r();
   });
 }
-function _parcoursQuarantineRecordHtml(record) {
-  if (record.kind!=='parcours') {
+function _parcoursQuarantineRecordHtml(record,expanded) {
+  if (record.kind==='decision') {
+    var decision=record.payload;
+    return '<div class="al al-o">Choix de la direction pour le '+_escHtml(isoToFr(decision.day))+': '
+      +(decision.choix==='publiee'?'fiche publiée':'copie à corriger manuellement')
+      +'. Ce choix n’a modifié automatiquement aucune fiche ni aucun point. '
+      +(decision.choix==='publiee'?'Le gérant peut vérifier ce choix ; d’autres copies peuvent encore exister.'
+        :'La Direction doit corriger et vérifier les données manuellement, puis confirmer cette correction.')+'</div>';
+  }
+  if (record.kind==='correction') {
+    return '<div class="al al-o">Correction manuelle déclarée par la Direction pour le '
+      +_escHtml(isoToFr(record.payload.day))+'. L’application n’a pas vérifié les corrections. '
+      +'La fiche publiée reste la référence pour les points.</div>';
+  }
+  if (record.kind!=='parcours' && record.kind!=='conflit') {
     return '<details><summary>'+_escHtml(record.kind==='deces'?'Signalement de décès':'Saisie hors ligne')
       +' · '+_escHtml(record.cycle||'cycle inconnu')+'</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'
       +_escHtml(JSON.stringify(record.payload,null,2))+'</pre></details>';
@@ -5161,10 +5189,10 @@ function _parcoursQuarantineRecordHtml(record) {
   var day=row&&Array.isArray(row)?row[2]:'';
   var dateLabel=/^\d{4}-\d{2}-\d{2}$/.test(String(day||''))?String(day).split('-').reverse().join('/'):'date inconnue';
   var status=row&&Array.isArray(row)?({termine:'Terminée',brouillon:'Brouillon',incertain:'À vérifier'}[row[3]]||row[3]):'';
-  var summary='<summary>Parcours du '+_escHtml(dateLabel)+' · Cycle '+_escHtml(record.cycle||'inconnu')
+  var summary='<summary>'+(record.kind==='conflit'?'Copie du téléphone':'Parcours')+' du '+_escHtml(dateLabel)+' · Cycle '+_escHtml(record.cycle||'inconnu')
     +(status?' · '+_escHtml(status):'')+'</summary>';
   if (!answers||typeof answers!=='object'||Array.isArray(answers)) {
-    return '<details>'+summary+'<p class="treasury-note">Données historiques non reconnues. La copie originale est conservée ci-dessous pour vérification.</p>'
+    return '<details'+(expanded?' open':'')+'>'+summary+'<p class="treasury-note">Données historiques non reconnues. La copie originale est conservée ci-dessous pour vérification.</p>'
       +'<details><summary>Données originales</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'
       +_escHtml(JSON.stringify(record.payload,null,2))+'</pre></details></details>';
   }
@@ -5205,9 +5233,9 @@ function _parcoursQuarantineRecordHtml(record) {
       +(Number.isFinite(Number(data.reward.points))?' · '+_escHtml(String(data.reward.points))+' points':'')
       +'</div></div>';
   }
-  return '<details>'+summary+'<div style="padding:6px 0">'+(fields||'<div>Aucune réponse renseignée.</div>')+'</div></details>';
+  return '<details'+(expanded?' open':'')+'>'+summary+'<div style="padding:6px 0">'+(fields||'<div>Aucune réponse renseignée.</div>')+'</div></details>';
 }
-function _parcoursQuarantineHtml() {
+function _parcoursQuarantineHtml(compact) {
   if (!S || S.user!=='fondateur' || !S.sessionToken || !SID.fondateur) return '';
   var state=FONDATEUR_QUARANTINE;
   if (!state || state.sid!==SID.fondateur || state.token!==S.sessionToken) {
@@ -5215,10 +5243,25 @@ function _parcoursQuarantineHtml() {
     state=FONDATEUR_QUARANTINE;
   }
   var body=state.loading?'Chargement…':state.error?_escHtml(state.error)
-    :!state.records.length?'Aucune copie dans cette page.':state.records.map(_parcoursQuarantineRecordHtml).join('');
-  return '<section class="card"><div class="stitle">Anciennes saisies à vérifier</div>'
+    :!state.records.length?'Aucune copie dans cette page.':state.records.map(function(record,index){
+      var row=record.kind==='conflit'&&record.payload,monitor=GERANT_PARCOURS_MONITOR;
+      var current=row&&monitor&&monitor.journal&&monitor.cycle===row[1]&&row[2]<=monitor.day
+        && monitor.journal.days[row[1]+'|'+row[2]];
+      var published=current?[current.id,current.cycle,current.day,current.status,JSON.stringify(current.payload)]:null;
+      return (published?'<div>Fiche retenue dans le journal</div>'
+        +_parcoursQuarantineRecordHtml({kind:'parcours',cycle:row[1],payload:published}):'')
+        +_parcoursQuarantineRecordHtml(record)
+        +(record.kind==='decision'&&record.payload.choix==='copie'&&Array.isArray(record.payload.publiee)&&Array.isArray(record.payload.copie)
+          ?'<div>Fiche publiée conservée</div>'+_parcoursQuarantineRecordHtml({kind:'parcours',cycle:record.cycle,payload:record.payload.publiee})
+            +'<div>Copie choisie</div>'+_parcoursQuarantineRecordHtml({kind:'parcours',cycle:record.cycle,payload:record.payload.copie})
+            +'<button type="button" class="btn-sec" onclick="_parcoursCorrectionPrepare('+index+')">Confirmer la correction manuelle</button>':'')
+        +(published?_parcoursDecisionButtons('copie',index):record.kind==='conflit'?'<div>Fiche publiée indisponible pour comparaison.</div>':'');
+    }).join('');
+  if (compact && !state.loading && !state.error && !state.records.length) return '';
+  return '<section class="card"><div class="stitle">Copies à vérifier</div>'
     +(!state.loading&&!state.error&&state.records.length
       ?'<div class="al al-o">Copies non intégrées aux fiches : à comparer avant toute action.</div>':'')
+    +(GERANT_PARCOURS_DECISION&&GERANT_PARCOURS_DECISION.source==='copie'?_parcoursDecisionHtml():'')
     +'<div>'+body+'</div>'
     +'<button type="button" class="btn-sec" onclick="_parcoursQuarantinePage('+state.offset+');r()">Actualiser</button>'
     +(state.offset>0?'<button type="button" class="btn-sec" onclick="_parcoursQuarantinePage('+(state.offset-20)+');r()">Précédent</button>':'')
@@ -5227,6 +5270,115 @@ function _parcoursQuarantineHtml() {
 }
 
 var GERANT_PARCOURS_MONITOR = null;
+var GERANT_PARCOURS_DECISION = null;
+function _parcoursDecisionButtons(source,index) {
+  var monitor=GERANT_PARCOURS_MONITOR;
+  if (!S || S.user!=='fondateur' || !monitor || monitor.loading || monitor.error || !monitor.journal) return '';
+  return '<div><button type="button" class="btn-sec" onclick="_parcoursDecisionPrepare(\''+source+'\','+index+',\'publiee\')">Garder la fiche publiée</button>'
+    +'<button type="button" class="btn-sec" onclick="_parcoursDecisionPrepare(\''+source+'\','+index+',\'copie\')">Choisir l’autre version</button></div>';
+}
+function _parcoursDecisionPrepare(source,index,choice) {
+  var monitor=GERANT_PARCOURS_MONITOR,record,event,row;
+  if (!S || S.user!=='fondateur' || !monitor || monitor.loading || monitor.error || !monitor.journal
+    || !Number.isInteger(index) || index<0 || ['publiee','copie'].indexOf(choice)<0) return;
+  if (source==='journal') {
+    var conflicts=monitor.journal.conflicts.filter(function(item){
+      var value=item.event,cycle=Array.isArray(value)?value[1]:value&&value.cycle,day=Array.isArray(value)?value[2]:value&&value.day;
+      return cycle===monitor.cycle && day<=monitor.day;
+    });
+    event=conflicts[index];
+    row=event&&event.row;
+  } else if (source==='copie') {
+    record=FONDATEUR_QUARANTINE&&FONDATEUR_QUARANTINE.records[index];
+    row=record&&record.kind==='conflit'?record.payload:null;
+  }
+  if (!row || row[1]!==monitor.cycle || row[2]>monitor.day) return;
+  var current=monitor.journal.days[row[1]+'|'+row[2]];
+  if (!current) return;
+  var published=[current.id,current.cycle,current.day,current.status,JSON.stringify(current.payload)];
+  GERANT_PARCOURS_DECISION={source:source,token:S.sessionToken,sid:SID.fondateur,cycle:row[1],day:row[2],publiee:published,copie:row.slice(),choix:choice,busy:false,error:'',saved:false};
+  r();
+}
+function _parcoursCorrectionPrepare(index) {
+  if (!S || S.user!=='fondateur' || !FONDATEUR_QUARANTINE || FONDATEUR_QUARANTINE.loading
+    || FONDATEUR_QUARANTINE.error || !Number.isInteger(index) || index<0) return;
+  var record=FONDATEUR_QUARANTINE.records[index],choice=record&&record.payload;
+  if (!record || record.kind!=='decision' || !choice || choice.choix!=='copie'
+    || typeof choice.id!=='string' || !Array.isArray(choice.publiee)
+    || !Array.isArray(choice.copie)) return;
+  GERANT_PARCOURS_DECISION={source:'copie',mode:'correction',token:S.sessionToken,sid:SID.fondateur,
+    id:'correction_'+choice.id,decisionId:choice.id,cycle:choice.cycle,day:choice.day,
+    publiee:choice.publiee.slice(),copie:choice.copie.slice(),busy:false,error:'',saved:false};
+  r();
+}
+function _parcoursDecisionHtml() {
+  var decision=GERANT_PARCOURS_DECISION;
+  if (!decision || !S || S.user!=='fondateur' || S.sessionToken!==decision.token || SID.fondateur!==decision.sid) return '';
+  if (decision.mode==='correction') {
+    if (decision.saved) return '<div class="al al-o">Confirmation enregistrée. Le gérant peut vérifier la décision sur son téléphone. '
+      +'Les autres conflits restent bloquants. '
+      +(decision.publiee[3]==='brouillon'?'Le gérant pourra vérifier et terminer la copie choisie.'
+        :'Les points restent fondés sur la fiche publiée.')
+      +'<button type="button" class="btn-sec" onclick="GERANT_PARCOURS_DECISION=null;r()">Fermer</button></div>';
+    return '<div class="al al-o"><strong>Correction manuelle du '+_escHtml(isoToFr(decision.day))+'</strong>'
+      +(decision.publiee[3]==='brouillon'
+        ?'<p>Je confirme avoir vérifié la copie choisie et corrigé manuellement les fiches ou incidents concernés. '
+          +'Le gérant pourra revoir ses réponses puis terminer la fiche. Son envoi pourra créer ou modifier les fiches et attribuer les points habituels.</p>'
+        :'<p>Je confirme avoir corrigé et vérifié manuellement les fiches et incidents concernés. '
+          +'Les points de cette fiche restent calculés à partir de la fiche publiée, pas de la copie choisie.</p>')
+      +'<p>L’application ne vérifie pas ces corrections et ne modifie aucune fiche ni aucun point lors de cette confirmation.</p>'
+      +(decision.error?'<div role="alert">'+_escHtml(decision.error)+'</div>':'')
+      +'<button type="button" class="btn-sec" '+(decision.busy?'disabled ':'')+'onclick="_parcoursDecisionSave()">Je confirme la correction manuelle</button>'
+      +'<button type="button" class="btn-sec" '+(decision.busy?'disabled ':'')+'onclick="GERANT_PARCOURS_DECISION=null;r()">Annuler</button></div>';
+  }
+  if (decision.saved) return '<div class="al al-o">Choix enregistré. Aucune fiche ni aucun point n’a été modifié. '
+    +(decision.choix==='publiee'?'Le gérant peut vérifier ce choix sur son téléphone. Les autres conflits restent bloquants.'
+      :'La Direction doit corriger manuellement, puis confirmer la correction dans Copies à vérifier.')
+    +'<button type="button" class="btn-sec" onclick="GERANT_PARCOURS_DECISION=null;r()">Fermer</button></div>';
+  return '<div class="al al-o"><strong>Confirmer le choix pour le '+_escHtml(isoToFr(decision.day))+'</strong>'
+    +'<p>'+(decision.choix==='publiee'?'Garder la fiche publiée. Le gérant pourra vérifier ce choix ; les autres conflits restent bloquants.'
+      :'Choisir l’autre version ; une correction manuelle sera nécessaire et le gérant restera bloqué.')
+    +' Ce choix ne modifie ni les données publiées ni les points. '
+    +'Un choix différent pour ces deux mêmes versions sera refusé et nécessitera une vérification manuelle.</p>'
+    +(decision.error?'<div role="alert">'+_escHtml(decision.error)+'</div>':'')
+    +'<button type="button" class="btn-sec" '+(decision.busy?'disabled ':'')+'onclick="_parcoursDecisionSave()">Confirmer le choix</button>'
+    +'<button type="button" class="btn-sec" '+(decision.busy?'disabled ':'')+'onclick="GERANT_PARCOURS_DECISION=null;r()">Annuler</button></div>';
+}
+function _parcoursDecisionSave() {
+  var decision=GERANT_PARCOURS_DECISION;
+  if (!decision || decision.busy || decision.saved || !S || S.user!=='fondateur' || S.sessionToken!==decision.token
+    || SID.fondateur!==decision.sid) return Promise.resolve({ok:false});
+  if (_offlineCycleKey()!==decision.cycle || _cycleSetupPending()) {
+    decision.error='Cycle modifié ou non confirmé. Actualisez avant de choisir.';r();
+    return Promise.resolve({ok:false,error:decision.error});
+  }
+  if (!decision.id) {
+    try { decision.id='decision_'+_parcoursCreateId(); }
+    catch (error) {
+      decision.error='Sécurité indisponible. Actualisez avant de choisir.';r();
+      return Promise.resolve({ok:false,error:decision.error});
+    }
+  }
+  var id=decision.id,payload={id:id,cycle:decision.cycle,day:decision.day,publiee:decision.publiee,copie:decision.copie};
+  if (decision.mode==='correction') payload.decisionId=decision.decisionId;
+  else payload.choix=decision.choix;
+  decision.busy=true;decision.error='';r();
+  return sheetsProxy('saveParcoursQuarantine',decision.sid,'Quarantaine_Parcours!A:D',
+    {kind:decision.mode==='correction'?'correction':'decision',id:id,cycle:decision.cycle,payload:payload}).then(function(result){
+      if (GERANT_PARCOURS_DECISION!==decision) return {ok:false,stale:true};
+      if (!result || result.ok!==true || result.confirmed!==true) throw new Error(result&&result.error||'Choix non confirmé.');
+      decision.saved=true;
+      if (FONDATEUR_QUARANTINE) _parcoursQuarantinePage(FONDATEUR_QUARANTINE.offset);
+      return {ok:true};
+    }).catch(function(error){
+      if (GERANT_PARCOURS_DECISION===decision) decision.error=error&&error.message||'Choix impossible à enregistrer.';
+      return {ok:false,error:error&&error.message||'Choix impossible à enregistrer.'};
+    }).then(function(result){
+      decision.busy=false;
+      if (GERANT_PARCOURS_DECISION===decision) r();
+      return result;
+    });
+}
 function _parcoursMonitorOpen() {
   if (!GERANT_PARCOURS_ENABLED || !S || ['fondateur','rga'].indexOf(S.user) < 0 || !S.sessionToken
     || !SID.fondateur || !CYCLE.initialized || typeof BoanGerantParcours === 'undefined') return null;
@@ -5301,7 +5453,6 @@ function _parcoursMonitorHtml() {
   var panel='<section class="card manager-panel" aria-label="Réponses du gérant"><div class="manager-panel-header">'
     +'<div><div class="manager-panel-kicker">Suivi terrain</div><h2>Réponses du gérant</h2></div>'+refreshButton+'</div>'
     +'<div class="manager-panel-meta">'+methodSetup+monitorScore+'</div>';
-  if (!entries.length) return panel+'<div class="al al-o">Aucune fiche du gérant synchronisée pour ce cycle.</div></section>';
   var labels={headcount:'Bêtes comptées',morning:'Repas matin',afternoon:'Fourrage après-midi',evening:'Repas soir',water:'Eau',enclosure:'Enclos',incident:'Incident',
     incidentType:'Type de problème',incidentAnimal:'Bête concernée',incidentSeverity:'Gravité de l’incident',incidentDescription:'Description',
     weeklyFeed:'Repas de la semaine',weeklyIncidents:'Incidents de la semaine',weeklyIncidentDescription:'Problème de la semaine',weeklyWeight:'Poids vérifié cette semaine',
@@ -5309,12 +5460,30 @@ function _parcoursMonitorHtml() {
     facility_fence_severity:'Urgence nettoyage',facility_waterers_severity:'Urgence désinfection',facility_feeders_severity:'Urgence ration',
     facility_shelters_severity:'Urgence eau',facility_equipment_severity:'Urgence stock',facility_health_severity:'Urgence santé'};
   var incidentLabels={sante:'Bête malade ou blessée',absente:'Bête absente',deces:'Bête morte',eau:'Eau',aliment:'Alimentation',materiel:'Enclos ou matériel',autre:'Autre problème'};
-  var conflicts=monitor.journal.conflicts.some(function(conflict){
+  var conflicts=monitor.journal.conflicts.filter(function(conflict){
     var event=conflict.event;
     var cycle=Array.isArray(event)?event[1]:event&&event.cycle;
     var day=Array.isArray(event)?event[2]:event&&event.day;
     return cycle===monitor.cycle && day<=monitor.day;
   });
+  var conflictDetails=S.user==='fondateur'&&conflicts.length
+    ?'<section class="al al-o"><strong>Fiches à comparer</strong>'
+      +'<p>La fiche retenue et les autres versions ci-dessous viennent du journal partagé. '
+      +'D’autres réponses peuvent encore se trouver uniquement sur le téléphone du gérant. '
+      +'Aucune fiche n’est modifiée ici.</p>'
+      +conflicts.map(function(conflict,index){
+        var event=conflict.event;
+        var row=Array.isArray(event)?event:[event.id,event.cycle,event.day,event.status,JSON.stringify(event.payload)];
+        var current=monitor.journal.days[row[1]+'|'+row[2]];
+        var currentRow=current?[current.id,current.cycle,current.day,current.status,JSON.stringify(current.payload)]:null;
+        return '<div><strong>Fiche du '+_escHtml(isoToFr(row[2]))+'</strong>'
+          +(currentRow?'<div>Fiche retenue dans le journal</div>'+_parcoursQuarantineRecordHtml({kind:'parcours',cycle:row[1],payload:currentRow})
+            :'<div>Fiche retenue indisponible.</div>')
+          +'<div>Autre version à examiner</div>'+_parcoursQuarantineRecordHtml({kind:'parcours',cycle:row[1],payload:row})
+          +(currentRow?_parcoursDecisionButtons('journal',index):'')+'</div>';
+      }).join('')+'</section>':'';
+  var decisionDetails=GERANT_PARCOURS_DECISION&&GERANT_PARCOURS_DECISION.source==='journal'?_parcoursDecisionHtml():'';
+  if (!entries.length) return panel+conflictDetails+decisionDetails+'<div class="al al-o">Aucune fiche du gérant synchronisée pour ce cycle.</div></section>';
   var reports=entries.map(function(entry){
       var answers=entry.payload&&entry.payload.answers;
       if (!answers || typeof answers!=='object' || Array.isArray(answers)) {
@@ -5370,7 +5539,7 @@ function _parcoursMonitorHtml() {
           return '<div>Acte déclaré '+_escHtml(item.label)+' · '+_escHtml(item.animalId)+' : '+status+'</div>';
         }).join(''):'')+'</div></details>';
     });
-  return panel+(conflicts && S.user==='fondateur'?'<div class="al al-o">Une réponse doit être vérifiée par la direction.</div>':'')
+  return panel+conflictDetails+decisionDetails
     +'<div class="manager-panel-label">'+(entries[0].day===monitor.day?'Fiche du jour':'Dernière fiche synchronisée')+'</div>'+reports[0]+'</section>';
 }
 var _parcoursMethodRevision=0;
@@ -5686,6 +5855,52 @@ function _parcoursScreenCurrent(screen) {
     && current.sopDue === screen.sopDue
     && current.weighingMethod === screen.weighingMethod;
 }
+function _parcoursSendConflictCopies() {
+  var screen=GERANT_PARCOURS_SCREEN,controller=_parcoursController();
+  if (!_parcoursScreenCurrent(screen) || !screen.conflict || screen._conflictSending || !controller) return Promise.resolve({ok:false});
+  if (!ONLINE) {
+    screen._conflictMessage='Connecte-toi pour transmettre une copie à la direction.'; r();
+    return Promise.resolve({ok:false,error:screen._conflictMessage});
+  }
+  var token=S.sessionToken,sid=SID.fondateur,cycle=screen.cycle,rows;
+  try { rows=controller.conflictCopies(cycle,screen.day); }
+  catch (error) {
+    screen._conflictMessage='Impossible de vérifier les copies. Réessaie ou appelle la direction.'; r();
+    return Promise.resolve({ok:false,error:error&&error.message||screen._conflictMessage});
+  }
+  if (!rows.length) {
+    screen._conflictMessage='Aucune copie à envoyer depuis ce téléphone. Contacte la direction.'; r();
+    return Promise.resolve({ok:false,error:screen._conflictMessage});
+  }
+  screen._conflictSending=true;screen._conflictMessage='Envoi des copies…';r();
+  function current() {
+    return GERANT_PARCOURS_SCREEN===screen && S.user==='gerant' && S.sessionToken===token
+      && SID.fondateur===sid && _offlineCycleKey()===cycle && !_cycleSetupPending();
+  }
+  return rows.reduce(function(chain,row){
+    return chain.then(function(){
+      if (!current()) throw new Error('Session ou cycle modifié. Les réponses restent sur ce téléphone.');
+      return sheetsProxy('saveParcoursQuarantine',sid,'Quarantaine_Parcours!A:D',
+        {kind:'conflit',id:row[0],cycle:cycle,payload:row}).then(function(result){
+          if (!result || result.ok!==true || result.confirmed!==true) {
+            throw new Error(result&&result.error||'Copie non confirmée. Réessaie ou appelle la direction.');
+          }
+        });
+    });
+  },Promise.resolve()).then(function(){
+    if (!current()) return {ok:false,error:'Session ou cycle modifié'};
+    screen._conflictMessage='Copies transmises à la direction. La fiche reste à vérifier.';
+    return {ok:true};
+  }).catch(function(error){
+    console.error('[parcours] transmission du conflit impossible',error);
+    if (current()) screen._conflictMessage=error&&error.message||'Envoi impossible. Appelle la direction.';
+    return {ok:false,error:error&&error.message||'Envoi impossible'};
+  }).then(function(result){
+    screen._conflictSending=false;
+    if (GERANT_PARCOURS_SCREEN===screen) r();
+    return result;
+  });
+}
 function _parcoursScreenNext(answers, animals, day, weighings, protocols, sopDue) {
   var questions = BoanGerantParcours.questionsForDay(answers,animals,day,weighings,protocols,sopDue);
   for (var index=0; index<questions.length; index++) {
@@ -5710,8 +5925,35 @@ function _parcoursScreenApply(screen, data) {
     return Array.isArray(event) ? event[1] === screen.cycle && event[2] === screen.day
       : !!event && event.cycle === screen.cycle && event.day === screen.day;
   });
+  screen.unlinkedConflict=data.journal.conflicts.some(function(conflict){
+    return conflict.reason==='unlinked_review'&&conflict.row[1]===screen.cycle&&conflict.row[2]===screen.day;
+  });
   screen.confirmed = !!data.confirmed;
   screen.pending = data.pending || 0;
+  screen.manualCorrection=Array.isArray(data.manualReview)&&data.manualReview.some(function(row){return row[1]===screen.cycle&&row[2]===screen.day;});
+  screen.reviewed=Array.isArray(data.reviewed)&&data.reviewed.some(function(row){return row[1]===screen.cycle&&row[2]===screen.day;});
+  screen.manualConfirmed=Array.isArray(data.reviewedChoices)&&data.reviewedChoices.some(function(choice){
+    return choice.cycle===screen.cycle&&choice.day===screen.day&&choice.choix==='copie'&&choice.correctionManuelle===true;
+  });
+  var draftChoice=Array.isArray(data.reviewedChoices)&&data.reviewedChoices.filter(function(choice){
+    return choice.cycle===screen.cycle&&choice.day===screen.day&&choice.choix==='copie'
+      &&choice.correctionManuelle===true&&choice.publiee[3]==='brouillon';
+  })[0];
+  screen.reviewedDraft=!!draftChoice;
+  screen.copyForReview=null;screen.copyReviewNeeded=false;
+  if (draftChoice && entry && entry.status==='brouillon') {
+    if (entry.id===draftChoice.publiee[0]) {
+      var selected=JSON.parse(draftChoice.copie[4]);
+      if (!selected.answers || typeof selected.answers!=='object' || Array.isArray(selected.answers)) throw new Error('Copie choisie illisible');
+      screen.answers=JSON.parse(JSON.stringify(selected.answers));
+      screen.copyForReview=draftChoice.copie;
+    } else {
+      screen.copyForReview=[entry.id,screen.cycle,screen.day,'brouillon',JSON.stringify({answers:screen.answers})];
+    }
+    screen._copyReviewKey=draftChoice.id+'|'+entry.id;
+    screen.copyReviewNeeded=entry.id===draftChoice.publiee[0]&&screen._acceptedCopyReview!==screen._copyReviewKey;
+  }
+  if (screen.conflict && data.error) screen._conflictMessage='Décision non vérifiée. Réessaie ou contacte la direction.';
   screen.journal=data.journal;
   screen.step = _parcoursScreenNext(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
 }
@@ -5870,7 +6112,7 @@ function _parcoursScreenSave(screen, answers) {
 }
 function _parcoursScreenFinish() {
   var screen=GERANT_PARCOURS_SCREEN;
-  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict
+  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict || screen.copyReviewNeeded
     || screen.weighings===null || screen.protocols===null || screen.sopDue===null) return Promise.resolve({ok:false,error:'Fin indisponible'});
   var result=BoanGerantParcours.completionResult(screen.answers,{day:screen.day,animals:screen.animals,
     dueWeighings:screen.weighings,dueProtocols:screen.protocols,sopDue:screen.sopDue,lastDeathPending:screen.lastDeathPending,late:screen.day!==screen.requestedDay});
@@ -5893,9 +6135,33 @@ function _parcoursScreenFinish() {
     return {ok:false,error:error&&error.message||'Fin à vérifier'};
   });
 }
+function _parcoursAcceptReviewCopy() {
+  var screen=GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.conflict
+    || !screen.copyReviewNeeded || !screen.copyForReview || !screen._copyReviewKey) return;
+  screen._acceptedCopyReview=screen._copyReviewKey;
+  screen.copyReviewNeeded=false;
+  r();
+}
+function _parcoursEditReviewCopy(index) {
+  var screen=GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.conflict || !screen.copyReviewNeeded) return;
+  var questions=BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue);
+  if (!Number.isInteger(index) || index<0 || index>=questions.length) return;
+  screen._acceptedCopyReview=screen._copyReviewKey;
+  screen.copyReviewNeeded=false;
+  screen.step=index;
+  r();
+}
+function _parcoursReviewCurrentAnswers() {
+  var screen=GERANT_PARCOURS_SCREEN;
+  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict || !screen.copyForReview) return;
+  screen.copyReviewNeeded=true;
+  r();
+}
 function _parcoursScreenAnswer(key, value) {
   var screen = GERANT_PARCOURS_SCREEN;
-  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict) {
+  if (!_parcoursScreenCurrent(screen) || screen.loading || screen.busy || screen.finished || screen.conflict || screen.copyReviewNeeded) {
     return Promise.resolve({ok:false,error:'Réponse indisponible'});
   }
   var question = BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue)[screen.step];
@@ -6449,7 +6715,13 @@ function _parcoursScreenSync(screen) {
   }
   var syncPromise=_parcoursFlush().then(function(result){
     if (!_parcoursScreenCurrent(screen)) return result;
-    if (!result || result.error) return finish(result||{ok:false});
+    if (!result || result.error) {
+      if (result && result.data && !screen.busy && screen.revision===revision) {
+        _parcoursScreenApply(screen,result.data);
+        _parcoursScreenRebase(screen);
+      }
+      return finish(result||{ok:false});
+    }
     return _parcoursRead().then(function(read){
       if (_parcoursScreenCurrent(screen) && read && read.ok) {
         if (!screen.busy && screen.revision===revision) {
@@ -7074,12 +7346,29 @@ function _parcoursScreenPage() {
   var body = '';
   if (!screen || screen.loading) body='<div>Chargement…</div>';
   else if (screen.error) body='<div class="al al-r">Impossible de continuer. Réessaie ou appelle la RGA.</div><button type="button" class="btn-sec" onclick="_parcoursScreenRetry()">Réessayer</button>';
-  else if (screen.conflict) body='<div class="al al-o">La direction doit vérifier ta fiche.</div>';
+  else if (screen.conflict) body='<div class="al al-o">'
+    +(screen.unlinkedConflict?'La direction doit comparer un autre brouillon de ta fiche.'
+      :screen.manualCorrection?'La direction a choisi une autre version. Une correction manuelle est nécessaire avant de continuer.'
+      :'La direction doit vérifier ta fiche.')+' Tes réponses restent sur ce téléphone.</div>'
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:54px" '+(screen._conflictSending?'disabled ':'')
+    +'onclick="_parcoursSendConflictCopies()">'+(screen._conflictSending?'Envoi…':'Envoyer les copies à la direction')+'</button>'
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:54px" onclick="_parcoursScreenOpen(GERANT_PARCOURS_SCREEN.requestedDay)">Vérifier la décision de la direction</button>'
+    +(screen._conflictMessage?'<div role="status">'+_escHtml(screen._conflictMessage)+'</div>':'');
+  else if (screen.copyReviewNeeded) body='<div class="stitle">Ta fiche à vérifier</div>'
+    +'<div>La direction a choisi cette copie. Vérifie tes réponses avant de continuer.</div>'
+    +_parcoursQuarantineRecordHtml({kind:'parcours',cycle:screen.cycle,payload:screen.copyForReview},true)
+    +'<label>Modifier une réponse <select style="width:100%;min-height:48px" onchange="if(this.value!==\'\')_parcoursEditReviewCopy(Number(this.value))">'
+    +'<option value="">Choisir une question</option>'
+    +BoanGerantParcours.questionsForDay(screen.answers,screen.animals,screen.day,screen.weighings,screen.protocols,screen.sopDue).map(function(question,index){
+      return '<option value="'+index+'">'+_escHtml(question.label||question.key)+'</option>';
+    }).join('')+'</select></label>'
+    +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" onclick="_parcoursAcceptReviewCopy()">J’ai vérifié mes réponses</button>';
   else if (screen.finished) {
     if (screen.uncertain) body='<div class="stitle">Fiche incomplète</div><div>Une réponse était inconnue.</div>';
     else {
       body=screen.confirmed&&!screen.pending
         ?'<div class="stitle">Fiche terminée</div><div style="font-size:20px;font-weight:700">Merci pour ton travail.</div><div>Fiche envoyée.</div>'
+          +(screen.reviewed&&!screen.manualConfirmed?'<div>La direction a conservé la fiche envoyée. Tes autres réponses restent sur ce téléphone.</div>':'')
         :'<div class="stitle">Réponses enregistrées</div><div>Gardées sur ce téléphone. Envoi à vérifier.</div>';
       if (screen.reward) body+='<div class="parcours-points'+(screen._celebrateUntil>Date.now()?' parcours-points-celebrate':'')+'">+'+screen.reward.points+' points</div>'
         +((!screen.confirmed||screen.pending)?'<div style="font-size:12px;margin-top:6px">Points à confirmer.</div>':'');
@@ -7175,6 +7464,7 @@ function _parcoursScreenPage() {
               +'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:8px" '+(_LIVE_LOADING||GERANT_PARCOURS_RETRYING?'disabled ':'')+'onclick="_parcoursRetrySources()">Réessayer</button>'
             :'')
           +(reward?'<button type="button" class="btn-sec" style="width:100%;min-height:54px;margin-top:12px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursScreenFinish()">Terminer</button>'
+              +(screen.reviewedDraft&&screen.copyForReview?'<button type="button" class="btn-sec" style="width:100%;min-height:48px;margin-top:8px" onclick="_parcoursReviewCurrentAnswers()">Voir ou modifier mes réponses</button>':'')
             :(screen.weighings===null||screen.protocols===null||screen.sopDue===null?'':unverifiedQuestion
               ?'<div class="al al-o">À vérifier : '+_escHtml(unverifiedQuestion.label)+'</div>'
                 +'<button type="button" class="btn-sec" style="width:100%;min-height:48px" onclick="_parcoursScreenReview()">Vérifier cette réponse</button>'
@@ -7223,6 +7513,8 @@ function _parcoursScreenPage() {
     ?'<div class="manager-extra-actions">'
       +'<button type="button" class="btn-sec manager-action" style="flex:1;min-height:54px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursOpenExtra(\'pesee\')">Ajouter une pesée</button>'
       +'<button type="button" class="btn-sec manager-action" style="flex:1;min-height:54px" '+(screen.busy?'disabled ':'')+'onclick="_parcoursOpenExtra(\'sante\')">Ajouter un soin</button></div>':'';
+  if (screen && !screen.loading && !screen.error && screen.manualConfirmed && !screen.conflict) body='<div class="al al-o">La direction a confirmé une correction manuelle. '
+    +(screen.reviewedDraft?'La copie choisie sert à reprendre ta fiche.':'La fiche publiée reste la référence pour les points ; tes autres réponses restent conservées.')+'</div>'+body;
   return header+'<main class="cnt manager-home"><div class="card manager-question-card manager-flow-card">'+body+scorePanel+'</div>'+extraActions+emergencyButton+'</main>';
 }
 
@@ -13583,7 +13875,7 @@ function _pendingDeathIdsForHerd() {
       if (!controller || typeof controller.loadLocal!=='function') throw new Error('Journal local indisponible');
       if (GERANT_LOCAL_DEATH_CACHE.controller!==controller||GERANT_LOCAL_DEATH_CACHE.raw!==raw
         ||GERANT_LOCAL_DEATH_CACHE.cycle!==start+'#'+cycleNumber) {
-        var local=controller.loadLocal(),journal=local&&local.journal;
+        var local=controller.loadLocal(),journal=local&&(local.safetyJournal||local.journal);
         if (!journal||!journal.days||!Array.isArray(journal.conflicts)||!Array.isArray(local.pendingEvents)) throw new Error('Journal local invalide');
         var pendingEventIds=local.pendingEvents.map(function(event){return event[0];});
         var reports=[];
@@ -16153,7 +16445,7 @@ function viewDash(){
     })()
     +'</div>'
     +(S.user==='fondateur'?_founderDashboardInputs(_dernPeseeJours):'')
-    +(S.user==='fondateur'?_parcoursMonitorHtml():'')
+    +(S.user==='fondateur'?_parcoursMonitorHtml()+_parcoursQuarantineHtml(true):'')
     +(S.user==='gerant'
       ?'<button type="button" onclick="S._guideOpen=true;r();if(Date.now()-_lastAutoRefresh>60000){loadLiveData();}" '
         +'style="width:100%;padding:13px 16px;border-radius:12px;margin-bottom:8px;cursor:pointer;'
